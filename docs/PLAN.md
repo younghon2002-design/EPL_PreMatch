@@ -1,0 +1,737 @@
+# EPL 프리매치 · 서비스 구현 기획서
+
+Nov 1, 2026 · @Won
+
+## 1. 개요
+
+흩어진 EPL 정보를 한곳에 모으고, **직접 만든 AI 모델의 승무패 확률**을 경기 전·중·후로 보여주는 웹서비스다. 프로젝트 1순위는 모델 성능과 편리한 UI/UX이다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 과목 | 클라우드 컴퓨팅 팀 프로젝트, 2인 |
+| 마감 | 2026년 12월 중순 |
+| 실행 환경 | AWS Academy Learner Lab (us-east-1, 크레딧 $50) |
+| 대상 리그 | 프리미어리그(EPL) 한정, 다른 리그는 여유 시 |
+| 타깃 | EPL 경기 정보와 팀 소식·뉴스를 한 곳에서 보고 싶은 국내 EPL 팬 |
+
+**기획 배경**
+
+해외축구 정보를 보는 기존 선택지는 둘 다 한국 팬에게 불편하다. 해외 사이트는 믿을 만하지만 화면이 복잡하고 영어라 손이 잘 가지 않고, 국내 포털은 한국어지만 낚시성 기사가 많아 거부감이 든다.
+
+| 구분 | 해외 사이트 (The Athletic 등) | 국내 포털 (네이버 스포츠 등) | 우리 서비스 |
+| --- | --- | --- | --- |
+| 신뢰도 | 공신력 높음 | 낚시성 기사가 많음 | BBC·The Athletic·Sky Sports만 사용 |
+| 화면 | 정보가 많고 복잡함 | 기사 중심 | 직접 설계한 깔끔한 UI/UX |
+| 언어 | 영어 | 한국어 | 한국어 (뉴스는 한국어 제목·AI 요약 + 원문 링크) |
+
+그래서 공신력 있는 해외 출처의 정보와 한국 팬에게 편안한 화면을 합쳐, **한국 팬을 위한 최고의 해외축구 사이트**를 만든다.
+
+여기에 **예측 요소**를 더한다. 해외에서는 스포츠 결과를 예측하는 예측시장이 빠르게 커지고 있다. Kalshi·Polymarket의 월 거래량은 2025년 9월 50억 달러 미만에서 2026년 4월 약 240억 달러로 늘었고, Kalshi 거래의 약 80%가 스포츠다(2024년 7월 이후, Pew Research·The Block). '누가 이길까'를 숫자로 보는 것 자체가 팬에게 재미있는 콘텐츠라는 뜻이다. 우리는 돈을 거는 방식이 아니라, **직접 만든 AI 모델의 승무패 확률**과 팬 투표(AI vs 팬)로 경기 보는 재미를 더하는 엔터테인먼트 요소로 넣는다.
+
+**목적**
+
+1. **흩어진 정보를 한곳에**: 경기 일정·결과, 순위, 스쿼드·부상자, 팀별 EPL 뉴스가 여러 사이트에 흩어져 있다. 이렇게 파편화된 정보들을 한 곳에서 깔끔한 UI를 통해 뛰어난 UX를 제공하여 찾아볼 수 있게 하는 것.&#32;
+2. **승무패 확률 예측 모델 개발**: 수집한 데이터로 경기 결과(홈승·무·원정승) 확률을 예측하는 모델을 직접 만들고, 그 결과를 서비스에 붙인다
+
+**핵심 가치**
+
+- 경기 정보·순위·팀 소식·뉴스를 한 화면에서 본다 (시간은 한국 시간으로 표시)
+- 직접 개발한 모델이 경기 전에 홈승·무·원정승 확률을 보여준다. 기한이 된다면 주요 경기 1\~2경기는 실시간으로 선수들의 세부스탯을 기반으로 승,무,패 확률이 조정되도록 구현.
+- 로그인 없이 누구나 결과를 찍어보고, AI 예측과 팬 예측을 나란히 비교한다
+
+정보 허브가 모은 데이터가 그대로 예측 모델의 학습 재료가 되고, 모델 결과가 다시 화면에 표시되는 하나의 데이터 흐름이 이 서비스의 뼈대다.
+
+## 2. 범위
+
+12월 중순까지는 MVP 9개만 완성하고, 확장 기능은 MVP가 끝난 뒤에 번호 순서대로 착수한다. 발표와 평가에서도 MVP와 확장을 분리해서 말한다.
+
+**MVP 안의 우선순위 (11-03)**: A부터 만들고, **A·B는 12월 중순 마감까지 반드시 끝내는 목표**다. C는 A·B가 끝난 뒤 여유가 있을 때 한다.
+
+| 등급 | 포함 | 비고 |
+| --- | --- | --- |
+| A · 필수 | AWS 구성(EC2·ALB·Auto Scaling·RDS·Lambda·EventBridge·S3), 홈 시즌 일정, 경기 상세 기본(경기 정보·AI 확률·팬 투표), 팀 순위, 팀 상세(스쿼드·부상), 뉴스 한국어 요약 | 클라우드 과목 평가의 중심, 서비스의 뼈대 |
+| B · 필수 | 라인업 3단계(예상·공식·실제) + 피치, 선수 페이지 + 경기별 기록 그래프, 경기 통계, 모델 성적, 시즌 AI vs 팬 | 서비스 차별점 |
+| C · 여유 시 | 선수 순위 탭, 최근 맞대결, 라인업 선수 서랍 | 없어도 화면 흐름이 끊기지 않음 |
+
+**일정 판단 (11-03)**: 영훈 가용 시간은 평일 3시간·주말 5시간 기준 12월 14일까지 약 150시간이고, A·B 추정 작업량은 이보다 크다(추정이라 오차가 큼). 그래서 프론트엔드는 팀원이 모델 1차 완성 후 합류해 함께 하고, 1주차(11-09까지)에 실제 속도를 재서 모자라면 작업 시간을 늘리거나 작업을 다시 나눈다. 12월 초 완성 여부는 이때 다시 판단한다.
+
+| 구분 | 기능 | 완료 기준 |
+| --- | --- | --- |
+| MVP | 경기 일정·결과 | 시즌 전체 경기가 KST로 표시되고, 종료 경기는 스코어가 보인다 |
+| MVP | 리그 순위표 (팀 순위 + 선수 순위) | 팀 순위(순위·승무패·득실·승점·최근 5경기 폼)와 선수 순위(득점·도움·공격포인트 등 항목별 상위, 누르면 선수 페이지) 탭이 보인다 |
+| MVP | 팀 페이지 | 시즌 주요 선발이 피치에 배치되고, 1군 스쿼드와 부상·결장 선수(상태 메모, 출전 가능성)가 보이고, 남은 경기와 팀 관련 뉴스로 이어진다 |
+| MVP | 경기 라인업 | 경기 전엔 자체 계산 예상 선발, 공식 발표 후(보통 킥오프 약 1시간 전, 실측 필요)엔 API-Football 공식 선발, 경기 후엔 실제 선발로 바뀌고 예상 적중 수가 표시된다. 선수를 누르면 서랍이 열려 경기 전엔 상태와 최근 5경기 기록, 경기 후엔 그 경기 스탯이 보인다 |
+| MVP | 선수 페이지 | 팀 페이지 스쿼드에서 선수를 누르면 시즌 스탯·상태(부상·출전 가능성)·남은 일정·경기별 기록이 보인다. 별도 메뉴는 두지 않는다 |
+| MVP | 선수 경기별 기록 | 선수 페이지에서 라운드별 출전 시간·골·도움·xG를 막대 그래프와 목록으로 본다 |
+| MVP | AI 확률 표시 | 모델이 저장한 확률(홈승·무·원정승, 합 1)을 경기 카드와 경기 상세에 표시하고, 없으면 ClubElo 기준선을 표시한다. 확률 옆에 모델 성적(시즌 적중률·ClubElo 대비 점수)을, 경기 후에는 AI 적중 배지와 팬 투표 결과 비교를 함께 보여준다(별도 성적표 화면 없음). 확률 계산은 모델 기획서 담당 |
+| MVP | 팬 투표 | 로그인 없이 1클릭 투표, 킥오프 후 마감, 투표하면 집계 비율 공개, 시즌 AI vs 팬 적중률 표시 |
+| MVP | 뉴스 (한국어 제목·AI 요약 + 원문 링크) | BBC·Sky Sports·The Athletic RSS를 팀별로 모아 한국어 제목과 1\~2문장 AI 요약을 보여주고, 원문 제목·출처·링크를 함께 표시 |
+| 확장 1 | 키워드 검색 | 상단 검색창에 팀·선수 이름(한글·영문·별칭, 예: 맨유·Man Utd)이나 단어를 넣으면 팀·선수·뉴스 결과가 묶여 나온다. LLM 호출 없음 |
+| 확장 2 | 인플레이 화면 + 라이브 통계 수집 + 스케일링 시연 | 대표 1\~2경기의 라이브 통계를 수집해 경기 중 확률 변화를 표시(또는 과거 경기 리플레이), 부하 테스트(k6로 가짜 접속자를 대량으로 만들어 경기 중 접속 폭주를 재현)로 ALB 분산·Auto Scaling 확장 시연. 교수님 피드백의 '실시간 영상'은 중계권·GPU 문제로 제외하고 경기 중 통계로 해석(11-03, 교수님 최종 확인 필요). 인플레이 확률 계산은 모델 기획서 4절 |
+| 확장 3 | 게시판 (자유 / 소식) | 로그인 없이 닉네임 + 비밀번호로 글·댓글을 쓰고 수정·삭제한다. 목록(페이지 나누기)·상세·댓글, 관리자 삭제, IP당 작성 횟수 제한. 소식 글에는 '사용자 작성' 표시로 뉴스(공신력 출처)와 구분. 추천·이미지·검색·신고는 나중에 |
+| 확장 4 | 확률 근거 표시 | 모델이 근거(features)를 넘겨주면 확률 옆에 가장 크게 작용한 요인을 표시 |
+| 확장 5 | LLM 자연어 검색 | "아스널 부상 소식" 같은 문장을 LLM이 검색 조건(JSON)으로 바꾸고, 결과는 키워드 검색과 같은 DB 조회로 보여준다. API 키는 EC2에만, IP당 횟수 제한과 같은 질문 캐시 |
+| 확장 6 | 관심 팀 설정 | 로그인 없이 좋아하는 팀을 고르면 브라우저에 저장하고, 홈에서 그 팀 경기·뉴스를 먼저 보여준다 |
+| 확장 7 | LLM 답변형 검색 (RAG) | DB에서 찾은 기사·경기만 근거로 3줄 답변 + 출처 링크 |
+| 제외 | 로그인·개인 랭킹 | 범위 과다, 시연 때 사용자가 적어 랭킹이 비어 보임 |
+| 제외 | 라이브 스코어 | 전 경기 문자중계·라이브 스코어 화면은 만들지 않음 (API-Football 무료 하루 100회 제한). 인플레이용 대표 1경기만 예외 (확장 2) |
+
+**공통 완료 기준**: 모든 화면은 모바일 폭(390px)에서도 깨지지 않고 데스크톱과 같은 정보를 볼 수 있다. 모든 시각은 KST로 표시하고, 데이터가 없거나 수집이 실패했을 때도 빈 화면 대신 안내 문구를 보여준다.
+
+## 3. 화면 구조와 기능 명세
+
+로그인 없는 서비스로, 메뉴는 홈·순위·팀·뉴스 4개(확장 시 게시판 추가)다. 모든 화면은 KST 시간과 '최근 업데이트 ○시간 전'을 표시한다.
+
+| 화면 | 주요 구성 | 주 데이터 | 단계 |
+| --- | --- | --- | --- |
+| 홈 | 네이버 스포츠처럼 가운데에 이번 시즌 경기 일정(날짜·라운드 이동, 킥오프 KST, AI 확률 막대, 종료 경기 스코어), 양쪽에 주요 뉴스와 순위 요약. 모바일은 일정 → 뉴스 → 순위 순으로 세로 배치 | matches, predictions, news\_articles, standings | MVP |
+| 경기 상세 | 스코어·득점, AI 확률, 팬 투표, **라인업**(경기 전 예상 → 공식 발표 후 공식 → 경기 후 실제 선발 + 적중 수, 왼쪽 경기 정보 영역), AI 영역에 모델 성적(시즌 적중률·ClubElo 대비), 결과 확정 후 AI 적중 배지와 AI vs 팬 결과, 라인업에서 선수를 누르면 서랍(경기 전: 상태+최근 5경기 / 경기 후: 그 경기 스탯). 구성은 아래 '경기 상세 2단 구조' 참고 | matches, predictions, vote\_counts, lineups | MVP |
+| 순위 | 팀 순위(리그 테이블, 최근 5경기 폼) / 선수 순위(득점·도움·공격포인트 탭) | standings, players | MVP |
+| 팀 상세 | 팀 개요, **시즌 주요 선발 피치 배치**, 포지션별 1군 스쿼드(선수를 누르면 선수 페이지), 부상·결장 선수, 남은 경기, 팀 관련 뉴스 | teams, players, matches | MVP |
+| 선수 페이지 | 팀 상세 스쿼드에서 진입: 시즌 스탯, 상태(부상 메모·출전 가능성), 남은 일정, 경기별 기록 그래프 / 확장: 관련 뉴스 | players, player\_match\_stats | MVP |
+| 뉴스 | 팀별 필터, 한국어 제목·AI 요약 + 원문 제목·출처·링크 | news\_articles | MVP |
+| 게시판 | 자유·소식 탭, 글 목록·상세·댓글, 소식 글에 '사용자 작성' 표시 | posts, post\_comments | 확장 3 |
+| 검색 | 모든 화면 상단 검색창, 결과를 팀·선수·뉴스로 묶어 표시 / 확장: 같은 검색창에서 자연어 질문 | teams, players, news\_articles (별칭은 teams·players의 aliases 컬럼) | 확장 1 |
+
+**경기 상세 2단 구조**: 경기 자체의 정보와 AI 예측을 같은 무게로 보여준다. 데스크톱은 왼쪽 경기 정보(넓게) / 오른쪽 AI 패널(좁게, 스크롤해도 따라옴), 모바일은 AI 요약 카드를 위에 두고 경기 정보를 아래로 잇는다. 예시 화면은 목업 캔버스의 '경기 상세 · 2단 구조 예시'.
+
+| 경기 상태 | 경기 정보 (왼쪽) | AI 패널 (오른쪽) |
+| --- | --- | --- |
+| 경기 전 | 경기장·라운드·킥오프, 두 팀 비교(순위·승점·득실·최근 5경기), 최근 맞대결, 부상·결장, 예상 선발(선수 클릭 → 서랍: 상태+최근 5경기), 두 팀 관련 뉴스 | 승무패 확률, 모델 시즌 성적, 팬 투표 |
+| 경기 중 | '경기 중' 표시 | 투표 마감, (확장 2) 실시간 확률 |
+| 경기 후 | 스코어·득점자, 경기 통계(점유율·슈팅·유효 슈팅·xG), 실제 선발 + 예상 적중 수(다르게 나온 선수 표시), 서랍: 그 경기 스탯, 관련 뉴스 | 확률 + AI 적중 배지, 팬 투표 결과와 AI vs 팬 |
+
+새 데이터: 경기 통계는 API-Football 무료(경기당 1회, 라운드당 약 10회, 11-02 테스트로 확인). 최근 맞대결은 football-data.org 무료 제공 여부를 확인하고, 안 되면 DB에 쌓인 이번 시즌 맞대결만 보여준다.
+
+**공통 규칙**
+
+- 시간은 DB에 UTC로 저장하고 화면에서 KST로 변환한다
+- 선수 사진과 기사 이미지는 쓰지 않는다(피치·명단의 선수는 이름 이니셜 원형 배지 + 상태 배지로 표시)
+- 하단 고지문: 데이터 출처, '비상업 학습 목적의 수업 프로젝트', 'AI 확률은 참고용 통계이며 베팅 정보가 아님'
+- 디자인은 Claude Design으로 시안을 여러 개 뽑아 비교한 뒤 구현한다. 참고 사이트: FotMob, SofaScore(정보 밀도), Opta Analyst(확률 표시 방식), 네이버 스포츠 해외축구(KST 표기), 이외에도 더 좋은 디자인을 레퍼런스할 수 있는 곳을 찾아서 시안을 뽑는다.
+
+## 4. 데이터 소스
+
+모든 소스는 무료이고 비공식 소스(스크래핑·내부 API)는 쓰지 않는다. 외부 API는 Lambda만 호출한다(사용자 요청마다 외부 API를 부르지 않는다).
+
+| 소스 | 용도 | 인증 | 한도·주의 | 단계 |
+| --- | --- | --- | --- | --- |
+| [football-data.org](https://www.football-data.org) | 일정·결과·순위·엠블럼(crest) | 무료 토큰(`X-Auth-Token`) | 무료 플랜 분당 10회, 무료 12개 대회, 스코어·일정 지연 제공, 라이브·라인업은 유료. 시각은 UTC, `season`은 시작 연도 | MVP |
+| FPL API (`fantasy.premierleague.com/api/`) | 선수 통계·부상 상태 메모·출전 가능성, 선수 순위(득점·도움), 팀 strength, 경기별 출전·선발 기록(예상 선발 계산·선수 서랍·선수 페이지: element-summary, event live) | 없음 | 비공식·무문서, CORS 헤더 없음(백엔드에서만 호출), EPL 전용. Lambda에서 호출 200 응답 실측 확인(2026-11-01) | MVP |
+| ClubElo (`api.clubelo.com`) | 팀 Elo 레이팅, 다가올 경기 확률(벤치마크) | 없음, CSV | 날짜별 전체 팀 Elo, 팀별 이력 | MVP |
+| BBC Sport · Sky Sports · The Athletic RSS | 뉴스(제목 + 요약문) | 없음 | Sky·Athletic은 구단별 피드 제공, 20개 구단 피드 주소 정리 필요 | MVP |
+| Gemini API (Flash 계열) | 뉴스 한국어 제목·요약 | AI Studio 키 | 무료 티어는 Flash 계열만, 정확한 일일 한도는 AI Studio에서 확인, 무료 티어 입력은 Google 제품 개선에 쓰일 수 있음 | MVP |
+| football-data.co.uk (+ 과거 xG는 API-Football) | 모델 학습용 과거 경기·xG | 없음 | Understat는 스크래핑 성격이라 비공식 소스 금지 원칙에 따라 쓰지 않는다. 과거 xG는 API-Football 무료(2023·2024 시즌, 2022는 xG 없음) 경기 통계로 대체, 팀원 키로 수집(모델 기획서 2절) | 모델 |
+| API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 공식 선발 라인업·포메이션 (무료 조회 확인 11-02, 발표 시점은 실측 필요), 라이브 통계 (확장 2) | 경기 상세 경기 통계, 인플레이 | season 조회는 2022\~2024만. 날짜·경기 ID·라이브 조회는 이번 시즌 가능(11-02 테스트). 키는 .env에만 | MVP |
+
+**라인업 소스 조사 결과 (2026-11-02)**: 경기 전 확정 라인업을 무료로, 약관 문제 없이 받는 소스는 찾지 못했다. 그래서 라인업은 FPL 데이터로 직접 계산한다(6-1절).
+
+| 소스 | 결과 |
+| --- | --- |
+| API-Football 무료 | season 조회는 2022\~2024만이지만 경기 ID 조회는 이번 시즌도 가능(11-02 테스트). 공식 선발·포메이션 무료 조회 확인(11-02, 리버풀-아스날) → 킥오프 전 공식 선발에 사용 |
+| TheSportsDB 무료 키 | 직접 테스트 결과 라인업이 5명까지만 반환, 데이터 오류 포함 |
+| balldontlie EPL | 라인업은 유료 티어($9.99/월)부터 |
+| ESPN·네이버 스포츠·FotMob·SofaScore | 비공식 내부 API 또는 크롤링 → 약관·라이선스 문제로 제외 |
+
+**팀·선수 ID 매핑**: football-data.org, FPL, ClubElo, API-Football은 팀 ID와 이름 표기가 서로 다르다. 팀은 20개뿐이므로 `teams` 테이블에 소스별 ID·이름을 손으로 매핑해 고정한다. 선수는 FPL ID를 기준 키로 쓴다.
+
+**사용하지 않기로 한 소스**: 네이버 뉴스(출처 신뢰도), X·파브리지오 로마노(API 유료, 크롤링은 약관 위반), Guardian 본문의 AI 입력(무료 키 약관상 상업 키 범주), FBref(2026년 1월 고급 통계 삭제), Understat(스크래핑 성격), Stats Perform/Opta(기업 견적제, 개인 접근 불가), TheSportsDB(엠블럼은 football-data.org로 대체).
+
+## 5. AI 승무패 확률 (예측 모델 연동)
+
+예측 모델은 팀원이 별도 문서 EPL 프리매치 · 예측 모델 기획서에서 담당한다(11-02 분리). 모델 성능이 프로젝트 1순위이고, 목표·학습 데이터·모델 단계는 그 문서에 있다. 서비스는 아래 연동 명세만 지키면 모델과 병렬로 개발할 수 있다. 명세를 바꾸면 두 문서를 함께 고친다. 모델에 관한 내용(기준선 계산 방식, 성적 지표, 예측 규칙)의 원본은 모델 기획서이고, 팀원의 추가 조사에 따라 언제든지 바뀔 수 있다. 바뀌면 이 절과 관련 절을 모델 기획서에 맞춘다.
+
+- **담당 경계**: 서비스(영훈)는 외부 데이터를 DB에 적재하고 ClubElo 기준선 `elo-baseline-v1`을 먼저 연결한다. 팀원은 학습과 예측 Lambda `predict-batch`까지 맡아 `predictions`에 쓴다
+- **모델이 읽는 테이블**: `matches`, `teams`, `team_elo`, `players`, `player_match_stats`, `lineups`(예상·공식·실제), `match_stats`(경기 후 팀 통계·xG) (컬럼 상세는 10절)
+- **화면 표시**: 백엔드 설정값(환경변수)으로 정한 `model_version`의 행을 표시하고, 없으면 기준선 `elo-baseline-v1`을 표시한다
+- **예측 확정 시점**: `predict-batch`와 기준선 계산은 **킥오프 전 경기만** 계산하고 덮어쓴다. 킥오프 직전 마지막 값이 그대로 남고, AI 적중 배지와 모델 성적은 이 값으로 판정한다. 결과를 본 뒤 확률이 바뀌면 적중 판정이 의미 없어지기 때문이다
+- **기준선 `elo-baseline-v1`**: ClubElo가 공개하는 예정 경기 확률(Fixtures)을 그대로 쓴다(모델 기획서 0단계와 같은 기준). 경기별 확률이 들어 있는지는 개발 1단계에서 확인하고, 없으면 두 팀 Elo 차이로 확률을 계산하는 공식을 쓴다. 팀원 모델로 바꾼 뒤에도 성적 비교를 위해 계속 함께 계산한다. 정의는 모델 기획서 0단계를 따르고, 서비스는 모델이 늦어도 화면이 돌아가도록 먼저 연결만 한다
+- **모델 성적 (AI 패널)**: 대상은 이번 시즌 종료 경기 중 화면 모델과 기준선 예측이 모두 있는 경기다. 적중 = 가장 높은 확률의 결과가 실제 결과와 같음. 시즌 적중률 = 적중 수 ÷ 대상 경기 수(예: 54/100 · 54%). ClubElo 대비 = 두 모델의 Log Loss(실제 결과에 준 확률의 −ln 평균, 낮을수록 좋음) 비교로, 화면에는 '기준선보다 나음/못함'을 보여주고 수치는 툴팁에 둔다. Spring Boot가 조회 때 계산한다. 지표 정의는 모델 기획서 1절을 따른다. 팬과의 비교는 6절
+- **모델 파일**: S3 `models/{model_version}/`, 학습 데이터는 `training/`
+
+**전달·배포 방식**: AWS 리소스는 영훈 계정 하나에 모두 둔다. 팀원은 모델 파일과 예측 코드를 리포(`model/`, `lambdas/predict-batch/`)에 올리고, 영훈이 S3 업로드와 Lambda 배포를 한다. 팀원은 로컬 PostgreSQL(Docker)로 테스트하고, 팀원 계정 크레딧은 SageMaker 같은 실험에 쓴다.
+
+**`predictions` 테이블 (PostgreSQL)**
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| match\_id | integer | 경기 ID (football-data.org 기준) |
+| model\_version | varchar | 예: `elo-baseline-v1`, `logreg-v1`, `dixoncoles-v1` |
+| p\_home / p\_draw / p\_away | numeric(5,4) | 홈승·무·원정승 확률, 합 = 1 |
+| predicted\_at | timestamptz | 계산 시각 (UTC) |
+| features | jsonb | 계산에 쓴 피처 값 (확장: 확률 근거 표시용) |
+
+**(확장) 인플레이 확률과 스케일링 시연**: 교수님 피드백에 따라 경기 중 양상과 선수 퍼포먼스로 확률이 바뀌는 화면을 만든다. 서비스는 API-Football 라이브 통계를 몇 분마다 `live_match_stats`에 쌓고(무료 플랜 확인 완료, 하루 100회라 대표 1경기), 팀원 Lambda가 `live_predictions`를 쓴다. 경기 중 접속이 몰리는 상황을 부하 테스트(k6 등, 조회 API만)로 만들어 ALB 분산과 Auto Scaling 확장을 보여준다. 데이터·모델 세부는 모델 기획서 4·6절.
+
+## 6. 팬 투표 설계
+
+로그인 없이 경기별 홈승·무·원정승 **카운트 3개만 저장**하는 익명 집계 방식이다. 누가 투표했는지는 저장하지 않으므로 사용자 테이블도, 개인 적중률도 없다.
+
+**규칙**
+
+1. 예정 경기에서만 투표할 수 있고, 서버가 킥오프 시각(UTC)을 넘긴 요청은 거부한다(409)
+2. 중복 방지는 브라우저 localStorage에 `voted:{match_id}`를 저장해 버튼을 비활성화하는 수준으로 한다
+3. 투표 전에는 참여 수만 보여주고, 투표하면(이 브라우저의 localStorage 기록 기준) 집계 비율(%)을 공개한다. 킥오프 후에는 누구나 비율을 본다. 다른 팬의 비율을 먼저 보면 다수 쪽을 따라 찍게 되어 팬 예측이 흐려지기 때문이다. 익명 방식이라 서버는 누가 투표했는지 모르므로, API는 항상 집계를 내려주고 화면에서만 가린다
+4. 경기 종료 후 결과와 함께 'AI 최다 확률 결과'와 '팬 최다 득표 결과'의 적중 여부를 나란히 표시한다. AI는 킥오프 직전 확정값(5절)으로 판정한다. 팬 최다 득표가 동률이면 '팬 의견 갈림'으로, 0표면 팬 적중은 표시하지 않는다
+5. **시즌 누적 AI vs 팬**: AI 패널에 '이번 시즌 적중률 · AI n% vs 팬 m%'를 한 줄로 표시한다. 공정하게 비교하려고 대상은 종료 경기 중 AI 확정 예측과 팬 투표(1표 이상, 동률 제외)가 모두 있는 경기로 같게 맞춘다. Spring Boot가 조회 때 `matches`·`predictions`·`vote_counts`로 계산한다
+6. 연기된 경기(상태 POSTPONED)는 투표를 막고, 새 일정이 잡히면 기존 집계를 이어서 쓴다
+
+**구현 메모**
+
+- 테이블 `vote_counts(match_id PK, home, draw, away, updated_at)`
+- 증가는 `UPDATE vote_counts SET home = home + 1 WHERE match_id = ?`처럼 DB에서 원자적으로 처리해 동시 요청에도 숫자가 꼬이지 않게 한다
+- API: `POST /api/matches/{id}/vote` (body `{"choice":"HOME"|"DRAW"|"AWAY"}`), 집계는 경기 상세 응답에 포함
+- 오류 응답: 잘못된 선택값 400, 없는 경기 404, 킥오프 후·연기 경기 409
+- 부하 테스트(확장 2)는 조회 API로만 한다. 투표 API에 부하를 주면 집계가 오염된다
+
+**알고 가는 한계**: localStorage는 브라우저 데이터를 지우면 다시 투표할 수 있어 어뷰징을 완벽히 막지 못한다. 수업 시연 범위에서는 허용하고, 발표 때 '익명 집계라 정밀한 중복 방지는 하지 않음'이라고 밝힌다.
+
+## 6-1. 라인업과 선수 상세
+
+경기 전에는 **FPL 데이터로 직접 계산한 예상 선발**을, 경기 후에는 **FPL 기록상 실제 선발**을 보여준다. 그 사이 공식 발표가 나오면 API-Football 공식 선발로 바꿔 보여준다(아래 '공식 선발'). 예상 선발은 외부 라인업을 가져오지 않고 직접 계산하므로 비용 0원·약관 문제 없이 자동으로 돈다. 확률 예측처럼 경기 전 배치로 계산해 저장한다.
+
+**공식 선발 (11-02 추가)**: API-Football 무료로 공식 선발과 포메이션이 조회된다(11-02 확인). 공식·실제 선발은 포지션 개수 근사 대신 이 포메이션을 쓴다. 이름 표기가 FPL과 다르므로(예: R. Araújo) 성·등번호·팀으로 매핑한다. 발표 시점(보통 킥오프 약 1시간 전, 첫 경기일에 실측)부터 예상 선발 대신 공식 선발을 보여주고 예상 적중 수를 바로 계산한다. 라인업은 예상(자체 계산) → 공식(API-Football) → 실제 기록(FPL) 3단계가 된다. 조회가 안 되거나 경기 시간에 Learner Lab 세션이 꺼져 있으면(스케줄이 멈춤, 12절) 예상 → 실제 2단계로 운영한다. EPL 경기는 한국 시간 밤·새벽이라, 3단계를 보여줄 경기(시연용 등)는 그 시간에 세션을 켜 둔다.
+
+**예상 선발 규칙 (rule-v1)**
+
+1. 직전 경기 선발 11명을 `player_match_stats`에서 가져온다 (시즌 첫 경기처럼 기록이 없으면 포지션별 출전 시간 상위로 구성)
+2. FPL 상태값으로 부상(i)·징계(s)·출전 불가(u)는 제외하고, 출전 불투명(d)은 FPL 다음 경기 출전 가능성(chance\_of\_playing\_next\_round)이 50% 이상이면 남기고 경고 배지를 붙이며, 50% 미만이면 제외한다
+3. 빈자리는 같은 포지션에서 시즌 출전 시간이 가장 많은 가용 선수로 채운다
+4. 포지션 개수(DEF·MID·FWD)로 포메이션을 근사한다. 예: 4·4·2 → 4-4-2
+5. `lineups`에 kind = predicted로 저장한다
+
+**경기 후**: FPL 경기 기록의 선발 여부로 실제 11명을 확인해 kind = actual로 저장하고, 예상과 겹치는 인원을 적중 수(예: 10/11)로 표시한다.
+
+**화면 규칙**
+
+- 피치는 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할 (좌우 위치 정보는 없음)
+- 선수는 이니셜 원형 배지 + 이름, 상태 배지(부상·징계·출전 불투명·대체 투입)
+- 라벨 필수: 경기 전 '자체 계산 예상 선발 · 공식 발표 아님', 예상 선발에만 '포메이션은 FPL 포지션 기준 근사치'(공식·실제 선발은 API-Football 포메이션을 그대로 표시)
+- 라인업에서 선수를 누르면 서랍(경기 전: 상태+최근 5경기 / 경기 후: 그 경기 스탯), 팀 스쿼드에서 누르면 선수 페이지: 시즌 스탯(출전·선발·득점·도움·xG·xA·클린시트·카드, GK는 선방), 상태, 남은 일정, 경기별 기록
+
+**한계**: 감독 로테이션은 맞히지 못한다. FPL은 윙어를 MID나 FWD로 분류해 실제 4-3-3이 4-5-1처럼 보일 수 있다. 개발 1단계에서 FPL 응답에 선발 여부 필드(starts), 경기 중 갱신 여부, 등번호 유무를 확인한다.
+
+## 7. 뉴스 기능 설계 (MVP)
+
+공신력 있는 3개 매체의 RSS만 쓰고, AI에는 **제목 + RSS 요약문만** 넣어 한국어 1\~2문장으로 요약한다. 리스크 최소화가 원칙이다.
+
+**범위**: MVP에 한국어 제목과 AI 요약까지 포함한다(11-02). 한국 팬을 위한 서비스에서 뉴스가 영어로만 나오는 것은 맞지 않기 때문이다. 아래 규칙은 MVP부터 적용한다.
+
+| 매체 | 피드 | 비고 |
+| --- | --- | --- |
+| BBC Sport | 축구 섹션 RSS | 피드 주소와 description 포함 여부 확인 필요 |
+| Sky Sports | `skysports.com/rss/11095`(축구), `/rss/11661`(프리미어리그), 구단별 번호(예: 맨유 `/rss/11667`) | 피드 목록 페이지가 없어 20개 구단 번호를 직접 정리 |
+| The Athletic | `nytimes.com/athletic/rss/news/`, 구단별(예: `/athletic/rss/football/arsenal/`) | 본문은 유료라 제목·요약만 사용 |
+
+**처리 흐름**: EventBridge(1\~2시간) → 뉴스 수집 Lambda → URL 해시로 새 기사만 선별 → Gemini로 한국어 제목·요약 1회 → S3 → RDS `news_articles`. 사용자 조회 시 AI를 호출하지 않으므로, 사용자가 늘어도 AI 호출 수는 기사 수만큼만 생긴다.
+
+**AI 요약 규칙 (프롬프트에 명시)**
+
+- 입력: 기사 제목 + RSS 요약문(description)만. 본문 크롤링·저장·입력은 하지 않는다
+- 출력: 한국어 제목 1줄 + 한국어 요약 1\~2문장 (원문 요약문보다 길지 않게)
+- '입력에 없는 내용을 추가하지 말 것'을 명시해 지어내기를 막는다
+- 팀·선수 이름 한국어 표기 사전을 함께 넣어 오역을 줄인다(예: Man City → 맨시티)
+- 실패하면 영어 제목만 표시한다
+
+**화면 표시**: `[AI 번역 요약]` 한국어 제목 · 한국어 요약 / 원문 제목(영어) / 매체명 · 발행 시각 · 원문 링크. 기사 사진은 쓰지 않는다.
+
+**고지문**: 뉴스 저작권은 각 언론사에 있으며 본 서비스는 비상업 학습 목적의 수업 프로젝트다. AI 요약은 오역이 있을 수 있으니 원문을 확인할 것.
+
+같은 소식이 여러 매체에 동시에 실리는 중복 묶기는 이 기능 안에서도 후순위다.
+
+## 8. 시스템 아키텍처 (AWS)
+
+항상 응답해야 하는 웹 요청은 EC2가, 정해진 시간에만 도는 수집·예측은 Lambda가 맡고, 두 경로는 RDS에서 만난다.
+
+&#91;embedded content: AWS 구성 · 요청 경로와 백그라운드 경로\]
+
+수집 Lambda는 VPC 밖에 두어 NAT 게이트웨이 없이 외부 API를 호출하고, 적재·예측 Lambda는 VPC 안에서 S3(게이트웨이 엔드포인트)와 RDS에 접근한다.
+
+**설계 근거**
+
+- 웹 API는 EC2 + Spring Boot: 익숙한 스택이고, ALB·Auto Scaling·VPC를 직접 구성해 클라우드 개념을 보여줄 수 있다
+- 수집·예측은 Lambda + EventBridge: 정해진 시간에만 실행되고 실행한 만큼만 과금된다
+- 외부 API 호출 제한 때문에 사용자 요청마다 외부를 부르지 않고, 모아 둔 데이터를 RDS에서 읽는다
+- 확률은 경기 전 배치로 계산해 저장한다. 실시간 추론 서버를 켜두지 않아 비용과 응답 속도를 함께 잡는다
+- NAT 게이트웨이는 세션 사이에도 과금되므로 쓰지 않는다
+- 평소 개발은 EC2 1대 + RDS로 하고, ALB와 Auto Scaling은 시연 직전에만 구성한다(13절)
+
+## 9. 데이터 수집 파이프라인
+
+수집은 '최근 7일 + 향후 14일'을 매번 다시 가져와 자연 키로 덮어쓰는 **멱등 백필** 방식이다. Learner Lab 세션이 꺼진 동안 스케줄이 멈춰도, 세션을 켜고 한 번 돌리면 빈 기간이 채워진다.
+
+| 함수 | 트리거 | 하는 일 | 위치 |
+| --- | --- | --- | --- |
+| collect-football-data | 하루 1회 + 경기일 수시 + 세션 시작 시 수동 | 최근 7일\~향후 14일 경기, 순위, 득점 순위 → S3 | VPC 밖 |
+| collect-fpl | 하루 1회 | `bootstrap-static/`(선수·부상·팀), `fixtures/` → S3 | VPC 밖 |
+| collect-fpl-history | 하루 1회 + 경기 종료 후 1회 (서랍에 경기 직후 스탯 표시) | 경기별 선수 기록(출전 시간·선발 여부·득점·도움·xG) → S3. 라운드당 1회 호출인 `event/{라운드}/live/`로 되는지 먼저 확인, 안 되면 출전 기록 있는 선수만 `element-summary/{id}/`를 간격 두고 호출 | VPC 밖 |
+| collect-clubelo | 하루 1회 | 당일 전체 팀 Elo CSV + 예정 경기 확률(Fixtures) → S3 | VPC 밖 |
+| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 통계 → S3. \`season=\` 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록 | VPC 밖 |
+| collect-lineups | 킥오프 75분 전부터 15분마다, 공식 선발이 오면 중단 (경기당 최대 5회). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). FPL 선수와 이름·등번호로 매핑. 무료 조회 확인(11-02) | VPC 밖 |
+| collect-news | 1\~2시간 | RSS → 새 기사만 → Gemini 한국어 제목·요약 → S3 | VPC 밖 |
+| load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert, 경기 후 실제 선발 `lineups`(actual) 저장, ClubElo 확률로 elo-baseline-v1 예측 upsert(킥오프 전 경기만) | VPC 안 |
+| predict-batch (팀원 담당) | 하루 1회 + 적재 직후 | 예정 경기 피처 계산 → 확률 → `predictions` upsert | VPC 안 |
+| predict-lineup | 하루 1회 + 적재 직후 | 6-1절 규칙으로 예정 경기 예상 선발 계산 → `lineups`(predicted) upsert | VPC 안 |
+
+**규칙**
+
+- S3 키: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` — 원본을 날짜별로 남겨, 외부 API 구조가 바뀌어도 과거 데이터와 재처리 수단이 남는다
+- upsert 기준 키: 경기 = football-data.org match\_id, 선수 = FPL id, 순위 = (season, team\_id), Elo = (team\_id, date)
+- 파싱에 실패하면 RDS를 건드리지 않아 마지막 성공 데이터가 그대로 화면에 남는다. 실행 결과는 `collection_runs`에 기록한다
+- football-data.org는 분당 10회 제한이 있으므로 한 번에 대회 단위 목록 조회(시즌 전체 경기 1회 호출)를 우선하고, 단건 반복 호출을 피한다
+- 모든 Lambda는 LabRole을 쓰고 제한 시간은 15초 이상(외부 호출은 30초 권장)으로 둔다. Learner Lab의 Lambda 동시 실행은 최대 10개다
+- API 키는 VPC 밖 Lambda가 Secrets Manager에서 읽는다. VPC 안 Lambda는 NAT 없이는 Secrets Manager에 닿지 않으므로 RDS 접속 정보를 환경변수로 받는다(코드·깃에는 넣지 않는다)
+
+## 10. DB 설계 초안
+
+RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다.
+
+| 테이블 | 기본 키 | 주요 컬럼 | 단계 |
+| --- | --- | --- | --- |
+| teams | team\_id | name, short\_name, tla, name\_ko, crest\_url, fpl\_code, fpl\_id, clubelo\_name, apifootball\_id, aliases | MVP |
+| players | player\_id (FPL id) | team\_id, name, position, status, news(부상 메모), chance\_of\_playing\_next, minutes, starts, goals, assists, xg, xa, clean\_sheets, cards, saves, updated\_at | MVP |
+| player\_match\_stats | (player\_id, match\_id) | team\_id, started, minutes, goals, assists, bps, xg, xa | MVP |
+| matches | match\_id (football-data.org id) | season, matchday, kickoff\_at, home\_team\_id, away\_team\_id, status, home\_score, away\_score, fpl\_fixture\_id, updated\_at | MVP |
+| lineups | (match\_id, team\_id, kind) | kind(predicted / official / actual), formation, players(json: 선수 id·포지션 줄·상태 배지), method(rule-v1 / api-football / fpl-actual), hit\_count, created\_at | MVP |
+| standings | (season, team\_id) | position, played, won, draw, lost, goals\_for, goals\_against, goal\_diff, points, form, updated\_at | MVP |
+| team\_elo | (team\_id, date) | elo | MVP |
+| predictions | (match\_id, model\_version) | p\_home, p\_draw, p\_away, predicted\_at, features(json) | MVP |
+| vote\_counts | match\_id | home, draw, away, updated\_at | MVP |
+| collection\_runs | run\_id | source, started\_at, finished\_at, status, item\_count, error | MVP |
+| news\_articles | article\_id (URL 해시) | source, team\_ids, title, title\_ko, summary\_src, summary\_ko, url, published\_at, collected\_at | MVP |
+
+사용자 테이블은 없다(로그인 제외). 화면의 '최근 업데이트'는 `collection_runs`의 마지막 성공 시각에서 가져온다.
+
+### 10-1. 컬럼 상세 (PostgreSQL)
+
+위 표는 요약이고, 스키마는 아래 상세를 기준으로 만든다. `predictions`는 팀원의 모델 기획서 최종본이 오면 맞춰 고친다.
+
+**공통 규칙**
+
+- 이름은 snake\_case, 시각은 전부 `timestamptz`(UTC)로 저장하고 화면에서만 KST로 바꾼다
+- 외부 소스의 ID가 안정적이면 그대로 기본 키로 쓴다: 팀·경기는 football-data.org ID, 선수는 FPL ID
+- 수집은 upsert(`INSERT ... ON CONFLICT (키) DO UPDATE`)로 해서 여러 번 돌려도 결과가 같게 한다. 그래서 모든 테이블에 upsert 기준이 되는 기본 키나 유니크 키가 있다
+- 수집으로 바뀌는 테이블은 `updated_at timestamptz not null default now()`을 둔다 (아래 표에서는 생략)
+- 외래 키는 둔다. 단, 수집 순서는 teams → players·matches → 나머지로 지킨다
+- 스키마 변경은 Flyway 마이그레이션 파일로만 하고, 운영 DB를 손으로 고치지 않는다
+
+**teams** — 20개 구단과 소스별 ID 매핑
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| team\_id | integer | PK | football-data.org 팀 ID |
+| name | varchar(100) | not null | 영문 정식 이름 |
+| short\_name | varchar(50) |  | 영문 약칭 |
+| tla | char(3) |  | 세 글자 코드 (예: ARS) |
+| name\_ko | varchar(50) | not null | 한글 이름 |
+| crest\_url | text |  | 엠블럼 이미지 주소 |
+| fpl\_code | integer | unique | FPL 팀 고유 코드 (시즌이 바뀌어도 같음) |
+| fpl\_id | smallint | unique | FPL 이번 시즌 팀 번호 (1\~20, 시즌마다 바뀜) |
+| clubelo\_name | varchar(50) | unique | ClubElo 표기 이름 |
+| apifootball\_id | integer | unique | API-Football 팀 ID (경기 통계·인플레이) |
+| aliases | text\[\] | default '{}' | 검색용 별칭 (확장: 키워드 검색) |
+| active | boolean | not null default true | 이번 시즌 EPL 소속 여부 |
+
+**players** — FPL 선수와 시즌 누적 기록
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| player\_id | integer | PK | FPL element ID (이번 시즌 기준) |
+| fpl\_code | integer | unique | FPL 선수 고유 코드 (시즌 간 매칭용) |
+| team\_id | integer | FK teams, not null | 소속 팀 |
+| web\_name | varchar(50) | not null | 화면 표시 이름 |
+| first\_name / second\_name | varchar(50) |  | 이름 / 성 |
+| position | varchar(3) | check in (GK, DEF, MID, FWD) | FPL 포지션 |
+| squad\_number | smallint |  | 등번호 (FPL 제공 여부 확인 필요) |
+| status | char(1) | check in (a, d, i, s, u, n) | 가능 / 불투명 / 부상 / 징계 / 출전 불가 / 미등록 |
+| news | text |  | 부상·상태 메모 (FPL 원문) |
+| news\_added\_at | timestamptz |  | 메모 갱신 시각 |
+| chance\_of\_playing\_next | smallint | check in (0, 25, 50, 75, 100) | 다음 경기 출전 가능성 %, 없으면 null |
+| minutes, starts | integer, smallint | not null default 0 | 시즌 출전 시간, 선발 수 |
+| goals, assists, clean\_sheets, yellow\_cards, red\_cards, saves | smallint | not null default 0 | 시즌 누적 |
+| xg, xa | numeric(5,2) |  | 시즌 누적 xG, xA |
+| aliases | text\[\] | default '{}' | 검색용 별칭 (확장) |
+
+인덱스: `(team_id)`.
+
+**matches** — 경기 일정과 결과
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| match\_id | integer | PK | football-data.org 경기 ID |
+| season | smallint | not null | 시즌 시작 연도 (2026 = 2026/27) |
+| matchday | smallint | not null | 라운드 |
+| kickoff\_at | timestamptz | not null | 킥오프 시각 (UTC) |
+| home\_team\_id / away\_team\_id | integer | FK teams, not null | 홈 / 원정 팀 |
+| status | varchar(20) | not null | football-data.org 상태값 (SCHEDULED, TIMED, IN\_PLAY, PAUSED, FINISHED, POSTPONED 등) |
+| home\_score / away\_score | smallint |  | 종료 또는 진행 중 스코어 |
+| fpl\_fixture\_id | integer | unique | FPL 경기 ID (선수 기록 연결용) |
+| apifootball\_fixture\_id | integer | unique | API-Football 경기 ID (경기 통계·인플레이) |
+
+인덱스: `(season, matchday)`, `(kickoff_at)`, `(home_team_id)`, `(away_team_id)`.
+
+**standings** — 순위표 (최신 상태만 유지)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| season | smallint | PK | 시즌 |
+| team\_id | integer | PK, FK teams | 팀 |
+| position | smallint | not null | 순위 |
+| played, won, draw, lost | smallint | not null | 경기·승·무·패 |
+| goals\_for, goals\_against, goal\_diff, points | smallint | not null | 득점·실점·득실·승점 |
+| form | varchar(20) |  | 최근 5경기 (예: W,W,D,L,W) |
+
+**team\_elo** — 날짜별 Elo (모델이 과거 값을 쓰므로 이력 유지)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| team\_id | integer | PK, FK teams | 팀 |
+| rating\_date | date | PK | 기준 날짜 |
+| elo | numeric(7,2) | not null | ClubElo 점수 |
+
+**player\_match\_stats** — 경기별 선수 기록 (FPL)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| player\_id | integer | PK, FK players | 선수 |
+| match\_id | integer | PK, FK matches | 경기 |
+| team\_id | integer | FK teams, not null | 그 경기 당시 소속 (이적 대비) |
+| started | boolean | not null | 선발 여부 |
+| minutes | smallint | not null default 0 | 출전 시간 |
+| goals, assists, yellow\_cards, red\_cards, saves | smallint | not null default 0 | 경기 기록 |
+| bps | smallint |  | FPL 보너스 포인트 시스템 점수 (선수 퍼포먼스 지표) |
+| xg, xa | numeric(4,2) |  | 경기 xG, xA |
+
+인덱스: `(match_id)`, `(team_id, match_id)`.
+
+**lineups** — 예상·공식·실제 선발
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| match\_id | integer | PK, FK matches | 경기 |
+| team\_id | integer | PK, FK teams | 팀 |
+| kind | varchar(10) | PK, check in (predicted, official, actual) | 예상(경기 전) / 공식(발표 후) / 실제(경기 후) |
+| formation | varchar(10) |  | 예상은 FPL 포지션 근사, 공식·실제는 API-Football 포메이션 (예: 4-3-3) |
+| players | jsonb | not null | `[{player_id, line, order, badge}]` line = GK·DEF·MID·FWD 줄, badge = 경고 배지 (예: doubtful) |
+| method | varchar(20) | not null | `rule-v1` (예상) / `api-football` (공식) / `fpl-actual` (실제) |
+| hit\_count | smallint |  | actual 행에만: 예상 선발 중 실제로 선발된 수 (0\~11) |
+| created\_at | timestamptz | not null default now() | 최초 생성 |
+
+**predictions** — 경기 전 확률 (모델 기획서 6절과 같은 형식, 팀원 최종본에 맞춰 수정)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| match\_id | integer | PK, FK matches | 경기 |
+| model\_version | varchar(40) | PK | `elo-baseline-v1`, `logreg-v1` 등 |
+| p\_home / p\_draw / p\_away | numeric(5,4) | not null, 각 0\~1, 합이 0.999\~1.001 (check) | 홈승·무·원정승 확률 |
+| predicted\_at | timestamptz | not null | 계산 시각 |
+| features | jsonb |  | 계산에 쓴 피처 값 (확장: 근거 표시) |
+
+같은 경기·같은 모델은 한 행만 두고 다시 계산하면 덮어쓴다(upsert). 킥오프 이후에는 덮어쓰지 않는다(5절 예측 확정 시점). 예측 이력이 필요하면 팀원과 합의해 키에 `predicted_at`을 넣는다. 화면에 보여줄 `model_version`은 테이블이 아니라 백엔드 설정값(환경변수)으로 정한다.
+
+**vote\_counts** — 경기별 팬 투표 집계
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| match\_id | integer | PK, FK matches | 경기 |
+| home / draw / away | integer | not null default 0, check ≥ 0 | 각 선택지 표 수 |
+
+투표는 `UPDATE vote_counts SET home = home + 1 WHERE match_id = ?`처럼 한 문장으로 더해서 동시에 몰려도 숫자가 틀리지 않게 한다. 행이 없으면 `INSERT ... ON CONFLICT DO UPDATE`로 만든다.
+
+**collection\_runs** — 수집 실행 기록 ('최근 업데이트 ○시간 전' 표시와 장애 확인용)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| run\_id | bigint | PK, generated always as identity | 실행 번호 |
+| source | varchar(30) | not null | Lambda 이름 (예: collect-fpl) |
+| started\_at | timestamptz | not null | 시작 |
+| finished\_at | timestamptz |  | 종료 (실패·진행 중이면 null 가능) |
+| status | varchar(10) | check in (running, success, failed) | 결과 |
+| item\_count | integer |  | 처리 건수 |
+| error | text |  | 실패 메시지 (API 키 등 비밀값은 남기지 않음) |
+
+인덱스: `(source, finished_at desc)`.
+
+**news\_articles** — RSS 기사 (MVP: 한국어 제목·AI 요약 + 원문 링크)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| article\_id | char(64) | PK | 원문 URL의 SHA-256 해시 (중복 수집 방지) |
+| source | varchar(20) | check in (bbc, sky, athletic) | 언론사 |
+| team\_ids | integer\[\] | not null default '{}' | 관련 팀 (빈 배열 = 리그 전체 기사) |
+| title | text | not null | 원문 제목 |
+| title\_ko | text |  | 한국어 제목 (AI 번역, 실패하면 null → 화면은 원문 제목 표시) |
+| summary\_src | text |  | RSS 요약문 (원문 그대로, 본문은 저장하지 않음) |
+| summary\_ko | text |  | 한국어 AI 요약 1\~2문장 (실패하면 null) |
+| url | text | not null, unique | 원문 링크 |
+| published\_at | timestamptz | not null | 기사 발행 시각 |
+| collected\_at | timestamptz | not null default now() | 수집 시각 |
+
+인덱스: `(published_at desc)`, `team_ids`에 GIN 인덱스(팀별 필터용). 한 기사가 두 팀을 다루는 경우(매치 프리뷰)가 많아 팀을 배열로 둔다.
+
+**match\_stats** — 경기 후 팀 통계 (API-Football)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+| --- | --- | --- | --- |
+| match\_id | integer | PK, FK matches | 경기 |
+| home\_stats / away\_stats | jsonb | not null | 점유율·슈팅·유효 슈팅·xG·코너·카드 등 원본 항목 |
+| fetched\_at | timestamptz | not null | 수집 시각 |
+
+**(확장) 인플레이 테이블 — 팀원과 형식 확정 전 제안**
+
+| 테이블 | 키 | 주요 컬럼 | 쓰는 쪽 |
+| --- | --- | --- | --- |
+| live\_match\_stats | (match\_id, captured\_at) | minute, home\_score, away\_score, stats jsonb (API-Football 통계 양 팀 원본) | 서비스 수집 Lambda |
+| live\_predictions | (match\_id, minute, model\_version) | p\_home, p\_draw, p\_away, predicted\_at | 팀원 인플레이 Lambda |
+
+**(확장 3) 게시판 테이블**
+
+| 테이블 | 키 | 주요 컬럼 |
+| --- | --- | --- |
+| posts | post\_id (bigint identity) | category(free / news), title, body, nickname, password\_hash(bcrypt), ip\_hash, comment\_count, is\_deleted, created\_at, updated\_at |
+| post\_comments | comment\_id (bigint identity) | post\_id(FK), body, nickname, password\_hash, ip\_hash, is\_deleted, created\_at |
+
+IP는 원문 대신 해시로만 저장하고, 삭제는 is\_deleted로 숨긴다(관리자 복구·확인용).
+
+## 11. 백엔드 API 명세 초안
+
+Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 시각은 ISO 8601 UTC로 내려주고 프론트에서 KST로 바꾼다.
+
+| 메서드 | 경로 | 설명 | 단계 |
+| --- | --- | --- | --- |
+| GET | `/api/matches?from=&to=&team=&matchday=` | 홈 시즌 일정(날짜·라운드), 팀 상세 남은 경기 (예측 요약 포함) | MVP |
+| GET | `/api/matches/{id}` | 경기 상세: 스코어·득점자, 두 팀 비교, 최근 맞대결, 양 팀 부상자, 경기 통계(경기 후), 예측(킥오프 직전 확정값)·모델 성적(5절), 투표 집계 | MVP |
+| GET | `/api/matches/{id}/lineups` | 양 팀 라인업: 경기 전 predicted → 발표 후 official → 경기 후 actual + 적중 수 | MVP |
+| GET | `/api/matches/{id}/players/{playerId}` | 라인업 선수 서랍: 경기 전 상태 + 최근 5경기 / 경기 후 그 경기 스탯 | MVP |
+| POST | `/api/matches/{id}/vote` | 투표, body `{"choice":"HOME"}` · 킥오프 후·연기 경기 409, 잘못된 값 400, 없는 경기 404 | MVP |
+| GET | `/api/standings` | 리그 순위표 | MVP |
+| GET | `/api/teams` | 팀 목록 | MVP |
+| GET | `/api/teams/{id}` | 팀 상세: 시즌 주요 선발 배치, 스쿼드, 부상자, 남은 경기 | MVP |
+| GET | `/api/players/{id}` | 선수 페이지: 시즌 스탯, 상태, 남은 일정, 경기별 기록 | MVP |
+| GET | `/api/meta/freshness` | 소스별 마지막 수집 성공 시각 | MVP |
+| GET | `/actuator/health` | ALB 헬스 체크 | MVP |
+| GET | `/api/players?sort=goals` | 선수 순위 (순위 페이지 탭, sort=goals · assists · points 등) | MVP |
+| GET | `/api/news?team=` | 뉴스 목록 | MVP |
+| GET | `/api/search?q=` | 키워드 검색: 팀·선수·뉴스 묶음 결과 | 확장 1 |
+| GET | `/api/search/ask?q=` | LLM 자연어 검색: 질문 → 검색 조건 → 같은 결과 형식, IP당 횟수 제한 초과 시 429 | 확장 5 |
+| GET | `/api/predictions/accuracy` | 경기 상세 AI 패널용 성적: 시즌 적중률·ClubElo 대비 Log Loss·AI vs 팬 (5·6절, 별도 화면 없음) | MVP |
+| GET / POST | `/api/posts?category=&page=` | 게시글 목록 / 작성 (닉네임·비밀번호, IP당 횟수 초과 시 429) | 확장 3 |
+| GET / PUT / DELETE | `/api/posts/{id}` | 글 상세 / 수정·삭제 (비밀번호 또는 관리자 키) | 확장 3 |
+| POST / DELETE | `/api/posts/{id}/comments` | 댓글 작성 / 삭제 | 확장 3 |
+
+React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한다(CloudFront를 쓸 수 없어서). 그래서 `/api/**` 외의 경로는 `index.html`로 넘겨 프론트 라우팅이 동작하게 한다.
+
+## 12. AWS Academy Learner Lab 제약과 대응
+
+핵심 구성(EC2, Auto Scaling, ELB, RDS, Lambda, EventBridge, S3, VPC, Secrets Manager)은 모두 쓸 수 있다. 다만 **세션이 꺼지면 스케줄 실행도 멈춘다는 것을 실측으로 확인**했다(2026-11-01).
+
+**실측 결과 (2026-11-01, us-east-1)**
+
+- VPC 밖 Lambda(Python, LabRole)에서 FPL API 호출: 모든 실행 200 응답
+- EventBridge `rate(5 minutes)`: 세션 중에는 정확히 5분 간격으로 실행, 마지막 실행 17:44 KST 이후 End Lab 동안에는 실행 기록 없음
+- 새 Lambda 콘솔에서 LabRole 지정 위치: 함수 생성 → 추가 설정 → '사용자 지정 실행 역할' 켜기 → LabRole
+
+| 제약 | 내용 | 대응 |
+| --- | --- | --- |
+| 세션 4시간 | 세션이 끝나면 EC2 중지, 스케줄 실행 멈춤 | 세션 시작 시 수집 Lambda 수동 실행 + 7일 백필, 화면에 '최근 업데이트' 표시 |
+| EC2 재시작 | 다음 세션에 자동 재시작되며 공인 IP가 바뀜 | 접속은 ALB 주소 또는 탄력적 IP로, 불필요한 인스턴스는 시작 직후 중지 |
+| RDS | 세션이 끝나도 멈추지 않을 수 있음, 7일 이상 중지하면 자동 재시작 | 작업 종료 시 직접 중지, 오래 안 쓰면 스냅샷 후 삭제 |
+| IAM | 사용자·그룹·역할 생성 불가 | Lambda는 LabRole, EC2는 LabInstanceProfile |
+| 리전 | us-east-1, us-west-2만 | us-east-1로 통일 (키페어 vockey 사용 가능) |
+| EC2 | nano\~large, 동시 최대 9대, 총 32 vCPU. 20대 이상 동시 실행 시도 시 계정 비활성화·리소스 삭제 | Auto Scaling 최대 용량을 작게(예: 1\~3대) 고정 |
+| RDS 사양 | nano\~medium(버스터블), gp2 100GB 이하, 향상된 모니터링 미지원 | db.t3.micro 수준, 생성 시 향상된 모니터링 체크 해제 |
+| Lambda | 동시 실행 최대 10개 | 수집 함수를 순차 실행 |
+| CloudFront·Cognito | 허용 목록에 없음 | React는 EC2에서 서빙, 로그인은 범위에서 제외 |
+| Route 53 | 도메인 등록 불가 | ALB 기본 주소 + HTTP로 시연, 실서비스라면 Route 53 + ACM 인증서 |
+| 자격 증명 | 세션마다 CLI 자격 증명 갱신 | GitHub Actions 같은 자동 배포 대신 수동 배포 스크립트 |
+| ECS·Fargate | 사용 가능(LabRole을 태스크 역할로) | 사용 가능하지만 웹 서버는 EC2로 확정(11-02) |
+| 크레딧 | 계정당 $50 (2026-11-01 기준 $0.1 사용) | 13절 비용 규칙 |
+
+## 13. 비용 관리와 운영 규칙
+
+크레딧은 $50뿐이므로 평소 개발은 **EC2 1대 + RDS 1대**로 하고, ALB와 Auto Scaling은 발표 직전 1\~2일에만 구성한다. 다만 시연 당일 처음 만들면 위험하므로, 개발 중에 한 번 만들어 동작을 확인하고 바로 삭제해 절차를 익혀 둔다(ALB는 켜 둔 시간만큼 과금). 켜져 있는 동안 계속 과금되는 RDS·ALB·EC2가 위험하고, 실행할 때만 과금되는 Lambda·EventBridge·S3는 부담이 작다.
+
+**작업 종료 체크리스트**
+
+- [ ] RDS 인스턴스 중지
+- [ ] 쓰지 않는 EC2 중지 (Auto Scaling 그룹이 있으면 원하는 용량 0)
+- [ ] ALB가 있으면 삭제 (세션 사이에도 과금)
+- [ ] 테스트용 EventBridge 규칙 삭제 또는 비활성화
+- [ ] End Lab
+
+**세션 시작 체크리스트**
+
+- [ ] 자동 재시작된 EC2 중 필요 없는 것 중지
+- [ ] RDS 시작 (필요할 때만)
+- [ ] 랩 화면 상단에서 크레딧 사용액 확인
+
+**시연 당일 절차**
+
+1. Start Lab → RDS 시작 → Auto Scaling 그룹 용량 복구 → ALB 헬스 체크 정상 확인
+2. 수집 Lambda 수동 실행 → 적재 → 예측 배치 실행
+3. 화면의 '최근 업데이트' 시각으로 데이터 최신화 확인 후 시연
+4. 시연 종료 후 작업 종료 체크리스트 수행
+
+개발 1주차에 '하루 작업 시 실제 사용액'을 랩 화면으로 한 번 측정해 남은 기간 예산을 다시 계산한다(사용액 표시는 8\~12시간 늦게 반영될 수 있다). 팀원 계정에도 별도 크레딧이 있다면 개발용과 시연용 계정을 나눠 쓰는 방안도 가능하다.
+
+## 14. 리스크와 대응
+
+가장 큰 리스크는 2인·6주 대비 범위다. MVP를 고정하고, 모델과 서비스가 서로를 기다리지 않게 만드는 것이 대응의 핵심이다.
+
+| 리스크 | 영향 | 대응 |
+| --- | --- | --- |
+| 범위 과다 | 수집·백엔드·프론트·인프라가 한 사람에게 몰림 | MVP 9개 고정(A·B 필수, C는 여유 시, 2절), 확장은 MVP 완료 후에만 착수 |
+| 개발 시간 부족 | A·B 추정 작업량이 가용 시간(12월 14일까지 약 150시간)보다 큼 | 1주차(11-09까지) 속도 측정 후 작업 시간 조정 또는 재분배, 프론트엔드는 팀원이 모델 1차 완성 후 합류, API 응답 JSON 예시를 먼저 확정해 병렬 작업 |
+| 예측 모델 지연 | 핵심 차별점인 AI 확률이 빠짐 | ClubElo 기반 베이스라인을 2주 안에 연결, 팀원 모델은 교체 가능한 부품으로 |
+| FPL API 구조 변경 (공개 문서 없음) | 선수·부상·라인업 화면 깨짐 | S3 원본 보관, 파싱 실패 시 마지막 성공 데이터 유지, `collection_runs`로 감지 |
+| 예상 선발 부정확 | 로테이션을 반영하지 못함 | '자체 계산 · 공식 발표 아님' 라벨, 공식 발표 후 공식 선발로, 경기 후 실제 선발로 교체하고 적중 수 공개 |
+| FPL 필드 미확인 | 선발 여부·경기 중 갱신이 없으면 실제 선발 판별이 어려움 | 개발 1단계에서 응답 확인, 없으면 출전 시간 기준 근사 |
+| 크레딧 소진 | 계정이 멈춰 시연 불가 | 작업 종료 체크리스트, ALB·Auto Scaling은 시연 직전만, 1주차 사용액 실측 |
+| 세션 제약 | 데이터 공백, 시연 직전 데이터가 오래됨 | 7일 백필, 시연 당일 절차. 경기 시간에 세션이 꺼져 있으면 공식 선발은 건너뛰고 예상 → 실제 2단계로 운영, 시연할 경기는 세션을 켜 둠 |
+| football-data.org 제한 | 분당 10회, 무료 플랜은 지연 제공 | 대회 단위 목록 조회, 캐싱, 라이브 통계·공식 선발은 API-Football이 맡음 |
+| API-Football 하루 100회 한도 | 경기 통계·공식 선발이 빠짐 | 경기 통계는 경기당 1회, 공식 선발은 경기당 최대 5회(토요일 6경기면 최대 30회 + 경기 통계 6회), 호출 수 기록(9절). 학습용 과거 xG는 각자 계정으로 모아 서비스 한도와 분리 |
+| 소스 간 ID 불일치 | 팀·선수 연결 오류 | 20개 팀 수동 매핑 테이블, 선수는 FPL id 기준 |
+| 저작권·약관 | 콘텐츠 사용 문제 | RSS 제목·요약만, 기사·선수 사진 미사용, 예상 선발은 자체 계산·공식 선발은 API-Football 무료 API, 출처·고지문 |
+| 투표 어뷰징 | 집계 왜곡 | 수업 범위에서 허용, 한계를 발표에서 명시 |
+| VPC 안 Lambda의 외부 접근 | NAT 없이 Secrets Manager·외부 API 불가 | 외부 호출은 VPC 밖 Lambda, DB 접속 정보는 환경변수, S3는 게이트웨이 엔드포인트 |
+| API 키 노출 | 키 도용, 하루 한도 소진 | 키는 .env·Secrets Manager에만 두고 코드·커밋·채팅·스크린샷에 넣지 않음. 노출되면 즉시 재발급, 키는 사람마다 각자 계정 |
+
+## 15. 결정 기록
+
+나중에 '왜 이렇게 했지?'를 다시 따지지 않도록, 기획 단계(2026-10-30 \~ 11-01)에서 정한 것을 이유와 함께 남긴다. 최신 결정이 위에 있다.
+
+| 날짜 | 결정 | 이유 |
+| --- | --- | --- |
+| 11-03 | MVP 우선순위 A·B(마감까지 필수)·C(여유 시), 프론트엔드는 모델 1차 완성 후 팀원과 함께, 1주차에 속도 측정 후 재판단. 확장 2는 영상 제외, 경기 중 통계로 확률 갱신 + 부하 테스트로 스케일링·밸런싱 시연 | 재평가 결과 기능 추가로 MVP 작업량이 가용 시간(12월 14일까지 약 150시간)을 넘음. 경기 영상은 중계권이 있고 Learner Lab에 GPU가 없음 |
+| 11-03 | 팬 투표: 투표 전엔 참여 수만, 투표 후 비율 공개. 시즌 AI vs 팬 적중률을 AI 패널에 표시. 동률·0표·연기 경기 규칙, 부하 테스트는 조회 API만 | 따라 찍기를 줄여 팬 예측을 살림, 엔터 요소 강화. 둘 다 기존 데이터로 계산돼 추가 수집 없음(구현 약 반나절) |
+| 11-02 | 예측은 킥오프 전 경기만 계산(킥오프 직전 값이 확정값), 기준선은 ClubElo Fixtures 확률(1단계에서 확인), 모델 성적은 시즌 적중률 + ClubElo 대비 Log Loss, 화면 모델은 백엔드 설정값 하나 | 결과를 본 뒤 확률이 바뀌면 적중 판정이 무의미, 모델 기획서 0단계와 같은 기준선, 모델 성능 1순위를 숫자로 보여주기 위함 |
+| 11-02 | 라인업에 API-Football 공식 선발 추가(확인 후), Understat 대신 API-Football 과거 시즌 통계로 xG 수집, TheSportsDB 삭제(엠블럼은 football-data.org) | 경기 ID 조회는 이번 시즌도 무료(11-02 테스트), 비공식 소스 금지 원칙, 소스 수 줄이기 |
+| 11-02 | 경기 상세 2단 구조(왼쪽 경기 정보 / 오른쪽 AI), 경기 후 통계는 API-Football 무료로 MVP, 최근 맞대결 추가 | 경기 자체 정보와 AI 예측을 같은 무게로 보여주는 서비스 |
+| 11-02 | 경기 목록 화면·'경기' 메뉴 삭제, 홈이 시즌 일정을 맡음 (메뉴: 홈·순위·팀·뉴스) | 홈과 기능이 겹침, 팀별 일정은 팀 상세에서 확인 |
+| 11-02 | AI 성적표는 별도 화면 없이 경기 상세 AI 영역에 표시(MVP 9개). 홈은 네이버 스포츠처럼 시즌 일정 가운데 + 양쪽 주요 뉴스·순위 | 성적은 확률을 볼 때 바로 함께 보는 게 자연스럽고 화면 수가 줄어듦 |
+| 11-02 | 확장 순서: 1 키워드 검색, 2 인플레이, 3 게시판. 선수 순위는 순위 페이지 탭으로 MVP에 합침(네이버 스포츠 방식, MVP 10개 유지 → 이후 AI 성적표를 경기 상세에 합쳐 9개) | 키워드 검색은 작업이 작고 활용도가 큼. 선수 순위는 이미 수집하는 players 데이터로 약 1일 |
+| 11-02 | 게시판(자유/소식, 로그인 없이 닉네임+비밀번호) 확장 2로 추가(→ 이후 확장 3으로 변경), 기존 확장 2\~7은 3\~8로 | 팬끼리 의견·소식 교류 요청. 관리는 영훈이 직접 삭제, 공신력은 '사용자 작성' 표시로 뉴스와 구분. 인플레이(교수님 피드백) 다음 순서 |
+| 11-02 | 선수 경기별 기록 MVP(MVP 10개 → 이후 9개), 라인업 선수 클릭은 경기 맥락 서랍, 선수 페이지는 팀 스쿼드에서만 진입. 확률 계산·부상 재예측·인플레이 모델은 모델 기획서로, 서비스는 표시·수집·스케일링만 | 맥락에 맞는 정보만 보여주는 깔끔한 UI, 담당 문서 경계를 명확히 |
+| 11-02 | AI 성적표를 MVP에 추가(AI vs 팬 누적 비교 흡수, MVP 9개), 확장에 1\~9 순서 부여(1: 인플레이+스케일링 → 이후 1 키워드 검색·2 인플레이·3 게시판으로 변경), 관심 팀 설정은 확장 6 | 모델 성능 1순위를 사용자에게 보여주는 화면, MVP 후 작업 순서를 명확히 |
+| 11-02 | 뉴스 한국어 제목·AI 요약을 다시 MVP로 (앞선 '확장 이동' 결정을 대체) | 한국 팬을 위한 서비스에서 뉴스가 영어로만 나오면 기획 배경(공신력 + 한국 팬에게 편한 화면)과 맞지 않음 |
+| 11-02 | AWS는 영훈 계정 하나에 모두 배포, 팀원 모델·예측 코드는 리포로 전달받아 영훈이 S3·Lambda에 올림 | Learner Lab은 계정 초대 불가, 계정 2개 연결은 네트워크·권한 설정이 복잡 |
+| 11-02 | 기획서를 예측 모델(팀원)과 서비스 구현(영훈) 두 문서로 분리, 예측 Lambda는 팀원 담당, 인플레이 확률은 확장으로 포함 | 담당자별로 문서를 나눠 각자 자기 범위에 집중, 연동은 DB 테이블·S3 경로로만 약속 |
+| 11-02 | 비공식 소스(FotMob·SofaScore·ESPN 내부 API, 스크래핑) 사용 금지, 경기 중 팀 통계는 API-Football 무료 | 약관 위반·차단 위험. API-Football 무료로 이번 시즌 EPL 통계·라이브 조회 확인 |
+| 11-02 | 예측 모델 성능을 프로젝트 1순위로: 목표는 ClubElo보다 낮은 Log Loss, 배당 확률에 최대한 근접. 모델 고도화 0\~6단계(5절) | 서비스의 핵심 가치가 확률의 품질 |
+| 11-02 | 뉴스 AI 요약·키워드 검색을 확장으로 이동 (뉴스 제목·링크는 MVP 유지), MVP 8개 (→ 이후 뉴스 AI 요약은 다시 MVP, 키워드 검색은 확장 1) | 모델 성능 작업에 시간 확보 |
+| 11-02 | 검색: 키워드 검색은 MVP, LLM 자연어 검색은 확장 1순위, RAG 답변형은 확장 (→ 이후 키워드 검색 확장 1, LLM 자연어 검색 확장 5, RAG 확장 7로 변경) | 과제는 기능 구현에 집중, LLM 검색은 사용자 수에 비례해 호출·비용이 늘어남 |
+| 11-02 | 웹 서버는 EC2 (ECS Fargate 미사용) | Docker·ECR 추가 학습 없이 ALB·Auto Scaling 시연 가능 |
+| 11-02 | DB 엔진은 PostgreSQL (RDS), Lambda 드라이버는 pg8000 | ON CONFLICT upsert·timestamptz가 멱등 백필·UTC 저장에 유리, 팀원 시안과 일치, Spring Boot는 JPA라 영향 없음 |
+| 11-02 | 예상 선발에서 출전 불투명(d) 선수는 출전 가능성 50% 이상이면 포함 + 경고 배지, 50% 미만이면 제외 | FPL 값(0·25·50·75·100)으로 규칙이 숫자로 떨어짐 |
+| 11-02 | 뉴스를 MVP에 포함, 1차 제목·링크 → 2차 AI 한국어 요약 순서로 개발 | 정보 허브라는 목적의 핵심 기능, 단계를 나눠 일정 리스크를 줄임 |
+| 11-02 | 라인업: 경기 전 FPL 기반 자체 계산 예상 선발, 경기 후 FPL 실제 선발 + 적중 수 (→ 이후 공식 발표 후 API-Football 공식 선발 추가) | 무료·약관 문제 없는 확정 라인업 소스 없음(조사), 비용 0원·완전 자동 |
+| 11-02 | 선수를 누르면 시즌 스탯·상태·남은 일정을 보여주는 선수 상세 (→ 이후 선수 페이지는 팀 스쿼드에서만, 라인업 클릭은 서랍으로 변경) | 이미 수집하는 FPL 데이터로 가능 |
+| 11-02 | 서비스 목적을 '흩어진 정보 한곳에 + 승무패 확률 예측 모델 개발'로 정리 | 새벽 시간대는 표시 방식(KST)일 뿐 목적이 아님 |
+| 11-01 | 수집은 세션 시작 시 7일 백필(멱등) | 실측 결과 세션 종료 시 EventBridge 스케줄이 멈춤 |
+| 11-01 | 로그인·AI vs 사용자 랭킹 제외, 익명 팬 투표만 | 범위 축소, 시연 때 랭킹이 비어 보임 |
+| 11-01 | 뉴스는 BBC·Sky Sports·The Athletic RSS만, AI에는 제목 + 요약문만 | 공신력, 리스크 최소화 |
+| 11-01 | 네이버 뉴스, X(파브리지오 로마노) 제외 | 네이버는 출처 신뢰도, X는 API 유료·크롤링 약관 위반 |
+| 11-01 | 뉴스 한국어 요약은 Gemini Flash, 수집 시 1회 | 무료 티어, 사용자 수와 무관한 호출 수 |
+| 11-01 | CloudFront·Cognito 미사용, React는 EC2에서 서빙 | Learner Lab 허용 목록에 없음 |
+| 11-01 | 선수·부상 데이터는 API-Football 대신 FPL API | 키 없음·한도 부담 없음, 이번 시즌 데이터 확인 |
+| 11-01 | 팀 Elo는 ClubElo에서 가져옴 | 직접 계산 불필요, 외부 확률을 벤치마크로 사용 가능 |
+| 11-01 | FBref 제외 | 2026년 1월 고급 통계 삭제 |
+| 10-31 | 컨셉: 정보 허브 중심 + 예측 모델(B안), 포인트 배팅 게임은 하지 않음 | 2인·6주에 맞는 범위, 서비스 정체성 명확 |
+| 10-30 | 웹 API는 EC2(+ALB·Auto Scaling), 수집·예측은 Lambda | 상시 응답 vs 정해진 시간 작업으로 성격 분리, 클라우드 개념 시연 |
+| 10-30 | 예상 라인업 제외, 1군 스쿼드 + 부상자 (11-02 자체 계산 방식으로 변경) | 무료 예상 라인업 소스 없음 |
+| 10-30 | 리그는 EPL 한정 | 12월 중순 마감 |
+
+## 16. 미정 사항
+
+개발을 시작하기 전에 팀원과 합의하거나 직접 확인해야 할 항목이다.
+
+**팀 합의**
+
+- [ ] 컨셉 B안(정보 허브 중심 + 예측 모델, 포인트 게임 없음) 팀원 동의
+- [x] 역할 분담: 팀원 = 예측 모델 + 예측 Lambda, 영훈 = 백엔드·수집·AWS, 프론트엔드는 팀원이 모델 1차 완성 후 합류해 함께 (11-02 확정, 11-03 프론트 분담 추가)
+- [ ] 서비스명 확정 ('EPL 프리매치'는 가칭)
+- [ ] 예측 결과 테이블 형식 합의 (5절, 모델 기획서 6절)
+- [ ] 팀원 시안의 '공모전 규정 확인' 문구 정리 (수업 팀플)
+
+**직접 확인**
+
+- [ ] football-data.org 무료 토큰 발급, 이번 시즌 EPL 일정·순위 조회 확인
+- [ ] FPL 응답 확인: 부상 메모·출전 가능성, 선발 여부(`starts`), `event/{라운드}/live/`의 경기 중 갱신 여부, 등번호 유무
+- [ ] ClubElo CSV에서 EPL 20개 팀 이름 표기 확인 → 매핑 테이블
+- [ ] 팀원 계정 크레딧 별도 여부
+- [ ] BBC RSS 주소와 description 포함 여부, Sky·Athletic 20개 구단 피드 주소 정리
+- [ ] Gemini Flash 무료 일일 한도 AI Studio에서 확인
+- [ ] football-data.org 무료 플랜에서 맞대결(head2head) 조회 가능 여부
+- [ ] API-Football 공식 선발(`/fixtures/lineups?fixture=1557453`) 무료 조회는 확인(11-02), 남은 것: 다음 경기에서 킥오프 몇 분 전에 올라오는지 실측
+
+## 17. Claude Code 개발 진행 가이드
+
+이 기획서를 Markdown으로 내보내 리포지토리의 `docs/PLAN.md`에 두고, Claude Code에는 매 단계 '이 문서의 몇 절을 기준으로'라고 지정해 한 단계씩 맡긴다.
+
+**작업 원칙**
+
+- 한 번에 한 단계만 요청하고, 결과를 확인한 뒤 다음 단계로 넘어간다
+- 구조 변경(폴더·파일 이동)과 로직 변경을 한 요청에 섞지 않는다
+- Claude Code는 로컬 커밋까지만 하고 push·pull은 사람이 확인 후 직접 한다
+- 프롬프트는 보내기 전에 '불필요하거나 빠진 것'을 검토한다
+- 화면 확인·반응형 검증·참고 사이트 분석은 Playwright MCP로 직접 열어보게 한다
+- API 키·DB 비밀번호는 `.env`(gitignore)와 AWS 쪽 설정에만 두고 코드·커밋에 넣지 않는다
+- 디자인은 Claude Design 시안을 파일 경로로 전달한다
+- 1주차(11-09까지)에 0·1단계와 빈 앱 AWS 배포에 걸린 시간을 기록하고, 그 속도로 2절 A·B 일정을 다시 판단한다
+- 팀원이 프론트엔드에 합류하기 전에 11절 API의 응답 JSON 예시를 확정한다. 팀원은 그 예시(가짜 데이터)로 화면을 먼저 만들고, 나중에 실제 API로 바꾼다
+
+**리포지토리 구조 (제안)**
+
+```
+/backend     Spring Boot (API + React 정적 파일 서빙)
+/frontend    React (Vite)
+/lambdas     Python 수집·적재·예측 함수 (함수별 폴더, predict-batch는 팀원)
+/model       팀원 학습 코드, 모델 파일 내보내기, collect_xg.py (과거 xG 수집)
+/data        학습용 원본 데이터 (.gitignore, 커밋·공개 금지)
+/infra       배포 스크립트, AWS 설정 메모
+/docs        PLAN.md (이 문서), 결정 기록
+```
+
+**단계별 순서**
+
+| 단계 | 할 일 | 완료 기준 |
+| --- | --- | --- |
+| 0 | 리포 세팅, `docs/PLAN.md`, `.env.example`, `.gitignore` | 빈 프로젝트들이 로컬에서 실행됨, .gitignore에 .env·data/ 포함 |
+| 1 | 소스별 응답 샘플 저장, 20개 팀 ID 매핑, FPL 필드 확인(starts·live 갱신·등번호), ClubElo Fixtures에 경기별 확률이 있는지 확인 | `samples/`에 JSON·CSV, `teams` 시드 데이터, 확인 결과 기록 |
+| 2 | DB 스키마 + Spring Boot 조회 API (로컬 DB) | 11절 MVP API가 시드 데이터로 응답 |
+| 3 | 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
+| 4 | React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
+| 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발 Lambda(6-1절) | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
+| 6 | ClubElo 베이스라인 예측 연결 (모델 기획서 0단계를 서비스가 먼저 연결) | 예정 경기에 확률 표시, 종료 경기에 적중 배지·모델 성적 표시 |
+| 7 | 팬 투표 | 투표·마감·집계 동작 |
+| 7-1 | 뉴스: collect-news(RSS 제목·링크) → Gemini 한국어 제목·요약 → 뉴스 화면 (7절) | 팀별 뉴스 목록에 한국어 제목·요약과 원문 링크 표시 |
+| 8 | AWS 배포: EC2 + RDS → Lambda + EventBridge + S3 → ALB + Auto Scaling | ALB 주소로 전체 시연 가능 |
+| 9 | 팀원 모델로 교체 (predict-batch 배포) | 예정 경기에 팀원 모델 확률 표시. 이후 확장은 2절 번호 순서대로 |
+| 10 | (확장 1, MVP 완료 후) 키워드 검색: 팀·선수 별칭 데이터 + /api/search + 상단 검색창 | "맨유", "Salah", "부상" 검색 시 결과 표시 |
+
+**프롬프트 틀**
+
+```
+[목표] docs/PLAN.md 9절 기준으로 collect-fpl Lambda를 만든다.
+[범위] lambdas/collect_fpl 폴더만. 다른 폴더 수정 금지.
+[조건] 로컬 실행 가능, 결과는 S3 키 규칙대로 저장, 실패 시 예외 로그.
+[확인] 로컬 실행 결과와 저장된 파일 경로를 보고할 것.
+[커밋] 로컬 커밋까지만. push 금지.
+```
+
+## 18. 참고 자료
+
+- [football-data.org 무료 플랜 한도 정리](https://www.thestatsapi.com/blog/football-data-org-free-tier-limits-2026)
+- [FPL API 엔드포인트 정리 (2026/27)](https://dev.to/odeeb/fpl-api-endpoints-complete-reference-for-202627-5g3d)
+- [ClubElo 데이터 (soccerdata 문서)](https://soccerdata.readthedocs.io/en/latest/reference/clubelo.html)
+- [FBref 고급 통계 삭제 공지 (Sports Reference 블로그)](https://www.sports-reference.com/blog/category/statgeekery/)
+- [AWS Academy Learner Lab 서비스 제한 문서](https://cyberlab.pacific.edu/courses/comp175/resources/aws-academy/AWS_Academy_Learner_Lab-Foundational_Services.pdf)
+- [Learner Lab 세션·크레딧 안내](https://skillnation.in/posts/aws-learner-lab/)
+- [스포츠 RSS 피드 목록 (Sky Sports·The Athletic)](https://feeder.co/knowledge-base/rss-content/sports-news-rss-feeds/)
+- [Gemini API 무료 티어 한도](https://tinkerllm.com/blog/gemini-api-free-tier-limits-rate-quotas/)
+- [DeepL API Free 한도](https://developers.deepl.com/docs/resources/usage-limits.md)
+- [Guardian 개발자 키 조건](https://apify.com/scrapyx/guardian-articles-scraper.md)
+- [X API 요금 (2026)](https://www.postproxy.dev/blog/x-api-pricing-2026/)
+- [X 공식 임베드(oEmbed)](https://docs.x.com/x-for-websites/embedded-posts/overview)
+- [Opta Analyst 프리미어리그 경기 예측](https://theanalyst.com/articles/premier-league-match-predictions)
+- 팀원 시안: 승패예측 플랫폼 · 팀 공유용 시안 (2026.10, PDF)

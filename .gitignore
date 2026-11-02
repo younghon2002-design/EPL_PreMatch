@@ -1,2 +1,24 @@
-﻿data/
+data/
 .env
+.env.*
+!.env.example
+
+# Gradle
+.gradle/
+build/
+
+# Node
+node_modules/
+dist/
+
+# Python
+__pycache__/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
