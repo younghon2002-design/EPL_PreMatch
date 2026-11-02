@@ -36,6 +36,8 @@ npm run dev
 
 ## 문서
 
+기준 문서는 docs/PLAN.md와 docs/MODEL_PLAN.md이다.
+
 - [docs/PLAN.md](docs/PLAN.md): 서비스 구현 기획서
 - [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md): 예측 모델 기획서
 - [docs/intent/mvp-scope.md](docs/intent/mvp-scope.md): 12월 평가까지의 범위 합의
