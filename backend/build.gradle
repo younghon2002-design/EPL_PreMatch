@@ -28,3 +28,30 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 }
+
+def frontendDir = file('../frontend')
+def npm = System.getProperty('os.name').toLowerCase().contains('windows') ? 'npm.cmd' : 'npm'
+
+tasks.register('npmCi', Exec) {
+	workingDir = frontendDir
+	commandLine npm, 'ci'
+	inputs.files("$frontendDir/package.json", "$frontendDir/package-lock.json")
+	outputs.dir("$frontendDir/node_modules")
+}
+
+tasks.register('npmBuild', Exec) {
+	dependsOn 'npmCi'
+	workingDir = frontendDir
+	commandLine npm, 'run', 'build'
+	inputs.dir("$frontendDir/src")
+	inputs.dir("$frontendDir/public")
+	inputs.files("$frontendDir/index.html", "$frontendDir/vite.config.js", "$frontendDir/package.json", "$frontendDir/package-lock.json")
+	outputs.dir("$frontendDir/dist")
+}
+
+tasks.named('bootJar') {
+	archiveFileName = 'app.jar'
+	from(tasks.named('npmBuild')) {
+		into 'BOOT-INF/classes/static'
+	}
+}
