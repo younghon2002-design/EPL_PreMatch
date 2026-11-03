@@ -40,8 +40,12 @@
 
 | 구분 | 내용 |
 | --- | --- |
-| 안 되는 것 | 이번 실행에서는 요청을 보내지 못했다. 로컬 키 값이 API 키 형식이 아니어서(14자, 공백·비ASCII 포함) 헤더를 만들 수 없었다. 사용 횟수 0회 |
-| 다시 확인 | `/status`의 남은 한도, `/fixtures?date=`로 이번 시즌 팀 ID를 얻을 수 있는지 (teams.csv `apifootball_id`는 비워 둠) |
+| 확인된 사실 | `/status`는 Free 플랜, 하루 100회. 조회 시점 사용량은 두 번 모두 95/100으로 같아 집계가 늦게 반영되는 것으로 보인다 |
+| 확인된 사실 | `/fixtures?date=2026-11-02`로 이번 시즌(`season` 2026) EPL 경기와 팀 ID가 나온다(Newcastle 34 vs Everton 45, fixture 1557455). 시각은 `2026-11-02T20:00:00+00:00`, `timezone` UTC |
+| 확인된 사실 | `/teams?country=England`는 시즌 조건 없이 무료로 조회된다(1,694팀, 여자·U21 등 포함). 1군 팀 코드(`code`)가 football-data `tla`와 대부분 같다(Brighton만 BRI) |
+| 확인된 사실 | 팀 ID는 2023·2024 시즌 EPL 경기 파일(`data/apifootball/`)의 ID와 이번 시즌 조회 결과가 같다(예: Newcastle 34, Everton 45) |
+| 안 되는 것 | 무료 플랜의 날짜 조회는 오늘 기준 앞뒤 하루만 된다. `/fixtures?date=2027-05-30`은 "Free plans do not have access to this date, try from 2026-11-02 to 2026-11-04." 오류 |
+| 다시 확인 | 밀린 경기의 경기 통계를 하루 넘게 지나서 경기 ID로 조회할 수 있는지 (날짜 조회는 앞뒤 하루로 막힘) |
 
 ## RSS
 
@@ -70,5 +74,5 @@
 | --- | --- | --- |
 | FPL `fpl_code`·`fpl_id` | football-data `tla` = FPL `short_name` | 19팀 일치. Nottingham Forest만 tla가 달라(NOT/NFO) 이름 유사도로 매칭 |
 | ClubElo `clubelo_name` | 날짜별 Elo CSV의 ENG 1부 팀 이름 | 응답 502로 비워 둠 |
-| API-Football `apifootball_id` | 날짜별 경기 조회의 팀 ID | 요청 실패로 비워 둠 |
+| API-Football `apifootball_id` | ① 2023·2024 시즌과 11-02 EPL 경기 파일의 팀 이름 ② 없으면 `/teams?country=England`의 1군 팀 중 코드가 tla와 같은 팀 | 20팀 모두 채움. ①로 16팀(Brighton·Ipswich는 이름 유사도), ②로 Leeds·Sunderland·Hull·Coventry. Leeds는 코드 LEE가 Leek Town과 겹쳐 이름으로 걸렀다 |
 | `name_ko` | 스크립트의 한글 이름 표 (사람 검토 필요) | 20팀 모두 채움 |

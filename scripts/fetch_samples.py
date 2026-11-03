@@ -160,15 +160,20 @@ def fetch_rss():
 
 
 def pick_dates(max_dates):
-    """football-data 경기 일정에서 팀을 가장 많이 덮는 날짜(UTC)를 고른다."""
+    """football-data 경기 일정에서 팀을 가장 많이 덮는 날짜(UTC)를 고른다.
+
+    무료 플랜은 오늘 기준 앞뒤 하루만 날짜 조회를 허용하므로 그 안에서만 고른다(11-03 확인).
+    """
     path = OUT / "football-data" / "matches.json"
     if not path.exists():
         return []
+    today = dt.datetime.now(dt.timezone.utc).date()
+    allowed = {(today + dt.timedelta(days=d)).isoformat() for d in (-1, 0, 1)}
     by_date = {}
     for m in load_json(path).get("matches", []):
-        if m.get("status") not in ("FINISHED", "TIMED", "SCHEDULED"):
-            continue
         day = m["utcDate"][:10]
+        if day not in allowed:
+            continue
         by_date.setdefault(day, set()).update({m["homeTeam"]["id"], m["awayTeam"]["id"]})
     covered, dates = set(), []
     while len(dates) < max_dates:
@@ -203,11 +208,18 @@ def fetch_api_football(env, max_calls):
     remaining = req["limit_day"] - req["current"]
     budget = min(max_calls, remaining)
     print(f"  [api-football] 오늘 사용 {req['current']}/{req['limit_day']}, 이번 실행 최대 {budget}회")
-    for day in pick_dates(budget):
+    dates = pick_dates(max(budget - 1, 0))
+    for day in dates:
         time.sleep(7)
         path = f"/fixtures?date={day}"
         status, body = fetch("api-football", AF_BASE + path, headers, label=path)
         save("api-football", f"fixtures_{day}.json", body)
+    # 날짜 조회로 못 얻는 팀은 잉글랜드 팀 목록에서 찾는다 (시즌 조건이 없어 무료 플랜에서도 가능)
+    if budget > len(dates):
+        time.sleep(7)
+        path = "/teams?country=England"
+        status, body = fetch("api-football", AF_BASE + path, headers, label=path)
+        save("api-football", "teams_england.json", body)
 
 
 def norm(name):
@@ -244,12 +256,19 @@ def build_teams():
     elo_rows = list(csv.DictReader(elo_files[-1].read_text(encoding="utf-8").splitlines())) if elo_files else []
     elo = {r["Club"]: r for r in elo_rows if r.get("Country") == "ENG" and r.get("Level") == "1"}
 
+    # API-Football 팀 ID는 시즌이 바뀌어도 같으므로, 과거 시즌 EPL 경기 파일(모델용 수집분)도 후보로 쓴다
     af = {}
-    for f in sorted((OUT / "api-football").glob("fixtures_*.json")):
-        for fx in load_json(f).get("response", []):
-            if fx["league"]["id"] == 39 and fx["league"]["season"] == SEASON:
+    fixture_files = sorted((OUT / "api-football").glob("fixtures_*.json")) + sorted((ROOT / "data" / "apifootball").glob("fixtures_*.json"))
+    for f in fixture_files:
+        data = load_json(f)
+        for fx in data.get("response", []) if isinstance(data, dict) else data:
+            if fx["league"]["id"] == 39:
                 for side in ("home", "away"):
                     af[fx["teams"][side]["name"]] = fx["teams"][side]
+    # 그래도 없는 팀은 잉글랜드 팀 목록에서 football-data tla와 코드가 같은 1군 팀만 쓴다
+    england_file = OUT / "api-football" / "teams_england.json"
+    england = [x["team"] for x in load_json(england_file).get("response", [])] if england_file.exists() else []
+    senior = [t for t in england if not t["national"] and not re.search(r"\b(W|U\d{2}|Res\.?)$", t["name"])]
 
     fpl_rest = {t["name"]: t for t in fpl_teams if t["short_name"] not in {x["tla"] for x in fd}}
     fpl_fuzzy = assign([t for t in fd if t["tla"] not in fpl_by_tla], fpl_rest)
@@ -270,7 +289,17 @@ def build_teams():
         if elo_hit and not elo_hit[1]:
             notes.append(f"{t['name']}: ClubElo '{elo_hit[2]}' 유사도 {elo_hit[3]}")
         af_hit = af_match.get(t["id"])
-        if af_hit and not af_hit[1]:
+        if not af_hit:
+            by_code = [x for x in senior if x.get("code") == t["tla"]]
+            if len(by_code) > 1:  # 같은 코드가 여럿이면 이름 단어가 football-data 이름에 모두 들어 있는 팀만 남긴다
+                words = set(norm(t["name"]).split())
+                by_code = [x for x in by_code if set(norm(x["name"]).split()) <= words]
+            if len(by_code) == 1:
+                af_hit = (by_code[0], True, by_code[0]["name"], 1.0)
+                notes.append(f"{t['name']}: API-Football '{by_code[0]['name']}' 팀 목록에서 코드 {t['tla']}로 매칭")
+            else:
+                notes.append(f"{t['name']}: API-Football 매칭 없음 (코드 후보 {len(by_code)}개)")
+        elif not af_hit[1]:
             notes.append(f"{t['name']}: API-Football '{af_hit[2]}' 유사도 {af_hit[3]}")
         rows.append({
             "team_id": t["id"], "name": t["name"], "short_name": t["shortName"], "tla": t["tla"],
