@@ -35,6 +35,7 @@
 | 안 되는 것 | `/Fixtures`는 HTTP 200이지만 본문이 `Fixtures API deactivated`. 예정 경기별 확률을 받을 수 없다 |
 | 안 되는 것 | 날짜별 Elo(`/2026-11-03`, `/2026-11-02`)와 팀별 이력(`/Arsenal`)은 HTTP 502 (11-03에 세 번 시도) |
 | 다시 확인 | 레이팅 API가 복구되는지, 팀 이름 표기(teams.csv `clubelo_name`은 비워 둠) |
+| 재확인 기록 | 11-03 오후 재확인: 날짜별·팀별 API 모두 502, 사이트(clubelo.com)는 응답함(301). 11-04 재확인 예정 |
 
 ## API-Football
 
