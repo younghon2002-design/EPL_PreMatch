@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.eplprematch.backend.config.DbCredentialsCheck
