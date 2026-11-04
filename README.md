@@ -17,6 +17,16 @@ docs/       기획 문서
 
 JDK 17과 Node.js(`^20.19.0` 또는 `>=22.12.0`)가 필요하다. API 키 등 환경변수의 이름은 `.env.example`에 있다.
 
+**로컬 DB** (Docker Desktop 필요)
+
+1. 리포 루트 `.env`에 `DB_USER`와 `DB_PASSWORD`를 넣는다
+2. 리포 루트에서 `docker compose up -d`를 실행한다
+3. `backend`에서 `.\gradlew.bat bootRun`을 실행한다
+
+Java가 없어도 `docker compose up -d`만 하면 PostgreSQL이 뜨고, Flyway 컨테이너가 스키마와 20개 팀 데이터까지 만든다. 백엔드 테스트(`.\gradlew.bat build`)는 Testcontainers로 별도 PostgreSQL을 띄우므로 Docker가 켜져 있어야 한다.
+
+> 주의: `docker compose down -v`는 볼륨까지 지워서 DB 데이터가 전부 사라진다. 컨테이너만 멈추려면 `docker compose down`(볼륨 유지)을 쓴다.
+
 **백엔드** (http://localhost:8080, 헬스 체크 `/actuator/health`)
 
 ```powershell

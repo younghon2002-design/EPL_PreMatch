@@ -1,0 +1,41 @@
+# 로컬 개발용 PostgreSQL + Flyway 마이그레이션
+# DB_USER·DB_PASSWORD는 리포 루트 .env에서 읽는다 (이 파일에 값을 쓰지 않는다)
+services:
+  db:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: epl
+      POSTGRES_USER: ${DB_USER:?DB_USER를 .env에 넣어야 한다}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env에 넣어야 한다}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - epl-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # 일회성: Java 없이도 docker compose up -d만으로 스키마와 팀 데이터를 만든다
+  # 이미지 버전은 Spring Boot 4.1.2가 관리하는 Flyway 12.4.0과 맞춘다
+  flyway:
+    image: flyway/flyway:12.4.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/epl
+      FLYWAY_USER: ${DB_USER}
+      FLYWAY_PASSWORD: ${DB_PASSWORD}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+    volumes:
+      - ./backend/src/main/resources/db/migration:/flyway/sql:ro
+    command: migrate
+    restart: "no"
+
+volumes:
+  epl-pgdata:

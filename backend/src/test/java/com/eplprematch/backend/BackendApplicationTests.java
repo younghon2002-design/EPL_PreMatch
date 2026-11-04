@@ -1,13 +1,72 @@
 package com.eplprematch.backend;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.eplprematch.backend.team.TeamRepository;
+
+// DB 접속 정보는 Testcontainers가 넣으므로 .env 없이도 돈다
+@SpringBootTest(properties = { "DB_USER=unused", "DB_PASSWORD=unused" })
+@Import(TestcontainersConfiguration.class)
 class BackendApplicationTests {
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private TeamRepository teams;
 
 	@Test
 	void contextLoads() {
+	}
+
+	@Test
+	void flywayCreatesTwelveTables() {
+		List<String> tables = jdbc.queryForList("""
+				SELECT table_name FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+				  AND table_name <> 'flyway_schema_history'
+				""", String.class);
+		assertThat(tables).containsExactlyInAnyOrder("teams", "players", "matches", "standings", "team_elo",
+				"player_match_stats", "lineups", "predictions", "vote_counts", "match_stats", "collection_runs",
+				"news_articles");
+	}
+
+	@Test
+	void teamsSeedHasTwentyRows() {
+		assertThat(teams.count()).isEqualTo(20);
+	}
+
+	@Test
+	void brightonKoreanName() {
+		assertThat(teams.findById(397)).hasValueSatisfying((team) -> assertThat(team.getNameKo()).isEqualTo("브라이턴"));
+	}
+
+	@Test
+	@Transactional
+	void predictionsRejectProbabilitiesNotSummingToOne() {
+		jdbc.update("""
+				INSERT INTO matches (match_id, season, matchday, kickoff_at, home_team_id, away_team_id, status)
+				VALUES (1, 2026, 1, now(), 57, 61, 'TIMED')
+				""");
+		jdbc.update("""
+				INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at)
+				VALUES (1, 'ok', 0.5, 0.3, 0.2, now())
+				""");
+		assertThatThrownBy(() -> jdbc.update("""
+				INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at)
+				VALUES (1, 'bad', 0.5, 0.3, 0.3, now())
+				""")).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("predictions_sum_check");
 	}
 
 }
