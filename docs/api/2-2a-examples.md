@@ -33,6 +33,8 @@
 
 ## 2. 팀 상세
 
+> 2-2a 시점 응답이다. 2-2b에서 `startingXI`가 추가되고 `squad`(status u·n 제외)와 `unavailable`(status i·s·d만) 기준이 바뀌었다. 최신 응답은 [2-2b-examples.md](2-2b-examples.md).
+
 `GET /api/teams/57` → 200 (`application/json`). `squad.def` 5개 중 앞 2개만 표시. `squad.mid` 5개 중 앞 2개만 표시. `squad.fwd` 3개 중 앞 2개만 표시. `upcomingMatches` 2개 중 앞 1개만 표시.
 
 ```json
@@ -386,6 +388,8 @@
 
 `GET /api/players?sort=points&limit=5` → 200 (`application/json`). `items` 5개 중 앞 3개만 표시.
 
+> 2-2b에서 `rank`가 공동 순위로 바뀌어 이 예시의 `rank`를 고쳤다(2026-11-05). 세 선수 모두 공격포인트 12라 `rank`는 1, 1, 1이고, 표시 순서(출전 시간 적은 순 → `webName`)는 그대로다.
+
 ```json
 {
   "items": [
@@ -408,7 +412,7 @@
       "minutes": 850
     },
     {
-      "rank": 2,
+      "rank": 1,
       "id": 99008,
       "webName": "Carter",
       "position": "MID",
@@ -426,7 +430,7 @@
       "minutes": 850
     },
     {
-      "rank": 3,
+      "rank": 1,
       "id": 99108,
       "webName": "Baker",
       "position": "MID",

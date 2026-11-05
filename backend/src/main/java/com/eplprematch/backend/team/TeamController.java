@@ -12,9 +12,10 @@ import com.eplprematch.backend.common.ItemsResponse;
 import com.eplprematch.backend.match.MatchService;
 import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerRepository;
+import com.eplprematch.backend.player.PlayerStatus;
+import com.eplprematch.backend.player.UnavailablePlayer;
 import com.eplprematch.backend.team.TeamDetail.Squad;
 import com.eplprematch.backend.team.TeamDetail.SquadPlayer;
-import com.eplprematch.backend.team.TeamDetail.UnavailablePlayer;
 
 @RestController
 class TeamController {
@@ -29,11 +30,15 @@ class TeamController {
 
 	private final MatchService matches;
 
-	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches) {
+	private final StartingXiCalculator startingXi;
+
+	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches,
+			StartingXiCalculator startingXi) {
 		this.teams = teams;
 		this.directory = directory;
 		this.players = players;
 		this.matches = matches;
+		this.startingXi = startingXi;
 	}
 
 	@GetMapping("/api/teams")
@@ -45,15 +50,16 @@ class TeamController {
 	TeamDetail detail(@PathVariable int id) {
 		Team team = teams.findById(id)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team " + id + " not found"));
-		List<Player> squad = players.findByTeamIdOrderByMinutesDescWebNameAsc(id);
-		List<UnavailablePlayer> unavailable = squad.stream()
-			.filter((p) -> !"a".equals(p.getStatus()))
-			.map((p) -> new UnavailablePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(),
-					p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext()))
+		List<Player> roster = players.findByTeamIdOrderByMinutesDescWebNameAsc(id);
+		List<Player> squad = roster.stream().filter(PlayerStatus::inSquad).toList();
+		List<UnavailablePlayer> unavailable = roster.stream()
+			.filter(PlayerStatus::unavailable)
+			.map(UnavailablePlayer::from)
 			.toList();
-		return new TeamDetail(TeamSummary.from(team), new Squad(byPosition(squad, "GKP"), byPosition(squad, "DEF"),
-				byPosition(squad, "MID"), byPosition(squad, "FWD")), unavailable,
-				matches.upcoming(id, UPCOMING_LIMIT));
+		return new TeamDetail(TeamSummary.from(team), startingXi.calculate(id, roster),
+				new Squad(byPosition(squad, "GKP"), byPosition(squad, "DEF"), byPosition(squad, "MID"),
+						byPosition(squad, "FWD")),
+				unavailable, matches.upcoming(id, UPCOMING_LIMIT));
 	}
 
 	private static List<SquadPlayer> byPosition(List<Player> squad, String position) {

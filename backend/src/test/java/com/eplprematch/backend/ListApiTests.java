@@ -137,10 +137,23 @@ class ListApiTests {
 		call("/api/players?sort=points&limit=3").andExpect(status().isOk())
 			.andExpect(jsonPath("$.items[*].webName", contains("Adams", "Carter", "Baker")))
 			.andExpect(jsonPath("$.items[*].points", contains(12, 12, 12)))
-			.andExpect(jsonPath("$.items[*].rank", contains(1, 2, 3)))
+			// 2-2b: 공격포인트가 같으면 공동 순위 (표시 순서는 그대로)
+			.andExpect(jsonPath("$.items[*].rank", contains(1, 1, 1)))
 			.andExpect(jsonPath("$.items[1].goals").value(6))
 			.andExpect(jsonPath("$.items[1].assists").value(6))
 			.andExpect(jsonPath("$.items[2].team.nameKo").value("브라이턴"));
+	}
+
+	@Test
+	void playerRankSkipsAfterTies() throws Exception {
+		// 공격포인트 12, 12, 12, 11(Berg 860분), 11(Silva 880분) → 1, 1, 1, 4, 4
+		call("/api/players?sort=points&limit=5").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].webName", contains("Adams", "Carter", "Baker", "Berg", "Silva")))
+			.andExpect(jsonPath("$.items[*].rank", contains(1, 1, 1, 4, 4)));
+		// 득점 10, 9, 8(Baker 900분), 8(Berg 860분) → Berg가 앞, 1, 2, 3, 3
+		call("/api/players?sort=goals&limit=4").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].webName", contains("Adams", "Silva", "Berg", "Baker")))
+			.andExpect(jsonPath("$.items[*].rank", contains(1, 2, 3, 3)));
 	}
 
 	@Test

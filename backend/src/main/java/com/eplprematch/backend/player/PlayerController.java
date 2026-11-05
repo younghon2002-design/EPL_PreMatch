@@ -46,11 +46,22 @@ class PlayerController {
 		};
 		Map<Integer, TeamSummary> teamById = teams.byId();
 		List<PlayerRanking> items = new ArrayList<>();
+		int previousValue = -1;
 		for (Player p : rows) {
 			int goals = p.getGoals();
 			int assists = p.getAssists();
-			items.add(new PlayerRanking(items.size() + 1, p.getPlayerId(), p.getWebName(), p.getPosition(),
-					teamById.get(p.getTeamId()), goals, assists, goals + assists, p.getMinutes()));
+			int points = goals + assists;
+			int value = switch (sort) {
+				case "assists" -> assists;
+				case "points" -> points;
+				default -> goals;
+			};
+			// 공동 순위: 기준값이 앞 선수와 같으면 같은 rank, 아니면 지금까지의 인원 + 1 (1, 1, 3)
+			int rank = (!items.isEmpty() && value == previousValue) ? items.get(items.size() - 1).rank()
+					: items.size() + 1;
+			items.add(new PlayerRanking(rank, p.getPlayerId(), p.getWebName(), p.getPosition(),
+					teamById.get(p.getTeamId()), goals, assists, points, p.getMinutes()));
+			previousValue = value;
 		}
 		return new ItemsResponse<>(items);
 	}
