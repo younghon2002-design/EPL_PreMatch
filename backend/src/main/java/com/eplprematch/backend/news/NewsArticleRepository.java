@@ -12,8 +12,9 @@ public interface NewsArticleRepository extends JpaRepository<NewsArticle, String
 			nativeQuery = true)
 	List<NewsArticle> findPage(int limit, long offset);
 
+	// team_ids의 GIN 인덱스를 타도록 = ANY 대신 @> (포함) 연산자를 쓴다
 	@Query(value = """
-			SELECT * FROM news_articles WHERE :team = ANY(team_ids)
+			SELECT * FROM news_articles WHERE team_ids @> ARRAY[CAST(:team AS integer)]
 			ORDER BY published_at DESC, article_id LIMIT :limit OFFSET :offset
 			""", nativeQuery = true)
 	List<NewsArticle> findPageByTeam(int team, int limit, long offset);
