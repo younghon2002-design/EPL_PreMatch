@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -179,7 +178,7 @@ public class MatchDetailService {
 	private PredictionView prediction(int matchId) {
 		String model = app.prediction().modelVersion();
 		Map<String, Prediction> byVersion = predictions
-			.findByModelVersionInAndMatchIdIn(Set.of(model, AccuracyService.BASELINE), List.of(matchId))
+			.findByModelVersionInAndMatchIdIn(AccuracyService.withBaseline(model), List.of(matchId))
 			.stream()
 			.collect(Collectors.toMap(Prediction::getModelVersion, Function.identity()));
 		Prediction p = byVersion.getOrDefault(model, byVersion.get(AccuracyService.BASELINE));

@@ -2,6 +2,7 @@ package com.eplprematch.backend.prediction;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +57,7 @@ public class AccuracyService {
 		Map<String, Prediction> byKey = new HashMap<>();
 		Map<Integer, VoteCount> voteByMatch = Map.of();
 		if (!ids.isEmpty()) {
-			predictions.findByModelVersionInAndMatchIdIn(Set.of(model, BASELINE), ids)
+			predictions.findByModelVersionInAndMatchIdIn(withBaseline(model), ids)
 				.forEach((p) -> byKey.put(key(p.getMatchId(), p.getModelVersion()), p));
 			voteByMatch = votes.findAllById(ids)
 				.stream()
@@ -112,6 +113,11 @@ public class AccuracyService {
 		return new Accuracy(model, BASELINE, season, new Hits(count, hits, rate(hits, count)),
 				new LogLoss(modelMean, baselineMean, better),
 				new VsFans(fanCount, aiHitsVsFans, rate(aiHitsVsFans, fanCount), fanHits, rate(fanHits, fanCount)));
+	}
+
+	/** 화면 모델과 기준선 버전 (같으면 하나). Set.of는 중복 원소에서 예외가 나므로 쓰지 않는다 */
+	public static Set<String> withBaseline(String modelVersion) {
+		return new LinkedHashSet<>(List.of(modelVersion, BASELINE));
 	}
 
 	static double logLossTerm(double probability) {
