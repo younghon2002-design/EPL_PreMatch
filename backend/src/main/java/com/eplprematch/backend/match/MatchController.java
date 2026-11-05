@@ -6,6 +6,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,8 +18,11 @@ class MatchController {
 
 	private final MatchService matches;
 
-	MatchController(MatchService matches) {
+	private final MatchDetailService details;
+
+	MatchController(MatchService matches, MatchDetailService details) {
 		this.matches = matches;
+		this.details = details;
 	}
 
 	@GetMapping("/api/matches")
@@ -32,6 +36,11 @@ class MatchController {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "matchday must be 1 or greater");
 		}
 		return new ItemsResponse<>(matches.search(from, to, team, matchday));
+	}
+
+	@GetMapping("/api/matches/{id}")
+	MatchDetail detail(@PathVariable int id) {
+		return details.detail(id);
 	}
 
 }

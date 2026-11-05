@@ -1,0 +1,104 @@
+package com.eplprematch.backend.player;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.eplprematch.backend.config.AppProperties;
+import com.eplprematch.backend.match.Match;
+import com.eplprematch.backend.match.MatchRepository;
+import com.eplprematch.backend.match.MatchService;
+import com.eplprematch.backend.player.PlayerViews.Drawer;
+import com.eplprematch.backend.player.PlayerViews.DrawerPlayer;
+import com.eplprematch.backend.player.PlayerViews.Page;
+import com.eplprematch.backend.player.PlayerViews.PagePlayer;
+import com.eplprematch.backend.player.PlayerViews.SeasonStats;
+import com.eplprematch.backend.team.TeamDirectory;
+import com.eplprematch.backend.team.TeamSummary;
+
+@RestController
+class PlayerDetailController {
+
+	static final int RECENT_LIMIT = 5;
+
+	static final int UPCOMING_LIMIT = 5;
+
+	private final PlayerRepository players;
+
+	private final PlayerMatchStatRepository stats;
+
+	private final MatchRepository matches;
+
+	private final MatchService matchService;
+
+	private final TeamDirectory teams;
+
+	private final AppProperties app;
+
+	PlayerDetailController(PlayerRepository players, PlayerMatchStatRepository stats, MatchRepository matches,
+			MatchService matchService, TeamDirectory teams, AppProperties app) {
+		this.players = players;
+		this.stats = stats;
+		this.matches = matches;
+		this.matchService = matchService;
+		this.teams = teams;
+		this.app = app;
+	}
+
+	/**
+	 * 라인업 선수 서랍. 선수가 그 경기 두 팀 중 하나에 지금 소속이거나, 그 경기 기록이 두 팀 중 하나 소속으로 있어야 한다 (아니면 404).
+	 */
+	@GetMapping("/api/matches/{id}/players/{playerId}")
+	Drawer drawer(@PathVariable int id, @PathVariable int playerId) {
+		Match match = matches.findById(id)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Match " + id + " not found"));
+		Player player = findPlayer(playerId);
+		Optional<PlayerMatchStat> thisMatch = stats.findByPlayerIdAndMatchId(playerId, id);
+		List<Integer> sides = List.of(match.getHomeTeamId(), match.getAwayTeamId());
+		boolean inMatch = sides.contains(player.getTeamId())
+				|| thisMatch.map((s) -> sides.contains(s.getTeamId())).orElse(false);
+		if (!inMatch) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					"Player " + playerId + " is not in match " + id);
+		}
+		Map<Integer, TeamSummary> teamById = teams.byId();
+		List<MatchLogEntry> recent = stats
+			.findFinishedBefore(playerId, match.getKickoffAt(), PageRequest.of(0, RECENT_LIMIT))
+			.stream()
+			.map((row) -> MatchLogEntry.from(row, teamById))
+			.toList();
+		return new Drawer(
+				new DrawerPlayer(player.getPlayerId(), player.getWebName(), player.getPosition(),
+						teamById.get(player.getTeamId()), player.getStatus(), player.getNews(),
+						player.getChanceOfPlayingNext()),
+				thisMatch.map(MatchStatLine::from).orElse(null), recent);
+	}
+
+	@GetMapping("/api/players/{id}")
+	Page page(@PathVariable int id) {
+		Player p = findPlayer(id);
+		Map<Integer, TeamSummary> teamById = teams.byId();
+		List<MatchLogEntry> log = stats.findSeasonLog(id, (short) app.season())
+			.stream()
+			.map((row) -> MatchLogEntry.from(row, teamById))
+			.toList();
+		return new Page(
+				new PagePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), teamById.get(p.getTeamId()),
+						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext()),
+				SeasonStats.from(p), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
+	}
+
+	private Player findPlayer(int playerId) {
+		return players.findById(playerId)
+			.orElseThrow(
+					() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Player " + playerId + " not found"));
+	}
+
+}

@@ -2,9 +2,13 @@ package com.eplprematch.backend.player;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+
+import com.eplprematch.backend.match.Match;
 
 public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat, PlayerMatchStat.Key> {
 
@@ -25,6 +29,43 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 			group by s.playerId
 			""")
 	List<SeasonTotal> findSeasonTotals(Integer teamId, Short season);
+
+	Optional<PlayerMatchStat> findByPlayerIdAndMatchId(Integer playerId, Integer matchId);
+
+	/** 경기의 득점 선수 (goals > 0), 득점 많은 순 → 이름순. 선수 행이 없으면 webName은 null */
+	@Query("""
+			select new com.eplprematch.backend.player.PlayerMatchStatRepository$ScorerRow(s.playerId, p.webName, s.teamId, s.goals)
+			from PlayerMatchStat s left join Player p on p.playerId = s.playerId
+			where s.matchId = :matchId and s.goals > 0
+			order by s.goals desc, p.webName asc
+			""")
+	List<ScorerRow> findScorers(Integer matchId);
+
+	/** 선수의 before 이전 킥오프 종료 경기 기록, 최신순 (라인업 서랍 최근 경기) */
+	@Query("""
+			select new com.eplprematch.backend.player.PlayerMatchStatRepository$StatWithMatch(s, m)
+			from PlayerMatchStat s join Match m on m.matchId = s.matchId
+			where s.playerId = :playerId and m.status = 'FINISHED' and m.kickoffAt < :before
+			order by m.kickoffAt desc, m.matchId desc
+			""")
+	List<StatWithMatch> findFinishedBefore(Integer playerId, Instant before, Pageable pageable);
+
+	/** 선수의 시즌 경기 기록, 킥오프 오름차순 (선수 페이지) */
+	@Query("""
+			select new com.eplprematch.backend.player.PlayerMatchStatRepository$StatWithMatch(s, m)
+			from PlayerMatchStat s join Match m on m.matchId = s.matchId
+			where s.playerId = :playerId and m.season = :season
+			order by m.kickoffAt asc, m.matchId asc
+			""")
+	List<StatWithMatch> findSeasonLog(Integer playerId, Short season);
+
+	record ScorerRow(Integer playerId, String webName, Integer teamId, Short goals) {
+
+	}
+
+	record StatWithMatch(PlayerMatchStat stat, Match match) {
+
+	}
 
 	record StartedRow(Integer matchId, Instant kickoffAt, String position) {
 

@@ -76,8 +76,8 @@ public class MatchService {
 		return summarize(matches.findBy(spec, (q) -> q.sortBy(BY_KICKOFF).limit(limit).all()));
 	}
 
-	// 팀은 한 번, 예측은 경기 id 묶음으로 한 번만 조회한다 (N+1 방지)
-	private List<MatchSummary> summarize(List<Match> rows) {
+	/** 경기 요약. 팀은 한 번, 예측(설정 모델)은 경기 id 묶음으로 한 번만 조회한다 (N+1 방지) */
+	public List<MatchSummary> summarize(List<Match> rows) {
 		if (rows.isEmpty()) {
 			return List.of();
 		}

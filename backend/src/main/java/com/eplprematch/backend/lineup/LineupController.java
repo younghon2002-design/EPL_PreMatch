@@ -1,0 +1,109 @@
+package com.eplprematch.backend.lineup;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.eplprematch.backend.lineup.Lineup.Slot;
+import com.eplprematch.backend.lineup.MatchLineups.LineupPlayer;
+import com.eplprematch.backend.lineup.MatchLineups.TeamLineup;
+import com.eplprematch.backend.match.Match;
+import com.eplprematch.backend.match.MatchRepository;
+import com.eplprematch.backend.player.Player;
+import com.eplprematch.backend.player.PlayerRepository;
+import com.eplprematch.backend.team.TeamDirectory;
+import com.eplprematch.backend.team.TeamSummary;
+
+/**
+ * 라인업 3단계(기획서 6-1절): 예상(predicted) → 공식(official) → 실제(actual). 보여줄 단계는 뒤 단계가 우선이다. 쿼리는 경기·라인업·선수·팀
+ * 각 1번.
+ */
+@RestController
+class LineupController {
+
+	/** 단계 순서 (available의 순서) */
+	static final List<String> STAGES = List.of("predicted", "official", "actual");
+
+	private static final List<String> LINES = List.of("GKP", "DEF", "MID", "FWD");
+
+	private final MatchRepository matches;
+
+	private final LineupRepository lineups;
+
+	private final PlayerRepository players;
+
+	private final TeamDirectory teams;
+
+	LineupController(MatchRepository matches, LineupRepository lineups, PlayerRepository players,
+			TeamDirectory teams) {
+		this.matches = matches;
+		this.lineups = lineups;
+		this.players = players;
+		this.teams = teams;
+	}
+
+	@GetMapping("/api/matches/{id}/lineups")
+	MatchLineups lineups(@PathVariable int id) {
+		Match match = matches.findById(id)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Match " + id + " not found"));
+		List<Lineup> rows = lineups.findByMatchId(id);
+		if (rows.isEmpty()) {
+			return new MatchLineups(null, null);
+		}
+		Set<Integer> playerIds = rows.stream()
+			.flatMap((l) -> l.getPlayers().stream())
+			.map(Slot::playerId)
+			.filter(Objects::nonNull)
+			.collect(Collectors.toSet());
+		Map<Integer, Player> playerById = players.findAllById(playerIds)
+			.stream()
+			.collect(Collectors.toMap(Player::getPlayerId, Function.identity()));
+		Map<Integer, TeamSummary> teamById = teams.byId();
+		return new MatchLineups(teamLineup(match.getHomeTeamId(), rows, playerById, teamById),
+				teamLineup(match.getAwayTeamId(), rows, playerById, teamById));
+	}
+
+	private static TeamLineup teamLineup(Integer teamId, List<Lineup> rows, Map<Integer, Player> playerById,
+			Map<Integer, TeamSummary> teamById) {
+		Map<String, Lineup> byKind = rows.stream()
+			.filter((l) -> teamId.equals(l.getTeamId()))
+			.collect(Collectors.toMap(Lineup::getKind, Function.identity()));
+		if (byKind.isEmpty()) {
+			return null;
+		}
+		List<String> available = STAGES.stream().filter(byKind::containsKey).toList();
+		Lineup shown = byKind.get(available.get(available.size() - 1));
+		Lineup predicted = byKind.get("predicted");
+		Set<Integer> predictedIds = (predicted != null && shown != predicted)
+				? predicted.getPlayers().stream().map(Slot::playerId).collect(Collectors.toSet()) : null;
+		List<LineupPlayer> lineupPlayers = shown.getPlayers()
+			.stream()
+			.sorted(Comparator.comparingInt((Slot s) -> lineIndex(s.line()))
+				.thenComparing(Slot::order, Comparator.nullsLast(Comparator.naturalOrder())))
+			.map((s) -> {
+				Player p = playerById.get(s.playerId());
+				return new LineupPlayer(s.playerId(), (p != null) ? p.getWebName() : null,
+						(p != null) ? p.getPosition() : null, s.line(), s.order(), s.badge(),
+						(predictedIds != null) ? predictedIds.contains(s.playerId()) : null);
+			})
+			.toList();
+		return new TeamLineup(teamById.get(teamId), shown.getKind(), shown.getFormation(), shown.getMethod(),
+				shown.getHitCount(), available, lineupPlayers);
+	}
+
+	private static int lineIndex(String line) {
+		int i = LINES.indexOf(line);
+		return (i >= 0) ? i : LINES.size();
+	}
+
+}

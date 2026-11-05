@@ -9,4 +9,6 @@ public interface PredictionRepository extends JpaRepository<Prediction, Predicti
 
 	List<Prediction> findByModelVersionAndMatchIdIn(String modelVersion, Collection<Integer> matchIds);
 
+	List<Prediction> findByModelVersionInAndMatchIdIn(Collection<String> modelVersions, Collection<Integer> matchIds);
+
 }
