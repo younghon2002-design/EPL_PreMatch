@@ -27,6 +27,17 @@ Java가 없어도 `docker compose up -d`만 하면 PostgreSQL이 뜨고, Flyway 
 
 > 주의: `docker compose down -v`는 볼륨까지 지워서 DB 데이터가 전부 사라진다. 컨테이너만 멈추려면 `docker compose down`(볼륨 유지)을 쓴다.
 
+**개발용 데이터** (가짜 경기·선수·뉴스·순위, 실제 기록 아님)
+
+화면을 만들 때 쓸 데이터를 로컬 DB에 넣는다. 테스트가 쓰는 파일과 같고, 여러 번 실행해도 중복되지 않는다. 리포 루트에서 실행한다.
+
+```powershell
+docker compose cp backend/src/test/resources/dev-seed.sql db:/tmp/dev-seed.sql
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/dev-seed.sql'
+```
+
+API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)에 있다.
+
 **백엔드** (http://localhost:8080, 헬스 체크 `/actuator/health`)
 
 ```powershell

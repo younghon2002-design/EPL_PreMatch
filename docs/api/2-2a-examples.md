@@ -1,0 +1,552 @@
+# 2-2a 조회 API 응답 예시
+
+로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05). 팀은 실제 20개 팀이고, 경기·선수·뉴스·순위는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다.
+
+응답 규칙은 [conventions.md](conventions.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
+
+## 1. 팀 목록
+
+`GET /api/teams` → 200 (`application/json`). `items` 20개 중 앞 2개만 표시.
+
+```json
+{
+  "items": [
+    {
+      "id": 1044,
+      "name": "AFC Bournemouth",
+      "shortName": "Bournemouth",
+      "tla": "BOU",
+      "nameKo": "AFC 본머스",
+      "crestUrl": "https://crests.football-data.org/bournemouth.png"
+    },
+    {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    }
+  ]
+}
+```
+
+## 2. 팀 상세
+
+`GET /api/teams/57` → 200 (`application/json`). `squad.def` 5개 중 앞 2개만 표시. `squad.mid` 5개 중 앞 2개만 표시. `squad.fwd` 3개 중 앞 2개만 표시. `upcomingMatches` 2개 중 앞 1개만 표시.
+
+```json
+{
+  "team": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+  },
+  "squad": {
+    "gkp": [
+      {
+        "id": 99001,
+        "webName": "Holt",
+        "position": "GKP",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 900
+      },
+      {
+        "id": 99002,
+        "webName": "Varga",
+        "position": "GKP",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 0,
+        "minutes": 0
+      }
+    ],
+    "def": [
+      {
+        "id": 99003,
+        "webName": "Okafor",
+        "position": "DEF",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 900
+      },
+      {
+        "id": 99004,
+        "webName": "Lindqvist",
+        "position": "DEF",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 870
+      }
+    ],
+    "mid": [
+      {
+        "id": 99008,
+        "webName": "Carter",
+        "position": "MID",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 850
+      },
+      {
+        "id": 99009,
+        "webName": "Novak",
+        "position": "MID",
+        "status": "d",
+        "chanceOfPlayingNext": 75,
+        "starts": 9,
+        "minutes": 800
+      }
+    ],
+    "fwd": [
+      {
+        "id": 99013,
+        "webName": "Adams",
+        "position": "FWD",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 850
+      },
+      {
+        "id": 99014,
+        "webName": "Ilic",
+        "position": "FWD",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 3,
+        "minutes": 380
+      }
+    ]
+  },
+  "unavailable": [
+    {
+      "id": 99009,
+      "webName": "Novak",
+      "position": "MID",
+      "status": "d",
+      "news": "Knock - 75% chance of playing",
+      "newsAddedAt": "2026-11-03T18:30:00Z",
+      "chanceOfPlayingNext": 75
+    },
+    {
+      "id": 99005,
+      "webName": "Moreau",
+      "position": "DEF",
+      "status": "i",
+      "news": "Hamstring injury - Expected back 22 Nov",
+      "newsAddedAt": "2026-11-02T09:00:00Z",
+      "chanceOfPlayingNext": 0
+    }
+  ],
+  "upcomingMatches": [
+    {
+      "id": 990006,
+      "season": 2026,
+      "matchday": 11,
+      "kickoffAt": "2026-11-08T07:00:00Z",
+      "status": "TIMED",
+      "home": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "away": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "homeScore": null,
+      "awayScore": null,
+      "prediction": {
+        "pHome": 0.42,
+        "pDraw": 0.27,
+        "pAway": 0.31,
+        "predictedAt": "2026-11-05T06:41:02.350707Z"
+      }
+    }
+  ]
+}
+```
+
+`GET /api/teams/999` → 404 (`application/problem+json`)
+
+```json
+{
+  "detail": "Team 999 not found",
+  "instance": "/api/teams/999",
+  "status": 404,
+  "title": "Not Found"
+}
+```
+
+## 3. 경기 목록
+
+`GET /api/matches` → 200 (`application/json`). `items` 10개 중 앞 2개만 표시.
+
+```json
+{
+  "items": [
+    {
+      "id": 990002,
+      "season": 2026,
+      "matchday": 10,
+      "kickoffAt": "2026-10-31T12:30:00Z",
+      "status": "FINISHED",
+      "home": {
+        "id": 64,
+        "name": "Liverpool FC",
+        "shortName": "Liverpool",
+        "tla": "LIV",
+        "nameKo": "리버풀",
+        "crestUrl": "https://crests.football-data.org/64.png"
+      },
+      "away": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "homeScore": 1,
+      "awayScore": 1,
+      "prediction": null
+    },
+    {
+      "id": 990001,
+      "season": 2026,
+      "matchday": 10,
+      "kickoffAt": "2026-10-31T15:30:00Z",
+      "status": "FINISHED",
+      "home": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "away": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "homeScore": 2,
+      "awayScore": 1,
+      "prediction": null
+    }
+  ]
+}
+```
+
+`GET /api/matches?from=2026-11-01&to=2026-11-01` → 200 (`application/json`)
+
+```json
+{
+  "items": [
+    {
+      "id": 990001,
+      "season": 2026,
+      "matchday": 10,
+      "kickoffAt": "2026-10-31T15:30:00Z",
+      "status": "FINISHED",
+      "home": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "away": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "homeScore": 2,
+      "awayScore": 1,
+      "prediction": null
+    },
+    {
+      "id": 990003,
+      "season": 2026,
+      "matchday": 10,
+      "kickoffAt": "2026-11-01T14:00:00Z",
+      "status": "FINISHED",
+      "home": {
+        "id": 66,
+        "name": "Manchester United FC",
+        "shortName": "Man United",
+        "tla": "MUN",
+        "nameKo": "맨체스터 유나이티드",
+        "crestUrl": "https://crests.football-data.org/66.png"
+      },
+      "away": {
+        "id": 73,
+        "name": "Tottenham Hotspur FC",
+        "shortName": "Tottenham",
+        "tla": "TOT",
+        "nameKo": "토트넘 홋스퍼",
+        "crestUrl": "https://crests.football-data.org/73.png"
+      },
+      "homeScore": 0,
+      "awayScore": 2,
+      "prediction": null
+    }
+  ]
+}
+```
+
+`GET /api/matches?from=2026-13-01` → 400 (`application/problem+json`)
+
+```json
+{
+  "detail": "Failed to convert 'from' with value: '2026-13-01'",
+  "instance": "/api/matches",
+  "status": 400,
+  "title": "Bad Request"
+}
+```
+
+## 4. 순위표
+
+`GET /api/standings` → 200 (`application/json`). `items` 20개 중 앞 2개만 표시.
+
+```json
+{
+  "items": [
+    {
+      "position": 1,
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "played": 10,
+      "won": 8,
+      "draw": 1,
+      "lost": 1,
+      "goalsFor": 22,
+      "goalsAgainst": 8,
+      "goalDiff": 14,
+      "points": 25,
+      "form": "W,W,D,W,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    },
+    {
+      "position": 2,
+      "team": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "played": 10,
+      "won": 7,
+      "draw": 2,
+      "lost": 1,
+      "goalsFor": 21,
+      "goalsAgainst": 9,
+      "goalDiff": 12,
+      "points": 23,
+      "form": "W,D,W,W,L",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    }
+  ]
+}
+```
+
+## 5. 선수 순위
+
+`GET /api/players?sort=points&limit=5` → 200 (`application/json`). `items` 5개 중 앞 3개만 표시.
+
+```json
+{
+  "items": [
+    {
+      "rank": 1,
+      "id": 99013,
+      "webName": "Adams",
+      "position": "FWD",
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "goals": 10,
+      "assists": 2,
+      "points": 12,
+      "minutes": 850
+    },
+    {
+      "rank": 2,
+      "id": 99008,
+      "webName": "Carter",
+      "position": "MID",
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "goals": 6,
+      "assists": 6,
+      "points": 12,
+      "minutes": 850
+    },
+    {
+      "rank": 3,
+      "id": 99108,
+      "webName": "Baker",
+      "position": "MID",
+      "team": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "goals": 8,
+      "assists": 4,
+      "points": 12,
+      "minutes": 900
+    }
+  ]
+}
+```
+
+`GET /api/players?sort=xg` → 400 (`application/problem+json`)
+
+```json
+{
+  "detail": "sort must be one of goals, assists, points",
+  "instance": "/api/players",
+  "status": 400,
+  "title": "Bad Request"
+}
+```
+
+## 6. 뉴스
+
+`GET /api/news?team=57&size=2` → 200 (`application/json`)
+
+```json
+{
+  "items": [
+    {
+      "id": "2f1a5f7d25114ece0d6fe28d154c2dc3c5b87e46d8a04d392d0cf88e6b07ca3f",
+      "source": "athletic",
+      "teams": [
+        {
+          "id": 57,
+          "name": "Arsenal FC",
+          "shortName": "Arsenal",
+          "tla": "ARS",
+          "nameKo": "아스널",
+          "crestUrl": "https://crests.football-data.org/57.png"
+        }
+      ],
+      "title": "Inside Arsenal's pressing structure",
+      "titleKo": null,
+      "summaryKo": null,
+      "url": "https://example.com/dev/arsenal-pressing",
+      "publishedAt": "2026-11-04T08:00:00Z"
+    },
+    {
+      "id": "c24f1a0a1d9bd74b89c7f46c6273a308ee51c9fd45e58500fc8821aec25e2c8e",
+      "source": "sky",
+      "teams": [
+        {
+          "id": 57,
+          "name": "Arsenal FC",
+          "shortName": "Arsenal",
+          "tla": "ARS",
+          "nameKo": "아스널",
+          "crestUrl": "https://crests.football-data.org/57.png"
+        }
+      ],
+      "title": "Moreau faces three weeks out",
+      "titleKo": "모로, 3주 결장 예상",
+      "summaryKo": "수비수 모로가 햄스트링 부상으로 약 3주간 결장한다.",
+      "url": "https://example.com/dev/moreau-injury",
+      "publishedAt": "2026-11-02T10:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 2,
+  "hasNext": true
+}
+```
+
+## 7. 수집 최신 시각
+
+`GET /api/meta/freshness` → 200 (`application/json`)
+
+```json
+{
+  "items": [
+    {
+      "source": "collect-clubelo",
+      "lastSuccessAt": null
+    },
+    {
+      "source": "collect-football-data",
+      "lastSuccessAt": "2026-11-05T00:00:11Z"
+    },
+    {
+      "source": "collect-fpl",
+      "lastSuccessAt": "2026-11-04T23:00:30Z"
+    },
+    {
+      "source": "collect-news",
+      "lastSuccessAt": "2026-11-05T04:01:10Z"
+    }
+  ],
+  "oldestSuccessAt": "2026-11-04T23:00:30Z"
+}
+```
+
+## 없는 /api 경로
+
+`GET /api/nope` → 404 (`application/problem+json`)
+
+```json
+{
+  "detail": "No static resource api/nope.",
+  "instance": "/api/nope",
+  "status": 404,
+  "title": "Not Found"
+}
+```
