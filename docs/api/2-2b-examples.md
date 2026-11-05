@@ -1,0 +1,1459 @@
+# 2-2b API 응답 예시
+
+로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
+
+응답 규칙은 [conventions.md](conventions.md), 2-2a 목록 API 예시는 [2-2a-examples.md](2-2a-examples.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
+
+## 1. 팀 상세 (startingXI 추가)
+
+`GET /api/teams/57` → 200 (`application/json`). `squad.def` 5개 중 앞 1개만 표시. `squad.mid` 5개 중 앞 1개만 표시. `squad.fwd` 3개 중 앞 1개만 표시. `upcomingMatches` 2개 중 앞 1개만 표시.
+
+아스널은 4-3-3이 두 경기(990001, 990011), 4-4-2가 한 경기(990012, 가장 최근)라 대표 줄 구성은 4-3-3이다. Fontaine(status `u`)은 선발 2회지만 후보와 `squad`에서 빠졌다. `unavailable`은 status `i`·`s`·`d`만이다.
+
+```json
+{
+  "team": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+  },
+  "startingXI": {
+    "basis": "fpl-starts",
+    "formation": null,
+    "lineConfig": "4-3-3",
+    "configMatches": 2,
+    "matchCount": 3,
+    "lines": {
+      "gkp": [
+        {
+          "id": 99001,
+          "webName": "Holt",
+          "position": "GKP",
+          "status": "a",
+          "starts": 3,
+          "minutes": 270
+        }
+      ],
+      "def": [
+        {
+          "id": 99004,
+          "webName": "Lindqvist",
+          "position": "DEF",
+          "status": "a",
+          "starts": 3,
+          "minutes": 270
+        },
+        {
+          "id": 99003,
+          "webName": "Okafor",
+          "position": "DEF",
+          "status": "a",
+          "starts": 3,
+          "minutes": 270
+        },
+        {
+          "id": 99005,
+          "webName": "Moreau",
+          "position": "DEF",
+          "status": "i",
+          "starts": 2,
+          "minutes": 180
+        },
+        {
+          "id": 99006,
+          "webName": "Tanaka",
+          "position": "DEF",
+          "status": "a",
+          "starts": 1,
+          "minutes": 90
+        }
+      ],
+      "mid": [
+        {
+          "id": 99008,
+          "webName": "Carter",
+          "position": "MID",
+          "status": "a",
+          "starts": 3,
+          "minutes": 270
+        },
+        {
+          "id": 99009,
+          "webName": "Novak",
+          "position": "MID",
+          "status": "d",
+          "starts": 3,
+          "minutes": 270
+        },
+        {
+          "id": 99010,
+          "webName": "Brennan",
+          "position": "MID",
+          "status": "a",
+          "starts": 2,
+          "minutes": 180
+        }
+      ],
+      "fwd": [
+        {
+          "id": 99013,
+          "webName": "Adams",
+          "position": "FWD",
+          "status": "a",
+          "starts": 3,
+          "minutes": 270
+        },
+        {
+          "id": 99014,
+          "webName": "Ilic",
+          "position": "FWD",
+          "status": "a",
+          "starts": 3,
+          "minutes": 255
+        },
+        {
+          "id": 99015,
+          "webName": "Mensah",
+          "position": "FWD",
+          "status": "a",
+          "starts": 2,
+          "minutes": 195
+        }
+      ]
+    }
+  },
+  "squad": {
+    "gkp": [
+      {
+        "id": 99001,
+        "webName": "Holt",
+        "position": "GKP",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 900
+      },
+      {
+        "id": 99002,
+        "webName": "Varga",
+        "position": "GKP",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 0,
+        "minutes": 0
+      }
+    ],
+    "def": [
+      {
+        "id": 99003,
+        "webName": "Okafor",
+        "position": "DEF",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 900
+      }
+    ],
+    "mid": [
+      {
+        "id": 99008,
+        "webName": "Carter",
+        "position": "MID",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 850
+      }
+    ],
+    "fwd": [
+      {
+        "id": 99013,
+        "webName": "Adams",
+        "position": "FWD",
+        "status": "a",
+        "chanceOfPlayingNext": null,
+        "starts": 10,
+        "minutes": 850
+      }
+    ]
+  },
+  "unavailable": [
+    {
+      "id": 99009,
+      "webName": "Novak",
+      "position": "MID",
+      "status": "d",
+      "news": "Knock - 75% chance of playing",
+      "newsAddedAt": "2026-11-03T18:30:00Z",
+      "chanceOfPlayingNext": 75
+    },
+    {
+      "id": 99005,
+      "webName": "Moreau",
+      "position": "DEF",
+      "status": "i",
+      "news": "Hamstring injury - Expected back 22 Nov",
+      "newsAddedAt": "2026-11-02T09:00:00Z",
+      "chanceOfPlayingNext": 0
+    }
+  ],
+  "upcomingMatches": [
+    {
+      "id": 990006,
+      "season": 2026,
+      "matchday": 11,
+      "kickoffAt": "2026-11-08T07:00:00Z",
+      "status": "TIMED",
+      "home": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "away": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "homeScore": null,
+      "awayScore": null,
+      "prediction": {
+        "pHome": 0.42,
+        "pDraw": 0.27,
+        "pAway": 0.31,
+        "predictedAt": "2026-11-05T06:41:02.350707Z"
+      }
+    }
+  ]
+}
+```
+
+## 2. 선수 순위 (공동 순위)
+
+`GET /api/players?sort=points&limit=5` → 200 (`application/json`).
+
+공격포인트 12가 셋이라 `rank`는 1, 1, 1이고 다음은 4다. 표시 순서는 2-2a와 같다.
+
+```json
+{
+  "items": [
+    {
+      "rank": 1,
+      "id": 99013,
+      "webName": "Adams",
+      "position": "FWD",
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "goals": 10,
+      "assists": 2,
+      "points": 12,
+      "minutes": 850
+    },
+    {
+      "rank": 1,
+      "id": 99008,
+      "webName": "Carter",
+      "position": "MID",
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "goals": 6,
+      "assists": 6,
+      "points": 12,
+      "minutes": 850
+    },
+    {
+      "rank": 1,
+      "id": 99108,
+      "webName": "Baker",
+      "position": "MID",
+      "team": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "goals": 8,
+      "assists": 4,
+      "points": 12,
+      "minutes": 900
+    },
+    {
+      "rank": 4,
+      "id": 99301,
+      "webName": "Berg",
+      "position": "FWD",
+      "team": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "goals": 8,
+      "assists": 3,
+      "points": 11,
+      "minutes": 860
+    },
+    {
+      "rank": 4,
+      "id": 99201,
+      "webName": "Silva",
+      "position": "FWD",
+      "team": {
+        "id": 64,
+        "name": "Liverpool FC",
+        "shortName": "Liverpool",
+        "tla": "LIV",
+        "nameKo": "리버풀",
+        "crestUrl": "https://crests.football-data.org/64.png"
+      },
+      "goals": 9,
+      "assists": 2,
+      "points": 11,
+      "minutes": 880
+    }
+  ]
+}
+```
+
+## 3. 경기 상세 (종료 경기)
+
+`GET /api/matches/990001` → 200 (`application/json`). `headToHead.matches` 5개 중 앞 1개만 표시. `unavailable.away` 3개 중 앞 1개만 표시. `stats.home` 7개 중 앞 3개만 표시. `stats.away` 7개 중 앞 3개만 표시.
+
+`headToHead`의 `homeWins`·`awayWins`는 이 경기의 홈팀(아스널)·원정팀 기준이다. `stats`는 `match_stats`의 jsonb 원본 그대로다.
+
+```json
+{
+  "match": {
+    "id": 990001,
+    "season": 2026,
+    "matchday": 10,
+    "kickoffAt": "2026-10-31T15:30:00Z",
+    "status": "FINISHED",
+    "home": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "away": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "nameKo": "브라이턴",
+      "crestUrl": "https://crests.football-data.org/397.png"
+    },
+    "homeScore": 2,
+    "awayScore": 1,
+    "prediction": {
+      "pHome": 0.55,
+      "pDraw": 0.25,
+      "pAway": 0.2,
+      "predictedAt": "2026-10-31T13:30:00Z"
+    },
+    "updatedAt": "2026-11-05T07:41:02.314878Z"
+  },
+  "scorers": {
+    "home": [
+      {
+        "id": 99013,
+        "webName": "Adams",
+        "goals": 1
+      },
+      {
+        "id": 99008,
+        "webName": "Carter",
+        "goals": 1
+      }
+    ],
+    "away": [
+      {
+        "id": 99108,
+        "webName": "Baker",
+        "goals": 1
+      }
+    ]
+  },
+  "comparison": {
+    "home": {
+      "position": 1,
+      "team": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "played": 10,
+      "won": 8,
+      "draw": 1,
+      "lost": 1,
+      "goalsFor": 22,
+      "goalsAgainst": 8,
+      "goalDiff": 14,
+      "points": 25,
+      "form": "W,W,D,W,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    },
+    "away": {
+      "position": 5,
+      "team": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "played": 10,
+      "won": 5,
+      "draw": 3,
+      "lost": 2,
+      "goalsFor": 17,
+      "goalsAgainst": 13,
+      "goalDiff": 4,
+      "points": 18,
+      "form": "L,W,D,W,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    }
+  },
+  "headToHead": {
+    "matches": [
+      {
+        "id": 990101,
+        "season": 2025,
+        "matchday": 21,
+        "kickoffAt": "2026-01-10T15:00:00Z",
+        "status": "FINISHED",
+        "home": {
+          "id": 397,
+          "name": "Brighton & Hove Albion FC",
+          "shortName": "Brighton Hove",
+          "tla": "BHA",
+          "nameKo": "브라이턴",
+          "crestUrl": "https://crests.football-data.org/397.png"
+        },
+        "away": {
+          "id": 57,
+          "name": "Arsenal FC",
+          "shortName": "Arsenal",
+          "tla": "ARS",
+          "nameKo": "아스널",
+          "crestUrl": "https://crests.football-data.org/57.png"
+        },
+        "homeScore": 1,
+        "awayScore": 1,
+        "prediction": null
+      }
+    ],
+    "homeWins": 3,
+    "draws": 1,
+    "awayWins": 1
+  },
+  "unavailable": {
+    "home": [
+      {
+        "id": 99009,
+        "webName": "Novak",
+        "position": "MID",
+        "status": "d",
+        "news": "Knock - 75% chance of playing",
+        "newsAddedAt": "2026-11-03T18:30:00Z",
+        "chanceOfPlayingNext": 75
+      },
+      {
+        "id": 99005,
+        "webName": "Moreau",
+        "position": "DEF",
+        "status": "i",
+        "news": "Hamstring injury - Expected back 22 Nov",
+        "newsAddedAt": "2026-11-02T09:00:00Z",
+        "chanceOfPlayingNext": 0
+      }
+    ],
+    "away": [
+      {
+        "id": 99105,
+        "webName": "Ndiaye",
+        "position": "DEF",
+        "status": "s",
+        "news": "Suspended until 9 Nov",
+        "newsAddedAt": "2026-11-01T17:00:00Z",
+        "chanceOfPlayingNext": 0
+      }
+    ]
+  },
+  "stats": {
+    "home": [
+      {
+        "type": "Shots on Goal",
+        "value": 6
+      },
+      {
+        "type": "Total Shots",
+        "value": 14
+      },
+      {
+        "type": "Ball Possession",
+        "value": "58%"
+      }
+    ],
+    "away": [
+      {
+        "type": "Shots on Goal",
+        "value": 3
+      },
+      {
+        "type": "Total Shots",
+        "value": 9
+      },
+      {
+        "type": "Ball Possession",
+        "value": "42%"
+      }
+    ],
+    "fetchedAt": "2026-11-01T01:00:00Z"
+  },
+  "prediction": {
+    "modelVersion": "elo-baseline-v1",
+    "pHome": 0.55,
+    "pDraw": 0.25,
+    "pAway": 0.2,
+    "predictedAt": "2026-10-31T13:30:00Z"
+  },
+  "modelScore": {
+    "modelVersion": "elo-baseline-v1",
+    "baselineVersion": "elo-baseline-v1",
+    "season": 2026,
+    "accuracy": {
+      "matchCount": 6,
+      "hits": 4,
+      "rate": 0.6666666666666666
+    },
+    "logLoss": {
+      "model": 0.8475480255225692,
+      "baseline": 0.8475480255225692,
+      "betterThanBaseline": null
+    },
+    "vsFans": {
+      "matchCount": 2,
+      "aiHits": 1,
+      "aiRate": 0.5,
+      "fanHits": 1,
+      "fanRate": 0.5
+    }
+  },
+  "vote": {
+    "home": 12,
+    "draw": 3,
+    "away": 5,
+    "total": 20,
+    "open": false
+  },
+  "result": {
+    "actual": "HOME",
+    "aiPick": "HOME",
+    "aiHit": true,
+    "fanPick": "HOME",
+    "fanHit": true
+  }
+}
+```
+
+## 4. 경기 상세 (예측 없는 종료 경기)
+
+`GET /api/matches/990002` → 200 (`application/json`).
+
+`prediction`이 없어 `result.aiPick`·`aiHit`이 `null`이다. 경기 통계가 없어 `stats`도 `null`이다.
+
+```json
+{
+  "match": {
+    "id": 990002,
+    "season": 2026,
+    "matchday": 10,
+    "kickoffAt": "2026-10-31T12:30:00Z",
+    "status": "FINISHED",
+    "home": {
+      "id": 64,
+      "name": "Liverpool FC",
+      "shortName": "Liverpool",
+      "tla": "LIV",
+      "nameKo": "리버풀",
+      "crestUrl": "https://crests.football-data.org/64.png"
+    },
+    "away": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "nameKo": "맨체스터 시티",
+      "crestUrl": "https://crests.football-data.org/65.png"
+    },
+    "homeScore": 1,
+    "awayScore": 1,
+    "prediction": null,
+    "updatedAt": "2026-11-05T07:41:02.314878Z"
+  },
+  "scorers": {
+    "home": [
+      {
+        "id": 99201,
+        "webName": "Silva",
+        "goals": 1
+      }
+    ],
+    "away": [
+      {
+        "id": 99301,
+        "webName": "Berg",
+        "goals": 1
+      }
+    ]
+  },
+  "comparison": {
+    "home": {
+      "position": 3,
+      "team": {
+        "id": 64,
+        "name": "Liverpool FC",
+        "shortName": "Liverpool",
+        "tla": "LIV",
+        "nameKo": "리버풀",
+        "crestUrl": "https://crests.football-data.org/64.png"
+      },
+      "played": 10,
+      "won": 6,
+      "draw": 3,
+      "lost": 1,
+      "goalsFor": 19,
+      "goalsAgainst": 10,
+      "goalDiff": 9,
+      "points": 21,
+      "form": "D,W,W,D,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    },
+    "away": {
+      "position": 2,
+      "team": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "played": 10,
+      "won": 7,
+      "draw": 2,
+      "lost": 1,
+      "goalsFor": 21,
+      "goalsAgainst": 9,
+      "goalDiff": 12,
+      "points": 23,
+      "form": "W,D,W,W,L",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    }
+  },
+  "headToHead": {
+    "matches": [],
+    "homeWins": 0,
+    "draws": 0,
+    "awayWins": 0
+  },
+  "unavailable": {
+    "home": [
+      {
+        "id": 99203,
+        "webName": "Mertens",
+        "position": "DEF",
+        "status": "i",
+        "news": "Ankle injury - Expected back 30 Nov",
+        "newsAddedAt": "2026-11-01T08:00:00Z",
+        "chanceOfPlayingNext": 0
+      }
+    ],
+    "away": [
+      {
+        "id": 99304,
+        "webName": "Lund",
+        "position": "DEF",
+        "status": "d",
+        "news": "Calf - 50% chance of playing",
+        "newsAddedAt": "2026-11-04T16:00:00Z",
+        "chanceOfPlayingNext": 50
+      }
+    ]
+  },
+  "stats": null,
+  "prediction": null,
+  "modelScore": {
+    "modelVersion": "elo-baseline-v1",
+    "baselineVersion": "elo-baseline-v1",
+    "season": 2026,
+    "accuracy": {
+      "matchCount": 6,
+      "hits": 4,
+      "rate": 0.6666666666666666
+    },
+    "logLoss": {
+      "model": 0.8475480255225692,
+      "baseline": 0.8475480255225692,
+      "betterThanBaseline": null
+    },
+    "vsFans": {
+      "matchCount": 2,
+      "aiHits": 1,
+      "aiRate": 0.5,
+      "fanHits": 1,
+      "fanRate": 0.5
+    }
+  },
+  "vote": {
+    "home": 3,
+    "draw": 5,
+    "away": 2,
+    "total": 10,
+    "open": false
+  },
+  "result": {
+    "actual": "DRAW",
+    "aiPick": null,
+    "aiHit": null,
+    "fanPick": "DRAW",
+    "fanHit": true
+  }
+}
+```
+
+## 5. 경기 상세 (예정 경기)
+
+`GET /api/matches/990005` → 200 (`application/json`). `unavailable.home` 3개 중 앞 1개만 표시.
+
+`result`는 `null`, `vote.open`은 `true`다.
+
+```json
+{
+  "match": {
+    "id": 990005,
+    "season": 2026,
+    "matchday": 11,
+    "kickoffAt": "2026-11-07T07:00:00Z",
+    "status": "TIMED",
+    "home": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "nameKo": "브라이턴",
+      "crestUrl": "https://crests.football-data.org/397.png"
+    },
+    "away": {
+      "id": 64,
+      "name": "Liverpool FC",
+      "shortName": "Liverpool",
+      "tla": "LIV",
+      "nameKo": "리버풀",
+      "crestUrl": "https://crests.football-data.org/64.png"
+    },
+    "homeScore": null,
+    "awayScore": null,
+    "prediction": {
+      "pHome": 0.31,
+      "pDraw": 0.26,
+      "pAway": 0.43,
+      "predictedAt": "2026-11-05T06:41:02.350707Z"
+    },
+    "updatedAt": "2026-11-05T07:41:02.314878Z"
+  },
+  "scorers": {
+    "home": [],
+    "away": []
+  },
+  "comparison": {
+    "home": {
+      "position": 5,
+      "team": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "played": 10,
+      "won": 5,
+      "draw": 3,
+      "lost": 2,
+      "goalsFor": 17,
+      "goalsAgainst": 13,
+      "goalDiff": 4,
+      "points": 18,
+      "form": "L,W,D,W,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    },
+    "away": {
+      "position": 3,
+      "team": {
+        "id": 64,
+        "name": "Liverpool FC",
+        "shortName": "Liverpool",
+        "tla": "LIV",
+        "nameKo": "리버풀",
+        "crestUrl": "https://crests.football-data.org/64.png"
+      },
+      "played": 10,
+      "won": 6,
+      "draw": 3,
+      "lost": 1,
+      "goalsFor": 19,
+      "goalsAgainst": 10,
+      "goalDiff": 9,
+      "points": 21,
+      "form": "D,W,W,D,W",
+      "updatedAt": "2026-11-05T07:41:02.358080Z"
+    }
+  },
+  "headToHead": {
+    "matches": [],
+    "homeWins": 0,
+    "draws": 0,
+    "awayWins": 0
+  },
+  "unavailable": {
+    "home": [
+      {
+        "id": 99105,
+        "webName": "Ndiaye",
+        "position": "DEF",
+        "status": "s",
+        "news": "Suspended until 9 Nov",
+        "newsAddedAt": "2026-11-01T17:00:00Z",
+        "chanceOfPlayingNext": 0
+      }
+    ],
+    "away": [
+      {
+        "id": 99203,
+        "webName": "Mertens",
+        "position": "DEF",
+        "status": "i",
+        "news": "Ankle injury - Expected back 30 Nov",
+        "newsAddedAt": "2026-11-01T08:00:00Z",
+        "chanceOfPlayingNext": 0
+      }
+    ]
+  },
+  "stats": null,
+  "prediction": {
+    "modelVersion": "elo-baseline-v1",
+    "pHome": 0.31,
+    "pDraw": 0.26,
+    "pAway": 0.43,
+    "predictedAt": "2026-11-05T06:41:02.350707Z"
+  },
+  "modelScore": {
+    "modelVersion": "elo-baseline-v1",
+    "baselineVersion": "elo-baseline-v1",
+    "season": 2026,
+    "accuracy": {
+      "matchCount": 6,
+      "hits": 4,
+      "rate": 0.6666666666666666
+    },
+    "logLoss": {
+      "model": 0.8475480255225692,
+      "baseline": 0.8475480255225692,
+      "betterThanBaseline": null
+    },
+    "vsFans": {
+      "matchCount": 2,
+      "aiHits": 1,
+      "aiRate": 0.5,
+      "fanHits": 1,
+      "fanRate": 0.5
+    }
+  },
+  "vote": {
+    "home": 0,
+    "draw": 0,
+    "away": 0,
+    "total": 0,
+    "open": true
+  },
+  "result": null
+}
+```
+
+## 6. 라인업 (예상 + 실제)
+
+`GET /api/matches/990001/lineups` → 200 (`application/json`). `home.players` 11개 중 앞 3개만 표시. `away.players` 11개 중 앞 2개만 표시.
+
+아스널은 `actual`을 보여주고 `inPredicted`로 예상 선발 포함 여부를 붙인다(Fontaine·Mensah가 `false`, `hitCount` 9). 브라이턴은 `actual`만 있어 `inPredicted`가 `null`이다.
+
+```json
+{
+  "home": {
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "kind": "actual",
+    "formation": "4-3-3",
+    "method": "fpl-actual",
+    "hitCount": 9,
+    "available": [
+      "predicted",
+      "actual"
+    ],
+    "players": [
+      {
+        "id": 99001,
+        "webName": "Holt",
+        "position": "GKP",
+        "line": "GKP",
+        "order": 1,
+        "badge": null,
+        "inPredicted": true
+      },
+      {
+        "id": 99003,
+        "webName": "Okafor",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 1,
+        "badge": null,
+        "inPredicted": true
+      },
+      {
+        "id": 99004,
+        "webName": "Lindqvist",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 2,
+        "badge": null,
+        "inPredicted": true
+      }
+    ]
+  },
+  "away": {
+    "team": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "nameKo": "브라이턴",
+      "crestUrl": "https://crests.football-data.org/397.png"
+    },
+    "kind": "actual",
+    "formation": "4-4-2",
+    "method": "fpl-actual",
+    "hitCount": null,
+    "available": [
+      "actual"
+    ],
+    "players": [
+      {
+        "id": 99101,
+        "webName": "Vermeer",
+        "position": "GKP",
+        "line": "GKP",
+        "order": 1,
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 99103,
+        "webName": "Haddad",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 1,
+        "badge": null,
+        "inPredicted": null
+      }
+    ]
+  }
+}
+```
+
+## 7. 라인업 (예상만)
+
+`GET /api/matches/990006/lineups` → 200 (`application/json`). `away.players` 11개 중 앞 3개만 표시.
+
+```json
+{
+  "home": null,
+  "away": {
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "kind": "predicted",
+    "formation": "4-3-3",
+    "method": "rule-v1",
+    "hitCount": null,
+    "available": [
+      "predicted"
+    ],
+    "players": [
+      {
+        "id": 99001,
+        "webName": "Holt",
+        "position": "GKP",
+        "line": "GKP",
+        "order": 1,
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 99003,
+        "webName": "Okafor",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 1,
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 99004,
+        "webName": "Lindqvist",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 2,
+        "badge": null,
+        "inPredicted": null
+      }
+    ]
+  }
+}
+```
+
+## 8. 라인업 (없음)
+
+`GET /api/matches/990005/lineups` → 200 (`application/json`).
+
+경기는 있지만 라인업이 없으면 404가 아니라 양쪽 `null`이다.
+
+```json
+{
+  "home": null,
+  "away": null
+}
+```
+
+## 9. 라인업 선수 서랍 (경기 전)
+
+`GET /api/matches/990006/players/99013` → 200 (`application/json`). `recent` 3개 중 앞 2개만 표시.
+
+`recent`는 그 경기 킥오프 이전의 종료 경기만, 최신순 최대 5개다. 아직 치르지 않은 경기라 `thisMatch`는 `null`이다.
+
+```json
+{
+  "player": {
+    "id": 99013,
+    "webName": "Adams",
+    "position": "FWD",
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "status": "a",
+    "news": "",
+    "chanceOfPlayingNext": null
+  },
+  "thisMatch": null,
+  "recent": [
+    {
+      "matchId": 990012,
+      "matchday": 8,
+      "kickoffAt": "2026-11-04T19:45:00Z",
+      "status": "FINISHED",
+      "opponent": {
+        "id": 67,
+        "name": "Newcastle United FC",
+        "shortName": "Newcastle",
+        "tla": "NEW",
+        "nameKo": "뉴캐슬 유나이티드",
+        "crestUrl": "https://crests.football-data.org/67.png"
+      },
+      "homeAway": "AWAY",
+      "homeScore": 1,
+      "awayScore": 1,
+      "stats": {
+        "started": true,
+        "minutes": 90,
+        "goals": 0,
+        "assists": 0,
+        "yellowCards": 0,
+        "redCards": 0,
+        "saves": 0,
+        "bps": 10,
+        "xg": 0.05,
+        "xa": 0.04
+      }
+    },
+    {
+      "matchId": 990011,
+      "matchday": 7,
+      "kickoffAt": "2026-11-02T19:30:00Z",
+      "status": "FINISHED",
+      "opponent": {
+        "id": 58,
+        "name": "Aston Villa FC",
+        "shortName": "Aston Villa",
+        "tla": "AVL",
+        "nameKo": "애스턴 빌라",
+        "crestUrl": "https://crests.football-data.org/58.png"
+      },
+      "homeAway": "HOME",
+      "homeScore": 2,
+      "awayScore": 0,
+      "stats": {
+        "started": true,
+        "minutes": 90,
+        "goals": 2,
+        "assists": 0,
+        "yellowCards": 0,
+        "redCards": 0,
+        "saves": 0,
+        "bps": 34,
+        "xg": 0.75,
+        "xa": 0.04
+      }
+    }
+  ]
+}
+```
+
+## 10. 라인업 선수 서랍 (교체 출전)
+
+`GET /api/matches/990001/players/99011` → 200 (`application/json`).
+
+```json
+{
+  "player": {
+    "id": 99011,
+    "webName": "Sato",
+    "position": "MID",
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "status": "a",
+    "news": "",
+    "chanceOfPlayingNext": null
+  },
+  "thisMatch": {
+    "started": false,
+    "minutes": 15,
+    "goals": 0,
+    "assists": 0,
+    "yellowCards": 0,
+    "redCards": 0,
+    "saves": 0,
+    "bps": 10,
+    "xg": 0.05,
+    "xa": 0.04
+  },
+  "recent": []
+}
+```
+
+## 11. 투표
+
+`POST /api/matches/990014/vote  {"choice":"HOME"}` → 200 (`application/json`).
+
+```json
+{
+  "home": 1,
+  "draw": 0,
+  "away": 0,
+  "total": 1
+}
+```
+
+## 12. 모델 성적
+
+`GET /api/predictions/accuracy` → 200 (`application/json`).
+
+화면 모델이 기준선 자신이라 `betterThanBaseline`은 `null`이다. 손 계산: 대상 6경기 중 적중 4 (0.6667), Log Loss = (−ln .55 − ln .27 − ln .50 − ln .62 − ln .28 − ln .48) / 6 = 0.8475. AI vs 팬은 990001(둘 다 적중)·990003(둘 다 비적중) 2경기.
+
+```json
+{
+  "modelVersion": "elo-baseline-v1",
+  "baselineVersion": "elo-baseline-v1",
+  "season": 2026,
+  "accuracy": {
+    "matchCount": 6,
+    "hits": 4,
+    "rate": 0.6666666666666666
+  },
+  "logLoss": {
+    "model": 0.8475480255225692,
+    "baseline": 0.8475480255225692,
+    "betterThanBaseline": null
+  },
+  "vsFans": {
+    "matchCount": 2,
+    "aiHits": 1,
+    "aiRate": 0.5,
+    "fanHits": 1,
+    "fanRate": 0.5
+  }
+}
+```
+
+## 13. 선수 페이지
+
+`GET /api/players/99013` → 200 (`application/json`). `upcoming` 2개 중 앞 1개만 표시.
+
+```json
+{
+  "player": {
+    "id": 99013,
+    "webName": "Adams",
+    "position": "FWD",
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "status": "a",
+    "news": "",
+    "newsAddedAt": null,
+    "chanceOfPlayingNext": null
+  },
+  "seasonStats": {
+    "minutes": 850,
+    "starts": 10,
+    "goals": 10,
+    "assists": 2,
+    "cleanSheets": 0,
+    "yellowCards": 1,
+    "redCards": 0,
+    "saves": 0,
+    "xg": 8.4,
+    "xa": 1.9
+  },
+  "upcoming": [
+    {
+      "id": 990006,
+      "season": 2026,
+      "matchday": 11,
+      "kickoffAt": "2026-11-08T07:00:00Z",
+      "status": "TIMED",
+      "home": {
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
+      },
+      "away": {
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
+      },
+      "homeScore": null,
+      "awayScore": null,
+      "prediction": {
+        "pHome": 0.42,
+        "pDraw": 0.27,
+        "pAway": 0.31,
+        "predictedAt": "2026-11-05T06:41:02.350707Z"
+      }
+    }
+  ],
+  "matchLog": [
+    {
+      "matchId": 990001,
+      "matchday": 10,
+      "kickoffAt": "2026-10-31T15:30:00Z",
+      "status": "FINISHED",
+      "opponent": {
+        "id": 397,
+        "name": "Brighton & Hove Albion FC",
+        "shortName": "Brighton Hove",
+        "tla": "BHA",
+        "nameKo": "브라이턴",
+        "crestUrl": "https://crests.football-data.org/397.png"
+      },
+      "homeAway": "HOME",
+      "homeScore": 2,
+      "awayScore": 1,
+      "stats": {
+        "started": true,
+        "minutes": 90,
+        "goals": 1,
+        "assists": 0,
+        "yellowCards": 0,
+        "redCards": 0,
+        "saves": 0,
+        "bps": 22,
+        "xg": 0.4,
+        "xa": 0.04
+      }
+    },
+    {
+      "matchId": 990011,
+      "matchday": 7,
+      "kickoffAt": "2026-11-02T19:30:00Z",
+      "status": "FINISHED",
+      "opponent": {
+        "id": 58,
+        "name": "Aston Villa FC",
+        "shortName": "Aston Villa",
+        "tla": "AVL",
+        "nameKo": "애스턴 빌라",
+        "crestUrl": "https://crests.football-data.org/58.png"
+      },
+      "homeAway": "HOME",
+      "homeScore": 2,
+      "awayScore": 0,
+      "stats": {
+        "started": true,
+        "minutes": 90,
+        "goals": 2,
+        "assists": 0,
+        "yellowCards": 0,
+        "redCards": 0,
+        "saves": 0,
+        "bps": 34,
+        "xg": 0.75,
+        "xa": 0.04
+      }
+    },
+    {
+      "matchId": 990012,
+      "matchday": 8,
+      "kickoffAt": "2026-11-04T19:45:00Z",
+      "status": "FINISHED",
+      "opponent": {
+        "id": 67,
+        "name": "Newcastle United FC",
+        "shortName": "Newcastle",
+        "tla": "NEW",
+        "nameKo": "뉴캐슬 유나이티드",
+        "crestUrl": "https://crests.football-data.org/67.png"
+      },
+      "homeAway": "AWAY",
+      "homeScore": 1,
+      "awayScore": 1,
+      "stats": {
+        "started": true,
+        "minutes": 90,
+        "goals": 0,
+        "assists": 0,
+        "yellowCards": 0,
+        "redCards": 0,
+        "saves": 0,
+        "bps": 10,
+        "xg": 0.05,
+        "xa": 0.04
+      }
+    }
+  ]
+}
+```
+
+## 14. 오류
+
+모두 `application/problem+json`이다.
+
+`GET /api/matches/999` → 404
+
+```json
+{"detail": "Match 999 not found", "instance": "/api/matches/999", "status": 404, "title": "Not Found"}
+```
+
+`GET /api/matches/990002/players/99013` → 404
+
+```json
+{"detail": "Player 99013 is not in match 990002", "instance": "/api/matches/990002/players/99013", "status": 404, "title": "Not Found"}
+```
+
+`GET /api/players/999` → 404
+
+```json
+{"detail": "Player 999 not found", "instance": "/api/players/999", "status": 404, "title": "Not Found"}
+```
+
+`POST /api/matches/990014/vote  {"choice":"WIN"}` → 400
+
+```json
+{"detail": "choice must be one of HOME, DRAW, AWAY", "instance": "/api/matches/990014/vote", "status": 400, "title": "Bad Request"}
+```
+
+`POST /api/matches/999/vote` → 404
+
+```json
+{"detail": "Match 999 not found", "instance": "/api/matches/999/vote", "status": 404, "title": "Not Found"}
+```
+
+`POST /api/matches/990015/vote (POSTPONED)` → 409
+
+```json
+{"detail": "Voting is closed: match status is POSTPONED", "instance": "/api/matches/990015/vote", "status": 409, "title": "Conflict"}
+```
+
+`POST /api/matches/990016/vote (킥오프 지남)` → 409
+
+```json
+{"detail": "Voting is closed: kickoff has passed", "instance": "/api/matches/990016/vote", "status": 409, "title": "Conflict"}
+```
+
+`POST /api/matches/990001/vote (FINISHED)` → 409
+
+```json
+{"detail": "Voting is closed: match status is FINISHED", "instance": "/api/matches/990001/vote", "status": 409, "title": "Conflict"}
+```

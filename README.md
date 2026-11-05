@@ -36,7 +36,9 @@ docker compose cp backend/src/test/resources/dev-seed.sql db:/tmp/dev-seed.sql
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/dev-seed.sql'
 ```
 
-API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)에 있다.
+시드 파일이 바뀌면(2-2b: 선수 경기 기록·라인업·투표 추가) 위 두 명령을 다시 실행한다. 새 행만 들어가고 이미 있는 행(투표 수 등)은 그대로 둔다.
+
+API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)·[docs/api/2-2b-examples.md](docs/api/2-2b-examples.md)에 있다.
 
 **백엔드** (http://localhost:8080, 헬스 체크 `/actuator/health`)
 

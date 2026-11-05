@@ -3,7 +3,7 @@
 -- 여러 번 실행해도 오류·중복이 없도록 모든 INSERT는 이미 있는 행을 건너뛴다.
 -- id는 실제 데이터와 겹치지 않게 경기 9900xx, 선수 99xxx를 쓴다. 팀은 V2 시드의 실제 20개 팀.
 
--- 경기: 10라운드는 끝난 경기(고정 시각), 11·12라운드는 예정 경기(실행 시점 기준 미래)
+-- 경기: 10라운드는 끝난 경기(고정 시각), 11·12라운드는 예정 경기(실행 시점 기준 미래). 2-2b에서 추가한 경기는 각 행 위 주석 참고
 -- 990001은 KST 2026-11-01 00:30 킥오프(UTC로는 10-31) — KST 날짜 경계 확인용
 INSERT INTO matches (match_id, season, matchday, kickoff_at, home_team_id, away_team_id, status, home_score, away_score)
 VALUES
@@ -16,7 +16,22 @@ VALUES
     (990007, 2026, 11, date_trunc('hour', now()) + interval '3 days 2 hours', 73, 61, 'TIMED', NULL, NULL),
     (990008, 2026, 11, date_trunc('hour', now()) + interval '4 days', 62, 66, 'TIMED', NULL, NULL),
     (990009, 2026, 12, date_trunc('hour', now()) + interval '9 days', 57, 1044, 'TIMED', NULL, NULL),
-    (990010, 2026, 12, date_trunc('hour', now()) + interval '9 days 2 hours', 349, 397, 'TIMED', NULL, NULL)
+    (990010, 2026, 12, date_trunc('hour', now()) + interval '9 days 2 hours', 349, 397, 'TIMED', NULL, NULL),
+    -- 2-2b: 연기됐다가 10라운드 뒤에 치른 경기(시즌 주요 선발 계산용). 990012가 아스널의 가장 최근 경기
+    (990011, 2026, 7, '2026-11-02T19:30:00Z', 57, 58, 'FINISHED', 2, 0),
+    (990013, 2026, 8, '2026-11-03T19:45:00Z', 397, 63, 'FINISHED', 0, 1),
+    (990012, 2026, 8, '2026-11-04T19:45:00Z', 67, 57, 'FINISHED', 1, 1),
+    -- 2-2b 투표 확인용: 990014 투표 가능, 990015 연기, 990016 상태는 TIMED지만 킥오프가 지남
+    (990014, 2026, 12, date_trunc('hour', now()) + interval '5 days', 354, 402, 'TIMED', NULL, NULL),
+    (990015, 2026, 11, date_trunc('hour', now()) + interval '1 day', 58, 67, 'POSTPONED', NULL, NULL),
+    (990016, 2026, 11, date_trunc('hour', now()) - interval '1 hour', 63, 351, 'TIMED', NULL, NULL),
+    -- 2-2b 최근 맞대결용 지난 시즌 아스널-브라이턴 6경기 (최근 5개만 나와야 하므로 990106은 빠진다)
+    (990101, 2025, 21, '2026-01-10T15:00:00Z', 397, 57, 'FINISHED', 1, 1),
+    (990102, 2025, 5, '2025-09-20T14:00:00Z', 57, 397, 'FINISHED', 3, 1),
+    (990103, 2024, 27, '2025-03-01T15:00:00Z', 397, 57, 'FINISHED', 2, 0),
+    (990104, 2024, 7, '2024-10-05T14:00:00Z', 57, 397, 'FINISHED', 1, 0),
+    (990105, 2023, 32, '2024-04-06T16:30:00Z', 397, 57, 'FINISHED', 0, 3),
+    (990106, 2023, 17, '2023-12-17T14:00:00Z', 57, 397, 'FINISHED', 2, 0)
 ON CONFLICT (match_id) DO NOTHING;
 
 -- 예측: 예정 경기에 elo-baseline-v1 (합 1). 990005에는 다른 모델 행도 하나 넣어 설정된 모델만 보이는지 확인한다
@@ -28,7 +43,23 @@ VALUES
     (990008, 'elo-baseline-v1', 0.2900, 0.2700, 0.4400, now() - interval '1 hour'),
     (990009, 'elo-baseline-v1', 0.6100, 0.2200, 0.1700, now() - interval '1 hour'),
     (990010, 'elo-baseline-v1', 0.3000, 0.2800, 0.4200, now() - interval '1 hour'),
-    (990005, 'logreg-v1', 0.3500, 0.2500, 0.4000, now() - interval '1 hour')
+    (990005, 'logreg-v1', 0.3500, 0.2500, 0.4000, now() - interval '1 hour'),
+    -- 2-2b 종료 경기 (킥오프 2시간 전 확정값). 적중 여부는 최대 확률 결과 기준
+    --   990001 HOME: elo 적중, logreg 적중      990003 AWAY: elo 비적중, logreg 적중
+    --   990004 HOME: elo 적중, logreg 적중      990011 HOME: elo 적중, logreg 비적중
+    --   990012 DRAW: elo 비적중, logreg 비적중  990013 AWAY: elo 적중, logreg 없음
+    --   990002는 예측이 없다 (모델 성적 대상에서 빠지고 aiPick은 null)
+    (990001, 'elo-baseline-v1', 0.5500, 0.2500, 0.2000, '2026-10-31T13:30:00Z'),
+    (990001, 'logreg-v1', 0.6000, 0.2200, 0.1800, '2026-10-31T13:30:00Z'),
+    (990003, 'elo-baseline-v1', 0.4500, 0.2800, 0.2700, '2026-11-01T12:00:00Z'),
+    (990003, 'logreg-v1', 0.3000, 0.3000, 0.4000, '2026-11-01T12:00:00Z'),
+    (990004, 'elo-baseline-v1', 0.5000, 0.2700, 0.2300, '2026-11-01T14:30:00Z'),
+    (990004, 'logreg-v1', 0.3800, 0.2700, 0.3500, '2026-11-01T14:30:00Z'),
+    (990011, 'elo-baseline-v1', 0.6200, 0.2200, 0.1600, '2026-11-02T17:30:00Z'),
+    (990011, 'logreg-v1', 0.2000, 0.2500, 0.5500, '2026-11-02T17:30:00Z'),
+    (990012, 'elo-baseline-v1', 0.3000, 0.2800, 0.4200, '2026-11-04T17:45:00Z'),
+    (990012, 'logreg-v1', 0.3000, 0.3200, 0.3800, '2026-11-04T17:45:00Z'),
+    (990013, 'elo-baseline-v1', 0.2500, 0.2700, 0.4800, '2026-11-03T17:45:00Z')
 ON CONFLICT (match_id, model_version) DO NOTHING;
 
 -- 순위표 20행: played·goal_diff·points는 승무패·득실에서 계산한다
@@ -108,8 +139,39 @@ VALUES
     (99501, 73, 'Kim', 'FWD', 'a', '', NULL, NULL, 810, 9, 7, 3),
     (99502, 73, 'Walsh', 'DEF', 'a', '', NULL, NULL, 900, 10, 1, 2),
     (99601, 66, 'Hale', 'MID', 'a', '', NULL, NULL, 780, 9, 3, 2),
-    (99701, 62, 'Doyle', 'FWD', 'a', '', NULL, NULL, 700, 8, 4, 1)
+    (99701, 62, 'Doyle', 'FWD', 'a', '', NULL, NULL, 700, 8, 4, 1),
+    -- 2-2b: 아스널 계약 해지(u)·미등록(n). 스쿼드·주요 선발 후보에서 빠진다
+    (99016, 57, 'Fontaine', 'DEF', 'u', 'Contract terminated by mutual consent', '2026-11-03T12:00:00Z', 0, 180, 2, 0, 0),
+    (99017, 57, 'Kerr', 'MID', 'n', '', NULL, NULL, 0, 0, 0, 0),
+    -- 2-2b: 990002 양 팀 선발 11명을 채우는 선수. Moss는 그 뒤 맨유(66)로 이적, Lund는 불투명(d)
+    (99204, 64, 'Byrne', 'GKP', 'a', '', NULL, NULL, 900, 10, 0, 0),
+    (99205, 64, 'Cole', 'DEF', 'a', '', NULL, NULL, 880, 10, 0, 1),
+    (99206, 64, 'Foster', 'DEF', 'a', '', NULL, NULL, 850, 10, 1, 0),
+    (99207, 64, 'Hart', 'DEF', 'a', '', NULL, NULL, 800, 9, 0, 0),
+    (99208, 64, 'Gray', 'MID', 'a', '', NULL, NULL, 760, 9, 1, 2),
+    (99209, 64, 'Lyons', 'MID', 'a', '', NULL, NULL, 700, 8, 0, 1),
+    (99210, 64, 'Ward', 'FWD', 'a', '', NULL, NULL, 640, 7, 2, 1),
+    (99211, 66, 'Moss', 'FWD', 'a', '', NULL, NULL, 450, 5, 1, 0),
+    (99304, 65, 'Lund', 'DEF', 'd', 'Calf - 50% chance of playing', '2026-11-04T16:00:00Z', 50, 810, 9, 0, 1),
+    (99305, 65, 'Price', 'DEF', 'a', '', NULL, NULL, 900, 10, 1, 0),
+    (99306, 65, 'Shaw', 'DEF', 'a', '', NULL, NULL, 870, 10, 0, 2),
+    (99307, 65, 'Webb', 'DEF', 'a', '', NULL, NULL, 620, 7, 0, 0),
+    (99308, 65, 'Mills', 'MID', 'a', '', NULL, NULL, 830, 10, 2, 2),
+    (99309, 65, 'Nash', 'MID', 'a', '', NULL, NULL, 700, 8, 1, 1),
+    (99310, 65, 'Owen', 'MID', 'a', '', NULL, NULL, 540, 6, 0, 1),
+    (99311, 65, 'Quist', 'FWD', 'a', '', NULL, NULL, 480, 5, 2, 0)
 ON CONFLICT (player_id) DO NOTHING;
+
+-- 2-2b: 선수 페이지 시즌 스탯용 누적값 (위 INSERT에 없는 컬럼). 다시 실행해도 같은 값
+UPDATE players p SET clean_sheets = v.cs, yellow_cards = v.yc, red_cards = v.rc, saves = v.sv, xg = v.xg, xa = v.xa
+FROM (VALUES
+    (99001, 5, 0, 0, 24, 0.00, 0.10),
+    (99013, 0, 1, 0, 0, 8.40, 1.90),
+    (99008, 0, 2, 0, 0, 4.10, 5.20),
+    (99108, 0, 3, 0, 0, 6.20, 3.30),
+    (99201, 0, 1, 0, 0, 7.75, 1.60)
+) AS v (player_id, cs, yc, rc, sv, xg, xa)
+WHERE p.player_id = v.player_id;
 
 -- 뉴스 6건: 두 팀 기사(990001 경기 리뷰) 1건, titleKo가 없는 기사 1건, 리그 전체 기사(team_ids 비어 있음) 1건
 -- article_id는 실제 규칙처럼 URL의 SHA-256 해시
@@ -153,3 +215,151 @@ FROM (VALUES
 WHERE NOT EXISTS (
     SELECT 1 FROM collection_runs r WHERE r.source = v.source AND r.started_at = v.started_at::timestamptz
 );
+
+-- 2-2b 경기별 선수 기록 (FPL 형식). 선발 명단은 경기·팀별 배열, 교체 출전과 기본값(90분·0)이 아닌 기록만 따로 적는다
+-- 줄 구성: 아스널 990001·990011 4-3-3, 990012 4-4-2 (가장 최근이지만 소수) → 대표 4-3-3
+--          브라이턴 990001 4-4-2, 990013 4-5-1 (1:1 동률 → 가장 최근 990013) → 대표 4-5-1
+--          리버풀 990002 4-3-3 (Moss가 이적해 FWD 후보가 2명뿐), 맨시티 990002 4-4-2
+-- 990011·990012·990013의 상대 팀은 선수 데이터가 없어 기록도 없다. players의 시즌 누적은 이 기록의 합과 맞추지 않았다
+WITH lineup (match_id, team_id, starters) AS (VALUES
+    (990001, 57, ARRAY[99001, 99003, 99004, 99005, 99016, 99008, 99009, 99010, 99013, 99014, 99015]),
+    (990011, 57, ARRAY[99001, 99003, 99004, 99005, 99016, 99008, 99009, 99011, 99013, 99014, 99015]),
+    (990012, 57, ARRAY[99001, 99003, 99004, 99006, 99007, 99008, 99009, 99010, 99011, 99013, 99014]),
+    (990001, 397, ARRAY[99101, 99103, 99104, 99105, 99107, 99108, 99109, 99110, 99111, 99114, 99115]),
+    (990013, 397, ARRAY[99101, 99103, 99104, 99106, 99107, 99108, 99109, 99110, 99111, 99112, 99114]),
+    (990002, 64, ARRAY[99204, 99203, 99205, 99206, 99207, 99202, 99208, 99209, 99201, 99210, 99211]),
+    (990002, 65, ARRAY[99303, 99304, 99305, 99306, 99307, 99302, 99308, 99309, 99310, 99301, 99311])
+), subs (match_id, team_id, player_id, minutes) AS (VALUES
+    (990001, 57, 99011, 15),
+    (990001, 397, 99112, 20),
+    (990011, 57, 99012, 30),
+    (990012, 57, 99015, 15)
+), events (match_id, player_id, minutes, goals, assists, yellow_cards, red_cards) AS (VALUES
+    -- 990001 아스널 2-1 브라이턴: Adams·Carter 득점, Baker 득점, Ndiaye 65분 퇴장
+    (990001, 99013, NULL, 1, 0, 0, 0),
+    (990001, 99008, NULL, 1, 1, 0, 0),
+    (990001, 99004, NULL, 0, 1, 0, 0),
+    (990001, 99009, NULL, 0, 0, 1, 0),
+    (990001, 99108, NULL, 1, 0, 0, 0),
+    (990001, 99109, NULL, 0, 1, 0, 0),
+    (990001, 99105, 65, 0, 0, 0, 1),
+    -- 990011 아스널 2-0 애스턴 빌라: Adams 2골, Sato 60분
+    (990011, 99013, NULL, 2, 0, 0, 0),
+    (990011, 99003, NULL, 0, 1, 0, 0),
+    (990011, 99008, NULL, 0, 1, 0, 0),
+    (990011, 99011, 60, 0, 0, 0, 0),
+    -- 990012 뉴캐슬 1-1 아스널: Ilic 득점(75분), Reyes 70분
+    (990012, 99014, 75, 1, 0, 0, 0),
+    (990012, 99008, NULL, 0, 1, 0, 0),
+    (990012, 99007, 70, 0, 0, 0, 0),
+    -- 990013 브라이턴 0-1 풀럼
+    (990013, 99110, NULL, 0, 0, 1, 0),
+    -- 990002 리버풀 1-1 맨시티
+    (990002, 99201, NULL, 1, 0, 0, 0),
+    (990002, 99202, NULL, 0, 1, 0, 0),
+    (990002, 99301, NULL, 1, 0, 0, 0),
+    (990002, 99302, NULL, 0, 1, 0, 0)
+), appearances AS (
+    SELECT l.match_id, l.team_id, pid AS player_id, true AS started, 90 AS minutes
+    FROM lineup l CROSS JOIN LATERAL unnest(l.starters) AS pid
+    UNION ALL
+    SELECT match_id, team_id, player_id, false, minutes FROM subs
+)
+INSERT INTO player_match_stats (player_id, match_id, team_id, started, minutes, goals, assists, yellow_cards,
+                                red_cards, saves, bps, xg, xa)
+SELECT a.player_id, a.match_id, a.team_id, a.started, coalesce(e.minutes, a.minutes),
+       coalesce(e.goals, 0), coalesce(e.assists, 0), coalesce(e.yellow_cards, 0), coalesce(e.red_cards, 0),
+       CASE WHEN p.position = 'GKP' THEN 3 ELSE 0 END,
+       10 + 12 * coalesce(e.goals, 0) + 9 * coalesce(e.assists, 0),
+       round(0.05 + 0.35 * coalesce(e.goals, 0), 2), round(0.04 + 0.30 * coalesce(e.assists, 0), 2)
+FROM appearances a
+JOIN players p ON p.player_id = a.player_id
+LEFT JOIN events e ON e.match_id = a.match_id AND e.player_id = a.player_id
+ON CONFLICT (player_id, match_id) DO NOTHING;
+
+-- 2-2b 라인업 (6-1절 3단계)
+--   990001 아스널: predicted(4-4-2) + actual(4-3-3). actual의 Fontaine·Mensah는 predicted에 없었다 → hit_count 9
+--   990001 브라이턴: actual만 (predicted가 없어 inPredicted는 null)
+--   990006 아스널(원정): predicted만 (경기 전)
+INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count, created_at)
+VALUES
+    (990001, 57, 'predicted', '4-4-2', '[
+        {"player_id": 99001, "line": "GKP", "order": 1, "badge": null},
+        {"player_id": 99003, "line": "DEF", "order": 1, "badge": null},
+        {"player_id": 99004, "line": "DEF", "order": 2, "badge": null},
+        {"player_id": 99005, "line": "DEF", "order": 3, "badge": null},
+        {"player_id": 99006, "line": "DEF", "order": 4, "badge": null},
+        {"player_id": 99008, "line": "MID", "order": 1, "badge": null},
+        {"player_id": 99009, "line": "MID", "order": 2, "badge": "doubtful"},
+        {"player_id": 99010, "line": "MID", "order": 3, "badge": null},
+        {"player_id": 99011, "line": "MID", "order": 4, "badge": null},
+        {"player_id": 99013, "line": "FWD", "order": 1, "badge": null},
+        {"player_id": 99014, "line": "FWD", "order": 2, "badge": null}
+     ]'::jsonb, 'rule-v1', NULL, '2026-10-31T13:30:00Z'),
+    (990001, 57, 'actual', '4-3-3', '[
+        {"player_id": 99001, "line": "GKP", "order": 1, "badge": null},
+        {"player_id": 99003, "line": "DEF", "order": 1, "badge": null},
+        {"player_id": 99004, "line": "DEF", "order": 2, "badge": null},
+        {"player_id": 99005, "line": "DEF", "order": 3, "badge": null},
+        {"player_id": 99016, "line": "DEF", "order": 4, "badge": null},
+        {"player_id": 99008, "line": "MID", "order": 1, "badge": null},
+        {"player_id": 99009, "line": "MID", "order": 2, "badge": null},
+        {"player_id": 99010, "line": "MID", "order": 3, "badge": null},
+        {"player_id": 99013, "line": "FWD", "order": 1, "badge": null},
+        {"player_id": 99014, "line": "FWD", "order": 2, "badge": null},
+        {"player_id": 99015, "line": "FWD", "order": 3, "badge": null}
+     ]'::jsonb, 'fpl-actual', 9, '2026-11-01T00:00:00Z'),
+    (990001, 397, 'actual', '4-4-2', '[
+        {"player_id": 99101, "line": "GKP", "order": 1, "badge": null},
+        {"player_id": 99103, "line": "DEF", "order": 1, "badge": null},
+        {"player_id": 99104, "line": "DEF", "order": 2, "badge": null},
+        {"player_id": 99105, "line": "DEF", "order": 3, "badge": null},
+        {"player_id": 99107, "line": "DEF", "order": 4, "badge": null},
+        {"player_id": 99108, "line": "MID", "order": 1, "badge": null},
+        {"player_id": 99109, "line": "MID", "order": 2, "badge": null},
+        {"player_id": 99110, "line": "MID", "order": 3, "badge": null},
+        {"player_id": 99111, "line": "MID", "order": 4, "badge": null},
+        {"player_id": 99114, "line": "FWD", "order": 1, "badge": null},
+        {"player_id": 99115, "line": "FWD", "order": 2, "badge": null}
+     ]'::jsonb, 'fpl-actual', NULL, '2026-11-01T00:00:00Z'),
+    (990006, 57, 'predicted', '4-3-3', '[
+        {"player_id": 99001, "line": "GKP", "order": 1, "badge": null},
+        {"player_id": 99003, "line": "DEF", "order": 1, "badge": null},
+        {"player_id": 99004, "line": "DEF", "order": 2, "badge": null},
+        {"player_id": 99006, "line": "DEF", "order": 3, "badge": null},
+        {"player_id": 99007, "line": "DEF", "order": 4, "badge": null},
+        {"player_id": 99008, "line": "MID", "order": 1, "badge": null},
+        {"player_id": 99009, "line": "MID", "order": 2, "badge": "doubtful"},
+        {"player_id": 99010, "line": "MID", "order": 3, "badge": null},
+        {"player_id": 99013, "line": "FWD", "order": 1, "badge": null},
+        {"player_id": 99014, "line": "FWD", "order": 2, "badge": null},
+        {"player_id": 99015, "line": "FWD", "order": 3, "badge": null}
+     ]'::jsonb, 'rule-v1', NULL, now())
+ON CONFLICT (match_id, team_id, kind) DO NOTHING;
+
+-- 2-2b 경기 통계 (API-Football 원본 항목 형식) 990001
+INSERT INTO match_stats (match_id, home_stats, away_stats, fetched_at)
+VALUES (990001,
+    '[{"type": "Shots on Goal", "value": 6}, {"type": "Total Shots", "value": 14},
+      {"type": "Ball Possession", "value": "58%"}, {"type": "Corner Kicks", "value": 7},
+      {"type": "Yellow Cards", "value": 1}, {"type": "Red Cards", "value": null},
+      {"type": "expected_goals", "value": "1.82"}]'::jsonb,
+    '[{"type": "Shots on Goal", "value": 3}, {"type": "Total Shots", "value": 9},
+      {"type": "Ball Possession", "value": "42%"}, {"type": "Corner Kicks", "value": 3},
+      {"type": "Yellow Cards", "value": null}, {"type": "Red Cards", "value": 1},
+      {"type": "expected_goals", "value": "0.94"}]'::jsonb,
+    '2026-11-01T01:00:00Z')
+ON CONFLICT (match_id) DO NOTHING;
+
+-- 2-2b 팬 투표 (종료 경기)
+--   990001 HOME 경기, 팬 최다 HOME → 적중      990003 AWAY 경기, 팬 최다 HOME → 비적중
+--   990004 HOME·AWAY 6표 동률 → SPLIT           990011 0표 (행은 있음)
+--   990002 DRAW 적중이지만 AI 예측이 없어 AI vs 팬 대상에서 빠진다
+INSERT INTO vote_counts (match_id, home, draw, away, updated_at)
+VALUES
+    (990001, 12, 3, 5, '2026-10-31T15:29:00Z'),
+    (990002, 3, 5, 2, '2026-10-31T12:29:00Z'),
+    (990003, 9, 2, 4, '2026-11-01T13:59:00Z'),
+    (990004, 6, 1, 6, '2026-11-01T16:29:00Z'),
+    (990011, 0, 0, 0, '2026-11-02T19:00:00Z')
+ON CONFLICT (match_id) DO NOTHING;

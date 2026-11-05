@@ -79,7 +79,8 @@ class ListApiTests {
 	@Test
 	void matchesAreSortedByKickoffWithUtcTimesAndNullPredictions() throws Exception {
 		call("/api/matches").andExpect(status().isOk())
-			.andExpect(jsonPath("$.items", hasSize(10)))
+			// 2-2b 시드에서 현재 시즌 경기가 6개 늘었다 (10 → 16). 지난 시즌 맞대결 6경기는 시즌 필터로 빠진다
+			.andExpect(jsonPath("$.items", hasSize(16)))
 			.andExpect(jsonPath("$.items[0].id").value(990002))
 			.andExpect(jsonPath("$.items[0].kickoffAt").value("2026-10-31T12:30:00Z"))
 			.andExpect(jsonPath("$.items[0].home.nameKo").value("리버풀"))
