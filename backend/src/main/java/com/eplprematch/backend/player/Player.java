@@ -1,5 +1,6 @@
 package com.eplprematch.backend.player;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -51,6 +52,24 @@ public class Player {
 	@Column(nullable = false)
 	private Short assists;
 
+	@Column(name = "clean_sheets", nullable = false)
+	private Short cleanSheets;
+
+	@Column(name = "yellow_cards", nullable = false)
+	private Short yellowCards;
+
+	@Column(name = "red_cards", nullable = false)
+	private Short redCards;
+
+	@Column(nullable = false)
+	private Short saves;
+
+	@Column(precision = 5, scale = 2)
+	private BigDecimal xg;
+
+	@Column(precision = 5, scale = 2)
+	private BigDecimal xa;
+
 	protected Player() {
 	}
 
@@ -100,6 +119,30 @@ public class Player {
 
 	public Short getAssists() {
 		return assists;
+	}
+
+	public Short getCleanSheets() {
+		return cleanSheets;
+	}
+
+	public Short getYellowCards() {
+		return yellowCards;
+	}
+
+	public Short getRedCards() {
+		return redCards;
+	}
+
+	public Short getSaves() {
+		return saves;
+	}
+
+	public BigDecimal getXg() {
+		return xg;
+	}
+
+	public BigDecimal getXa() {
+		return xa;
 	}
 
 }

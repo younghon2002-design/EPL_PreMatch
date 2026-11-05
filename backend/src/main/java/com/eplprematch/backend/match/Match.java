@@ -39,6 +39,9 @@ public class Match {
 	@Column(name = "away_score")
 	private Short awayScore;
 
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
 	protected Match() {
 	}
 
@@ -76,6 +79,10 @@ public class Match {
 
 	public Short getAwayScore() {
 		return awayScore;
+	}
+
+	public Instant getUpdatedAt() {
+		return updatedAt;
 	}
 
 }

@@ -53,6 +53,30 @@ class BackendApplicationTests {
 	}
 
 	@Test
+	void flywayAppliedThreeMigrations() {
+		assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+				String.class)).containsExactly("1", "2", "3");
+	}
+
+	// V3: 출처 없는 기사와 상태 없는 수집 기록은 넣을 수 없다
+	@Test
+	@Transactional
+	void v3RejectsNullNewsSource() {
+		assertThatThrownBy(() -> jdbc.update("""
+				INSERT INTO news_articles (article_id, source, title, url, published_at)
+				VALUES (repeat('a', 64), NULL, 't', 'https://example.com/null-source', now())
+				""")).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("source");
+	}
+
+	@Test
+	@Transactional
+	void v3RejectsNullRunStatus() {
+		assertThatThrownBy(() -> jdbc.update("""
+				INSERT INTO collection_runs (source, started_at, status) VALUES ('collect-x', now(), NULL)
+				""")).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("status");
+	}
+
+	@Test
 	@Transactional
 	void predictionsRejectProbabilitiesNotSummingToOne() {
 		jdbc.update("""

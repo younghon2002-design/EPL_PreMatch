@@ -20,7 +20,7 @@ public class NewsArticle {
 	@Column(name = "article_id", length = 64)
 	private String articleId;
 
-	@Column(length = 20)
+	@Column(nullable = false, length = 20)
 	private String source;
 
 	@JdbcTypeCode(SqlTypes.ARRAY)

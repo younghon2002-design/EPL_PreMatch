@@ -22,7 +22,7 @@ public class CollectionRun {
 	@Column(name = "finished_at")
 	private Instant finishedAt;
 
-	@Column(length = 10)
+	@Column(nullable = false, length = 10)
 	private String status;
 
 	protected CollectionRun() {
