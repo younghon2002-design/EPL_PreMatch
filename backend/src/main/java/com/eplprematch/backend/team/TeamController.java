@@ -1,0 +1,67 @@
+package com.eplprematch.backend.team;
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.eplprematch.backend.common.ItemsResponse;
+import com.eplprematch.backend.match.MatchService;
+import com.eplprematch.backend.player.Player;
+import com.eplprematch.backend.player.PlayerRepository;
+import com.eplprematch.backend.team.TeamDetail.Squad;
+import com.eplprematch.backend.team.TeamDetail.SquadPlayer;
+import com.eplprematch.backend.team.TeamDetail.UnavailablePlayer;
+
+@RestController
+class TeamController {
+
+	static final int UPCOMING_LIMIT = 5;
+
+	private final TeamRepository teams;
+
+	private final TeamDirectory directory;
+
+	private final PlayerRepository players;
+
+	private final MatchService matches;
+
+	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches) {
+		this.teams = teams;
+		this.directory = directory;
+		this.players = players;
+		this.matches = matches;
+	}
+
+	@GetMapping("/api/teams")
+	ItemsResponse<TeamSummary> list() {
+		return new ItemsResponse<>(directory.all());
+	}
+
+	@GetMapping("/api/teams/{id}")
+	TeamDetail detail(@PathVariable int id) {
+		Team team = teams.findById(id)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team " + id + " not found"));
+		List<Player> squad = players.findByTeamIdOrderByMinutesDescWebNameAsc(id);
+		List<UnavailablePlayer> unavailable = squad.stream()
+			.filter((p) -> !"a".equals(p.getStatus()))
+			.map((p) -> new UnavailablePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(),
+					p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext()))
+			.toList();
+		return new TeamDetail(TeamSummary.from(team), new Squad(byPosition(squad, "GKP"), byPosition(squad, "DEF"),
+				byPosition(squad, "MID"), byPosition(squad, "FWD")), unavailable,
+				matches.upcoming(id, UPCOMING_LIMIT));
+	}
+
+	private static List<SquadPlayer> byPosition(List<Player> squad, String position) {
+		return squad.stream()
+			.filter((p) -> position.equals(p.getPosition()))
+			.map((p) -> new SquadPlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(),
+					p.getChanceOfPlayingNext(), p.getStarts(), p.getMinutes()))
+			.toList();
+	}
+
+}

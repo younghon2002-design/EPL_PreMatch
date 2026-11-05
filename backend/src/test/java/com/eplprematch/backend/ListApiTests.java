@@ -1,0 +1,211 @@
+package com.eplprematch.backend;
+
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+// 2-2a 목록 조회 API 7개. 데이터는 src/test/resources/dev-seed.sql (로컬 확인과 같은 파일)
+@SpringBootTest(properties = { "DB_USER=unused", "DB_PASSWORD=unused" })
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Sql(scripts = "/dev-seed.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+class ListApiTests {
+
+	private static final MediaType PROBLEM = MediaType.APPLICATION_PROBLEM_JSON;
+
+	@Autowired
+	private MockMvc mvc;
+
+	private ResultActions call(String url) throws Exception {
+		return mvc.perform(get(url));
+	}
+
+	// 1) /api/teams
+
+	@Test
+	void teamsAreWrappedInItemsAndSortedByEnglishName() throws Exception {
+		call("/api/teams").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(20)))
+			.andExpect(jsonPath("$.items[0].name").value("AFC Bournemouth"))
+			.andExpect(jsonPath("$.items[1].name").value("Arsenal FC"))
+			.andExpect(jsonPath("$.items[1].nameKo").value("아스널"))
+			.andExpect(jsonPath("$.items[1].crestUrl").value("https://crests.football-data.org/57.png"));
+	}
+
+	// 2) /api/teams/{id}
+
+	@Test
+	void teamDetailHasSquadByPositionUnavailableAndUpcoming() throws Exception {
+		call("/api/teams/57").andExpect(status().isOk())
+			.andExpect(jsonPath("$.team.tla").value("ARS"))
+			.andExpect(jsonPath("$.squad.gkp", hasSize(2)))
+			.andExpect(jsonPath("$.squad.def", hasSize(5)))
+			.andExpect(jsonPath("$.squad.mid", hasSize(5)))
+			.andExpect(jsonPath("$.squad.fwd", hasSize(3)))
+			.andExpect(jsonPath("$.squad.fwd[*].webName", contains("Adams", "Ilic", "Mensah")))
+			.andExpect(jsonPath("$.unavailable[*].webName", contains("Novak", "Moreau")))
+			.andExpect(jsonPath("$.unavailable[1].newsAddedAt").value("2026-11-02T09:00:00Z"))
+			.andExpect(jsonPath("$.upcomingMatches[*].id", contains(990006, 990009)))
+			// 값이 없는 필드도 빼지 않고 null로 내려준다
+			.andExpect(content().string(containsString("\"chanceOfPlayingNext\":null")));
+	}
+
+	@Test
+	void unknownTeamIsProblemDetail404() throws Exception {
+		call("/api/teams/999").andExpect(status().isNotFound())
+			.andExpect(content().contentTypeCompatibleWith(PROBLEM))
+			.andExpect(jsonPath("$.status").value(404))
+			.andExpect(jsonPath("$.detail").value("Team 999 not found"));
+	}
+
+	// 3) /api/matches
+
+	@Test
+	void matchesAreSortedByKickoffWithUtcTimesAndNullPredictions() throws Exception {
+		call("/api/matches").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(10)))
+			.andExpect(jsonPath("$.items[0].id").value(990002))
+			.andExpect(jsonPath("$.items[0].kickoffAt").value("2026-10-31T12:30:00Z"))
+			.andExpect(jsonPath("$.items[0].home.nameKo").value("리버풀"))
+			.andExpect(jsonPath("$.items[0].prediction").value(nullValue()))
+			.andExpect(jsonPath("$.items[9].kickoffAt", endsWith("Z")))
+			.andExpect(content().string(containsString("\"prediction\":null")));
+	}
+
+	@Test
+	void matchesDateFilterUsesKstDayBoundaries() throws Exception {
+		// 990001은 UTC 10-31 15:30 = KST 11-01 00:30, 990004는 UTC 11-01 16:30 = KST 11-02 01:30
+		call("/api/matches?from=2026-11-01&to=2026-11-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].id", contains(990001, 990003)));
+		call("/api/matches?from=2026-10-31&to=2026-10-31").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].id", contains(990002)));
+	}
+
+	@Test
+	void matchesTeamAndMatchdayFilterAndConfiguredModelOnly() throws Exception {
+		call("/api/matches?team=57&matchday=11").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].id", contains(990006)))
+			.andExpect(jsonPath("$.items[0].prediction.pHome").value(0.42))
+			.andExpect(jsonPath("$.items[0].prediction.predictedAt", endsWith("Z")));
+		// 990005에는 logreg-v1 행도 있지만 설정된 elo-baseline-v1 값만 보여야 한다
+		call("/api/matches?team=397&matchday=11").andExpect(jsonPath("$.items[0].prediction.pHome").value(0.31));
+	}
+
+	@Test
+	void badMatchParametersAre400() throws Exception {
+		call("/api/matches?from=2026-13-01").andExpect(status().isBadRequest())
+			.andExpect(content().contentTypeCompatibleWith(PROBLEM));
+		call("/api/matches?from=2026-11-02&to=2026-11-01").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("from must not be after to"));
+		call("/api/matches?team=abc").andExpect(status().isBadRequest());
+	}
+
+	// 4) /api/standings
+
+	@Test
+	void standingsAreOrderedByPosition() throws Exception {
+		call("/api/standings").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(20)))
+			.andExpect(jsonPath("$.items[0].position").value(1))
+			.andExpect(jsonPath("$.items[0].team.id").value(57))
+			.andExpect(jsonPath("$.items[0].points").value(25))
+			.andExpect(jsonPath("$.items[0].goalDiff").value(14))
+			.andExpect(jsonPath("$.items[0].updatedAt", endsWith("Z")))
+			.andExpect(jsonPath("$.items[19].team.tla").value("HUL"));
+	}
+
+	// 5) /api/players
+
+	@Test
+	void playersByPointsBreakTiesByMinutesThenName() throws Exception {
+		call("/api/players?sort=points&limit=3").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].webName", contains("Adams", "Carter", "Baker")))
+			.andExpect(jsonPath("$.items[*].points", contains(12, 12, 12)))
+			.andExpect(jsonPath("$.items[*].rank", contains(1, 2, 3)))
+			.andExpect(jsonPath("$.items[1].goals").value(6))
+			.andExpect(jsonPath("$.items[1].assists").value(6))
+			.andExpect(jsonPath("$.items[2].team.nameKo").value("브라이턴"));
+	}
+
+	@Test
+	void playersDefaultSortIsGoals() throws Exception {
+		call("/api/players").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[0].webName").value("Adams"))
+			.andExpect(jsonPath("$.items[1].webName").value("Silva"));
+	}
+
+	@Test
+	void badPlayerParametersAre400() throws Exception {
+		call("/api/players?sort=xg").andExpect(status().isBadRequest())
+			.andExpect(content().contentTypeCompatibleWith(PROBLEM));
+		call("/api/players?limit=51").andExpect(status().isBadRequest());
+		call("/api/players?limit=0").andExpect(status().isBadRequest());
+	}
+
+	// 6) /api/news
+
+	@Test
+	void newsIsNewestFirstWithTeamsAndNullTitleKo() throws Exception {
+		call("/api/news").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(6)))
+			.andExpect(jsonPath("$.items[0].title").value("Premier League power rankings: week 10"))
+			.andExpect(jsonPath("$.items[0].teams", hasSize(0)))
+			.andExpect(jsonPath("$.items[0].id").value(org.hamcrest.Matchers.matchesPattern("[0-9a-f]{64}")))
+			.andExpect(jsonPath("$.page").value(0))
+			.andExpect(jsonPath("$.size").value(20))
+			.andExpect(jsonPath("$.hasNext").value(false))
+			.andExpect(content().string(containsString("\"titleKo\":null")));
+	}
+
+	@Test
+	void newsTeamFilterAndPaging() throws Exception {
+		call("/api/news?team=57&size=2").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(2)))
+			.andExpect(jsonPath("$.hasNext").value(true));
+		call("/api/news?team=57&size=2&page=1").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items", hasSize(1)))
+			.andExpect(jsonPath("$.items[0].teams[*].id", contains(57, 397)))
+			.andExpect(jsonPath("$.hasNext").value(false));
+		call("/api/news?size=51").andExpect(status().isBadRequest());
+		call("/api/news?page=-1").andExpect(status().isBadRequest());
+	}
+
+	// 7) /api/meta/freshness
+
+	@Test
+	void freshnessListsLastSuccessPerSourceAndOldest() throws Exception {
+		call("/api/meta/freshness").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].source",
+					contains("collect-clubelo", "collect-football-data", "collect-fpl", "collect-news")))
+			.andExpect(jsonPath("$.items[0].lastSuccessAt").value(nullValue()))
+			.andExpect(jsonPath("$.items[1].lastSuccessAt").value("2026-11-05T00:00:11Z"))
+			.andExpect(jsonPath("$.items[2].lastSuccessAt").value("2026-11-04T23:00:30Z"))
+			.andExpect(jsonPath("$.oldestSuccessAt").value("2026-11-04T23:00:30Z"))
+			.andExpect(content().string(containsString("\"lastSuccessAt\":null")));
+	}
+
+	// /api 아래 없는 경로는 index.html이 아니라 404
+
+	@Test
+	void unknownApiPathIs404NotIndexHtml() throws Exception {
+		call("/api/nope").andExpect(status().isNotFound()).andExpect(content().contentTypeCompatibleWith(PROBLEM));
+		call("/api/teams/57/unknown").andExpect(status().isNotFound());
+	}
+
+}
