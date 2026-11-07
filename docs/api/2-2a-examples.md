@@ -33,7 +33,7 @@
 
 ## 2. 팀 상세
 
-> 2-2a 시점 응답이다. 2-2b에서 `startingXI`가 추가되고 `squad`(status u·n 제외)와 `unavailable`(status i·s·d만) 기준이 바뀌었다. 최신 응답은 [2-2b-examples.md](2-2b-examples.md).
+> 2-2a 시점 응답이다(`upcomingMatches`의 `prediction`만 2-2b 보완 모양으로 교체). 2-2b에서 `startingXI`가 추가되고 `squad`(status u·n 제외)와 `unavailable`(status i·s·d만) 기준이 바뀌었다. 최신 응답은 [2-2b-examples.md](2-2b-examples.md).
 
 `GET /api/teams/57` → 200 (`application/json`). `squad.def` 5개 중 앞 2개만 표시. `squad.mid` 5개 중 앞 2개만 표시. `squad.fwd` 3개 중 앞 2개만 표시. `upcomingMatches` 2개 중 앞 1개만 표시.
 
@@ -175,6 +175,7 @@
       "homeScore": null,
       "awayScore": null,
       "prediction": {
+        "modelVersion": "elo-baseline-v1",
         "pHome": 0.42,
         "pDraw": 0.27,
         "pAway": 0.31,
@@ -198,7 +199,9 @@
 
 ## 3. 경기 목록
 
-`GET /api/matches` → 200 (`application/json`). `items` 10개 중 앞 2개만 표시.
+> 2-2b 보완(2026-11-07 재호출)에서 `prediction`이 표시용 예측 `{modelVersion, pHome, pDraw, pAway, predictedAt}`으로 바뀌었다. 990002는 예측 행이 모두 킥오프 뒤에 계산돼 인정되지 않아 `null`이다. 규칙은 [conventions.md](conventions.md)의 '표시용 예측'.
+
+`GET /api/matches` → 200 (`application/json`). `items` 16개 중 앞 2개만 표시.
 
 ```json
 {
@@ -253,7 +256,13 @@
       },
       "homeScore": 2,
       "awayScore": 1,
-      "prediction": null
+      "prediction": {
+        "modelVersion": "elo-baseline-v1",
+        "pHome": 0.55,
+        "pDraw": 0.25,
+        "pAway": 0.2,
+        "predictedAt": "2026-10-31T13:30:00Z"
+      }
     }
   ]
 }
@@ -288,7 +297,13 @@
       },
       "homeScore": 2,
       "awayScore": 1,
-      "prediction": null
+      "prediction": {
+        "modelVersion": "elo-baseline-v1",
+        "pHome": 0.55,
+        "pDraw": 0.25,
+        "pAway": 0.2,
+        "predictedAt": "2026-10-31T13:30:00Z"
+      }
     },
     {
       "id": 990003,
@@ -314,7 +329,13 @@
       },
       "homeScore": 0,
       "awayScore": 2,
-      "prediction": null
+      "prediction": {
+        "modelVersion": "elo-baseline-v1",
+        "pHome": 0.45,
+        "pDraw": 0.28,
+        "pAway": 0.27,
+        "predictedAt": "2026-11-01T12:00:00Z"
+      }
     }
   ]
 }

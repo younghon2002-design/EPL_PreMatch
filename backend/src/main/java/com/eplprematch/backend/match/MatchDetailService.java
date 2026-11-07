@@ -12,11 +12,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.eplprematch.backend.config.AppProperties;
 import com.eplprematch.backend.match.MatchDetail.Comparison;
 import com.eplprematch.backend.match.MatchDetail.HeadToHead;
 import com.eplprematch.backend.match.MatchDetail.MatchInfo;
-import com.eplprematch.backend.match.MatchDetail.PredictionView;
 import com.eplprematch.backend.match.MatchDetail.Result;
 import com.eplprematch.backend.match.MatchDetail.Scorer;
 import com.eplprematch.backend.match.MatchDetail.Sides;
@@ -51,8 +49,6 @@ public class MatchDetailService {
 
 	private final MatchService matchService;
 
-	private final PredictionRepository predictions;
-
 	private final MatchStatRepository matchStats;
 
 	private final PlayerMatchStatRepository playerStats;
@@ -67,15 +63,12 @@ public class MatchDetailService {
 
 	private final TeamDirectory teams;
 
-	private final AppProperties app;
 
-	MatchDetailService(MatchRepository matches, MatchService matchService, PredictionRepository predictions,
-			MatchStatRepository matchStats, PlayerMatchStatRepository playerStats, PlayerRepository players,
-			StandingRepository standings, VoteCountRepository votes, AccuracyService accuracy, TeamDirectory teams,
-			AppProperties app) {
+	MatchDetailService(MatchRepository matches, MatchService matchService, MatchStatRepository matchStats, PlayerMatchStatRepository playerStats, PlayerRepository players,
+			StandingRepository standings, VoteCountRepository votes, AccuracyService accuracy,
+			TeamDirectory teams) {
 		this.matches = matches;
 		this.matchService = matchService;
-		this.predictions = predictions;
 		this.matchStats = matchStats;
 		this.playerStats = playerStats;
 		this.players = players;
@@ -83,7 +76,6 @@ public class MatchDetailService {
 		this.votes = votes;
 		this.accuracy = accuracy;
 		this.teams = teams;
-		this.app = app;
 	}
 
 	public MatchDetail detail(int id) {
@@ -94,14 +86,12 @@ public class MatchDetailService {
 		Map<Integer, TeamSummary> teamById = teams.byId();
 
 		MatchInfo info = MatchInfo.of(matchService.summarize(List.of(m)).get(0), m.getUpdatedAt());
-		PredictionView prediction = prediction(id);
 		VoteCount voteCount = votes.findById(id).orElse(null);
 		VoteTotals totals = VoteTotals.of(voteCount);
 		VoteView vote = new VoteView(totals.home(), totals.draw(), totals.away(), totals.total(),
 				VoteService.isOpen(m, Instant.now()));
 		return new MatchDetail(info, scorers(id, home, away), comparison(m, teamById), headToHead(m),
-				unavailable(home, away), stats(id), prediction, accuracy.seasonAccuracy(), vote,
-				result(m, prediction, totals));
+				unavailable(home, away), stats(id), accuracy.seasonAccuracy(), vote, result(m, info.prediction(), totals));
 	}
 
 	private Sides<List<Scorer>> scorers(int matchId, Integer home, Integer away) {
@@ -174,20 +164,8 @@ public class MatchDetailService {
 			.orElse(null);
 	}
 
-	// 설정 모델 행, 없으면 기준선 행 (기획서 5절 화면 표시)
-	private PredictionView prediction(int matchId) {
-		String model = app.prediction().modelVersion();
-		Map<String, Prediction> byVersion = predictions
-			.findByModelVersionInAndMatchIdIn(AccuracyService.withBaseline(model), List.of(matchId))
-			.stream()
-			.collect(Collectors.toMap(Prediction::getModelVersion, Function.identity()));
-		Prediction p = byVersion.getOrDefault(model, byVersion.get(AccuracyService.BASELINE));
-		return (p != null)
-				? new PredictionView(p.getModelVersion(), p.getPHome(), p.getPDraw(), p.getPAway(), p.getPredictedAt())
-				: null;
-	}
-
-	private static Result result(Match m, PredictionView prediction, VoteTotals votes) {
+	// AI 판정은 사용자가 실제로 본 표시용 예측으로 한다
+	private static Result result(Match m, DisplayPrediction prediction, VoteTotals votes) {
 		if (!"FINISHED".equals(m.getStatus())) {
 			return null;
 		}

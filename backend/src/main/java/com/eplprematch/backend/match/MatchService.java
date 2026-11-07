@@ -6,8 +6,6 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import jakarta.persistence.criteria.Predicate;
 
@@ -16,7 +14,6 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 import com.eplprematch.backend.config.AppProperties;
-import com.eplprematch.backend.match.MatchSummary.PredictionSummary;
 import com.eplprematch.backend.team.TeamDirectory;
 import com.eplprematch.backend.team.TeamSummary;
 
@@ -30,13 +27,13 @@ public class MatchService {
 
 	private final MatchRepository matches;
 
-	private final PredictionRepository predictions;
+	private final DisplayPredictionService predictions;
 
 	private final TeamDirectory teams;
 
 	private final AppProperties app;
 
-	MatchService(MatchRepository matches, PredictionRepository predictions, TeamDirectory teams, AppProperties app) {
+	MatchService(MatchRepository matches, DisplayPredictionService predictions, TeamDirectory teams, AppProperties app) {
 		this.matches = matches;
 		this.predictions = predictions;
 		this.teams = teams;
@@ -76,24 +73,19 @@ public class MatchService {
 		return summarize(matches.findBy(spec, (q) -> q.sortBy(BY_KICKOFF).limit(limit).all()));
 	}
 
-	/** 경기 요약. 팀은 한 번, 예측(설정 모델)은 경기 id 묶음으로 한 번만 조회한다 (N+1 방지) */
+	/** 경기 요약. 팀은 한 번, 표시용 예측은 경기 id 묶음으로 한 번만 조회한다 (N+1 방지) */
 	public List<MatchSummary> summarize(List<Match> rows) {
 		if (rows.isEmpty()) {
 			return List.of();
 		}
 		Map<Integer, TeamSummary> teamById = teams.byId();
-		Map<Integer, Prediction> predictionByMatch = predictions
-			.findByModelVersionAndMatchIdIn(app.prediction().modelVersion(), rows.stream().map(Match::getMatchId).toList())
-			.stream()
-			.collect(Collectors.toMap(Prediction::getMatchId, Function.identity()));
-		return rows.stream().map((m) -> {
-			Prediction p = predictionByMatch.get(m.getMatchId());
-			PredictionSummary prediction = (p != null)
-					? new PredictionSummary(p.getPHome(), p.getPDraw(), p.getPAway(), p.getPredictedAt()) : null;
-			return new MatchSummary(m.getMatchId(), m.getSeason(), m.getMatchday(), m.getKickoffAt(), m.getStatus(),
-					teamById.get(m.getHomeTeamId()), teamById.get(m.getAwayTeamId()), m.getHomeScore(),
-					m.getAwayScore(), prediction);
-		}).toList();
+		Map<Integer, DisplayPrediction> predictionByMatch = predictions
+			.forMatches(rows.stream().map(Match::getMatchId).toList());
+		return rows.stream()
+			.map((m) -> new MatchSummary(m.getMatchId(), m.getSeason(), m.getMatchday(), m.getKickoffAt(),
+					m.getStatus(), teamById.get(m.getHomeTeamId()), teamById.get(m.getAwayTeamId()), m.getHomeScore(),
+					m.getAwayScore(), predictionByMatch.get(m.getMatchId())))
+			.toList();
 	}
 
 }

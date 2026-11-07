@@ -1,17 +1,17 @@
 package com.eplprematch.backend.prediction;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
 import com.eplprematch.backend.config.AppProperties;
+import com.eplprematch.backend.match.DisplayPredictionService;
 import com.eplprematch.backend.match.Match;
 import com.eplprematch.backend.match.MatchRepository;
 import com.eplprematch.backend.match.Outcome;
@@ -25,11 +25,12 @@ import com.eplprematch.backend.vote.VoteCountRepository;
 
 /**
  * 모델 성적 계산 (기획서 5·6절). 조회 때마다 현재 시즌 종료 경기·예측·투표를 한 번씩 읽어 계산한다 (쿼리 3번).
+ * 표시용 예측과 달리 기준선으로 대신하지 않는다. 킥오프 후에 계산된 예측 행은 대상에서 빠진다.
  */
 @Service
 public class AccuracyService {
 
-	public static final String BASELINE = "elo-baseline-v1";
+	public static final String BASELINE = DisplayPredictionService.BASELINE;
 
 	/** 실제 결과에 준 확률이 이보다 작으면 이 값으로 잘라 -ln이 무한대가 되지 않게 한다 */
 	static final double MIN_PROBABILITY = 1e-6;
@@ -57,7 +58,8 @@ public class AccuracyService {
 		Map<String, Prediction> byKey = new HashMap<>();
 		Map<Integer, VoteCount> voteByMatch = Map.of();
 		if (!ids.isEmpty()) {
-			predictions.findByModelVersionInAndMatchIdIn(withBaseline(model), ids)
+			// 인정되는 행만 (킥오프 후 계산된 행은 DB에서 뺀다). 기준선으로 대신하지 않고 설정 모델·기준선 각각 집계
+			predictions.findCountable(ids, DisplayPredictionService.withBaseline(model), Instant.now())
 				.forEach((p) -> byKey.put(key(p.getMatchId(), p.getModelVersion()), p));
 			voteByMatch = votes.findAllById(ids)
 				.stream()
@@ -113,11 +115,6 @@ public class AccuracyService {
 		return new Accuracy(model, BASELINE, season, new Hits(count, hits, rate(hits, count)),
 				new LogLoss(modelMean, baselineMean, better),
 				new VsFans(fanCount, aiHitsVsFans, rate(aiHitsVsFans, fanCount), fanHits, rate(fanHits, fanCount)));
-	}
-
-	/** 화면 모델과 기준선 버전 (같으면 하나). Set.of는 중복 원소에서 예외가 나므로 쓰지 않는다 */
-	public static Set<String> withBaseline(String modelVersion) {
-		return new LinkedHashSet<>(List.of(modelVersion, BASELINE));
 	}
 
 	static double logLossTerm(double probability) {

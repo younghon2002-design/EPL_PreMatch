@@ -11,7 +11,7 @@
 | 빈 값 | 필드를 빼지 않고 `null`로 내려준다. 빈 목록은 `[]` |
 | 목록 | 배열을 그대로 내보내지 않고 `{"items": [...]}`로 감싼다. 페이지 정보 등은 같은 객체에 필드를 더해서 붙인다(예: 뉴스의 `page`·`size`·`hasNext`) |
 | 팀 | 팀이 나오는 곳은 어디서나 같은 요약 모양 `{id, name, shortName, tla, nameKo, crestUrl}` |
-| 확률 | `pHome`·`pDraw`·`pAway`는 0~1 숫자(합 1). 퍼센트 변환은 프론트가 한다 |
+| 확률 | `pHome`·`pDraw`·`pAway`는 0~1 숫자(합 1). 퍼센트 변환은 프론트가 한다. 어느 행을 보여줄지는 아래 '예측 표시와 인정 규칙' |
 | 응답 객체 | 엔티티를 그대로 내보내지 않고 응답용 record를 따로 둔다 |
 
 ## 오류
@@ -44,7 +44,19 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 설정 | 환경변수 | 기본값 | 용도 |
 | --- | --- | --- | --- |
 | `app.season` | - | `2026` | 현재 시즌(시작 연도). 경기·순위 조회의 기준 |
-| `app.prediction.model-version` | `PREDICTION_MODEL_VERSION` | `elo-baseline-v1` | 화면에 보여줄 예측 모델. 경기 목록·경기 요약의 `prediction`은 이 모델 행만(없으면 `null`), 경기 상세의 `prediction`은 없으면 `elo-baseline-v1` 행으로 대신한다 |
+| `app.prediction.model-version` | `PREDICTION_MODEL_VERSION` | `elo-baseline-v1` | 화면에 보여줄 예측 모델. 쓰는 방식은 아래 '예측 표시와 인정 규칙' |
+
+## 예측 표시와 인정 규칙
+
+2-2b 보완(2026-11-07)에 정리했다. 기획서 5절 '화면 표시'와 '예측 확정 시점'을 따른다.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 인정되는 예측 행 | 킥오프가 지난 경기(`kickoff_at <= now`)는 킥오프 전에 계산된 행(`predicted_at < kickoff_at`)만 인정한다. 결과를 본 뒤 계산된 확률은 적중 판정에 쓸 수 없기 때문이다. 아직 킥오프 전인 경기는 모든 행을 인정한다. 이 조건은 SQL에서 건다 |
+| 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt}` |
+| 표시용 예측을 쓰는 곳 | `/api/matches` 목록, `/api/teams/{id}`의 `upcomingMatches`, `/api/players/{id}`의 `upcoming`, `/api/matches/{id}`의 `match.prediction`과 `headToHead.matches`. 확률이 나오는 곳은 모두 같은 규칙이다 |
+| 경기 상세 | 확률은 `match.prediction` 하나뿐이다. `result.aiPick`·`aiHit`도 이 값(사용자가 실제로 본 확률)으로 판정하고, 없으면 둘 다 `null` |
+| 모델 성적 | `/api/predictions/accuracy`(경기 상세 `modelScore`)는 기준선으로 대신하지 않고 설정 모델과 기준선을 각각 집계한다. 인정되는 행만 대상이다. 그래서 설정 모델 행이 무효인 경기는 화면에서 기준선 확률이 보여도 모델 성적에는 들어가지 않는다 |
 
 ## 2-2a API 요약
 
@@ -52,7 +64,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | --- | --- | --- |
 | `GET /api/teams` | `{items: [팀 요약]}` | 영문 `name` 순 |
 | `GET /api/teams/{id}` | `{team, startingXI, squad: {gkp, def, mid, fwd}, unavailable, upcomingMatches}` | `squad`는 status가 `u`·`n`이 아닌 선수, 각 포지션 목록은 출전 시간 많은 순 → 이름순. `unavailable`은 status가 `i`·`s`·`d`인 선수만(같은 순서, 2-2b 변경). `startingXI`는 아래 '시즌 주요 선발'. `upcomingMatches`는 지금 이후 킥오프하는 현재 시즌 경기, 킥오프 순 최대 5개 |
-| `GET /api/matches` | `{items: [경기 요약]}` | 경기 요약은 `{id, season, matchday, kickoffAt, status, home, away, homeScore, awayScore, prediction}`. 킥오프 오름차순 |
+| `GET /api/matches` | `{items: [경기 요약]}` | 경기 요약은 `{id, season, matchday, kickoffAt, status, home, away, homeScore, awayScore, prediction}`, `prediction`은 표시용 예측(2-2b 보완). 킥오프 오름차순 |
 | `GET /api/standings` | `{items: [순위 행]}` | `position` 순. 행마다 `updatedAt` |
 | `GET /api/players?sort=goals\|assists\|points&limit=` | `{items: [순위 행]}` | 기본 `sort=goals`. `points`는 공격포인트(goals + assists)이며 FPL 포인트가 아니다. 표시 순서는 기준값 → 출전 시간 적은 순 → `webName` 순. `rank`는 공동 순위: 기준값이 같으면 같은 `rank`, 다음 `rank`는 그 인원만큼 건너뛴다(1, 1, 3). 2-2b 변경 |
 | `GET /api/news?team=&page=&size=` | `{items, page, size, hasNext}` | 발행 시각 최신순. `teams`는 기사 관련 팀 요약 배열(리그 전체 기사는 `[]`). 원문 요약(`summarySrc`)은 내려주지 않는다 |
@@ -62,7 +74,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 | API | 응답 | 세부 |
 | --- | --- | --- |
-| `GET /api/matches/{id}` | `{match, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, prediction, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`. `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals}`(득점 많은 순 → 이름순, 기록 없으면 `[]`). `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`. `prediction`은 `{modelVersion, pHome, pDraw, pAway, predictedAt}`(설정 모델 → 없으면 기준선 → 없으면 `null`). `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}` |
+| `GET /api/matches/{id}` | `{match, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`이고 확률은 `match.prediction` 하나뿐이다(최상위 `prediction`은 2-2b 보완에서 제거). `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals}`(득점 많은 순 → 이름순, 기록 없으면 `[]`). `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`. `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}`, `aiPick`은 `match.prediction`으로 판정 |
 | `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `inPredicted`는 `official`·`actual`일 때만 값이 있다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
 | `GET /api/matches/{id}/players/{playerId}` | `{player, thisMatch, recent}` | `player`는 `{id, webName, position, team, status, news, chanceOfPlayingNext}`. `thisMatch`는 그 경기 기록 `{started, minutes, goals, assists, yellowCards, redCards, saves, bps, xg, xa}` 또는 `null`. `recent`는 그 경기 킥오프 **이전**의 종료 경기 최근 5개(최신순). 선수가 두 팀 중 하나에 지금 소속이거나 그 경기 기록이 두 팀 중 하나 소속으로 있어야 하고, 아니면 404 |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
@@ -78,10 +90,10 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 결과 | 홈 스코어 기준 `HOME`·`DRAW`·`AWAY` |
 | AI 선택 | 최대 확률의 결과. 최대값이 같으면 `HOME` → `DRAW` → `AWAY` 순으로 앞의 것 |
 | 팬 선택 | 최다 득표. 최다가 둘 이상이면 `"SPLIT"`, 0표면 `null`. 이때 `fanHit`은 `null` |
-| 적중률 대상 | 현재 시즌 FINISHED 경기 중 화면 모델과 `elo-baseline-v1` 예측이 모두 있는 경기 (화면 모델이 기준선이면 그 하나) |
+| 적중률 대상 | 현재 시즌 FINISHED 경기 중 **인정되는** 화면 모델과 `elo-baseline-v1` 예측이 모두 있는 경기 (화면 모델이 기준선이면 그 하나). 기준선으로 대신하지 않는다 |
 | Log Loss | 실제 결과에 준 확률의 −ln 평균. 확률이 `1e-6`보다 작으면 `1e-6`으로 자른다 |
 | `betterThanBaseline` | 화면 모델 Log Loss < 기준선이면 `true`. 화면 모델이 기준선 자신이면 `null` |
-| AI vs 팬 대상 | FINISHED 중 화면 모델 예측이 있고 투표 합 1 이상이며 최다 득표가 동률이 아닌 경기 |
+| AI vs 팬 대상 | FINISHED 중 인정되는 화면 모델 예측이 있고 투표 합 1 이상이며 최다 득표가 동률이 아닌 경기 |
 | 대상 0경기 | `matchCount` 0, 비율과 Log Loss는 `null` |
 | 숫자 | 비율·Log Loss는 반올림하지 않은 실수. 퍼센트·소수점 처리는 프론트가 한다 |
 

@@ -89,8 +89,10 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.stats.home[2].value").value("58%"))
 			.andExpect(jsonPath("$.stats.away[5].value").value(1))
 			.andExpect(jsonPath("$.stats.fetchedAt").value("2026-11-01T01:00:00Z"))
-			.andExpect(jsonPath("$.prediction.modelVersion").value("elo-baseline-v1"))
-			.andExpect(jsonPath("$.prediction.pAway").value(0.2))
+			// 확률은 match.prediction 하나뿐 (최상위 prediction은 2-2b 보완에서 제거)
+			.andExpect(jsonPath("$.prediction").doesNotExist())
+			.andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
+			.andExpect(jsonPath("$.match.prediction.pAway").value(0.2))
 			.andExpect(jsonPath("$.modelScore.accuracy.matchCount").value(6))
 			.andExpect(jsonPath("$.vote.home").value(12))
 			.andExpect(jsonPath("$.vote.total").value(20))
@@ -129,8 +131,9 @@ class MatchCenterApiTests {
 
 	@Test
 	void finishedMatchWithoutPredictionOrStats() throws Exception {
+		// 990002의 elo·logreg는 둘 다 킥오프 뒤에 계산돼 인정되지 않는다
 		call("/api/matches/990002").andExpect(status().isOk())
-			.andExpect(jsonPath("$.prediction").value(nullValue()))
+			.andExpect(jsonPath("$.match.prediction").value(nullValue()))
 			.andExpect(jsonPath("$.stats").value(nullValue()))
 			.andExpect(jsonPath("$.headToHead.matches", hasSize(0)))
 			.andExpect(jsonPath("$.headToHead.homeWins").value(0))
@@ -154,11 +157,25 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.result").value(nullValue()))
 			.andExpect(jsonPath("$.vote.open").value(true))
 			.andExpect(jsonPath("$.vote.total").value(0))
-			.andExpect(jsonPath("$.prediction.modelVersion").value("elo-baseline-v1"))
-			.andExpect(jsonPath("$.prediction.pHome").value(0.31))
+			.andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
+			.andExpect(jsonPath("$.match.prediction.pHome").value(0.31))
 			.andExpect(jsonPath("$.scorers.home", hasSize(0)))
 			.andExpect(content().string(containsString("\"stats\":null")));
 		call("/api/matches/990015").andExpect(jsonPath("$.vote.open").value(false));
+	}
+
+	@Test
+	void predictionsComputedAfterKickoffAreIgnoredWithBaselineModel() throws Exception {
+		// 기본 설정(elo-baseline-v1)에서도 같은 규칙: 990002는 elo 행이 있지만 킥오프 뒤라 목록·상세 모두 null
+		call("/api/matches?team=64&matchday=10").andExpect(jsonPath("$.items[0].id").value(990002))
+			.andExpect(jsonPath("$.items[0].prediction").value(nullValue()));
+		// 990013은 logreg가 킥오프 뒤지만 설정 모델이 elo라 영향 없음
+		call("/api/matches/990013").andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
+			.andExpect(jsonPath("$.match.prediction.pAway").value(0.48))
+			.andExpect(jsonPath("$.result.aiPick").value("AWAY"))
+			.andExpect(jsonPath("$.result.aiHit").value(true));
+		// 목록의 표시용 예측에도 modelVersion이 붙는다
+		call("/api/matches?team=57&matchday=11").andExpect(jsonPath("$.items[0].prediction.modelVersion").value("elo-baseline-v1"));
 	}
 
 	@Test
@@ -359,7 +376,7 @@ class MatchCenterApiTests {
 
 	@Test
 	void accuracyWithBaselineAsScreenModel() throws Exception {
-		// 대상: elo 예측이 있는 종료 경기 6개 (990002는 예측 없음). 적중 990001·990004·990011·990013
+		// 대상: 킥오프 전 elo 예측이 있는 종료 경기 6개 (990002의 elo는 킥오프 뒤라 빠짐). 적중 990001·990004·990011·990013
 		// Log Loss = (-ln .55 - ln .27 - ln .50 - ln .62 - ln .28 - ln .48) / 6
 		double logLoss = -(Math.log(0.55) + Math.log(0.27) + Math.log(0.50) + Math.log(0.62) + Math.log(0.28)
 				+ Math.log(0.48)) / 6;
@@ -374,7 +391,7 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.logLoss.baseline", closeTo(logLoss, 1e-12)))
 			// 기준선과 자기 자신의 비교는 의미가 없어 null
 			.andExpect(jsonPath("$.logLoss.betterThanBaseline").value(nullValue()))
-			// AI vs 팬: 990001(AI 적중·팬 적중), 990003(둘 다 비적중). 990004 동률·990011 0표·990002 예측 없음은 빠짐
+			// AI vs 팬: 990001(AI 적중·팬 적중), 990003(둘 다 비적중). 990004 동률·990011 0표·990002 무효 예측은 빠짐
 			.andExpect(jsonPath("$.vsFans.matchCount").value(2))
 			.andExpect(jsonPath("$.vsFans.aiHits").value(1))
 			.andExpect(jsonPath("$.vsFans.aiRate").value(0.5))

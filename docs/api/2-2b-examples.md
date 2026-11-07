@@ -1,6 +1,6 @@
 # 2-2b API 응답 예시
 
-로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
+로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05, 예측이 들어 있는 1·3·4·5·12·13은 2-2b 보완 후 2026-11-07 재호출). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
 
 응답 규칙은 [conventions.md](conventions.md), 2-2a 목록 API 예시는 [2-2a-examples.md](2-2a-examples.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
 
@@ -226,6 +226,7 @@
       "homeScore": null,
       "awayScore": null,
       "prediction": {
+        "modelVersion": "elo-baseline-v1",
         "pHome": 0.42,
         "pDraw": 0.27,
         "pAway": 0.31,
@@ -343,7 +344,7 @@
 
 `GET /api/matches/990001` → 200 (`application/json`). `headToHead.matches` 5개 중 앞 1개만 표시. `unavailable.away` 3개 중 앞 1개만 표시. `stats.home` 7개 중 앞 3개만 표시. `stats.away` 7개 중 앞 3개만 표시.
 
-`headToHead`의 `homeWins`·`awayWins`는 이 경기의 홈팀(아스널)·원정팀 기준이다. `stats`는 `match_stats`의 jsonb 원본 그대로다.
+확률은 `match.prediction`(표시용 예측) 하나뿐이고 `result.aiPick`도 이 값으로 판정한다. `headToHead`의 `homeWins`·`awayWins`는 이 경기의 홈팀(아스널)·원정팀 기준이다. `stats`는 `match_stats`의 jsonb 원본 그대로다.
 
 ```json
 {
@@ -372,6 +373,7 @@
     "homeScore": 2,
     "awayScore": 1,
     "prediction": {
+      "modelVersion": "elo-baseline-v1",
       "pHome": 0.55,
       "pDraw": 0.25,
       "pAway": 0.2,
@@ -541,13 +543,6 @@
     ],
     "fetchedAt": "2026-11-01T01:00:00Z"
   },
-  "prediction": {
-    "modelVersion": "elo-baseline-v1",
-    "pHome": 0.55,
-    "pDraw": 0.25,
-    "pAway": 0.2,
-    "predictedAt": "2026-10-31T13:30:00Z"
-  },
   "modelScore": {
     "modelVersion": "elo-baseline-v1",
     "baselineVersion": "elo-baseline-v1",
@@ -587,11 +582,11 @@
 }
 ```
 
-## 4. 경기 상세 (예측 없는 종료 경기)
+## 4. 경기 상세 (인정되는 예측이 없는 종료 경기)
 
 `GET /api/matches/990002` → 200 (`application/json`).
 
-`prediction`이 없어 `result.aiPick`·`aiHit`이 `null`이다. 경기 통계가 없어 `stats`도 `null`이다.
+elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `match.prediction`이 `null`이고 `result.aiPick`·`aiHit`도 `null`이다. 경기 통계가 없어 `stats`도 `null`이다.
 
 ```json
 {
@@ -713,7 +708,6 @@
     ]
   },
   "stats": null,
-  "prediction": null,
   "modelScore": {
     "modelVersion": "elo-baseline-v1",
     "baselineVersion": "elo-baseline-v1",
@@ -755,40 +749,41 @@
 
 ## 5. 경기 상세 (예정 경기)
 
-`GET /api/matches/990005` → 200 (`application/json`). `unavailable.home` 3개 중 앞 1개만 표시.
+`GET /api/matches/990006` → 200 (`application/json`). `unavailable.away` 2개 중 앞 1개만 표시.
 
-`result`는 `null`, `vote.open`은 `true`다.
+`result`는 `null`, `vote.open`은 `true`다. (11-05 판의 990005는 로컬 DB에서 킥오프가 지나 990006으로 바꿨다)
 
 ```json
 {
   "match": {
-    "id": 990005,
+    "id": 990006,
     "season": 2026,
     "matchday": 11,
-    "kickoffAt": "2026-11-07T07:00:00Z",
+    "kickoffAt": "2026-11-08T07:00:00Z",
     "status": "TIMED",
     "home": {
-      "id": 397,
-      "name": "Brighton & Hove Albion FC",
-      "shortName": "Brighton Hove",
-      "tla": "BHA",
-      "nameKo": "브라이턴",
-      "crestUrl": "https://crests.football-data.org/397.png"
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "nameKo": "맨체스터 시티",
+      "crestUrl": "https://crests.football-data.org/65.png"
     },
     "away": {
-      "id": 64,
-      "name": "Liverpool FC",
-      "shortName": "Liverpool",
-      "tla": "LIV",
-      "nameKo": "리버풀",
-      "crestUrl": "https://crests.football-data.org/64.png"
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
     },
     "homeScore": null,
     "awayScore": null,
     "prediction": {
-      "pHome": 0.31,
-      "pDraw": 0.26,
-      "pAway": 0.43,
+      "modelVersion": "elo-baseline-v1",
+      "pHome": 0.42,
+      "pDraw": 0.27,
+      "pAway": 0.31,
       "predictedAt": "2026-11-05T06:41:02.350707Z"
     },
     "updatedAt": "2026-11-05T07:41:02.314878Z"
@@ -799,45 +794,45 @@
   },
   "comparison": {
     "home": {
-      "position": 5,
+      "position": 2,
       "team": {
-        "id": 397,
-        "name": "Brighton & Hove Albion FC",
-        "shortName": "Brighton Hove",
-        "tla": "BHA",
-        "nameKo": "브라이턴",
-        "crestUrl": "https://crests.football-data.org/397.png"
+        "id": 65,
+        "name": "Manchester City FC",
+        "shortName": "Man City",
+        "tla": "MCI",
+        "nameKo": "맨체스터 시티",
+        "crestUrl": "https://crests.football-data.org/65.png"
       },
       "played": 10,
-      "won": 5,
-      "draw": 3,
-      "lost": 2,
-      "goalsFor": 17,
-      "goalsAgainst": 13,
-      "goalDiff": 4,
-      "points": 18,
-      "form": "L,W,D,W,W",
+      "won": 7,
+      "draw": 2,
+      "lost": 1,
+      "goalsFor": 21,
+      "goalsAgainst": 9,
+      "goalDiff": 12,
+      "points": 23,
+      "form": "W,D,W,W,L",
       "updatedAt": "2026-11-05T07:41:02.358080Z"
     },
     "away": {
-      "position": 3,
+      "position": 1,
       "team": {
-        "id": 64,
-        "name": "Liverpool FC",
-        "shortName": "Liverpool",
-        "tla": "LIV",
-        "nameKo": "리버풀",
-        "crestUrl": "https://crests.football-data.org/64.png"
+        "id": 57,
+        "name": "Arsenal FC",
+        "shortName": "Arsenal",
+        "tla": "ARS",
+        "nameKo": "아스널",
+        "crestUrl": "https://crests.football-data.org/57.png"
       },
       "played": 10,
-      "won": 6,
-      "draw": 3,
+      "won": 8,
+      "draw": 1,
       "lost": 1,
-      "goalsFor": 19,
-      "goalsAgainst": 10,
-      "goalDiff": 9,
-      "points": 21,
-      "form": "D,W,W,D,W",
+      "goalsFor": 22,
+      "goalsAgainst": 8,
+      "goalDiff": 14,
+      "points": 25,
+      "form": "W,W,D,W,W",
       "updatedAt": "2026-11-05T07:41:02.358080Z"
     }
   },
@@ -850,35 +845,28 @@
   "unavailable": {
     "home": [
       {
-        "id": 99105,
-        "webName": "Ndiaye",
+        "id": 99304,
+        "webName": "Lund",
         "position": "DEF",
-        "status": "s",
-        "news": "Suspended until 9 Nov",
-        "newsAddedAt": "2026-11-01T17:00:00Z",
-        "chanceOfPlayingNext": 0
+        "status": "d",
+        "news": "Calf - 50% chance of playing",
+        "newsAddedAt": "2026-11-04T16:00:00Z",
+        "chanceOfPlayingNext": 50
       }
     ],
     "away": [
       {
-        "id": 99203,
-        "webName": "Mertens",
-        "position": "DEF",
-        "status": "i",
-        "news": "Ankle injury - Expected back 30 Nov",
-        "newsAddedAt": "2026-11-01T08:00:00Z",
-        "chanceOfPlayingNext": 0
+        "id": 99009,
+        "webName": "Novak",
+        "position": "MID",
+        "status": "d",
+        "news": "Knock - 75% chance of playing",
+        "newsAddedAt": "2026-11-03T18:30:00Z",
+        "chanceOfPlayingNext": 75
       }
     ]
   },
   "stats": null,
-  "prediction": {
-    "modelVersion": "elo-baseline-v1",
-    "pHome": 0.31,
-    "pDraw": 0.26,
-    "pAway": 0.43,
-    "predictedAt": "2026-11-05T06:41:02.350707Z"
-  },
   "modelScore": {
     "modelVersion": "elo-baseline-v1",
     "baselineVersion": "elo-baseline-v1",
@@ -1307,6 +1295,7 @@
       "homeScore": null,
       "awayScore": null,
       "prediction": {
+        "modelVersion": "elo-baseline-v1",
         "pHome": 0.42,
         "pDraw": 0.27,
         "pAway": 0.31,
