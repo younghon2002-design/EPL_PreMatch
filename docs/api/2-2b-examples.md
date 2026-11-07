@@ -1,6 +1,6 @@
 # 2-2b API 응답 예시
 
-로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05, 예측이 들어 있는 1·3·4·5·12·13은 2-2b 보완 후 2026-11-07 재호출). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
+로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05, 예측이 들어 있는 1·3·4·5·12·13은 2-2b 보완 후 2026-11-07 재호출, 7은 2026-11-08 재호출). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
 
 응답 규칙은 [conventions.md](conventions.md), 2-2a 목록 API 예시는 [2-2a-examples.md](2-2a-examples.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
 
@@ -999,6 +999,8 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
 
 `GET /api/matches/990006/lineups` → 200 (`application/json`). `away.players` 11개 중 앞 3개만 표시.
 
+예상 선발에는 포메이션 이름을 붙이지 않아 `formation`이 `null`이다(2026-11-08 재호출).
+
 ```json
 {
   "home": null,
@@ -1012,7 +1014,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
       "crestUrl": "https://crests.football-data.org/57.png"
     },
     "kind": "predicted",
-    "formation": "4-3-3",
+    "formation": null,
     "method": "rule-v1",
     "hitCount": null,
     "available": [

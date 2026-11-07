@@ -1,6 +1,8 @@
 package com.eplprematch.backend.prediction;
 
-import java.time.Instant;
+import static com.eplprematch.backend.match.DisplayPredictionService.BASELINE;
+import static com.eplprematch.backend.match.DisplayPredictionService.withBaseline;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -11,7 +13,6 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 import com.eplprematch.backend.config.AppProperties;
-import com.eplprematch.backend.match.DisplayPredictionService;
 import com.eplprematch.backend.match.Match;
 import com.eplprematch.backend.match.MatchRepository;
 import com.eplprematch.backend.match.Outcome;
@@ -29,8 +30,6 @@ import com.eplprematch.backend.vote.VoteCountRepository;
  */
 @Service
 public class AccuracyService {
-
-	public static final String BASELINE = DisplayPredictionService.BASELINE;
 
 	/** 실제 결과에 준 확률이 이보다 작으면 이 값으로 잘라 -ln이 무한대가 되지 않게 한다 */
 	static final double MIN_PROBABILITY = 1e-6;
@@ -59,7 +58,7 @@ public class AccuracyService {
 		Map<Integer, VoteCount> voteByMatch = Map.of();
 		if (!ids.isEmpty()) {
 			// 인정되는 행만 (킥오프 후 계산된 행은 DB에서 뺀다). 기준선으로 대신하지 않고 설정 모델·기준선 각각 집계
-			predictions.findCountable(ids, DisplayPredictionService.withBaseline(model), Instant.now())
+			predictions.findCountable(ids, withBaseline(model))
 				.forEach((p) -> byKey.put(key(p.getMatchId(), p.getModelVersion()), p));
 			voteByMatch = votes.findAllById(ids)
 				.stream()

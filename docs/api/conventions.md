@@ -52,7 +52,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 | 규칙 | 내용 |
 | --- | --- |
-| 인정되는 예측 행 | 킥오프가 지난 경기(`kickoff_at <= now`)는 킥오프 전에 계산된 행(`predicted_at < kickoff_at`)만 인정한다. 결과를 본 뒤 계산된 확률은 적중 판정에 쓸 수 없기 때문이다. 아직 킥오프 전인 경기는 모든 행을 인정한다. 이 조건은 SQL에서 건다 |
+| 인정되는 예측 행 | 킥오프 전에 계산된 예측만 인정한다(`predicted_at < kickoff_at`, SQL에서 건다). |
 | 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt}` |
 | 표시용 예측을 쓰는 곳 | `/api/matches` 목록, `/api/teams/{id}`의 `upcomingMatches`, `/api/players/{id}`의 `upcoming`, `/api/matches/{id}`의 `match.prediction`과 `headToHead.matches`. 확률이 나오는 곳은 모두 같은 규칙이다 |
 | 경기 상세 | 확률은 `match.prediction` 하나뿐이다. `result.aiPick`·`aiHit`도 이 값(사용자가 실제로 본 확률)으로 판정하고, 없으면 둘 다 `null` |
@@ -74,8 +74,8 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 | API | 응답 | 세부 |
 | --- | --- | --- |
-| `GET /api/matches/{id}` | `{match, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`이고 확률은 `match.prediction` 하나뿐이다(최상위 `prediction`은 2-2b 보완에서 제거). `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals}`(득점 많은 순 → 이름순, 기록 없으면 `[]`). `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`. `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}`, `aiPick`은 `match.prediction`으로 판정 |
-| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `inPredicted`는 `official`·`actual`일 때만 값이 있다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
+| `GET /api/matches/{id}` | `{match, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`이고 확률은 `match.prediction` 하나뿐이다(최상위 `prediction`은 2-2b 보완에서 제거). `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals}`(득점 많은 순 → 이름순, 기록 없으면 `[]`). `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`이다. 외부 API 원본이므로 프론트는 텍스트로만 렌더링한다(HTML로 삽입하지 않는다). `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}`, `aiPick`은 `match.prediction`으로 판정 |
+| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `inPredicted`는 `official`·`actual`일 때만 값이 있다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
 | `GET /api/matches/{id}/players/{playerId}` | `{player, thisMatch, recent}` | `player`는 `{id, webName, position, team, status, news, chanceOfPlayingNext}`. `thisMatch`는 그 경기 기록 `{started, minutes, goals, assists, yellowCards, redCards, saves, bps, xg, xa}` 또는 `null`. `recent`는 그 경기 킥오프 **이전**의 종료 경기 최근 5개(최신순). 선수가 두 팀 중 하나에 지금 소속이거나 그 경기 기록이 두 팀 중 하나 소속으로 있어야 하고, 아니면 404 |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
 | `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적' |
@@ -116,6 +116,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | --- | --- |
 | `basis` | `fpl-starts`(경기별 선발 기록으로 계산) 또는 `default` |
 | `formation` | 항상 `null`. 실제 포메이션은 나중에 공식·실제 라인업 기반으로 계산할 때만 채운다 |
+| `lineConfig` | 피치에 줄을 나누는 화면 배치용 값이다. 포메이션 이름으로 표시하지 않는다(`basis`가 `default`일 때의 `4-3-3`도 데이터에서 나온 값이 아니라 기본 배치다) |
 | `configMatches` | 대표 줄 구성이 나온 경기 수 (`default`면 0) |
 | `matchCount` | 줄 구성 계산에 쓴 유효 경기 수 (`default`면 0) |
 | 선수 `starts`·`minutes` | 후보 정렬에 쓴 값 (`fpl-starts`면 경기 기록 합, `default`면 `players` 누적) |

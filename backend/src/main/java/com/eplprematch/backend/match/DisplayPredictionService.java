@@ -1,6 +1,5 @@
 package com.eplprematch.backend.match;
 
-import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -15,7 +14,7 @@ import com.eplprematch.backend.config.AppProperties;
 /**
  * 표시용 예측 (기획서 5절 화면 표시). 확률을 내려주는 모든 곳이 이 서비스만 쓴다.
  * <ol>
- * <li>인정되는 행만 본다: 킥오프가 지난 경기는 킥오프 전에 계산된 행만 (PredictionRepository.findCountable)</li>
+ * <li>인정되는 행만 본다: 킥오프 전에 계산된 행 (PredictionRepository.findCountable)</li>
  * <li>설정 모델(app.prediction.model-version) 행 → 없으면 elo-baseline-v1 행 → 둘 다 없으면 null</li>
  * </ol>
  * 경기 id 묶음을 쿼리 1번으로 조회한다.
@@ -46,7 +45,7 @@ public class DisplayPredictionService {
 		}
 		String model = app.prediction().modelVersion();
 		Map<Integer, Prediction> chosen = new HashMap<>();
-		for (Prediction p : predictions.findCountable(matchIds, withBaseline(model), Instant.now())) {
+		for (Prediction p : predictions.findCountable(matchIds, withBaseline(model))) {
 			// 설정 모델 행이 있으면 그것, 없을 때만 기준선 행
 			if (model.equals(p.getModelVersion()) || !chosen.containsKey(p.getMatchId())) {
 				chosen.put(p.getMatchId(), p);

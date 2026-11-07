@@ -283,12 +283,12 @@ LEFT JOIN events e ON e.match_id = a.match_id AND e.player_id = a.player_id
 ON CONFLICT (player_id, match_id) DO NOTHING;
 
 -- 2-2b 라인업 (6-1절 3단계)
---   990001 아스널: predicted(4-4-2) + actual(4-3-3). actual의 Fontaine·Mensah는 predicted에 없었다 → hit_count 9
+--   990001 아스널: predicted + actual(4-3-3). actual의 Fontaine·Mensah는 predicted에 없었다 → hit_count 9
 --   990001 브라이턴: actual만 (predicted가 없어 inPredicted는 null)
 --   990006 아스널(원정): predicted만 (경기 전)
 INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count, created_at)
 VALUES
-    (990001, 57, 'predicted', '4-4-2', '[
+    (990001, 57, 'predicted', NULL, '[
         {"player_id": 99001, "line": "GKP", "order": 1, "badge": null},
         {"player_id": 99003, "line": "DEF", "order": 1, "badge": null},
         {"player_id": 99004, "line": "DEF", "order": 2, "badge": null},
@@ -327,7 +327,7 @@ VALUES
         {"player_id": 99114, "line": "FWD", "order": 1, "badge": null},
         {"player_id": 99115, "line": "FWD", "order": 2, "badge": null}
      ]'::jsonb, 'fpl-actual', NULL, '2026-11-01T00:00:00Z'),
-    (990006, 57, 'predicted', '4-3-3', '[
+    (990006, 57, 'predicted', NULL, '[
         {"player_id": 99001, "line": "GKP", "order": 1, "badge": null},
         {"player_id": 99003, "line": "DEF", "order": 1, "badge": null},
         {"player_id": 99004, "line": "DEF", "order": 2, "badge": null},

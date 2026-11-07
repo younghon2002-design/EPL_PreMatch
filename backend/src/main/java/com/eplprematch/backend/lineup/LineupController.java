@@ -97,7 +97,9 @@ class LineupController {
 						(predictedIds != null) ? predictedIds.contains(s.playerId()) : null);
 			})
 			.toList();
-		return new TeamLineup(teamById.get(teamId), shown.getKind(), shown.getFormation(), shown.getMethod(),
+		// 포메이션 이름은 API-Football 공식·실제 선발에만 (기획서 6-1절). 예상 선발은 DB 값과 무관하게 null
+		String formation = "predicted".equals(shown.getKind()) ? null : shown.getFormation();
+		return new TeamLineup(teamById.get(teamId), shown.getKind(), formation, shown.getMethod(),
 				shown.getHitCount(), available, lineupPlayers);
 	}
 

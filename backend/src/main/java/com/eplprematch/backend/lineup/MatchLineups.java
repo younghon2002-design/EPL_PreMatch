@@ -11,7 +11,7 @@ public record MatchLineups(TeamLineup home, TeamLineup away) {
 
 	/**
 	 * 보여줄 단계 하나(actual → official → predicted 중 있는 것)와 그 팀에 있는 단계 목록(available, predicted → official →
-	 * actual 순).
+	 * actual 순). formation은 official·actual에만 있고 predicted는 항상 null (기획서 6-1절).
 	 */
 	public record TeamLineup(TeamSummary team, String kind, String formation, String method, Short hitCount,
 			List<String> available, List<LineupPlayer> players) {

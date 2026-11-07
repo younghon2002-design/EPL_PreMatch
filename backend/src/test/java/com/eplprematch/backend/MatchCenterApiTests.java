@@ -216,6 +216,8 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home").value(nullValue()))
 			.andExpect(jsonPath("$.away.kind").value("predicted"))
 			.andExpect(jsonPath("$.away.method").value("rule-v1"))
+			// 예상 선발에는 포메이션 이름을 붙이지 않는다
+			.andExpect(jsonPath("$.away.formation").value(nullValue()))
 			.andExpect(jsonPath("$.away.players[?(@.webName == 'Novak')].badge", contains("doubtful")))
 			.andExpect(jsonPath("$.away.players[*].inPredicted", everyItem(nullValue())));
 		// 경기는 있지만 라인업이 없으면 200에 양쪽 null
@@ -223,6 +225,30 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home").value(nullValue()))
 			.andExpect(jsonPath("$.away").value(nullValue()));
 		call("/api/matches/999/lineups").andExpect(status().isNotFound());
+	}
+
+	@Test
+	@Transactional
+	void predictedFormationIsHiddenEvenIfStoredButOfficialKeepsIt() throws Exception {
+		// 990008 홈(에버턴 62): predicted에 DB 값이 있어도 null, official은 그대로
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
+				VALUES (990008, 62, 'predicted', '4-4-2',
+				        '[{"player_id": 99701, "line": "FWD", "order": 1, "badge": null}]'::jsonb, 'rule-v1')
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("predicted"))
+			.andExpect(jsonPath("$.home.formation").value(nullValue()));
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
+				VALUES (990008, 62, 'official', '4-2-3-1',
+				        '[{"player_id": 99701, "line": "FWD", "order": 1, "badge": null}]'::jsonb, 'api-football')
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("official"))
+			.andExpect(jsonPath("$.home.formation").value("4-2-3-1"))
+			.andExpect(jsonPath("$.home.available", contains("predicted", "official")))
+			.andExpect(jsonPath("$.home.players[0].inPredicted").value(true));
 	}
 
 	@Test
@@ -398,6 +424,39 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.vsFans.fanHits").value(1))
 			.andExpect(jsonPath("$.vsFans.fanRate").value(0.5));
 		assertThat(logLoss).isCloseTo(0.8475480255225692, org.assertj.core.data.Offset.offset(1e-12));
+	}
+
+	// 킥오프 경계: predicted_at == kickoff_at은 킥오프 전이 아니므로 인정하지 않는다 (기획서 5절 predicted_at < kickoff_at)
+
+	@Test
+	@Transactional
+	void predictionComputedExactlyAtKickoffIsNotCounted() throws Exception {
+		// 990902: 킥오프와 같은 시각에 계산 → 무효. 990903: 1초 전에 계산 → 유효. 둘 다 홈승이고 elo도 홈승 예측(적중)
+		jdbc.update("""
+				INSERT INTO matches (match_id, season, matchday, kickoff_at, home_team_id, away_team_id, status, home_score, away_score)
+				VALUES (990902, 2026, 9, '2026-10-25T14:00:00Z', 61, 62, 'FINISHED', 1, 0),
+				       (990903, 2026, 9, '2026-10-25T16:30:00Z', 66, 73, 'FINISHED', 2, 0)
+				""");
+		jdbc.update("""
+				INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at)
+				VALUES (990902, 'elo-baseline-v1', 0.5000, 0.3000, 0.2000, '2026-10-25T14:00:00Z'),
+				       (990903, 'elo-baseline-v1', 0.5000, 0.3000, 0.2000, '2026-10-25T16:29:59Z')
+				""");
+		// 표시용 예측
+		call("/api/matches/990902").andExpect(status().isOk())
+			.andExpect(jsonPath("$.match.prediction").value(nullValue()))
+			.andExpect(jsonPath("$.result.aiPick").value(nullValue()));
+		call("/api/matches/990903").andExpect(status().isOk())
+			.andExpect(jsonPath("$.match.prediction.predictedAt").value("2026-10-25T16:29:59Z"))
+			.andExpect(jsonPath("$.result.aiHit").value(true));
+		call("/api/matches?matchday=9").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].id", contains(990902, 990903)))
+			.andExpect(jsonPath("$.items[0].prediction").value(nullValue()))
+			.andExpect(jsonPath("$.items[1].prediction.modelVersion").value("elo-baseline-v1"));
+		// accuracy: 시드 6경기(적중 4) + 990903만 더해져 7경기(적중 5). 990902까지 들어가면 8경기(적중 6)
+		call("/api/predictions/accuracy").andExpect(status().isOk())
+			.andExpect(jsonPath("$.accuracy.matchCount").value(7))
+			.andExpect(jsonPath("$.accuracy.hits").value(5));
 	}
 
 }
