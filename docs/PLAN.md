@@ -121,7 +121,7 @@ Nov 1, 2026 · @Won
 | ClubElo (`api.clubelo.com`) — 사용 안 함 | 쓰지 않는다. 경기별 확률 제공 중단, Elo API 장애(11-03·11-04 502). Elo는 직접 계산(5절) | 없음, CSV | - | MVP |
 | BBC Sport · Sky Sports · The Athletic RSS | 뉴스(제목 + 요약문) | 없음 | Sky·Athletic은 구단별 피드 제공, 20개 구단 피드 주소 정리 필요 | MVP |
 | Gemini API (Flash 계열) | 뉴스 한국어 제목·요약 | AI Studio 키 | 무료 티어는 Flash 계열만, 정확한 일일 한도는 AI Studio에서 확인, 무료 티어 입력은 Google 제품 개선에 쓰일 수 있음 | MVP |
-| football-data.co.uk (+ 과거 xG는 538·API-Football) | 모델 학습용 과거 경기·배당, 이번 시즌(2026/27) 경기별 xG(HxG·AxG)·배당 | 없음 | Understat는 스크래핑 성격이라 비공식 소스 금지 원칙에 따라 쓰지 않는다. 과거 xG는 538 spi\_matches(2016/17\~2022/23, CC BY 4.0) + API-Football 무료 경기 통계(2023/24 영훈, 2024/25 팀원 키로 수집). 2025/26은 무료 xG 소스가 없어 비어 있다(모델 기획서 2절). 2026/27 CSV는 개막전부터 HxG·AxG가 있어 이번 시즌 xG는 이 파일로 채운다(API-Football은 지난 경기 소급 불가) | 모델 |
+| football-data.co.uk (+ 과거 xG는 538·API-Football) | 모델 학습용 과거 경기·배당, 이번 시즌(2026/27) 경기별 xG(HxG·AxG)·배당 | 없음 | Understat는 스크래핑 성격이라 비공식 소스 금지 원칙에 따라 쓰지 않는다. 과거 xG는 538 spi\_matches(2016/17\~2022/23, CC BY 4.0) + API-Football 무료 경기 통계(2023/24 영훈, 2024/25 팀원 키로 수집). 2025/26은 API-Football 경기 ID 조회로 받을 수 있어(11-08 확인) 팀원이 모델에 쓰기로 했고 영훈이 수집 중(모델 기획서 2절). 2026/27 CSV는 개막전부터 HxG·AxG가 있어 이번 시즌 xG는 이 파일로 채운다(API-Football 경기 통계 xG도 경기 ID 조회로 지난 경기까지 받을 수 있어 1\~9라운드 원본을 11-08에 소급 저장, 비교용) | 모델 |
 | API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 공식 선발 라인업·포메이션 (무료 조회 확인 11-02, 발표 시점은 실측 필요), 라이브 통계 (확장 2) | 경기 상세 경기 통계, 인플레이 | season 조회는 2022\~2024만. 날짜·경기 ID·라이브 조회는 이번 시즌 가능(11-02 테스트). 키는 .env에만 | MVP |
 
 **라인업 소스 조사 결과 (2026-11-02)**: 경기 전 확정 라인업을 무료로, 약관 문제 없이 받는 소스는 찾지 못했다. 그래서 라인업은 FPL 데이터로 직접 계산한다(6-1절).
@@ -270,15 +270,15 @@ Nov 1, 2026 · @Won
 
 ## 9. 데이터 수집 파이프라인
 
-수집은 '최근 7일 + 향후 14일'을 매번 다시 가져와 자연 키로 덮어쓰는 **멱등 백필** 방식이다. Learner Lab 세션이 꺼진 동안 스케줄이 멈춰도, 세션을 켜고 한 번 돌리면 빈 기간이 채워진다.
+수집은 필요한 범위(football-data.org는 시즌 전체)를 매번 다시 가져와 자연 키로 덮어쓰는 **멱등 백필** 방식이다. Learner Lab 세션이 꺼진 동안 스케줄이 멈춰도, 세션을 켜고 한 번 돌리면 빈 기간이 채워진다.
 
 | 함수 | 트리거 | 하는 일 | 위치 |
 | --- | --- | --- | --- |
-| collect-football-data | 하루 1회 + 경기일 수시 + 세션 시작 시 수동 | 최근 7일\~향후 14일 경기, 순위, 득점 순위 → S3 | VPC 밖 |
+| collect-football-data | 하루 1회 + 경기일 수시 + 세션 시작 시 수동 | 시즌 전체 경기 1회 + 순위 1회 → S3 (3-1 구축). 득점 순위는 받지 않음(선수 순위는 FPL). 지난 시즌(2025/26)도 무료로 조회돼 최근 맞대결용으로 경기만 적재 | VPC 밖 |
 | collect-fpl | 하루 1회 | `bootstrap-static/`(선수·부상·팀), `fixtures/` → S3 | VPC 밖 |
 | collect-fpl-history | 하루 1회 + 경기 종료 후 1회 (서랍에 경기 직후 스탯 표시) | 경기별 선수 기록(출전 시간·선발 여부·득점·도움·xG) → S3. 라운드당 1회 호출인 `event/{라운드}/live/`로 받는다(11-05 확인: 경기별 선발 여부가 있어 개막전부터 백필 가능). 자책골(own\_goals)도 저장하고, 소속 팀은 경기 당시 기준. 이 방식이 막히면 출전 기록 있는 선수만 `element-summary/{id}/`를 간격 두고 호출 | VPC 밖 |
 | collect-football-data-uk | 하루 1회 + 세션 시작 시 수동 | football-data.co.uk 이번 시즌 CSV(E0.csv) → S3. 결과·배당·경기별 xG(HxG·AxG). 이번 시즌 xG를 개막전부터 채우는 유일한 무료 소스(11-07). 팀 이름은 teams 매핑 필요. ClubElo 수집은 만들지 않는다 | VPC 밖 |
-| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기. 무료 날짜 조회가 어제·오늘·내일만 되므로 경기 다음 날 안에 세션을 한 번 켠다(11-03, 날짜의 UTC 기준은 3단계에서 확인) | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 통계 → S3. \`season=\` 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록 | VPC 밖 |
+| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기. 지난 경기도 경기 ID 조회로 받을 수 있어 세션이 꺼져 있던 날의 경기는 다음 세션에서 받는다(11-08 확인). 날짜 조회는 UTC 기준 어제·오늘·내일만 됨 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 ID 조회(\`/fixtures?id=\`) 1회로 경기 정보·통계·라인업을 함께 받아 S3(11-08 확인, 경기당 1회). \`season=\` 조회와 여러 ID 한 번에(\`ids=\`) 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록 | VPC 밖 |
 | collect-lineups | 킥오프 75분 전부터 15분마다, 공식 선발이 오면 중단 (경기당 최대 5회). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). FPL 선수와 이름·팀·포지션으로 매핑(FPL은 등번호 없음). 무료 조회 확인(11-02) | VPC 밖 |
 | collect-news | 1\~2시간 | RSS → 새 기사만 → Gemini 한국어 제목·요약 → S3 | VPC 밖 |
 | load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert, 경기 후 실제 선발 `lineups`(actual) 저장, Elo 기준선 elo-baseline-v1 예측 upsert(킥오프 전 경기만, 계산 방식은 모델 기획서 0단계) | VPC 안 |
@@ -287,16 +287,16 @@ Nov 1, 2026 · @Won
 
 **규칙**
 
-- S3 키: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` — 원본을 날짜별로 남겨, 외부 API 구조가 바뀌어도 과거 데이터와 재처리 수단이 남는다
+- S3 키: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, 같은 키는 덮어쓰지 않고 오류, 로컬 실행은 data/raw/) — 원본을 날짜별로 남겨, 외부 API 구조가 바뀌어도 과거 데이터와 재처리 수단이 남는다
 - upsert 기준 키: 경기 = football-data.org match\_id, 선수 = FPL id, 순위 = (season, team\_id), Elo = (team\_id, date)
-- 파싱에 실패하면 RDS를 건드리지 않아 마지막 성공 데이터가 그대로 화면에 남는다. 실행 결과는 `collection_runs`에 기록한다
+- 파싱에 실패하면 RDS를 건드리지 않아 마지막 성공 데이터가 그대로 화면에 남는다(파일 전체를 파싱한 뒤 한 트랜잭션으로 upsert). 수집 함수는 VPC 밖이라 DB에 접근하지 않으므로, 실행 결과는 load-to-rds가 수집 함수 이름(예: collect-football-data)으로 `collection_runs`에 기록한다
 - football-data.org는 분당 10회 제한이 있으므로 한 번에 대회 단위 목록 조회(시즌 전체 경기 1회 호출)를 우선하고, 단건 반복 호출을 피한다
 - 모든 Lambda는 LabRole을 쓰고 제한 시간은 15초 이상(외부 호출은 30초 권장)으로 둔다. Learner Lab의 Lambda 동시 실행은 최대 10개다
 - API 키는 VPC 밖 Lambda가 Secrets Manager에서 읽는다. VPC 안 Lambda는 NAT 없이는 Secrets Manager에 닿지 않으므로 RDS 접속 정보를 환경변수로 받는다(코드·깃에는 넣지 않는다)
 
 ## 10. DB 설계 초안
 
-RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)까지 적용했고, 3단계에 V4로 경기별 xG 숫자 컬럼(홈·원정 xG와 출처)과 player\_match\_stats.own\_goals를 추가한다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
+RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)에 이어 V4(matches.home\_xg·away\_xg·xg\_source, player\_match\_stats.own\_goals, 3-1)까지 적용했다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
 
 | 테이블 | 기본 키 | 주요 컬럼 | 단계 |
 | --- | --- | --- | --- |
@@ -378,6 +378,8 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | home\_score / away\_score | smallint |  | 종료 또는 진행 중 스코어 |
 | fpl\_fixture\_id | integer | unique | FPL 경기 ID (선수 기록 연결용) |
 | apifootball\_fixture\_id | integer | unique | API-Football 경기 ID (경기 통계·인플레이) |
+| home\_xg / away\_xg | numeric(4,2) |  | 경기별 팀 xG (V4, football-data.co.uk) |
+| xg\_source | varchar(30) |  | xG 출처 (V4) |
 
 인덱스: `(season, matchday)`, `(kickoff_at)`, `(home_team_id)`, `(away_team_id)`.
 
@@ -614,14 +616,16 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-09 | 3단계를 3-1(뼈대·football-data.org·V4)·3-2(FPL·football-data.co.uk)·3-3(API-Football)으로 나눔. 수집 함수는 DB에 접근하지 않고 collection\_runs는 load-to-rds가 수집 함수 이름으로 기록. football-data.org는 시즌 전체 1회 호출, 득점 순위 제외. 2025/26 경기는 최근 맞대결용으로만 적재(순위는 넣지 않음). 경기 일정 화면은 이번 시즌만 | 수집 Lambda는 VPC 밖이라 RDS에 닿지 않음. 시즌 전체 1회가 호출 제한에 유리하고 멱등. 강등팀이 빠진 17팀 순위표는 오해 소지. 지난 시즌 화면은 MVP 범위 밖 |
+| 11-08 | API-Football은 경기 ID 1회 조회(/fixtures?id=)로 통계·라인업을 함께 받는다. 2025/26 xG도 이 방식으로 수집해 팀원 모델에 쓴다 | 무료 플랜에서 지난 경기·2025·2026 시즌 모두 ID 조회가 되고 경기당 1회로 끝남. 여러 ID 한 번에(ids=)는 막힘 |
 | 11-08 | Claude Code는 프롬프트 > docs/api/conventions.md > docs/PLAN.md 순으로 따른다(리포 CLAUDE.md에 명시 예정). 백엔드 구축 보고서를 단계마다 갱신 | 결정이 계속 바뀌어 리포 사본이 늦을 수 있음. 보고서는 발표·포트폴리오용 |
-| 11-07 | 이번 시즌 경기별 xG는 football-data.co.uk 2026/27 CSV로 개막전부터 채우고 V4에 숫자 컬럼 추가. 23/24·24/25 API-Football xG는 업체 차이 검증용(모델 기획서 2절). 23/24 수집 완료(380경기) | 팀원 모델의 1순위 피처가 xG인데 API-Football은 지난 경기를 소급해 받을 수 없음. 538은 2023년 이후 갱신 없음 |
+| 11-07 | 이번 시즌 경기별 xG는 football-data.co.uk 2026/27 CSV로 개막전부터 채우고 V4에 숫자 컬럼 추가. 23/24·24/25 API-Football xG는 업체 차이 검증용(모델 기획서 2절). 23/24 수집 완료(380경기) | 팀원 모델의 1순위 피처가 xG인데 API-Football은 지난 경기를 소급해 받을 수 없음. 538은 2023년 이후 갱신 없음 → 11-08: 경기 ID 조회로 지난 경기도 받을 수 있음을 확인, 1\~9라운드 소급 저장 |
 | 11-05 | 예측 표시는 모든 API가 ‘설정 모델 → 없으면 기준선’ 한 규칙 + modelVersion. 킥오프가 지난 경기는 킥오프 전에 계산된 예측만 표시·적중·성적에 인정. 기준선 코드는 영훈, 방식은 팀원 합의 | 같은 경기인데 목록과 상세의 확률이 다르게 나오던 문제, 결과를 본 뒤 바뀐 확률이 성적을 부풀리는 것을 서버가 막음. 기준선은 모델이 늦어도 화면을 지키는 보험이라 모델 담당과 분리 |
 | 11-05 | 시즌 주요 선발은 FPL 선발 기록의 최다 줄 구성 + 줄별 선발 수 상위, 포메이션 이름은 FPL로 만들지 않음. 스쿼드는 u·n 제외, 부상·결장은 i·s·d. 선수 순위는 공동 순위(1·1·3) | 1\~9라운드 실험: 상위 10명 방식은 로테이션 자리를 빠뜨림, FPL 줄 구성은 실제와 다름(맨유 4-6-0). 이적·임대 선수(FPL 106명)가 부상 칸을 채우는 문제. 네이버 방식 |
 | 11-04 | 2단계를 2-1(로컬 DB)·2-2a(목록 API)·2-2b(경기 중심 API)로 나눔. DB 접근은 JPA(ddl-auto=validate) + Flyway, 팀 시드는 Flyway SQL, 응답 규칙은 docs/api/conventions.md | 연결 문제와 API 로직 문제를 따로 확인. 테이블은 Flyway만 만들어 로컬·팀원·RDS가 같은 구조. conventions.md는 팀원이 화면을 만드는 계약서 |
 | 11-04 | 모델 학습 xG는 538 spi\_matches(2016/17\~2022/23) + API-Football(2023/24·2024/25). football-data.co.uk는 2026/27부터 xG 제공. 세부는 모델 기획서 2절 | 538은 CC BY 4.0이고 EPL 7시즌 xG가 거의 빠짐없음(2,660경기 중 2,659). TheStatsAPI는 유료, API Ninjas는 xG 없고 무료는 저장 금지라 제외 |
 | 11-04 | ClubElo 점수 API 재확인도 502 → 영훈은 Elo 기준선 A안(직접 계산) 지지, 최종 결정은 팀원 | 이틀 연속 장애, 경기별 확률은 이미 중단. 외부 무료 소스 의존을 줄임 |
-| 11-03 | 경기 통계 수집을 위해 경기 다음 날 안에 Learner Lab 세션을 한 번 켠다 | API-Football 무료 플랜은 날짜 조회가 어제·오늘·내일만 되고, 세션이 꺼지면 EventBridge도 멈춤. 더 좋은 방법(팀별 최근 경기 조회 등)은 3단계에서 확인 |
+| 11-03 | 경기 통계 수집을 위해 경기 다음 날 안에 Learner Lab 세션을 한 번 켠다 | API-Football 무료 플랜은 날짜 조회가 어제·오늘·내일만 되고, 세션이 꺼지면 EventBridge도 멈춤. 더 좋은 방법(팀별 최근 경기 조회 등)은 3단계에서 확인 → 11-08: 경기 ID 조회는 지난 경기도 돼서 세션을 놓쳐도 다음에 받을 수 있음 |
 | 11-03 | 기준선은 직접 계산한 Elo를 모델 기획서에 제안(팀원이 더 나은 대안을 찾으면 그것으로), 팀 한글 이름은 브라이턴만 줄임 | 1단계 확인: ClubElo Fixtures 'deactivated', Elo 점수 조회 502. 기준선은 모델 담당 영역 |
 | 11-03 | 마감은 12월 19일쯤(교수님 예상), 일정 판단은 1주차 속도를 본 뒤로, 스케일링 시연 필수화는 팀원과 합의 후 결정, Spring Boot 4.1.x 사용 | 12월 10일 전후부터 시험. 3.5는 2026년 6월이 마지막 버전이고 생성 사이트가 4.x만 제공, 빈 프로젝트라 전환 비용이 작음 |
 | 11-03 | MVP 우선순위 A·B(마감까지 필수)·C(여유 시), 프론트엔드는 모델 1차 완성 후 팀원과 함께, 1주차에 속도 측정 후 재판단. 확장 2는 영상 제외, 경기 중 통계로 확률 갱신 + 부하 테스트로 스케일링·밸런싱 시연 | 재평가 결과 기능 추가로 MVP 작업량이 가용 시간(12월 14일까지 약 150시간)을 넘음. 경기 영상은 중계권이 있고 Learner Lab에 GPU가 없음 |
@@ -724,7 +728,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 0 | 리포 세팅, `docs/PLAN.md`, `.env.example`, `.gitignore` | 빈 프로젝트들이 로컬에서 실행됨, .gitignore에 .env·data/ 포함 |
 | 1 | 소스별 응답 샘플 저장, 20개 팀 ID 매핑, FPL 필드 확인(starts·live 갱신·등번호), ClubElo 확인(11-03 결과: Fixtures 중단, 점수 API 502 → docs/source-check.md) | `samples/`에 JSON·CSV, `teams` 시드 데이터, 확인 결과 기록 |
 | 2 | 2-1 로컬 PostgreSQL·Flyway·팀 시드 → 2-2a 목록 조회 API 7개 → 2-2b 경기 중심 API 6개·시즌 주요 선발·공동 순위 (완료, 예측 표시 규칙 보완 중) | 11절 MVP API가 시드 데이터로 응답 |
-| 3 | 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
+| 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk → 3-3 API-Football. 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
 | 4 | React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
 | 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발 Lambda(6-1절) | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
 | 6 | Elo 기준선 예측 연결 (3단계 직후 우선 진행, 코드는 영훈) (모델 기획서 0단계를 서비스가 먼저 연결) | 예정 경기에 확률 표시, 종료 경기에 적중 배지·모델 성적 표시 |
