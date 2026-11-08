@@ -61,13 +61,13 @@ lambdas\.venv\Scripts\python.exe -m pip install -r lambdas\requirements-dev.txt
 **수집** (`collect_fpl`을 `collect_fpl_history`보다 먼저)
 
 ```powershell
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data --event '{\"season\": 2026}'
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data --set season=2026
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_fpl
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_fpl_history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data_uk
 ```
 
-`collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--event '{\"rounds\": \"all\"}'`, 특정 라운드는 `--event '{\"rounds\": [3, 4]}'`.
+`collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--set rounds=all`, 특정 라운드는 `--set rounds=[3,4]`(쉼표 뒤에 공백 없이).
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
@@ -80,17 +80,17 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data_uk
 5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요)
 
 ```powershell
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"football-data-matches\"}'
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"football-data-standings\"}'
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"fpl-bootstrap\"}'
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"fpl-fixtures\"}'
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"fpl-history\"}'
-lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event '{\"source\": \"football-data-uk-e0\"}'
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-matches
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-standings
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-bootstrap
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-fixtures
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-history
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-e0
 ```
 
-Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 위처럼 `\"`로 쓴다. PowerShell 7과 bash는 `--event '{"season": 2026}'` 그대로 된다. 따옴표가 번거로우면 JSON 파일을 만들어 `--event-file event.json`으로 넘긴다.
+`--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
-load_to_rds의 event는 `{"source": ...}`(가장 최근 원본), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본), S3 업로드 이벤트(`Records[0].s3.object.key`) 중 하나다.
+load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`) 중 하나다.
 
 ## 테스트
 

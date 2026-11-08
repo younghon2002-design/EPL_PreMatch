@@ -1,7 +1,11 @@
 """Lambda 함수를 로컬에서 한 번 실행한다.
 
     python lambdas/run_local.py collect_football_data --event '{"season": 2026}'
+    python lambdas/run_local.py load_to_rds --set source=fpl-bootstrap
     python lambdas/run_local.py load_to_rds --event-file event.json
+
+--set KEY=VALUE는 따옴표 없이 event를 만든다(여러 번 쓸 수 있다). 값은 JSON으로 읽히면 그 값(2026, "all" 대신 all도 됨),
+아니면 문자열이다. --event·--event-file과 함께 쓰면 그 위에 덮어쓴다.
 
 리포 루트 .env를 읽어 환경변수로 넣는다(이미 있는 환경변수는 덮어쓰지 않고, 값은 출력하지 않는다).
 STORAGE를 지정하지 않으면 local(리포 루트 data/raw/...)을 쓴다.
@@ -39,6 +43,19 @@ def load_dotenv(path):
     return count
 
 
+def parse_set(items):
+    event = {}
+    for item in items or []:
+        name, sep, raw = item.partition("=")
+        if not sep or not name:
+            raise SystemExit(f"--set needs KEY=VALUE, got {item!r}")
+        try:
+            event[name] = json.loads(raw)
+        except json.JSONDecodeError:
+            event[name] = raw
+    return event
+
+
 def available_functions():
     return sorted(p.parent.name for p in LAMBDAS_DIR.glob("*/handler.py"))
 
@@ -49,6 +66,7 @@ def main(argv=None):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--event", help="event as a JSON string")
     group.add_argument("--event-file", help="path to a JSON file with the event")
+    parser.add_argument("--set", action="append", metavar="KEY=VALUE", help="event field without JSON quoting")
     args = parser.parse_args(argv)
 
     event = {}
@@ -56,6 +74,7 @@ def main(argv=None):
         event = json.loads(args.event)
     elif args.event_file:
         event = json.loads(Path(args.event_file).read_text(encoding="utf-8"))
+    event.update(parse_set(args.set))
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     loaded = load_dotenv(REPO_ROOT / ".env")

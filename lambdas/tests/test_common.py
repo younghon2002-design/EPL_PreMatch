@@ -119,3 +119,10 @@ def test_load_dotenv_does_not_override_existing(monkeypatch, tmp_path):
         # load_dotenv가 직접 넣은 값은 monkeypatch가 모르므로 직접 지운다
         for name in ("RUNLOCAL_A", "RUNLOCAL_B"):
             os.environ.pop(name, None)
+
+
+def test_set_builds_event_without_json_quotes():
+    assert run_local.parse_set(["source=fpl-bootstrap", "season=2026", "rounds=all", "rounds2=[3, 4]"]) == {
+        "source": "fpl-bootstrap", "season": 2026, "rounds": "all", "rounds2": [3, 4]}
+    with pytest.raises(SystemExit):
+        run_local.parse_set(["no-equals"])
