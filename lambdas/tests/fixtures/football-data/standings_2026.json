@@ -1,0 +1,276 @@
+{
+ "filters": {
+  "season": "2026"
+ },
+ "area": {
+  "id": 2072,
+  "name": "England",
+  "code": "ENG",
+  "flag": "https://crests.football-data.org/770.svg"
+ },
+ "competition": {
+  "id": 2021,
+  "name": "Premier League",
+  "code": "PL",
+  "type": "LEAGUE",
+  "emblem": "https://crests.football-data.org/PL.png"
+ },
+ "season": {
+  "id": 2502,
+  "startDate": "2026-08-21",
+  "endDate": "2027-05-30",
+  "currentMatchday": 9,
+  "winner": null
+ },
+ "standings": [
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "TOTAL",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 9,
+     "form": "W,W,W,W,L",
+     "won": 8,
+     "draw": 0,
+     "lost": 1,
+     "points": 24,
+     "goalsFor": 14,
+     "goalsAgainst": 5,
+     "goalDifference": 9
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 9,
+     "form": "L,L,W,W,W",
+     "won": 7,
+     "draw": 0,
+     "lost": 2,
+     "points": 21,
+     "goalsFor": 20,
+     "goalsAgainst": 10,
+     "goalDifference": 10
+    },
+    {
+     "position": 3,
+     "team": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "crest": "https://crests.football-data.org/397.png"
+     },
+     "playedGames": 9,
+     "form": "W,L,W,W,W",
+     "won": 6,
+     "draw": 1,
+     "lost": 2,
+     "points": 19,
+     "goalsFor": 24,
+     "goalsAgainst": 7,
+     "goalDifference": 17
+    },
+    {
+     "position": 4,
+     "team": {
+      "id": 61,
+      "name": "Chelsea FC",
+      "shortName": "Chelsea",
+      "tla": "CHE",
+      "crest": "https://crests.football-data.org/61.png"
+     },
+     "playedGames": 9,
+     "form": "W,L,W,W,L",
+     "won": 5,
+     "draw": 1,
+     "lost": 3,
+     "points": 16,
+     "goalsFor": 19,
+     "goalsAgainst": 15,
+     "goalDifference": 4
+    }
+   ]
+  },
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "HOME",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 4,
+     "form": "",
+     "won": 4,
+     "draw": 0,
+     "lost": 0,
+     "points": 12,
+     "goalsFor": 9,
+     "goalsAgainst": 2,
+     "goalDifference": 7
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 5,
+     "form": "",
+     "won": 4,
+     "draw": 0,
+     "lost": 1,
+     "points": 12,
+     "goalsFor": 11,
+     "goalsAgainst": 7,
+     "goalDifference": 4
+    },
+    {
+     "position": 3,
+     "team": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "crest": "https://crests.football-data.org/397.png"
+     },
+     "playedGames": 4,
+     "form": "",
+     "won": 3,
+     "draw": 1,
+     "lost": 0,
+     "points": 10,
+     "goalsFor": 13,
+     "goalsAgainst": 1,
+     "goalDifference": 12
+    },
+    {
+     "position": 4,
+     "team": {
+      "id": 402,
+      "name": "Brentford FC",
+      "shortName": "Brentford",
+      "tla": "BRE",
+      "crest": "https://crests.football-data.org/402.png"
+     },
+     "playedGames": 5,
+     "form": "",
+     "won": 3,
+     "draw": 1,
+     "lost": 1,
+     "points": 10,
+     "goalsFor": 10,
+     "goalsAgainst": 3,
+     "goalDifference": 7
+    }
+   ]
+  },
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "AWAY",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 5,
+     "form": "",
+     "won": 4,
+     "draw": 0,
+     "lost": 1,
+     "points": 12,
+     "goalsFor": 5,
+     "goalsAgainst": 3,
+     "goalDifference": 2
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 64,
+      "name": "Liverpool FC",
+      "shortName": "Liverpool",
+      "tla": "LIV",
+      "crest": "https://crests.football-data.org/64.png"
+     },
+     "playedGames": 4,
+     "form": "",
+     "won": 3,
+     "draw": 1,
+     "lost": 0,
+     "points": 10,
+     "goalsFor": 7,
+     "goalsAgainst": 3,
+     "goalDifference": 4
+    },
+    {
+     "position": 3,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 4,
+     "form": "",
+     "won": 3,
+     "draw": 0,
+     "lost": 1,
+     "points": 9,
+     "goalsFor": 9,
+     "goalsAgainst": 3,
+     "goalDifference": 6
+    },
+    {
+     "position": 4,
+     "team": {
+      "id": 397,
+      "name": "Brighton & Hove Albion FC",
+      "shortName": "Brighton Hove",
+      "tla": "BHA",
+      "crest": "https://crests.football-data.org/397.png"
+     },
+     "playedGames": 5,
+     "form": "",
+     "won": 3,
+     "draw": 0,
+     "lost": 2,
+     "points": 9,
+     "goalsFor": 11,
+     "goalsAgainst": 6,
+     "goalDifference": 5
+    }
+   ]
+  }
+ ]
+}

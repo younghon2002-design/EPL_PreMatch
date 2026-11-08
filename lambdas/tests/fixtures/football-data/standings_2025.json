@@ -1,0 +1,333 @@
+{
+ "filters": {
+  "season": "2025"
+ },
+ "area": {
+  "id": 2072,
+  "name": "England",
+  "code": "ENG",
+  "flag": "https://crests.football-data.org/770.svg"
+ },
+ "competition": {
+  "id": 2021,
+  "name": "Premier League",
+  "code": "PL",
+  "type": "LEAGUE",
+  "emblem": "https://crests.football-data.org/PL.png"
+ },
+ "season": {
+  "id": 2403,
+  "startDate": "2025-08-15",
+  "endDate": "2026-05-24",
+  "currentMatchday": 38,
+  "winner": null
+ },
+ "standings": [
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "TOTAL",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 38,
+     "form": "W,W,W,W,W",
+     "won": 26,
+     "draw": 7,
+     "lost": 5,
+     "points": 85,
+     "goalsFor": 71,
+     "goalsAgainst": 27,
+     "goalDifference": 44
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 38,
+     "form": "L,D,W,W,D",
+     "won": 23,
+     "draw": 9,
+     "lost": 6,
+     "points": 78,
+     "goalsFor": 77,
+     "goalsAgainst": 35,
+     "goalDifference": 42
+    },
+    {
+     "position": 18,
+     "team": {
+      "id": 563,
+      "name": "West Ham United FC",
+      "shortName": "West Ham",
+      "tla": "WHU",
+      "crest": "https://crests.football-data.org/563.png"
+     },
+     "playedGames": 38,
+     "form": "W,L,L,L,W",
+     "won": 10,
+     "draw": 9,
+     "lost": 19,
+     "points": 39,
+     "goalsFor": 46,
+     "goalsAgainst": 65,
+     "goalDifference": -19
+    },
+    {
+     "position": 19,
+     "team": {
+      "id": 328,
+      "name": "Burnley FC",
+      "shortName": "Burnley",
+      "tla": "BUR",
+      "crest": "https://crests.football-data.org/328.png"
+     },
+     "playedGames": 38,
+     "form": "D,L,D,L,L",
+     "won": 4,
+     "draw": 10,
+     "lost": 24,
+     "points": 22,
+     "goalsFor": 38,
+     "goalsAgainst": 75,
+     "goalDifference": -37
+    },
+    {
+     "position": 20,
+     "team": {
+      "id": 76,
+      "name": "Wolverhampton Wanderers FC",
+      "shortName": "Wolverhampton",
+      "tla": "WOL",
+      "crest": "https://crests.football-data.org/76.png"
+     },
+     "playedGames": 38,
+     "form": "D,D,L,D,L",
+     "won": 3,
+     "draw": 11,
+     "lost": 24,
+     "points": 20,
+     "goalsFor": 27,
+     "goalsAgainst": 68,
+     "goalDifference": -41
+    }
+   ]
+  },
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "HOME",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 15,
+     "draw": 2,
+     "lost": 2,
+     "points": 47,
+     "goalsFor": 41,
+     "goalsAgainst": 11,
+     "goalDifference": 30
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 14,
+     "draw": 3,
+     "lost": 2,
+     "points": 45,
+     "goalsFor": 45,
+     "goalsAgainst": 14,
+     "goalDifference": 31
+    },
+    {
+     "position": 18,
+     "team": {
+      "id": 73,
+      "name": "Tottenham Hotspur FC",
+      "shortName": "Tottenham",
+      "tla": "TOT",
+      "crest": "https://crests.football-data.org/73.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 3,
+     "draw": 6,
+     "lost": 10,
+     "points": 15,
+     "goalsFor": 22,
+     "goalsAgainst": 31,
+     "goalDifference": -9
+    },
+    {
+     "position": 19,
+     "team": {
+      "id": 76,
+      "name": "Wolverhampton Wanderers FC",
+      "shortName": "Wolverhampton",
+      "tla": "WOL",
+      "crest": "https://crests.football-data.org/76.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 3,
+     "draw": 5,
+     "lost": 11,
+     "points": 14,
+     "goalsFor": 19,
+     "goalsAgainst": 34,
+     "goalDifference": -15
+    },
+    {
+     "position": 20,
+     "team": {
+      "id": 328,
+      "name": "Burnley FC",
+      "shortName": "Burnley",
+      "tla": "BUR",
+      "crest": "https://crests.football-data.org/328.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 2,
+     "draw": 7,
+     "lost": 10,
+     "points": 13,
+     "goalsFor": 18,
+     "goalsAgainst": 29,
+     "goalDifference": -11
+    }
+   ]
+  },
+  {
+   "stage": "REGULAR_SEASON",
+   "type": "AWAY",
+   "group": null,
+   "table": [
+    {
+     "position": 1,
+     "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "crest": "https://crests.football-data.org/57.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 11,
+     "draw": 5,
+     "lost": 3,
+     "points": 38,
+     "goalsFor": 30,
+     "goalsAgainst": 16,
+     "goalDifference": 14
+    },
+    {
+     "position": 2,
+     "team": {
+      "id": 65,
+      "name": "Manchester City FC",
+      "shortName": "Man City",
+      "tla": "MCI",
+      "crest": "https://crests.football-data.org/65.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 9,
+     "draw": 6,
+     "lost": 4,
+     "points": 33,
+     "goalsFor": 32,
+     "goalsAgainst": 21,
+     "goalDifference": 11
+    },
+    {
+     "position": 18,
+     "team": {
+      "id": 341,
+      "name": "Leeds United FC",
+      "shortName": "Leeds United",
+      "tla": "LEE",
+      "crest": "https://crests.football-data.org/341.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 2,
+     "draw": 9,
+     "lost": 8,
+     "points": 15,
+     "goalsFor": 20,
+     "goalsAgainst": 35,
+     "goalDifference": -15
+    },
+    {
+     "position": 19,
+     "team": {
+      "id": 328,
+      "name": "Burnley FC",
+      "shortName": "Burnley",
+      "tla": "BUR",
+      "crest": "https://crests.football-data.org/328.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 2,
+     "draw": 3,
+     "lost": 14,
+     "points": 9,
+     "goalsFor": 20,
+     "goalsAgainst": 46,
+     "goalDifference": -26
+    },
+    {
+     "position": 20,
+     "team": {
+      "id": 76,
+      "name": "Wolverhampton Wanderers FC",
+      "shortName": "Wolverhampton",
+      "tla": "WOL",
+      "crest": "https://crests.football-data.org/76.png"
+     },
+     "playedGames": 19,
+     "form": "",
+     "won": 0,
+     "draw": 6,
+     "lost": 13,
+     "points": 6,
+     "goalsFor": 8,
+     "goalsAgainst": 34,
+     "goalDifference": -26
+    }
+   ]
+  }
+ ]
+}
