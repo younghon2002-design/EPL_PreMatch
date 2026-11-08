@@ -1,4 +1,5 @@
 """수집 원본 저장소. 키 규칙은 PLAN 9절: raw/{source}/{YYYY-MM-DD}/{HHmm}.json (UTC).
+CSV 원본(football-data.co.uk)은 그대로 두기 위해 확장자만 .csv로 바꾼다: raw/{source}/{YYYY-MM-DD}/{HHmm}.csv
 
 STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은 키 경로로, s3면 S3_BUCKET에 같은 키로 저장한다.
 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 키가 겹친다. 원본을 잃지 않도록 덮어쓰지 않고 StorageError를 낸다.
@@ -15,7 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOCAL_DIR = REPO_ROOT / "data"
 
 SOURCE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-KEY_PATTERN = re.compile(r"^raw/(?P<source>[a-z0-9]+(?:-[a-z0-9]+)*)/\d{4}-\d{2}-\d{2}/\d{4}\.json$")
+EXTENSIONS = ("json", "csv")
+KEY_PATTERN = re.compile(r"^raw/(?P<source>[a-z0-9]+(?:-[a-z0-9]+)*)/\d{4}-\d{2}-\d{2}/\d{4}\.(?:json|csv)$")
 
 
 class StorageError(Exception):
@@ -36,9 +38,11 @@ def source_of(key):
     return match.group("source")
 
 
-def raw_key(source, at=None):
+def raw_key(source, at=None, ext="json"):
+    if ext not in EXTENSIONS:
+        raise StorageError(f"Unsupported raw extension: {ext!r}")
     at = (at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    return f"raw/{check_source(source)}/{at:%Y-%m-%d}/{at:%H%M}.json"
+    return f"raw/{check_source(source)}/{at:%Y-%m-%d}/{at:%H%M}.{ext}"
 
 
 class LocalStorage:
@@ -65,7 +69,8 @@ class LocalStorage:
         base = self.root / prefix
         if not base.is_dir():
             return []
-        return [p.relative_to(self.root).as_posix() for p in base.rglob("*.json")]
+        return [p.relative_to(self.root).as_posix() for p in base.rglob("*")
+                if p.is_file() and p.suffix[1:] in EXTENSIONS]
 
 
 class S3Storage:
@@ -80,9 +85,10 @@ class S3Storage:
         self.client = client
 
     def put(self, key, body):
+        content_type = "text/csv" if key.endswith(".csv") else "application/json"
         # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412로 거절한다 (덮어쓰지 않음)
         try:
-            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType="application/json",
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
                                    IfNoneMatch="*")
         except self.client.exceptions.ClientError as e:
             if e.response.get("Error", {}).get("Code") == "PreconditionFailed":
@@ -117,9 +123,21 @@ def save_raw(storage, source, payload, at=None):
     return key
 
 
+def save_raw_bytes(storage, source, body, ext, at=None):
+    """JSON이 아닌 원본(CSV)을 받은 바이트 그대로 저장한다."""
+    key = raw_key(source, at, ext)
+    storage.put(key, body)
+    return key
+
+
 def load_raw(storage, key):
     source_of(key)
     return json.loads(storage.get(key).decode("utf-8"))
+
+
+def load_raw_bytes(storage, key):
+    source_of(key)
+    return storage.get(key)
 
 
 def latest_raw_key(storage, source):

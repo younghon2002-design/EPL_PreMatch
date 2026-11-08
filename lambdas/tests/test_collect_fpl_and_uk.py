@@ -1,0 +1,165 @@
+"""collect_fpl, collect_fpl_history, collect_football_data_uk (가짜 API, DB 없음)."""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from collect_football_data_uk import handler as uk
+from collect_fpl import handler as fpl_collector
+from collect_fpl_history import handler as history
+from common import fpl, storage
+
+AT = datetime(2026, 11, 9, 3, 0, tzinfo=timezone.utc)
+EARLIER = datetime(2026, 11, 9, 2, 0, tzinfo=timezone.utc)
+
+# 팀 1·2·3·4. 라운드 1: 1-2, 3-4 / 라운드 2: 1-3, 2-4, 그리고 1-4(더블)
+FIXTURES = [
+    {"id": 101, "event": 1, "team_h": 1, "team_a": 2, "kickoff_time": "2026-08-22T14:00:00Z", "finished": True},
+    {"id": 102, "event": 1, "team_h": 3, "team_a": 4, "kickoff_time": "2026-08-22T14:00:00Z", "finished": True},
+    {"id": 201, "event": 2, "team_h": 1, "team_a": 3, "kickoff_time": "2026-08-29T14:00:00Z", "finished": True},
+    {"id": 202, "event": 2, "team_h": 2, "team_a": 4, "kickoff_time": "2026-08-29T14:00:00Z", "finished": True},
+    {"id": 203, "event": 2, "team_h": 4, "team_a": 1, "kickoff_time": "2026-09-01T19:00:00Z", "finished": True},
+]
+BOOTSTRAP = {
+    "events": [{"id": 1, "finished": True, "is_current": False}, {"id": 2, "finished": True, "is_current": False},
+               {"id": 3, "finished": False, "is_current": True}, {"id": 4, "finished": False, "is_current": False}],
+    "elements": [
+        {"id": 1, "team": 1, "team_join_date": "2024-07-01"},   # 그대로 (라운드 2 더블)
+        {"id": 2, "team": 3, "team_join_date": "2024-07-01"},   # 라운드 1 경기(1-2)에 지금 팀 3이 없음 → 이적
+        {"id": 3, "team": 2, "team_join_date": "2026-08-25"},   # 1-2 경기 뒤 1에서 2로 이적(맞붙은 두 팀 사이)
+        {"id": 4, "team": 4, "team_join_date": "2024-07-01"},   # 0분 → 판단하지 않음
+    ],
+}
+
+
+def live_element(element_id, minutes, *fixture_ids):
+    return {"id": element_id, "stats": {"minutes": minutes},
+            "explain": [{"fixture": f, "stats": []} for f in fixture_ids]}
+
+
+LIVE = {
+    "1": {"elements": [live_element(1, 90, 101), live_element(2, 90, 101), live_element(3, 80, 101),
+                       live_element(4, 0, 102)]},
+    "2": {"elements": [live_element(1, 160, 201, 203), live_element(2, 90, 201), live_element(3, 90, 202),
+                       live_element(4, 0, 202, 203)]},
+}
+
+
+class FakeApi:
+
+    def __init__(self, responses=None):
+        self.calls = []
+        self.responses = responses or {}
+
+    def __call__(self, url, headers):
+        self.calls.append((url, headers))
+        for suffix, body in self.responses.items():
+            if url.endswith(suffix):
+                return body
+        return {"url": url}
+
+
+# split_reason / summary_needs
+
+def test_summary_needs_double_and_both_kinds_of_transfer():
+    assert fpl.summary_needs(LIVE, BOOTSTRAP, FIXTURES) == {1: "double", 2: "transfer", 3: "transfer"}
+
+
+def test_split_reason_unknown_fixture_or_element():
+    by_fixture = {f["id"]: f for f in FIXTURES}
+    by_element = {e["id"]: e for e in BOOTSTRAP["elements"]}
+    assert fpl.split_reason(live_element(1, 90, 999), by_fixture, by_element) == "unknown"
+    assert fpl.split_reason(live_element(99, 90, 101), by_fixture, by_element) == "unknown"
+    assert fpl.split_reason(live_element(1, 90), by_fixture, by_element) == "unknown"
+    assert fpl.split_reason(live_element(1, 90, 101), by_fixture, by_element) is None
+
+
+# pick_rounds
+
+@pytest.mark.parametrize(("event", "expected"), [
+    ({}, [2, 3]),                      # 끝난 마지막 + 진행 중
+    ({"rounds": "all"}, [1, 2, 3]),    # 시작된 라운드 전체
+    ({"rounds": [2, 1, 2]}, [1, 2]),
+])
+def test_pick_rounds(event, expected):
+    assert history.pick_rounds(event, BOOTSTRAP["events"]) == expected
+
+
+@pytest.mark.parametrize("rounds", [[0], [39], ["1"], [True], [], "some"])
+def test_pick_rounds_rejects_bad_values(rounds):
+    with pytest.raises(history.HistoryError):
+        history.pick_rounds({"rounds": rounds}, BOOTSTRAP["events"])
+
+
+# collect_fpl
+
+def test_collect_fpl_saves_bootstrap_and_fixtures(tmp_path):
+    api = FakeApi()
+    sleeps = []
+    result = fpl_collector.handler({}, None, fetch=api, sleep=sleeps.append, store=storage.LocalStorage(tmp_path),
+                                   now=AT)
+    assert [u for u, _ in api.calls] == ["https://fantasy.premierleague.com/api/bootstrap-static/",
+                                         "https://fantasy.premierleague.com/api/fixtures/"]
+    assert all(h["User-Agent"] == "EPL-PreMatch-student-project" for _, h in api.calls)
+    assert sleeps == [fpl.MIN_INTERVAL_SECONDS] and sleeps[0] >= 1
+    assert [s["key"] for s in result["saved"]] == ["raw/fpl-bootstrap/2026-11-09/0300.json",
+                                                    "raw/fpl-fixtures/2026-11-09/0300.json"]
+
+
+# collect_fpl_history
+
+def seeded_store(tmp_path):
+    st = storage.LocalStorage(tmp_path)
+    storage.save_raw(st, "fpl-bootstrap", BOOTSTRAP, EARLIER)
+    storage.save_raw(st, "fpl-fixtures", FIXTURES, EARLIER)
+    return st
+
+
+def test_history_fetches_live_then_only_needed_summaries_and_saves_one_bundle(tmp_path):
+    st = seeded_store(tmp_path)
+    api = FakeApi({"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"]})
+    sleeps = []
+    result = history.handler({"rounds": [1, 2]}, None, fetch=api, sleep=sleeps.append, store=st, now=AT)
+
+    assert [u.removeprefix(fpl.BASE_URL) for u, _ in api.calls] == [
+        "/event/1/live/", "/event/2/live/", "/element-summary/1/", "/element-summary/2/", "/element-summary/3/"]
+    assert len(sleeps) == 4 and all(s >= 1 for s in sleeps)
+    assert result == {"collector": "collect-fpl-history", "key": "raw/fpl-history/2026-11-09/0300.json",
+                      "rounds": [1, 2], "liveCalls": 2, "elementSummaryCalls": 3, "doubleRoundPlayers": 1,
+                      "transferredPlayers": 2, "unknownPlayers": 0}
+    bundle = storage.load_raw(st, result["key"])
+    assert bundle["bootstrapKey"] == "raw/fpl-bootstrap/2026-11-09/0200.json"
+    assert bundle["fixturesKey"] == "raw/fpl-fixtures/2026-11-09/0200.json"
+    assert set(bundle["live"]) == {"1", "2"} and set(bundle["elementSummaries"]) == {"1", "2", "3"}
+    assert bundle["summaryReasons"] == {"1": "double", "2": "transfer", "3": "transfer"}
+
+
+def test_history_requires_collect_fpl_first(tmp_path):
+    api = FakeApi()
+    with pytest.raises(history.HistoryError, match="collect_fpl"):
+        history.handler({}, None, fetch=api, sleep=lambda s: None, store=storage.LocalStorage(tmp_path), now=AT)
+    assert api.calls == []
+
+
+# collect_football_data_uk
+
+def test_uk_saves_csv_bytes_as_is(tmp_path):
+    body = "Div,Date,HomeTeam,AwayTeam,HxG,AxG\r\nE0,22/08/2026,Arsenal,Coventry,2.1,0.4\r\n".encode("utf-8")
+    calls = []
+
+    def fetch(url, headers):
+        calls.append(url)
+        return body
+
+    st = storage.LocalStorage(tmp_path)
+    result = uk.handler({}, None, fetch=fetch, store=st, now=AT)
+    assert calls == ["https://www.football-data.co.uk/mmz4281/2627/E0.csv"]
+    assert result["key"] == "raw/football-data-uk-e0/2026-11-09/0300.csv"
+    assert storage.load_raw_bytes(st, result["key"]) == body
+    assert storage.latest_raw_key(st, "football-data-uk-e0") == result["key"]
+
+
+@pytest.mark.parametrize("season", ["26/27", "abc", 2627.0, ""])
+def test_uk_bad_season(tmp_path, season):
+    with pytest.raises(ValueError):
+        uk.handler({"season": season}, None, fetch=lambda u, h: b"x", store=storage.LocalStorage(tmp_path), now=AT)
