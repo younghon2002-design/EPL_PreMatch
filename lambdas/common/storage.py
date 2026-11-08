@@ -1,6 +1,7 @@
 """수집 원본 저장소. 키 규칙은 PLAN 9절: raw/{source}/{YYYY-MM-DD}/{HHmm}.json (UTC).
 
 STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은 키 경로로, s3면 S3_BUCKET에 같은 키로 저장한다.
+키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 키가 겹친다. 원본을 잃지 않도록 덮어쓰지 않고 StorageError를 낸다.
 """
 
 import json
@@ -48,7 +49,11 @@ class LocalStorage:
     def put(self, key, body):
         path = self.root / key
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
+        try:
+            with path.open("xb") as f:
+                f.write(body)
+        except FileExistsError:
+            raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from None
 
     def get(self, key):
         path = self.root / key
@@ -75,7 +80,14 @@ class S3Storage:
         self.client = client
 
     def put(self, key, body):
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType="application/json")
+        # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412로 거절한다 (덮어쓰지 않음)
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType="application/json",
+                                   IfNoneMatch="*")
+        except self.client.exceptions.ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "PreconditionFailed":
+                raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
+            raise
 
     def get(self, key):
         try:

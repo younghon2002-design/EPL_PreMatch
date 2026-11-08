@@ -74,6 +74,16 @@ def test_local_storage_round_trip_and_latest(tmp_path):
     assert storage.latest_raw_key(st, "src-none") is None
 
 
+def test_same_source_in_same_minute_is_not_overwritten(tmp_path):
+    # 3-1 확인 중 시즌 2026과 2025를 같은 분에 받아 2026 원본이 덮어써졌다. 이제는 두 번째 저장이 실패한다
+    st = storage.LocalStorage(tmp_path)
+    at = datetime(2026, 11, 8, 14, 25, 3, tzinfo=timezone.utc)
+    key = storage.save_raw(st, "src-a", {"season": 2026}, at)
+    with pytest.raises(storage.StorageError, match="already exists"):
+        storage.save_raw(st, "src-a", {"season": 2025}, at.replace(second=50))
+    assert storage.load_raw(st, key) == {"season": 2026}
+
+
 def test_storage_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("STORAGE", "local")
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
