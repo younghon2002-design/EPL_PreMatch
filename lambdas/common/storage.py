@@ -140,8 +140,13 @@ def load_raw_bytes(storage, key):
     return storage.get(key)
 
 
-def latest_raw_key(storage, source):
-    """그 source의 가장 최근 원본 키. 키가 날짜·시각 순으로 정렬되므로 문자열 최댓값이다."""
+def keys_of(storage, source):
+    """그 source의 원본 키 전체, 오래된 것부터 (키가 날짜·시각 순으로 정렬된다)."""
     prefix = f"raw/{check_source(source)}/"
-    keys = [k for k in storage.keys(prefix) if KEY_PATTERN.match(k)]
-    return max(keys) if keys else None
+    return sorted(k for k in storage.keys(prefix) if KEY_PATTERN.match(k))
+
+
+def latest_raw_key(storage, source):
+    """그 source의 가장 최근 원본 키."""
+    keys = keys_of(storage, source)
+    return keys[-1] if keys else None

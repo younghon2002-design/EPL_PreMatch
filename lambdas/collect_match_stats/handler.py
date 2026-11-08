@@ -1,0 +1,112 @@
+"""collect-match-stats: API-Football로 끝난 EPL 경기의 경기 정보·통계·라인업을 받는다 (VPC 밖, DB 접근 없음).
+
+PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통계와 실제 라인업이 함께 온다.
+  1. 날짜 조회(/fixtures?date=, UTC 어제·오늘·내일만 됨)로 EPL(league 39) 경기 중 끝난 것(FT·AET·PEN)을 찾는다
+  2. 저장소에 원본이 아직 없는 경기만 경기 ID로 받는다 (DB가 아니라 저장소의 원본 묶음을 본다)
+  3. 받은 응답은 원본 하나(api-football-fixtures)로 묶어 저장한다. 끝나지 않은 경기는 저장하지 않는다
+
+event:
+    {}                                기본: UTC 어제·오늘 날짜 조회
+    {"dates": ["2026-11-07"]}          지정 날짜 조회 (무료 플랜은 어제·오늘·내일만)
+    {"fixtureIds": [1557465]}          날짜 조회 없이 경기 ID로 바로 (밀린 경기 재수집)
+    {"limit": 10}                      이번 실행의 최대 호출 수 (날짜 조회 포함, 기본 DEFAULT_LIMIT)
+    {"refetch": true}                  저장소에 있는 경기도 다시 받는다
+"""
+
+import logging
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+from common import api_football as af
+from common import config, http, storage
+
+COLLECTOR = "collect-match-stats"
+DEFAULT_LIMIT = 15
+MAX_LIMIT = 90  # 하루 100회 중 수동 확인·공식 라인업 몫을 남긴다
+
+log = logging.getLogger(__name__)
+
+
+def parse_event(event, today):
+    event = event or {}
+    limit = event.get("limit", DEFAULT_LIMIT)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
+        raise ValueError(f"limit must be 1..{MAX_LIMIT}")
+    ids = event.get("fixtureIds")
+    dates = event.get("dates")
+    if ids is not None:
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) and i > 0
+                                                            for i in ids):
+            raise ValueError("fixtureIds must be a list of positive integers")
+        if dates is not None:
+            raise ValueError("give either dates or fixtureIds, not both")
+        return [], list(dict.fromkeys(ids)), limit
+    if dates is None:
+        dates = [(today - timedelta(days=1)).isoformat(), today.isoformat()]
+    if not isinstance(dates, list) or not dates or not all(
+            isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in dates):
+        raise ValueError("dates must be a list like [\"2026-11-07\"]")
+    return list(dict.fromkeys(dates)), [], limit
+
+
+def summarize(fixture):
+    return {"id": fixture["fixture"]["id"], "status": fixture["fixture"]["status"]["short"],
+            "kickoff": fixture["fixture"]["date"], "home": fixture["teams"]["home"]["id"],
+            "away": fixture["teams"]["away"]["id"]}
+
+
+def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    dates, wanted, limit = parse_event(event, now.date())
+    refetch = bool((event or {}).get("refetch"))
+    headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
+    store = store or storage.from_env()
+    # 같은 분에 이미 저장한 묶음이 있으면 저장이 실패하므로, 하루 100회인 호출을 쓰기 전에 멈춘다
+    if storage.raw_key(af.SOURCE, now) in storage.keys_of(store, af.SOURCE):
+        raise storage.StorageError(f"{af.SOURCE} was already saved this minute; run again in a minute")
+    already = af.stored_fixture_ids(store)
+
+    calls = 0
+
+    def get(path, what):
+        nonlocal calls
+        if calls > 0:
+            sleep(af.MIN_INTERVAL_SECONDS)
+        calls += 1
+        return af.check(fetch(af.url(path), headers), what)
+
+    date_queries = {}
+    for d in dates:
+        if calls >= limit:
+            break
+        body = get(f"/fixtures?date={d}", f"date {d}")
+        epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
+        date_queries[d] = epl
+        wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
+
+    fixtures = {}
+    skipped = {"alreadyStored": [], "notFinished": [], "overLimit": [], "notFound": []}
+    for fixture_id in wanted:
+        if fixture_id in already and not refetch:
+            skipped["alreadyStored"].append(fixture_id)
+            continue
+        if calls >= limit:
+            skipped["overLimit"].append(fixture_id)
+            continue
+        body = get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
+        fixture = af.fixture_of(body)
+        if fixture is None:
+            skipped["notFound"].append(fixture_id)
+        elif not af.is_finished(fixture):
+            skipped["notFinished"].append(fixture_id)
+        else:
+            fixtures[str(fixture_id)] = body
+
+    key = None
+    if fixtures:
+        key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "dateQueries": date_queries}, now)
+    result = {"collector": COLLECTOR, "key": key, "calls": calls, "saved": sorted(int(i) for i in fixtures),
+              "skipped": {k: v for k, v in skipped.items() if v}, "dateQueries": date_queries}
+    log.info("collect-match-stats: %d call(s), saved %s, skipped %s", calls, result["saved"], result["skipped"])
+    return result
