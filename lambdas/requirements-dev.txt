@@ -1,0 +1,4 @@
+# 로컬 개발·테스트용 (Lambda zip에는 넣지 않는다)
+-r requirements.txt
+pytest==9.2.0
+testcontainers[postgres]==4.15.0

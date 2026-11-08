@@ -1,0 +1,117 @@
+"""수집 원본 저장소. 키 규칙은 PLAN 9절: raw/{source}/{YYYY-MM-DD}/{HHmm}.json (UTC).
+
+STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은 키 경로로, s3면 S3_BUCKET에 같은 키로 저장한다.
+"""
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from common import config
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_LOCAL_DIR = REPO_ROOT / "data"
+
+SOURCE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+KEY_PATTERN = re.compile(r"^raw/(?P<source>[a-z0-9]+(?:-[a-z0-9]+)*)/\d{4}-\d{2}-\d{2}/\d{4}\.json$")
+
+
+class StorageError(Exception):
+    pass
+
+
+def check_source(source):
+    if not isinstance(source, str) or not SOURCE_PATTERN.match(source):
+        raise StorageError(f"Invalid source name: {source!r}")
+    return source
+
+
+def source_of(key):
+    """키가 규칙에 맞는지 확인하고 source를 돌려준다 (이벤트로 받은 키로 임의 경로를 읽지 않도록)."""
+    match = KEY_PATTERN.match(key) if isinstance(key, str) else None
+    if match is None:
+        raise StorageError(f"Invalid raw key: {key!r}")
+    return match.group("source")
+
+
+def raw_key(source, at=None):
+    at = (at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return f"raw/{check_source(source)}/{at:%Y-%m-%d}/{at:%H%M}.json"
+
+
+class LocalStorage:
+
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def put(self, key, body):
+        path = self.root / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+
+    def get(self, key):
+        path = self.root / key
+        if not path.is_file():
+            raise StorageError(f"Raw file not found: {key}")
+        return path.read_bytes()
+
+    def keys(self, prefix):
+        base = self.root / prefix
+        if not base.is_dir():
+            return []
+        return [p.relative_to(self.root).as_posix() for p in base.rglob("*.json")]
+
+
+class S3Storage:
+    """미검증(3-1에서는 실행하지 않음). 8단계 배포 때 확인한다."""
+
+    def __init__(self, bucket, client=None):
+        if client is None:
+            import boto3  # Lambda 런타임에 포함, 로컬에는 설치하지 않아도 된다
+
+            client = boto3.client("s3")
+        self.bucket = bucket
+        self.client = client
+
+    def put(self, key, body):
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType="application/json")
+
+    def get(self, key):
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except self.client.exceptions.NoSuchKey as e:
+            raise StorageError(f"Raw file not found: {key}") from e
+
+    def keys(self, prefix):
+        found = []
+        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+            found.extend(obj["Key"] for obj in page.get("Contents", []))
+        return found
+
+
+def from_env():
+    kind = config.get("STORAGE", "local")
+    if kind == "local":
+        return LocalStorage(config.get("LOCAL_DATA_DIR", str(DEFAULT_LOCAL_DIR)))
+    if kind == "s3":
+        return S3Storage(config.require("S3_BUCKET"))
+    raise config.ConfigError("STORAGE must be local or s3")
+
+
+def save_raw(storage, source, payload, at=None):
+    key = raw_key(source, at)
+    storage.put(key, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    return key
+
+
+def load_raw(storage, key):
+    source_of(key)
+    return json.loads(storage.get(key).decode("utf-8"))
+
+
+def latest_raw_key(storage, source):
+    """그 source의 가장 최근 원본 키. 키가 날짜·시각 순으로 정렬되므로 문자열 최댓값이다."""
+    prefix = f"raw/{check_source(source)}/"
+    keys = [k for k in storage.keys(prefix) if KEY_PATTERN.match(k)]
+    return max(keys) if keys else None
