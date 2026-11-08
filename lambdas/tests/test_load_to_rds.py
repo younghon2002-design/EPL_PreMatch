@@ -152,13 +152,13 @@ def _no_connect():
 
 
 @pytest.mark.parametrize(("event", "error"), [
-    ({"source": "fpl-bootstrap"}, loader.LoadError),
+    ({"source": "rss-news"}, loader.LoadError),
     ({}, loader.LoadError),
     ({"source": "football-data-matches"}, loader.LoadError),  # 원본 없음
     ({"source": "football-data-matches", "key": "raw/football-data-standings/2026-11-08/0300.json"},
      loader.LoadError),
     ({"source": "football-data-matches", "key": "../../.env"}, storage.StorageError),
-    ({"Records": [{"s3": {"object": {"key": "raw/fpl-bootstrap/2026-11-08/0300.json"}}}]}, loader.LoadError),
+    ({"Records": [{"s3": {"object": {"key": "raw/rss-news/2026-11-08/0300.json"}}}]}, loader.LoadError),
 ])
 def test_bad_events_fail_before_connecting(store, event, error):
     with pytest.raises(error):

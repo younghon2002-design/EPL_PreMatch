@@ -1,4 +1,10 @@
-"""load-to-rds: 수집 원본을 읽어 RDS에 upsert한다 (VPC 안). 3-1은 football-data 경기·순위만.
+"""load-to-rds: 수집 원본을 읽어 RDS에 upsert한다 (VPC 안).
+
+source별 적재 대상 (적재 순서는 lambdas/README.md):
+    football-data-matches → matches, football-data-standings → standings          (collect-football-data)
+    fpl-bootstrap → players, fpl-fixtures → matches.fpl_fixture_id                 (collect-fpl)
+    fpl-history → player_match_stats                                               (collect-fpl-history)
+    football-data-uk-e0 → matches.home_xg·away_xg·xg_source                        (collect-football-data-uk)
 
 event (둘 중 하나):
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
@@ -15,7 +21,7 @@ from typing import Callable
 from urllib.parse import unquote_plus
 
 from common import db, runs, storage
-from load_to_rds import football_data
+from load_to_rds import football_data, football_data_uk, fpl
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +31,7 @@ class Loader:
     collector: str
     parse: Callable
     upsert: Callable
+    read: Callable = storage.load_raw
 
 
 LOADERS = {
@@ -32,6 +39,11 @@ LOADERS = {
                                     football_data.upsert_matches),
     "football-data-standings": Loader("collect-football-data", football_data.parse_standings,
                                       football_data.upsert_standings),
+    "fpl-bootstrap": Loader("collect-fpl", fpl.parse_bootstrap, fpl.upsert_players),
+    "fpl-fixtures": Loader("collect-fpl", fpl.parse_fixtures, fpl.upsert_fixture_ids),
+    "fpl-history": Loader("collect-fpl-history", fpl.parse_history, fpl.upsert_player_stats, fpl.read_history),
+    "football-data-uk-e0": Loader("collect-football-data-uk", football_data_uk.parse_csv, football_data_uk.upsert_xg,
+                                  football_data_uk.read_csv),
 }
 
 
@@ -68,20 +80,17 @@ def handler(event, context, *, store=None, connect=db.connect):
     try:
         run_id = runs.start(con, loader.collector)
         try:
-            rows = loader.parse(storage.load_raw(store, key))
-            known_team_ids = {r[0] for r in con.run("SELECT team_id FROM teams")}
+            rows = loader.parse(loader.read(store, key))
             with db.transaction(con):
-                result = loader.upsert(con, rows, known_team_ids)
+                result = loader.upsert(con, rows)
         except Exception as e:
             runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}")
             log.error("Load failed for %s %s: %s", source, key, e)
             raise
         runs.finish(con, run_id, "success", result.upserted)
         if result.skipped:
-            log.warning("Skipped %d row(s) of %s with teams not in teams table: %s", result.skipped, key,
-                        list(result.unknown_team_ids))
+            log.warning("Skipped %d row(s) of %s: %s", result.skipped, key, result.details)
         return {"source": source, "key": key, "collector": loader.collector, "runId": run_id,
-                "upserted": result.upserted, "skipped": result.skipped,
-                "unknownTeamIds": list(result.unknown_team_ids)}
+                "upserted": result.upserted, "skipped": result.skipped, **result.details}
     finally:
         con.close()

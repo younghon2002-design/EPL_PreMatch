@@ -7,11 +7,9 @@ teams에 없는 팀(지난 시즌 강등팀 등)이 들어간 행은 실패가 �
 from dataclasses import dataclass
 from datetime import datetime
 
+from load_to_rds.base import LoadResult, ParseError  # noqa: F401  (ParseError는 이 모듈 이름으로도 쓴다)
+
 FORM_RESULTS = frozenset("WDL")
-
-
-class ParseError(Exception):
-    pass
 
 
 @dataclass(frozen=True)
@@ -49,13 +47,6 @@ class StandingRow:
     @property
     def team_ids(self):
         return (self.team_id,)
-
-
-@dataclass(frozen=True)
-class UpsertResult:
-    upserted: int
-    skipped: int
-    unknown_team_ids: tuple
 
 
 def _int(value, what):
@@ -188,7 +179,8 @@ ON CONFLICT (season, team_id) DO UPDATE SET
 """
 
 
-def _upsert(con, sql, rows, known_team_ids):
+def _upsert(con, sql, rows):
+    known_team_ids = {r[0] for r in con.run("SELECT team_id FROM teams")}
     upserted = 0
     unknown = set()
     skipped = 0
@@ -200,12 +192,12 @@ def _upsert(con, sql, rows, known_team_ids):
             continue
         con.run(sql, **row.__dict__)
         upserted += 1
-    return UpsertResult(upserted, skipped, tuple(sorted(unknown)))
+    return LoadResult(upserted, skipped, {"unknownTeamIds": sorted(unknown)})
 
 
-def upsert_matches(con, rows, known_team_ids):
-    return _upsert(con, UPSERT_MATCH, rows, known_team_ids)
+def upsert_matches(con, rows):
+    return _upsert(con, UPSERT_MATCH, rows)
 
 
-def upsert_standings(con, rows, known_team_ids):
-    return _upsert(con, UPSERT_STANDING, rows, known_team_ids)
+def upsert_standings(con, rows):
+    return _upsert(con, UPSERT_STANDING, rows)

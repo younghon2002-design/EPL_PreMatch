@@ -1,0 +1,637 @@
+{
+ "filters": {
+  "season": 2026
+ },
+ "matches": [
+  {
+   "id": 560542,
+   "utcDate": "2026-08-21T19:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 57
+   },
+   "awayTeam": {
+    "id": 1076
+   },
+   "score": {
+    "fullTime": {
+     "home": 3,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560543,
+   "utcDate": "2026-08-22T11:30:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 322
+   },
+   "awayTeam": {
+    "id": 66
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560544,
+   "utcDate": "2026-08-22T14:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 349
+   },
+   "awayTeam": {
+    "id": 71
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560545,
+   "utcDate": "2026-08-22T14:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 351
+   },
+   "awayTeam": {
+    "id": 341
+   },
+   "score": {
+    "fullTime": {
+     "home": 0,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560546,
+   "utcDate": "2026-08-22T14:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 62
+   },
+   "awayTeam": {
+    "id": 354
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560547,
+   "utcDate": "2026-08-22T16:30:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 402
+   },
+   "awayTeam": {
+    "id": 73
+   },
+   "score": {
+    "fullTime": {
+     "home": 3,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560548,
+   "utcDate": "2026-08-23T13:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 65
+   },
+   "awayTeam": {
+    "id": 1044
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560549,
+   "utcDate": "2026-08-23T13:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 397
+   },
+   "awayTeam": {
+    "id": 58
+   },
+   "score": {
+    "fullTime": {
+     "home": 4,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560550,
+   "utcDate": "2026-08-23T15:30:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 67
+   },
+   "awayTeam": {
+    "id": 64
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 2
+    }
+   }
+  },
+  {
+   "id": 560551,
+   "utcDate": "2026-08-24T19:00:00Z",
+   "status": "FINISHED",
+   "matchday": 1,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 63
+   },
+   "awayTeam": {
+    "id": 61
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 3
+    }
+   }
+  },
+  {
+   "id": 560555,
+   "utcDate": "2026-08-28T19:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 354
+   },
+   "awayTeam": {
+    "id": 65
+   },
+   "score": {
+    "fullTime": {
+     "home": 1,
+     "away": 4
+    }
+   }
+  },
+  {
+   "id": 560552,
+   "utcDate": "2026-08-29T11:30:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 64
+   },
+   "awayTeam": {
+    "id": 351
+   },
+   "score": {
+    "fullTime": {
+     "home": 2,
+     "away": 2
+    }
+   }
+  },
+  {
+   "id": 560560,
+   "utcDate": "2026-08-29T14:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 1044
+   },
+   "awayTeam": {
+    "id": 62
+   },
+   "score": {
+    "fullTime": {
+     "home": 1,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560561,
+   "utcDate": "2026-08-29T14:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 1076
+   },
+   "awayTeam": {
+    "id": 322
+   },
+   "score": {
+    "fullTime": {
+     "home": 0,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560558,
+   "utcDate": "2026-08-29T16:30:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 73
+   },
+   "awayTeam": {
+    "id": 67
+   },
+   "score": {
+    "fullTime": {
+     "home": 0,
+     "away": 2
+    }
+   }
+  },
+  {
+   "id": 560554,
+   "utcDate": "2026-08-30T13:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 71
+   },
+   "awayTeam": {
+    "id": 63
+   },
+   "score": {
+    "fullTime": {
+     "home": 1,
+     "away": 0
+    }
+   }
+  },
+  {
+   "id": 560556,
+   "utcDate": "2026-08-30T13:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 61
+   },
+   "awayTeam": {
+    "id": 397
+   },
+   "score": {
+    "fullTime": {
+     "home": 4,
+     "away": 3
+    }
+   }
+  },
+  {
+   "id": 560559,
+   "utcDate": "2026-08-30T13:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 341
+   },
+   "awayTeam": {
+    "id": 402
+   },
+   "score": {
+    "fullTime": {
+     "home": 1,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560553,
+   "utcDate": "2026-08-30T15:30:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 66
+   },
+   "awayTeam": {
+    "id": 349
+   },
+   "score": {
+    "fullTime": {
+     "home": 5,
+     "away": 2
+    }
+   }
+  },
+  {
+   "id": 560557,
+   "utcDate": "2026-08-31T19:00:00Z",
+   "status": "FINISHED",
+   "matchday": 2,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 58
+   },
+   "awayTeam": {
+    "id": 57
+   },
+   "score": {
+    "fullTime": {
+     "home": 0,
+     "away": 1
+    }
+   }
+  },
+  {
+   "id": 560634,
+   "utcDate": "2026-11-06T20:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 62
+   },
+   "awayTeam": {
+    "id": 1076
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560632,
+   "utcDate": "2026-11-07T12:30:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 341
+   },
+   "awayTeam": {
+    "id": 73
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560640,
+   "utcDate": "2026-11-07T15:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 57
+   },
+   "awayTeam": {
+    "id": 322
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560633,
+   "utcDate": "2026-11-07T15:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 63
+   },
+   "awayTeam": {
+    "id": 67
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560641,
+   "utcDate": "2026-11-07T17:30:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 351
+   },
+   "awayTeam": {
+    "id": 65
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560635,
+   "utcDate": "2026-11-08T14:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 354
+   },
+   "awayTeam": {
+    "id": 64
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560636,
+   "utcDate": "2026-11-08T14:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 71
+   },
+   "awayTeam": {
+    "id": 61
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560637,
+   "utcDate": "2026-11-08T14:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 349
+   },
+   "awayTeam": {
+    "id": 1044
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560638,
+   "utcDate": "2026-11-08T14:00:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 397
+   },
+   "awayTeam": {
+    "id": 402
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "id": 560639,
+   "utcDate": "2026-11-08T16:30:00Z",
+   "status": "TIMED",
+   "matchday": 10,
+   "season": {
+    "startDate": "2026-08-21"
+   },
+   "homeTeam": {
+    "id": 66
+   },
+   "awayTeam": {
+    "id": 58
+   },
+   "score": {
+    "fullTime": {
+     "home": null,
+     "away": null
+    }
+   }
+  }
+ ]
+}

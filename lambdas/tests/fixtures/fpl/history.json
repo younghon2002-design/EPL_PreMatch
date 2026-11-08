@@ -1,0 +1,3618 @@
+{
+ "rounds": [
+  1,
+  2,
+  10
+ ],
+ "bootstrapKey": "SET-BY-TEST",
+ "fixturesKey": "SET-BY-TEST",
+ "summaryReasons": {
+  "155": "transfer",
+  "237": "transfer",
+  "238": "transfer"
+ },
+ "live": {
+  "1": {
+   "elements": [
+    {
+     "id": 21,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 155,
+     "stats": {
+      "minutes": 25,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "0.00",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 10
+      }
+     ]
+    },
+    {
+     "id": 209,
+     "stats": {
+      "minutes": 6,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 226,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 4,
+      "bps": 34,
+      "expected_goals": "0.00",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 227,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 228,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 229,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 25,
+      "expected_goals": "0.05",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 230,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 27,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 231,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 232,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 233,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 27,
+      "expected_goals": "0.00",
+      "expected_assists": "0.05"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 234,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 235,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 236,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 40,
+      "expected_goals": "0.12",
+      "expected_assists": "0.17"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 237,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 36,
+      "expected_goals": "0.24",
+      "expected_assists": "0.32"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 238,
+     "stats": {
+      "minutes": 8,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 2,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 239,
+     "stats": {
+      "minutes": 11,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "0.00",
+      "expected_assists": "0.03"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 242,
+     "stats": {
+      "minutes": 83,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 13,
+      "expected_goals": "0.18",
+      "expected_assists": "0.08"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 243,
+     "stats": {
+      "minutes": 1,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 7,
+      "expected_goals": "0.02",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 244,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 25,
+      "expected_goals": "0.00",
+      "expected_assists": "0.04"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 245,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 246,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 12,
+      "expected_goals": "0.00",
+      "expected_assists": "0.06"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 247,
+     "stats": {
+      "minutes": 78,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 16,
+      "expected_goals": "0.01",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 248,
+     "stats": {
+      "minutes": 11,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.05",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 249,
+     "stats": {
+      "minutes": 78,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 37,
+      "expected_goals": "0.45",
+      "expected_assists": "0.09"
+     },
+     "explain": [
+      {
+       "fixture": 3
+      }
+     ]
+    },
+    {
+     "id": 384,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 3,
+      "bps": 12,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 386,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 387,
+     "stats": {
+      "minutes": 62,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 5,
+      "expected_goals": "0.07",
+      "expected_assists": "0.41"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 388,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 31,
+      "expected_goals": "0.89",
+      "expected_assists": "0.32"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 389,
+     "stats": {
+      "minutes": 33,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 4,
+      "expected_goals": "0.00",
+      "expected_assists": "0.04"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 390,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 11,
+      "expected_goals": "0.00",
+      "expected_assists": "0.14"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 391,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 28,
+      "expected_goals": "0.19",
+      "expected_assists": "0.05"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 392,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 393,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 14,
+      "expected_goals": "0.00",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 394,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 395,
+     "stats": {
+      "minutes": 56,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": -1,
+      "expected_goals": "0.17",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 396,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 397,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 16,
+      "expected_goals": "0.06",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 398,
+     "stats": {
+      "minutes": 81,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 15,
+      "expected_goals": "0.12",
+      "expected_assists": "0.40"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 399,
+     "stats": {
+      "minutes": 27,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 2,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 28,
+      "expected_goals": "0.00",
+      "expected_assists": "0.50"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 400,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 402,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 404,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 406,
+     "stats": {
+      "minutes": 27,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 407,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 408,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 409,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 410,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 411,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "0.74",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 481,
+     "stats": {
+      "minutes": 62,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 14,
+      "expected_goals": "0.00",
+      "expected_assists": "0.25"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    },
+    {
+     "id": 587,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 8
+      }
+     ]
+    }
+   ]
+  },
+  "2": {
+   "elements": [
+    {
+     "id": 21,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 155,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 16
+      }
+     ]
+    },
+    {
+     "id": 209,
+     "stats": {
+      "minutes": 28,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 1,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 226,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 4,
+      "bps": 22,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 227,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 228,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 229,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 27,
+      "expected_goals": "0.10",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 230,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "0.09",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 231,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 232,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 233,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 7,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 234,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 235,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 236,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 24,
+      "expected_goals": "0.06",
+      "expected_assists": "0.16"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 237,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 16,
+      "expected_goals": "0.02",
+      "expected_assists": "0.07"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 238,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 239,
+     "stats": {
+      "minutes": 61,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 9,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 242,
+     "stats": {
+      "minutes": 61,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 12,
+      "expected_goals": "0.05",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 243,
+     "stats": {
+      "minutes": 4,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": -2,
+      "expected_goals": "0.03",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 244,
+     "stats": {
+      "minutes": 86,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 12,
+      "expected_goals": "0.00",
+      "expected_assists": "0.03"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 245,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 246,
+     "stats": {
+      "minutes": 85,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 13,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 247,
+     "stats": {
+      "minutes": 28,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 248,
+     "stats": {
+      "minutes": 20,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 2,
+      "expected_goals": "0.04",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 249,
+     "stats": {
+      "minutes": 69,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "1.48",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 12
+      }
+     ]
+    },
+    {
+     "id": 384,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 1,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 1,
+      "bps": 5,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 386,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 387,
+     "stats": {
+      "minutes": 88,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 11,
+      "expected_goals": "0.02",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 388,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 12,
+      "expected_goals": "0.00",
+      "expected_assists": "0.04"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 389,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 390,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 19,
+      "expected_goals": "0.09",
+      "expected_assists": "0.57"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 391,
+     "stats": {
+      "minutes": 74,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 18,
+      "expected_goals": "0.00",
+      "expected_assists": "0.04"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 392,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 393,
+     "stats": {
+      "minutes": 88,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 17,
+      "expected_goals": "0.00",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 394,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 395,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 396,
+     "stats": {
+      "minutes": 1,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 397,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 33,
+      "expected_goals": "0.06",
+      "expected_assists": "0.57"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 398,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 2,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 38,
+      "expected_goals": "0.87",
+      "expected_assists": "0.45"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 399,
+     "stats": {
+      "minutes": 81,
+      "starts": 1,
+      "goals_scored": 2,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 60,
+      "expected_goals": "0.35",
+      "expected_assists": "0.55"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 400,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 402,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 404,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 406,
+     "stats": {
+      "minutes": 15,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 9,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 407,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 408,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 409,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 410,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 411,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 2,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 60,
+      "expected_goals": "0.66",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 481,
+     "stats": {
+      "minutes": 81,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 25,
+      "expected_goals": "0.07",
+      "expected_assists": "0.22"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 587,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 616,
+     "stats": {
+      "minutes": 8,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.12"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 621,
+     "stats": {
+      "minutes": 8,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.10",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    },
+    {
+     "id": 622,
+     "stats": {
+      "minutes": 1,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 11
+      }
+     ]
+    }
+   ]
+  },
+  "10": {
+   "elements": [
+    {
+     "id": 21,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 155,
+     "stats": {
+      "minutes": 77,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 14,
+      "expected_goals": "0.58",
+      "expected_assists": "0.08"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 209,
+     "stats": {
+      "minutes": 17,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 5,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 226,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 3,
+      "bps": 13,
+      "expected_goals": "0.00",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 227,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 228,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 229,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 7,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 230,
+     "stats": {
+      "minutes": 88,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 1,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 11,
+      "expected_goals": "0.00",
+      "expected_assists": "0.10"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 231,
+     "stats": {
+      "minutes": 1,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 232,
+     "stats": {
+      "minutes": 17,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 233,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 33,
+      "expected_goals": "0.14",
+      "expected_assists": "0.19"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 234,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 235,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 236,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 41,
+      "expected_goals": "0.18",
+      "expected_assists": "0.11"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 237,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 20,
+      "expected_goals": "0.00",
+      "expected_assists": "0.09"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 238,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 239,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 18,
+      "expected_goals": "0.00",
+      "expected_assists": "0.05"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 242,
+     "stats": {
+      "minutes": 89,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 25,
+      "expected_goals": "0.07",
+      "expected_assists": "0.51"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 243,
+     "stats": {
+      "minutes": 1,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 3,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 244,
+     "stats": {
+      "minutes": 72,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 18,
+      "expected_goals": "0.04",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 245,
+     "stats": {
+      "minutes": 72,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 10,
+      "expected_goals": "0.04",
+      "expected_assists": "0.28"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 246,
+     "stats": {
+      "minutes": 72,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 17,
+      "expected_goals": "0.00",
+      "expected_assists": "0.12"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 247,
+     "stats": {
+      "minutes": 17,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 5,
+      "expected_goals": "0.05",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 248,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 249,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 2,
+      "assists": 1,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 59,
+      "expected_goals": "0.92",
+      "expected_assists": "0.10"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 384,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 2,
+      "bps": 1,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 386,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 387,
+     "stats": {
+      "minutes": 45,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": -3,
+      "expected_goals": "0.23",
+      "expected_assists": "0.01"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 388,
+     "stats": {
+      "minutes": 45,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 7,
+      "expected_goals": "0.00",
+      "expected_assists": "0.34"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 389,
+     "stats": {
+      "minutes": 45,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 14,
+      "expected_goals": "0.00",
+      "expected_assists": "0.37"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 390,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 1,
+      "expected_goals": "0.00",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 391,
+     "stats": {
+      "minutes": 45,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": -6,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 392,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 393,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 10,
+      "expected_goals": "0.00",
+      "expected_assists": "0.19"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 394,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 395,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 396,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 397,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 398,
+     "stats": {
+      "minutes": 12,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 9,
+      "expected_goals": "0.04",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 399,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 1,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 36,
+      "expected_goals": "0.16",
+      "expected_assists": "0.05"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 400,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 13,
+      "expected_goals": "0.16",
+      "expected_assists": "0.05"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 402,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 404,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 406,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 407,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 408,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 409,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 410,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 411,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 6,
+      "expected_goals": "0.50",
+      "expected_assists": "0.02"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 481,
+     "stats": {
+      "minutes": 90,
+      "starts": 1,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 18,
+      "expected_goals": "0.09",
+      "expected_assists": "0.24"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 587,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 616,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 621,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 622,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 628,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 649,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    },
+    {
+     "id": 653,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 99
+      }
+     ]
+    },
+    {
+     "id": 654,
+     "stats": {
+      "minutes": 0,
+      "starts": 0,
+      "goals_scored": 0,
+      "assists": 0,
+      "own_goals": 0,
+      "yellow_cards": 0,
+      "red_cards": 0,
+      "saves": 0,
+      "bps": 0,
+      "expected_goals": "0.00",
+      "expected_assists": "0.00"
+     },
+     "explain": [
+      {
+       "fixture": 94
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "elementSummaries": {
+  "155": {
+   "history": [
+    {
+     "fixture": 10,
+     "round": 1,
+     "was_home": false,
+     "opponent_team": 10,
+     "minutes": 25,
+     "starts": 0,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 6,
+     "expected_goals": "0.00",
+     "expected_assists": "0.02"
+    },
+    {
+     "fixture": 16,
+     "round": 2,
+     "was_home": true,
+     "opponent_team": 5,
+     "minutes": 0,
+     "starts": 0,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 0,
+     "expected_goals": "0.00",
+     "expected_assists": "0.00"
+    },
+    {
+     "fixture": 99,
+     "round": 10,
+     "was_home": false,
+     "opponent_team": 18,
+     "minutes": 77,
+     "starts": 1,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 14,
+     "expected_goals": "0.58",
+     "expected_assists": "0.08"
+    }
+   ]
+  },
+  "237": {
+   "history": [
+    {
+     "fixture": 3,
+     "round": 1,
+     "was_home": true,
+     "opponent_team": 8,
+     "minutes": 90,
+     "starts": 1,
+     "goals_scored": 0,
+     "assists": 1,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 36,
+     "expected_goals": "0.24",
+     "expected_assists": "0.32"
+    },
+    {
+     "fixture": 12,
+     "round": 2,
+     "was_home": false,
+     "opponent_team": 3,
+     "minutes": 90,
+     "starts": 1,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 16,
+     "expected_goals": "0.02",
+     "expected_assists": "0.07"
+    },
+    {
+     "fixture": 99,
+     "round": 10,
+     "was_home": false,
+     "opponent_team": 18,
+     "minutes": 90,
+     "starts": 1,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 20,
+     "expected_goals": "0.00",
+     "expected_assists": "0.09"
+    }
+   ]
+  },
+  "238": {
+   "history": [
+    {
+     "fixture": 8,
+     "round": 1,
+     "was_home": true,
+     "opponent_team": 3,
+     "minutes": 8,
+     "starts": 0,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 2,
+     "expected_goals": "0.00",
+     "expected_assists": "0.00"
+    },
+    {
+     "fixture": 11,
+     "round": 2,
+     "was_home": false,
+     "opponent_team": 8,
+     "minutes": 0,
+     "starts": 0,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 0,
+     "expected_goals": "0.00",
+     "expected_assists": "0.00"
+    },
+    {
+     "fixture": 94,
+     "round": 10,
+     "was_home": true,
+     "opponent_team": 7,
+     "minutes": 0,
+     "starts": 0,
+     "goals_scored": 0,
+     "assists": 0,
+     "own_goals": 0,
+     "yellow_cards": 0,
+     "red_cards": 0,
+     "saves": 0,
+     "bps": 0,
+     "expected_goals": "0.00",
+     "expected_assists": "0.00"
+    }
+   ]
+  }
+ }
+}

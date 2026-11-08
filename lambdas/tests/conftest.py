@@ -86,7 +86,7 @@ def connect(pg):
     yield factory
     con = factory()
     try:
-        con.run("TRUNCATE matches, standings, collection_runs RESTART IDENTITY CASCADE")
+        con.run("TRUNCATE matches, standings, collection_runs, players RESTART IDENTITY CASCADE")
     finally:
         con.close()
 
@@ -108,5 +108,9 @@ def store(tmp_path):
     return storage.LocalStorage(tmp_path)
 
 
-def fixture_json(name):
-    return json.loads((FIXTURES_DIR / "football-data" / name).read_text(encoding="utf-8"))
+def fixture_json(name, folder="football-data"):
+    return json.loads((FIXTURES_DIR / folder / name).read_text(encoding="utf-8"))
+
+
+def fixture_bytes(relative):
+    return (FIXTURES_DIR / relative).read_bytes()
