@@ -55,7 +55,7 @@ class BackendApplicationTests {
 	@Test
 	void flywayAppliedAllMigrations() {
 		assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-				String.class)).containsExactly("1", "2", "3", "4", "5");
+				String.class)).containsExactly("1", "2", "3", "4", "5", "6");
 	}
 
 	// V3: 출처 없는 기사와 상태 없는 수집 기록은 넣을 수 없다
