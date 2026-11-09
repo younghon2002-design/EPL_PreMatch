@@ -25,18 +25,31 @@ def envelope(*fixtures, errors=None):
 
 
 class FakeApi:
+    """(응답, 헤더)를 돌려준다. 응답 자리에 예외를 넣으면 그 호출에서 던진다.
+    day_remaining을 주면 첫 응답의 남은 하루 호출 수이고 호출마다 1씩 준다."""
 
-    def __init__(self, by_date=None, by_id=None):
+    def __init__(self, by_date=None, by_id=None, day_remaining=None):
         self.calls = []
         self.by_date = by_date or {}
         self.by_id = by_id or {}
+        self.day_remaining = day_remaining
 
     def __call__(self, url, headers):
         self.calls.append((url, headers))
         path = url.removeprefix(af.BASE_URL)
         if path.startswith("/fixtures?date="):
-            return self.by_date.get(path.split("=", 1)[1], envelope())
-        return self.by_id.get(int(path.split("=", 1)[1]), envelope())
+            body = self.by_date.get(path.split("=", 1)[1], envelope())
+        else:
+            body = self.by_id.get(int(path.split("=", 1)[1]), envelope())
+        if isinstance(body, Exception):
+            raise body
+        left = None if self.day_remaining is None else self.day_remaining - len(self.calls) + 1
+        return body, ({} if left is None else quota_headers(left))
+
+
+def quota_headers(day_remaining):
+    return {"x-ratelimit-requests-limit": "100", "x-ratelimit-requests-remaining": str(day_remaining),
+            "x-ratelimit-limit": "10", "x-ratelimit-remaining": "9"}
 
 
 @pytest.fixture
@@ -138,3 +151,20 @@ def test_failed_run_leaves_no_reservation_and_no_raw(key, tmp_path):
     with pytest.raises(af.ApiFootballError):
         run(api, store, {"dates": ["2026-11-08"]})
     assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.SOURCE) == []
+
+
+def test_remaining_daily_calls_from_headers_cap_the_run(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1), fixture(2), fixture(3))},
+                  by_id={i: envelope(fixture(i)) for i in (1, 2, 3)}, day_remaining=2)
+    result, _ = run(api, store, {"dates": ["2026-11-08"]})
+    # 날짜 조회 뒤 남은 2회만 쓴다 (limit 15보다 적다)
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == [
+        "/fixtures?date=2026-11-08", "/fixtures?id=1", "/fixtures?id=2"]
+    assert result["saved"] == [1, 2] and result["skipped"] == {"overQuota": [3]}
+    assert result["quota"] == {"dayLimit": 100, "dayRemaining": 0, "minuteLimit": 10, "minuteRemaining": 9}
+
+
+def test_quota_is_unknown_without_headers(key, tmp_path):
+    result, _ = run(FakeApi(by_id={8: envelope(fixture(8))}), storage.LocalStorage(tmp_path), {"fixtureIds": [8]})
+    assert result["quota"] == {"dayLimit": None, "dayRemaining": None, "minuteLimit": None, "minuteRemaining": None}

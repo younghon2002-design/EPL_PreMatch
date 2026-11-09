@@ -34,6 +34,9 @@ SOURCE = "api-football-fixtures"
 LINEUPS_SOURCE = "api-football-lineups"
 # 무료 플랜 분당 호출 제한을 넘지 않게 (football-data와 같은 간격)
 MIN_INTERVAL_SECONDS = 6.5
+# 응답 헤더의 남은 호출 수 (11-09 실제 응답으로 이름 확인: 하루 100, 분당 10)
+QUOTA_HEADERS = {"dayLimit": "x-ratelimit-requests-limit", "dayRemaining": "x-ratelimit-requests-remaining",
+                 "minuteLimit": "x-ratelimit-limit", "minuteRemaining": "x-ratelimit-remaining"}
 
 
 class ApiFootballError(Exception):
@@ -42,6 +45,48 @@ class ApiFootballError(Exception):
 
 def url(path):
     return BASE_URL + path
+
+
+def quota_of(headers):
+    """응답 헤더 → {dayLimit, dayRemaining, minuteLimit, minuteRemaining} (없으면 None)."""
+    quota = {}
+    for name, header in QUOTA_HEADERS.items():
+        value = str((headers or {}).get(header, "")).strip()
+        quota[name] = int(value) if value.isdigit() else None
+    return quota
+
+
+class Caller:
+    """수집 함수의 API-Football 호출: 호출 간격, 호출 수, 남은 하루 호출 수에 따른 상한.
+
+    fetch(url, headers)는 (JSON, 응답 헤더)를 돌려준다(http.get_json_with_headers). 남은 하루 호출 수는 응답마다
+    헤더로 갱신하고, 그 수가 이번 실행의 limit보다 적으면 그만큼만 쓴다(첫 응답 전에는 모른다).
+    """
+
+    def __init__(self, fetch, sleep, headers, limit):
+        self.fetch, self.sleep, self.headers, self.limit = fetch, sleep, headers, limit
+        self.calls = 0
+        self.quota = quota_of({})
+
+    def budget(self):
+        """이번 실행에서 더 부를 수 있는 호출 수."""
+        left = self.limit - self.calls
+        if self.quota["dayRemaining"] is not None:
+            left = min(left, self.quota["dayRemaining"])
+        return max(left, 0)
+
+    def skip_reason(self):
+        """budget이 0일 때 남은 경기를 건너뛰는 이유."""
+        return "overLimit" if self.calls >= self.limit else "overQuota"
+
+    def get(self, path, what):
+        if self.calls > 0:
+            self.sleep(MIN_INTERVAL_SECONDS)
+        self.calls += 1
+        body, response_headers = self.fetch(url(path), self.headers)
+        latest = quota_of(response_headers)
+        self.quota = {k: v if v is not None else self.quota[k] for k, v in latest.items()}
+        return check(body, what)
 
 
 def check(body, what):

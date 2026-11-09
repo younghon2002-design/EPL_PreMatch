@@ -91,7 +91,7 @@ def known_state(store, today):
     return stored, queries, updates
 
 
-def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, clock=None):
+def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.sleep, store=None, clock=None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     now = clock()
     settings = parse_event(event)
@@ -99,23 +99,16 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.LINEUPS_SOURCE, now)]):
-        return _collect(settings, headers, fetch, sleep, store, clock, now)
+        return _collect(settings, af.Caller(fetch, sleep, headers, settings.limit), store, clock, now)
 
 
-def _collect(settings, headers, fetch, sleep, store, clock, now):
+def _collect(settings, caller, store, clock, now):
     stored, queries, updates = known_state(store, now.date())
+    get = caller.get
 
-    calls = 0
-
-    def get(path, what):
-        nonlocal calls
-        if calls > 0:
-            sleep(af.MIN_INTERVAL_SECONDS)
-        calls += 1
-        return af.check(fetch(af.url(path), headers), what)
-
-    skipped = {"alreadyStored": [], "overLimit": [], "noLineupYet": [], "partialLineup": [], "started": [],
-               "notScheduled": [], "notEpl": [], "notFound": [], "dateQueryOverLimit": []}
+    skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "noLineupYet": [], "partialLineup": [],
+               "started": [], "notScheduled": [], "notEpl": [], "notFound": [], "dateQueryOverLimit": [],
+               "dateQueryOverQuota": []}
     new_queries, new_queried_at, reused = {}, {}, []
     expected = {}
     if settings.fixture_ids is not None:
@@ -129,8 +122,9 @@ def _collect(settings, headers, fetch, sleep, store, clock, now):
             if cached is not None and now - cached[0] <= settings.reuse:
                 queried_at, summaries = cached
                 reused.append(day)
-            elif calls >= settings.limit:
-                skipped["dateQueryOverLimit"].append(day)
+            elif caller.budget() <= 0:
+                over = "dateQueryOverLimit" if caller.skip_reason() == "overLimit" else "dateQueryOverQuota"
+                skipped[over].append(day)
                 continue
             else:
                 body = get(f"/fixtures?date={day}", f"date {day}")
@@ -156,8 +150,8 @@ def _collect(settings, headers, fetch, sleep, store, clock, now):
         if fixture_id in stored:
             skipped["alreadyStored"].append(fixture_id)
             continue
-        if calls >= settings.limit:
-            skipped["overLimit"].append(fixture_id)
+        if caller.budget() <= 0:
+            skipped[caller.skip_reason()].append(fixture_id)
             continue
         body = get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
         at = clock()
@@ -189,9 +183,11 @@ def _collect(settings, headers, fetch, sleep, store, clock, now):
         key = storage.save_raw(store, af.LINEUPS_SOURCE, {
             "fixtures": fixtures, "fetchedAt": fetched_at, "dateQueries": new_queries,
             "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates}, now)
-    result = {"collector": COLLECTOR, "key": key, "calls": calls, "saved": sorted(int(i) for i in fixtures),
+    result = {"collector": COLLECTOR, "key": key, "calls": caller.calls, "quota": caller.quota,
+              "saved": sorted(int(i) for i in fixtures),
               "checked": checked, "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": {"queried": sorted(new_queries), "reused": reused},
               "fixtureUpdates": sorted(int(i) for i in fixture_updates)}
-    log.info("collect-lineups: %d call(s), saved %s, skipped %s", calls, result["saved"], result["skipped"])
+    log.info("collect-lineups: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
+             result["skipped"], caller.quota)
     return result

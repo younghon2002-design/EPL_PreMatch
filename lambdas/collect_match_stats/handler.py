@@ -56,7 +56,7 @@ def summarize(fixture):
             "away": fixture["teams"]["away"]["id"]}
 
 
-def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, now=None):
+def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.sleep, store=None, now=None):
     now = now or datetime.now(timezone.utc)
     dates, wanted, limit = parse_event(event, now.date())
     refetch = bool((event or {}).get("refetch"))
@@ -64,40 +64,31 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.SOURCE, now)]):
-        return _collect(dates, wanted, limit, refetch, headers, fetch, sleep, store, now)
+        return _collect(dates, wanted, refetch, af.Caller(fetch, sleep, headers, limit), store, now)
 
 
-def _collect(dates, wanted, limit, refetch, headers, fetch, sleep, store, now):
+def _collect(dates, wanted, refetch, caller, store, now):
     already = af.stored_fixture_ids(store)
-
-    calls = 0
-
-    def get(path, what):
-        nonlocal calls
-        if calls > 0:
-            sleep(af.MIN_INTERVAL_SECONDS)
-        calls += 1
-        return af.check(fetch(af.url(path), headers), what)
 
     date_queries = {}
     for d in dates:
-        if calls >= limit:
+        if caller.budget() <= 0:
             break
-        body = get(f"/fixtures?date={d}", f"date {d}")
+        body = caller.get(f"/fixtures?date={d}", f"date {d}")
         epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
         date_queries[d] = epl
         wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
 
     fixtures = {}
-    skipped = {"alreadyStored": [], "notFinished": [], "overLimit": [], "notFound": []}
+    skipped = {"alreadyStored": [], "notFinished": [], "overLimit": [], "overQuota": [], "notFound": []}
     for fixture_id in wanted:
         if fixture_id in already and not refetch:
             skipped["alreadyStored"].append(fixture_id)
             continue
-        if calls >= limit:
-            skipped["overLimit"].append(fixture_id)
+        if caller.budget() <= 0:
+            skipped[caller.skip_reason()].append(fixture_id)
             continue
-        body = get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
+        body = caller.get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
         fixture = af.fixture_of(body)
         if fixture is None:
             skipped["notFound"].append(fixture_id)
@@ -109,7 +100,9 @@ def _collect(dates, wanted, limit, refetch, headers, fetch, sleep, store, now):
     key = None
     if fixtures:
         key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "dateQueries": date_queries}, now)
-    result = {"collector": COLLECTOR, "key": key, "calls": calls, "saved": sorted(int(i) for i in fixtures),
-              "skipped": {k: v for k, v in skipped.items() if v}, "dateQueries": date_queries}
-    log.info("collect-match-stats: %d call(s), saved %s, skipped %s", calls, result["saved"], result["skipped"])
+    result = {"collector": COLLECTOR, "key": key, "calls": caller.calls, "quota": caller.quota,
+              "saved": sorted(int(i) for i in fixtures), "skipped": {k: v for k, v in skipped.items() if v},
+              "dateQueries": date_queries}
+    log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
+             result["skipped"], caller.quota)
     return result

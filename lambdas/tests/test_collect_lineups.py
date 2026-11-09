@@ -40,18 +40,29 @@ def envelope(*fixtures):
 
 
 class FakeApi:
+    """(응답, 헤더)를 돌려준다. 응답 자리에 예외를 넣으면 그 호출에서 던진다.
+    day_remaining을 주면 첫 응답의 남은 하루 호출 수이고 호출마다 1씩 준다."""
 
-    def __init__(self, by_date=None, ids=None):
+    def __init__(self, by_date=None, ids=None, day_remaining=None):
         self.calls = []
         self.by_date = by_date or {}
         self.ids = ids or {}
+        self.day_remaining = day_remaining
 
     def __call__(self, url, headers):
         path = url.removeprefix(af.BASE_URL)
         self.calls.append(path)
         if path.startswith("/fixtures?date="):
-            return self.by_date.get(path.split("=", 1)[1], envelope())
-        return self.ids.get(int(path.split("=", 1)[1]), envelope())
+            body = self.by_date.get(path.split("=", 1)[1], envelope())
+        else:
+            body = self.ids.get(int(path.split("=", 1)[1]), envelope())
+        if isinstance(body, Exception):
+            raise body
+        if self.day_remaining is None:
+            return body, {}
+        return body, {"x-ratelimit-requests-limit": "100",
+                      "x-ratelimit-requests-remaining": str(self.day_remaining - len(self.calls) + 1),
+                      "x-ratelimit-limit": "10", "x-ratelimit-remaining": "9"}
 
     def take(self):
         calls, self.calls = self.calls, []
@@ -234,3 +245,12 @@ def test_in_lambda_without_storage_fails_before_calling(monkeypatch):
     with pytest.raises(ConfigError, match="STORAGE"):
         collector.handler({}, None, fetch=api, sleep=lambda s: None, clock=lambda: NOW)
     assert api.calls == []
+
+
+def test_remaining_daily_calls_from_headers_cap_the_run(store):
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10), fixture(2, 20), fixture(3, 30))},
+                  ids={i: by_id(i, 10 * i, teams=0) for i in (1, 2, 3)}, day_remaining=1)
+    result, _ = run(api, store)
+    assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1"]
+    assert result["skipped"] == {"noLineupYet": [1], "overQuota": [2, 3]}
+    assert result["quota"]["dayRemaining"] == 0 and result["quota"]["dayLimit"] == 100
