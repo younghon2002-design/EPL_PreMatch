@@ -126,12 +126,33 @@ def test_history_fetches_live_then_only_needed_summaries_and_saves_one_bundle(tm
     assert len(sleeps) == 4 and all(s >= 1 for s in sleeps)
     assert result == {"collector": "collect-fpl-history", "key": "raw/fpl-history/2026-11-09/0300.json",
                       "rounds": [1, 2], "liveCalls": 2, "elementSummaryCalls": 3, "doubleRoundPlayers": 1,
-                      "transferredPlayers": 2, "unknownPlayers": 0}
+                      "transferredPlayers": 2, "unknownPlayers": 0, "summariesNotFetched": []}
     bundle = storage.load_raw(st, result["key"])
     assert bundle["bootstrapKey"] == "raw/fpl-bootstrap/2026-11-09/0200.json"
     assert bundle["fixturesKey"] == "raw/fpl-fixtures/2026-11-09/0200.json"
     assert set(bundle["live"]) == {"1", "2"} and set(bundle["elementSummaries"]) == {"1", "2", "3"}
     assert bundle["summaryReasons"] == {"1": "double", "2": "transfer", "3": "transfer"}
+
+
+def test_history_stops_at_max_summaries_and_saves_what_it_got(tmp_path):
+    st = seeded_store(tmp_path)
+    api = FakeApi({"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"]})
+    result = history.handler({"rounds": [1, 2], "maxSummaries": 2}, None, fetch=api, sleep=lambda s: None, store=st,
+                             now=AT)
+    assert [u.removeprefix(fpl.BASE_URL) for u, _ in api.calls][2:] == ["/element-summary/1/", "/element-summary/2/"]
+    assert result["elementSummaryCalls"] == 2 and result["summariesNotFetched"] == [3]
+    bundle = storage.load_raw(st, result["key"])
+    assert set(bundle["elementSummaries"]) == {"1", "2"} and bundle["summariesNotFetched"] == [3]
+    assert bundle["summaryReasons"]["3"] == "transfer"  # 받지 못한 선수도 이유는 남긴다
+
+
+@pytest.mark.parametrize("value", [0, 601, "150", True])
+def test_history_bad_max_summaries_fails_before_calling(tmp_path, value):
+    api = FakeApi()
+    with pytest.raises(history.HistoryError, match="maxSummaries"):
+        history.handler({"maxSummaries": value}, None, fetch=api, sleep=lambda s: None, store=seeded_store(tmp_path),
+                        now=AT)
+    assert api.calls == []
 
 
 def test_history_requires_collect_fpl_first(tmp_path):

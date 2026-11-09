@@ -10,6 +10,7 @@ reservations/{source}/{날짜}/{HHmm}.{확장자}.lock 빈 파일이고(원본 �
 """
 
 import json
+import os
 import re
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -120,6 +121,9 @@ class S3Storage:
 
 
 def from_env():
+    # Lambda 안에서는 local(리포 data/)에 쓸 수 없다(읽기 전용). 빠뜨리면 호출을 다 한 뒤 저장에서 실패하므로 먼저 막는다
+    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") and config.get("STORAGE") is None:
+        raise config.ConfigError("STORAGE must be set in Lambda (s3)")
     kind = config.get("STORAGE", "local")
     if kind == "local":
         return LocalStorage(config.get("LOCAL_DATA_DIR", str(DEFAULT_LOCAL_DIR)))

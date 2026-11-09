@@ -8,6 +8,9 @@ event:
     {}                     끝난 마지막 라운드 + 진행 중인 라운드
     {"rounds": [1, 2, 3]}  지정한 라운드
     {"rounds": "all"}      시작된 모든 라운드 (개막전부터 백필)
+    {"maxSummaries": 150}  element-summary 최대 호출 수 (기본 DEFAULT_MAX_SUMMARIES). 넘는 선수는 받지 않고
+                           summariesNotFetched로 보고한다(그 선수의 그 라운드 기록은 적재에서 unsplittable로 빠진다).
+                           라운드를 나눠 다시 실행하면 받을 수 있다
 """
 
 import logging
@@ -19,6 +22,10 @@ from common import fpl, http, storage
 COLLECTOR = "collect-fpl-history"
 SOURCE = "fpl-history"
 MAX_ROUND = 38
+# 1~10라운드 백필(11-08)은 5명이었다. 더블 게임위크 라운드는 그 두 팀 선수(약 50명)가 다 필요하다.
+# 150명 × (1.5초 + 응답 시간) ≈ 5분이라 38라운드 live 호출을 더해도 Lambda 15분 안에 든다
+DEFAULT_MAX_SUMMARIES = 150
+MAX_SUMMARIES = 600
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +54,13 @@ def pick_rounds(event, events):
     return sorted(rounds)
 
 
+def parse_max_summaries(event):
+    value = (event or {}).get("maxSummaries", DEFAULT_MAX_SUMMARIES)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_SUMMARIES:
+        raise HistoryError(f"maxSummaries must be 1..{MAX_SUMMARIES}")
+    return value
+
+
 def latest(store, source):
     key = storage.latest_raw_key(store, source)
     if key is None:
@@ -59,12 +73,14 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     bootstrap_key, bootstrap = latest(store, "fpl-bootstrap")
     fixtures_key, fixtures = latest(store, "fpl-fixtures")
     rounds = pick_rounds(event, bootstrap["events"])
+    max_summaries = parse_max_summaries(event)
     at = now or datetime.now(timezone.utc)
     with storage.reserve(store, [storage.raw_key(SOURCE, at)]):
-        return _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at)
+        return _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store,
+                        at)
 
 
-def _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at):
+def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at):
     calls = 0
 
     def get(path):
@@ -76,7 +92,9 @@ def _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sl
 
     live = {str(r): get(f"/event/{r}/live/") for r in rounds}
     needs = fpl.summary_needs(live, bootstrap, fixtures)
-    summaries = {str(element_id): get(f"/element-summary/{element_id}/") for element_id in sorted(needs)}
+    wanted = sorted(needs)
+    summaries = {str(element_id): get(f"/element-summary/{element_id}/") for element_id in wanted[:max_summaries]}
+    not_fetched = wanted[max_summaries:]
 
     bundle = {
         "rounds": rounds,
@@ -85,6 +103,7 @@ def _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sl
         "summaryReasons": {str(k): v for k, v in sorted(needs.items())},
         "live": live,
         "elementSummaries": summaries,
+        "summariesNotFetched": not_fetched,
     }
     key = storage.save_raw(store, SOURCE, bundle, at)
     reasons = list(needs.values())
@@ -97,6 +116,10 @@ def _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sl
         "doubleRoundPlayers": reasons.count("double"),
         "transferredPlayers": reasons.count("transfer"),
         "unknownPlayers": reasons.count("unknown"),
+        "summariesNotFetched": not_fetched,
     }
+    if not_fetched:
+        log.warning("element-summary limit %d reached; %d player(s) not fetched: %s", max_summaries,
+                    len(not_fetched), not_fetched)
     log.info("Saved %s: %s", key, result)
     return result

@@ -195,6 +195,24 @@ def test_storage_from_env(monkeypatch, tmp_path):
         storage.from_env()
 
 
+@pytest.mark.parametrize("storage_env, ok", [(None, False), ("local", True)])
+def test_lambda_needs_storage_set_explicitly(monkeypatch, tmp_path, storage_env, ok):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "collect-lineups")
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    if storage_env is None:
+        monkeypatch.delenv("STORAGE", raising=False)
+    else:
+        monkeypatch.setenv("STORAGE", storage_env)
+    if ok:
+        assert isinstance(storage.from_env(), storage.LocalStorage)
+    else:
+        with pytest.raises(ConfigError, match="STORAGE"):
+            storage.from_env()
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME")
+    monkeypatch.delenv("STORAGE", raising=False)
+    assert isinstance(storage.from_env(), storage.LocalStorage)  # Lambda 밖에서는 지금처럼 local이 기본
+
+
 def test_default_local_dir_is_repo_data():
     assert storage.DEFAULT_LOCAL_DIR == run_local.REPO_ROOT / "data"
 

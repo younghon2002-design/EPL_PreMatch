@@ -225,3 +225,12 @@ def test_failed_run_leaves_no_reservation_and_no_raw(store, tmp_path):
     with pytest.raises(af.ApiFootballError):
         run(api, store)
     assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.LINEUPS_SOURCE) == []
+
+
+def test_in_lambda_without_storage_fails_before_calling(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "collect-lineups")
+    monkeypatch.delenv("STORAGE", raising=False)
+    api = FakeApi()
+    with pytest.raises(ConfigError, match="STORAGE"):
+        collector.handler({}, None, fetch=api, sleep=lambda s: None, clock=lambda: NOW)
+    assert api.calls == []
