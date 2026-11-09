@@ -18,9 +18,10 @@
                                        경기 ID 응답이 날짜 조회와 달랐던 경기(연기·킥오프 변경)의 최신 상태
 """
 
+from contextlib import contextmanager
 from datetime import datetime
 
-from common import storage
+from common import http, storage
 
 BASE_URL = "https://v3.football.api-sports.io"
 KEY_HEADER = "x-apisports-key"
@@ -37,10 +38,22 @@ MIN_INTERVAL_SECONDS = 6.5
 # 응답 헤더의 남은 호출 수 (11-09 실제 응답으로 이름 확인: 하루 100, 분당 10)
 QUOTA_HEADERS = {"dayLimit": "x-ratelimit-requests-limit", "dayRemaining": "x-ratelimit-requests-remaining",
                  "minuteLimit": "x-ratelimit-limit", "minuteRemaining": "x-ratelimit-remaining"}
+# 다음 호출도 실패할 오류 (남은 호출을 멈춘다): errors의 키 하루 한도(requests)·키(token)·분당 한도(rateLimit)·
+# 접근(access), HTTP 401·403·429. 그 밖의 오류(plan 등 요청별 오류, 5xx, 시간 초과, 형식 오류)는 그 경기만 실패
+FATAL_ERROR_KEYS = frozenset({"requests", "token", "rateLimit", "access"})
+FATAL_HTTP_STATUSES = frozenset({401, 403, 429})
+MAX_ERROR_LENGTH = 300
 
 
 class ApiFootballError(Exception):
-    pass
+
+    def __init__(self, message, fatal=False):
+        super().__init__(message)
+        self.fatal = fatal
+
+
+# 수집 함수가 '그 경기만 실패'로 기록하는 호출 오류
+CALL_ERRORS = (http.FetchError, ApiFootballError)
 
 
 def url(path):
@@ -57,19 +70,23 @@ def quota_of(headers):
 
 
 class Caller:
-    """수집 함수의 API-Football 호출: 호출 간격, 호출 수, 남은 하루 호출 수에 따른 상한.
+    """수집 함수의 API-Football 호출: 호출 간격, 호출 수, 남은 하루 호출 수에 따른 상한, 멈춰야 할 오류.
 
     fetch(url, headers)는 (JSON, 응답 헤더)를 돌려준다(http.get_json_with_headers). 남은 하루 호출 수는 응답마다
     헤더로 갱신하고, 그 수가 이번 실행의 limit보다 적으면 그만큼만 쓴다(첫 응답 전에는 모른다).
+    다음 호출도 실패할 오류(FATAL_*)가 나면 stopped에 이유를 남기고 그 뒤로는 budget이 0이다.
     """
 
     def __init__(self, fetch, sleep, headers, limit):
         self.fetch, self.sleep, self.headers, self.limit = fetch, sleep, headers, limit
         self.calls = 0
         self.quota = quota_of({})
+        self.stopped = None
 
     def budget(self):
         """이번 실행에서 더 부를 수 있는 호출 수."""
+        if self.stopped:
+            return 0
         left = self.limit - self.calls
         if self.quota["dayRemaining"] is not None:
             left = min(left, self.quota["dayRemaining"])
@@ -77,16 +94,28 @@ class Caller:
 
     def skip_reason(self):
         """budget이 0일 때 남은 경기를 건너뛰는 이유."""
+        if self.stopped:
+            return "afterStop"
         return "overLimit" if self.calls >= self.limit else "overQuota"
 
     def get(self, path, what):
         if self.calls > 0:
             self.sleep(MIN_INTERVAL_SECONDS)
         self.calls += 1
-        body, response_headers = self.fetch(url(path), self.headers)
+        try:
+            body, response_headers = self.fetch(url(path), self.headers)
+        except http.HttpError as e:
+            if e.status in FATAL_HTTP_STATUSES:
+                self.stopped = f"{what}: HTTP {e.status}"
+            raise
         latest = quota_of(response_headers)
         self.quota = {k: v if v is not None else self.quota[k] for k, v in latest.items()}
-        return check(body, what)
+        try:
+            return check(body, what)
+        except ApiFootballError as e:
+            if e.fatal:
+                self.stopped = str(e)[:MAX_ERROR_LENGTH]
+            raise
 
 
 def check(body, what):
@@ -95,8 +124,31 @@ def check(body, what):
         raise ApiFootballError(f"{what}: unexpected body")
     errors = body.get("errors")
     if errors:
-        raise ApiFootballError(f"{what}: {errors}")
+        raise ApiFootballError(f"{what}: {errors}", fatal=_is_fatal(errors))
     return body
+
+
+def _is_fatal(errors):
+    if isinstance(errors, dict):
+        keys = set(errors)
+    elif isinstance(errors, list):
+        keys = {k for e in errors if isinstance(e, dict) for k in e}
+    else:
+        keys = set()
+    return bool(keys & FATAL_ERROR_KEYS)
+
+
+@contextmanager
+def response_shape(what):
+    """응답을 읽다가 필드가 없거나 모양이 다르면 그 경기만 실패하도록 ApiFootballError로 바꾼다."""
+    try:
+        yield
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError) as e:
+        raise ApiFootballError(f"{what}: unexpected response shape ({type(e).__name__}: {e})") from None
+
+
+def failure(fixture_id, error):
+    return {"id": fixture_id, "error": str(error)[:MAX_ERROR_LENGTH]}
 
 
 def fixture_of(envelope):

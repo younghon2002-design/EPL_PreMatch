@@ -10,6 +10,9 @@ PLAN 9절 collect-lineups. 실행 주기는 8단계 EventBridge(10분 간격 가
      실행부터는 날짜 조회 대신 그것을 쓴다. 날짜를 다시 부르지 않아도 연기된 경기를 계속 부르지 않는다.
      킥오프가 앞당겨져 창에 새로 들어온 경기는 다음 날짜 조회(최대 reuseHours 뒤) 때 안다
   이번 실행에서 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 있을 때만 원본 하나(api-football-lineups)로 저장한다.
+  경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
+  다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
+  날짜 조회가 실패하면 저장 없이 바로 실패한다.
   저장된 경기·날짜 조회는 UTC 어제·오늘 폴더의 원본만 읽는다(S3 목록을 매번 전부 읽지 않게).
 
 event (모두 선택):
@@ -106,9 +109,9 @@ def _collect(settings, caller, store, clock, now):
     stored, queries, updates = known_state(store, now.date())
     get = caller.get
 
-    skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "noLineupYet": [], "partialLineup": [],
-               "started": [], "notScheduled": [], "notEpl": [], "notFound": [], "dateQueryOverLimit": [],
-               "dateQueryOverQuota": []}
+    skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "afterStop": [], "noLineupYet": [],
+               "partialLineup": [], "started": [], "notScheduled": [], "notEpl": [], "notFound": [],
+               "dateQueryOverLimit": [], "dateQueryOverQuota": []}
     new_queries, new_queried_at, reused = {}, {}, []
     expected = {}
     if settings.fixture_ids is not None:
@@ -145,7 +148,7 @@ def _collect(settings, caller, store, clock, now):
         wanted = [s["id"] for s in targets]
         expected = {s["id"]: s for s in targets}
 
-    fixtures, fetched_at, fixture_updates, checked = {}, {}, {}, []
+    fixtures, fetched_at, fixture_updates, checked, failed = {}, {}, {}, [], []
     for fixture_id in wanted:
         if fixture_id in stored:
             skipped["alreadyStored"].append(fixture_id)
@@ -153,23 +156,31 @@ def _collect(settings, caller, store, clock, now):
         if caller.budget() <= 0:
             skipped[caller.skip_reason()].append(fixture_id)
             continue
-        body = get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
-        at = clock()
-        fixture = af.fixture_of(body)
+        what = f"fixture {fixture_id}"
+        # 이 경기 호출이 실패해도(API errors·HTTP·시간 초과·형식) 그 경기만 실패로 남기고 다음 경기로 간다
+        try:
+            body = get(f"/fixtures?id={fixture_id}", what)
+            at = clock()
+            with af.response_shape(what):
+                fixture = af.fixture_of(body)
+                league = fixture and fixture["league"]["id"]
+                latest = fixture and af.summary(fixture)
+                kickoff = fixture and _at(latest["kickoff"])
+                state = fixture and af.lineup_state(fixture)
+        except af.CALL_ERRORS as e:
+            failed.append(af.failure(fixture_id, e))
+            continue
         if fixture is None:
             skipped["notFound"].append(fixture_id)
             continue
-        if fixture["league"]["id"] != af.EPL_LEAGUE_ID:
+        if league != af.EPL_LEAGUE_ID:
             skipped["notEpl"].append(fixture_id)
             continue
-        latest = af.summary(fixture)
         before = expected.get(fixture_id)
-        if before is not None and (latest["status"], _at(latest["kickoff"])) != (before["status"], _at(before["kickoff"])):
+        if before is not None and (latest["status"], kickoff) != (before["status"], _at(before["kickoff"])):
             fixture_updates[str(fixture_id)] = {**latest, "at": at.isoformat()}
-        state = af.lineup_state(fixture)
         checked.append({"id": fixture_id, "status": latest["status"], "kickoff": latest["kickoff"],
-                        "minutesBeforeKickoff": round((_at(latest["kickoff"]) - at).total_seconds() / 60),
-                        "lineup": state})
+                        "minutesBeforeKickoff": round((kickoff - at).total_seconds() / 60), "lineup": state})
         if latest["status"] != af.NOT_STARTED:
             skipped["started" if latest["status"] in af.STARTED else "notScheduled"].append(fixture_id)
         elif state == "complete":
@@ -183,11 +194,15 @@ def _collect(settings, caller, store, clock, now):
         key = storage.save_raw(store, af.LINEUPS_SOURCE, {
             "fixtures": fixtures, "fetchedAt": fetched_at, "dateQueries": new_queries,
             "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates}, now)
-    result = {"collector": COLLECTOR, "key": key, "calls": caller.calls, "quota": caller.quota,
-              "saved": sorted(int(i) for i in fixtures),
-              "checked": checked, "skipped": {k: v for k, v in skipped.items() if v},
+    result = {"collector": COLLECTOR, "status": "failed" if failed or caller.stopped else "success", "key": key,
+              "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
+              "failed": failed, "stoppedBy": caller.stopped, "checked": checked,
+              "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": {"queried": sorted(new_queries), "reused": reused},
               "fixtureUpdates": sorted(int(i) for i in fixture_updates)}
     log.info("collect-lineups: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
+    if result["status"] == "failed":
+        log.error("collect-lineups failed for %s (stopped by %s); saved what was fetched to %s",
+                  failed, caller.stopped, key)
     return result

@@ -254,3 +254,35 @@ def test_remaining_daily_calls_from_headers_cap_the_run(store):
     assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1"]
     assert result["skipped"] == {"noLineupYet": [1], "overQuota": [2, 3]}
     assert result["quota"]["dayRemaining"] == 0 and result["quota"]["dayLimit"] == 100
+
+
+def test_errors_after_some_fixtures_keep_the_lineups_already_fetched(store):
+    from common import http
+
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10), fixture(2, 20), fixture(3, 30))},
+                  ids={1: by_id(1, 10), 2: http.HttpError("u", 503, "busy"), 3: by_id(3, 30)})
+    result, _ = run(api, store)
+    assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1", "/fixtures?id=2", "/fixtures?id=3"]
+    assert result["status"] == "failed" and result["saved"] == [1, 3]
+    assert [f["id"] for f in result["failed"]] == [2] and result["stoppedBy"] is None
+    assert sorted(storage.load_raw(store, result["key"])["fixtures"]) == ["1", "3"]
+    # 실패한 경기는 저장되지 않았으니 다음 실행에서 다시 확인한다
+    api.ids[2] = by_id(2, 20)
+    second, _ = run(api, store, at=NOW + timedelta(minutes=1))
+    assert api.take() == ["/fixtures?id=2"] and second["saved"] == [2] and second["status"] == "success"
+
+
+def test_daily_limit_error_stops_and_keeps_the_date_query(store):
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10), fixture(2, 20))},
+                  ids={1: {"errors": {"requests": "limit reached"}, "response": []}, 2: by_id(2, 20)})
+    result, _ = run(api, store)
+    assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1"]
+    assert result["skipped"] == {"afterStop": [2]} and "requests" in result["stoppedBy"]
+    assert storage.load_raw(store, result["key"])["dateQueries"]["2026-11-21"]  # 날짜 조회는 남겨 다음에 재사용
+
+
+def test_malformed_fixture_response_fails_only_that_fixture(store):
+    api = FakeApi(ids={7: {"errors": [], "response": [{"fixture": {"id": 7}}]}, 8: by_id(8, 40)})
+    result, _ = run(api, store, {"fixtureIds": [7, 8]})
+    assert result["saved"] == [8] and result["failed"][0]["id"] == 7
+    assert "unexpected response shape" in result["failed"][0]["error"]

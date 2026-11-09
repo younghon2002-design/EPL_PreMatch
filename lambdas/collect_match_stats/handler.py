@@ -4,6 +4,9 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   1. 날짜 조회(/fixtures?date=, UTC 어제·오늘·내일만 됨)로 EPL(league 39) 경기 중 끝난 것(FT·AET·PEN)을 찾는다
   2. 저장소에 원본이 아직 없는 경기만 경기 ID로 받는다 (DB가 아니라 저장소의 원본 묶음을 본다)
   3. 받은 응답은 원본 하나(api-football-fixtures)로 묶어 저장한다. 끝나지 않은 경기는 저장하지 않는다
+  경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
+  다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
+  날짜 조회가 실패하면 저장 없이 바로 실패한다
 
 event:
     {}                                기본: UTC 어제·오늘 날짜 조회
@@ -79,8 +82,9 @@ def _collect(dates, wanted, refetch, caller, store, now):
         date_queries[d] = epl
         wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
 
-    fixtures = {}
-    skipped = {"alreadyStored": [], "notFinished": [], "overLimit": [], "overQuota": [], "notFound": []}
+    fixtures, failed = {}, []
+    skipped = {"alreadyStored": [], "notFinished": [], "overLimit": [], "overQuota": [], "afterStop": [],
+               "notFound": []}
     for fixture_id in wanted:
         if fixture_id in already and not refetch:
             skipped["alreadyStored"].append(fixture_id)
@@ -88,11 +92,19 @@ def _collect(dates, wanted, refetch, caller, store, now):
         if caller.budget() <= 0:
             skipped[caller.skip_reason()].append(fixture_id)
             continue
-        body = caller.get(f"/fixtures?id={fixture_id}", f"fixture {fixture_id}")
-        fixture = af.fixture_of(body)
+        what = f"fixture {fixture_id}"
+        # 이 경기 호출이 실패해도(API errors·HTTP·시간 초과·형식) 그 경기만 실패로 남기고 다음 경기로 간다
+        try:
+            body = caller.get(f"/fixtures?id={fixture_id}", what)
+            with af.response_shape(what):
+                fixture = af.fixture_of(body)
+                finished = fixture is not None and af.is_finished(fixture)
+        except af.CALL_ERRORS as e:
+            failed.append(af.failure(fixture_id, e))
+            continue
         if fixture is None:
             skipped["notFound"].append(fixture_id)
-        elif not af.is_finished(fixture):
+        elif not finished:
             skipped["notFinished"].append(fixture_id)
         else:
             fixtures[str(fixture_id)] = body
@@ -100,9 +112,13 @@ def _collect(dates, wanted, refetch, caller, store, now):
     key = None
     if fixtures:
         key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "dateQueries": date_queries}, now)
-    result = {"collector": COLLECTOR, "key": key, "calls": caller.calls, "quota": caller.quota,
-              "saved": sorted(int(i) for i in fixtures), "skipped": {k: v for k, v in skipped.items() if v},
+    result = {"collector": COLLECTOR, "status": "failed" if failed or caller.stopped else "success", "key": key,
+              "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
+              "failed": failed, "stoppedBy": caller.stopped, "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": date_queries}
     log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
+    if result["status"] == "failed":
+        log.error("collect-match-stats failed for %s (stopped by %s); saved what was fetched to %s",
+                  failed, caller.stopped, key)
     return result

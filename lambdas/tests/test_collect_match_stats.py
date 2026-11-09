@@ -168,3 +168,59 @@ def test_remaining_daily_calls_from_headers_cap_the_run(key, tmp_path):
 def test_quota_is_unknown_without_headers(key, tmp_path):
     result, _ = run(FakeApi(by_id={8: envelope(fixture(8))}), storage.LocalStorage(tmp_path), {"fixtureIds": [8]})
     assert result["quota"] == {"dayLimit": None, "dayRemaining": None, "minuteLimit": None, "minuteRemaining": None}
+
+
+def test_errors_after_some_fixtures_keep_what_was_fetched(key, tmp_path):
+    from common import http
+
+    store = storage.LocalStorage(tmp_path)
+    bad_shape = {"errors": [], "response": [{"league": {"id": 39}}]}  # fixture 필드가 없다
+    api = FakeApi(by_date={"2026-11-08": envelope(*(fixture(i) for i in (1, 2, 3, 4, 5, 6)))},
+                  by_id={1: envelope(fixture(1)), 2: http.HttpError("u", 503, "busy"),
+                         3: http.NetworkError("timed out"), 4: envelope(errors={"plan": "not in your plan"}),
+                         5: bad_shape, 6: envelope(fixture(6))})
+    result, _ = run(api, store, {"dates": ["2026-11-08"]})
+
+    assert result["status"] == "failed" and result["stoppedBy"] is None
+    assert result["saved"] == [1, 6] and result["calls"] == 7
+    assert [f["id"] for f in result["failed"]] == [2, 3, 4, 5]
+    assert "HTTP 503" in result["failed"][0]["error"] and "plan" in result["failed"][2]["error"]
+    assert "unexpected response shape" in result["failed"][3]["error"]
+    assert sorted(storage.load_raw(store, result["key"])["fixtures"]) == ["1", "6"]
+    assert list(tmp_path.rglob("*.lock")) == []
+
+
+@pytest.mark.parametrize("error", [envelope(errors={"requests": "You have reached the request limit for the day"}),
+                                   envelope(errors={"token": "Error/Missing application key"}),
+                                   "http429", "http401"])
+def test_error_that_repeats_stops_the_remaining_calls(key, tmp_path, error):
+    from common import http
+
+    if error == "http429":
+        error = http.HttpError("u", 429, "Too Many Requests")
+    elif error == "http401":
+        error = http.HttpError("u", 401, "Unauthorized")
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={1: envelope(fixture(1)), 2: error, 3: envelope(fixture(3))})
+    result, _ = run(api, store, {"fixtureIds": [1, 2, 3]})
+
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=1", "/fixtures?id=2"]
+    assert result["status"] == "failed" and result["stoppedBy"].startswith("fixture 2")
+    assert result["saved"] == [1] and result["skipped"] == {"afterStop": [3]}
+    assert [f["id"] for f in result["failed"]] == [2]
+
+
+def test_successful_run_has_success_status(key, tmp_path):
+    result, _ = run(FakeApi(by_id={8: envelope(fixture(8))}), storage.LocalStorage(tmp_path), {"fixtureIds": [8]})
+    assert (result["status"], result["failed"], result["stoppedBy"]) == ("success", [], None)
+
+
+def test_date_query_failure_still_fails_at_once_without_saving(key, tmp_path):
+    from common import http
+
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1)), "2026-11-09": http.HttpError("u", 500, "down")},
+                  by_id={1: envelope(fixture(1))})
+    with pytest.raises(http.HttpError):
+        run(api, store)
+    assert len(api.calls) == 2 and storage.keys_of(store, af.SOURCE) == []
