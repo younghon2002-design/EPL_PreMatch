@@ -8,7 +8,7 @@ backend/    Spring Boot API (Java 17, Gradle)
 frontend/   React (Vite)
 lambdas/    수집·적재·예측 Lambda 함수 (함수별 폴더)
 model/      예측 모델 학습 코드 (collect_xg.py 등)
-data/       학습용 원본 데이터 (커밋 금지)
+data/       수집 원본(raw/)·샘플·학습용 데이터 (커밋 금지)
 infra/      배포 스크립트, AWS 설정 메모
 docs/       기획 문서
 ```
@@ -27,16 +27,11 @@ Java가 없어도 `docker compose up -d`만 하면 PostgreSQL이 뜨고, Flyway 
 
 > 주의: `docker compose down -v`는 볼륨까지 지워서 DB 데이터가 전부 사라진다. 컨테이너만 멈추려면 `docker compose down`(볼륨 유지)을 쓴다.
 
-**개발용 데이터** (가짜 경기·선수·뉴스·순위, 실제 기록 아님)
+**개발용 데이터** (`backend/src/test/resources/dev-seed.sql`, 가짜 경기·선수·뉴스·순위)
 
-화면을 만들 때 쓸 데이터를 로컬 DB에 넣는다. 테스트가 쓰는 파일과 같고, 여러 번 실행해도 중복되지 않는다. 리포 루트에서 실행한다.
+dev-seed.sql은 테스트 전용이다. 로컬 DB에는 넣지 않는다. 넣으면 실제 수집 데이터와 섞이고, 시드 경기가 실제 경기와 같은 팀 쌍이라 FPL 경기 연결(`fpl-fixtures` 적재)에서 `matches.fpl_fixture_id`의 UNIQUE 제약 위반이 난다.
 
-```powershell
-docker compose cp backend/src/test/resources/dev-seed.sql db:/tmp/dev-seed.sql
-docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/dev-seed.sql'
-```
-
-시드 파일이 바뀌면(2-2b: 선수 경기 기록·라인업·투표 추가) 위 두 명령을 다시 실행한다. 새 행만 들어가고 이미 있는 행(투표 수 등)은 그대로 둔다.
+로컬 DB는 실제 데이터로 채운다. 수집·적재 순서는 [lambdas/README.md](lambdas/README.md)의 '로컬 실행'에 있다.
 
 API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)·[docs/api/2-2b-examples.md](docs/api/2-2b-examples.md)에 있다.
 
@@ -59,8 +54,10 @@ npm run dev
 
 ## 문서
 
-기준 문서는 docs/PLAN.md와 docs/MODEL_PLAN.md이다.
+기준 문서는 docs/PLAN.md이다(범위·우선순위는 2절).
 
-- [docs/PLAN.md](docs/PLAN.md): 서비스 구현 기획서
-- [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md): 예측 모델 기획서
-- [docs/intent/mvp-scope.md](docs/intent/mvp-scope.md): 12월 평가까지의 범위 합의
+- [docs/PLAN.md](docs/PLAN.md): 서비스 구현 기획서 (기준)
+- [docs/api/conventions.md](docs/api/conventions.md): API 응답 규칙. 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)·[docs/api/2-2b-examples.md](docs/api/2-2b-examples.md)
+- [lambdas/README.md](lambdas/README.md): 수집·적재 함수와 실행 순서
+- [docs/intent/](docs/intent/README.md): 단계별 intent (4단계부터 설계 선택이 많은 단계)
+- [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md): 갱신하지 않는 보관본. 예측 모델의 기준은 팀원이 올리는 모델 문서
