@@ -77,7 +77,9 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 
 짝은 단계가 있다(리뷰 반영 ②). **strong** = 전체 이름 일치, 또는 성 일치 + 포지션이 COMPATIBLE(풀백·윙백 DEF↔MID 등) + API 이름에 이니셜이 있으면 FPL 이름 첫 글자와 같음. **weak** = 그 밖의 이름 일치(성 일치인데 포지션·이니셜이 다름, 마지막 단어, 겹치는 단어), **leftover** = 남은 한 쌍(actual만). `players.apifootball_id`에는 strong만 저장한다. weak·leftover는 그 라인업에만 쓰고 다음 적재에서 다시 찾는다. 성만 같고 이름 첫 글자와 포지션이 둘 다 다르면(D. Henderson GK ↔ Jordan Henderson MID) 어느 단계에서도 짝이 아니다. 같은 선수에 다른 API 선수가 strong으로 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률과 단계별 수 `byStage: {saved, strong, weak, leftover}`가 나온다(actual은 단계마다 FPL 선발과의 일치 수 `agreeWithFpl`도). saved는 적재 전 저장된 짝과 이번 적재 앞 경기에서 strong으로 저장한 짝이다.
 
-라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge, grid}`이다. `grid`는 API-Football 경기장 위치 `"행:열"` 그대로다(행 1 = 골키퍼, 열 1 = 그 팀의 왼쪽). backend는 모르는 키를 무시한다(3-3b).
+라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge, grid}`에 매핑 흔적 `{apifootball_id, apifootball_name, mapped_by}`를 더한 것이다. `grid`는 API-Football 경기장 위치 `"행:열"` 그대로다(행 1 = 골키퍼, 열 1 = 그 팀의 왼쪽). `mapped_by`는 그 적재에서 짝을 찾은 단계(`saved`·`strong`·`weak`·`leftover`, 못 찾았으면 null)라, 처음 strong으로 찾은 선수는 다시 적재하면 `saved`가 된다. 매핑에 실패한 자리도 API 선수 이름·ID가 남는다. backend는 모르는 키를 무시한다(3-3b). `badge`는 이 적재가 정하는 값(지금은 null)이고 이전 값을 이어받지 않는다. 다시 적재해도 `hit_count`는 지우지 않는다.
+
+오래된 원본이 새 데이터를 덮지 않게 match_stats·lineups는 기준 시각(묶음의 경기별 `fetchedAt`, 없으면 원본 키의 저장 시각)이 저장된 `fetched_at`보다 새롭거나 같을 때만 덮는다(`lineups.fetched_at`은 V7, NULL인 예전 행은 덮는다). 통계·라인업이 모두 막힌 경기는 `skippedBy.olderThanStored`(예상된 건너뛰기), 막힌 쓰기 수는 결과의 `stale: {stats, lineups}`에 나온다. `matches.apifootball_fixture_id`는 막지 않는다.
 
 **경기별 선수 기록 나누기**: FPL live는 라운드 합계라, 그 라운드에 경기가 둘이거나(더블 게임위크) 지금 소속 팀이 그 경기 팀이 아니면(이적. 합류일이 킥오프보다 늦은 경우 포함) 경기 하나에 붙일 수 없다. 이런 선수만 `collect_fpl_history`가 element-summary를 받아 두고, load-to-rds는 그 경기별 기록과 그때 소속(`was_home`)을 쓴다. 판단 규칙은 `common/fpl.py` 하나를 수집·적재가 같이 쓴다.
 

@@ -65,6 +65,13 @@ def snapshot(query):
             query("SELECT match_id, apifootball_fixture_id FROM matches ORDER BY 1"))
 
 
+def as_saved(snap):
+    """다시 적재하면 처음 strong으로 찾아 저장한 짝은 mapped_by가 saved가 된다. 그 차이만 지운 snapshot."""
+    lineups = [[*row[:4], [{**s, "mapped_by": "saved" if s["mapped_by"] == "strong" else s["mapped_by"]}
+                           for s in row[4]], *row[5:]] for row in snap[0]]
+    return (lineups, *snap[1:])
+
+
 def api_lineup(payload, fixture_key, team_index):
     return af.fixture_of(payload["fixtures"][fixture_key])["lineups"][team_index]
 
@@ -99,8 +106,9 @@ def test_four_two_three_one_has_five_grid_rows_folded_into_four_lines(seeded, st
     load(store, connect, bundle())
     formation, method, hit_count, slots = lineup(query, ARS_COV, 57)
     assert (formation, method, hit_count) == ("4-2-3-1", "api-football", None)
-    # backend Lineup.Slot 형식 + 경기장 위치 grid (3-3b)
-    assert all(set(s) == {"player_id", "line", "order", "badge", "grid"} for s in slots)
+    # backend Lineup.Slot 형식 + 경기장 위치 grid (3-3b) + 매핑 흔적 (리뷰 반영 ②, backend는 무시)
+    assert all(set(s) == {"player_id", "line", "order", "badge", "grid", "apifootball_id", "apifootball_name",
+                          "mapped_by"} for s in slots)
     assert [s["line"] for s in slots] == ["GKP"] + ["DEF"] * 4 + ["MID"] * 5 + ["FWD"]
     # MID 5명 = grid 3행 2명(왼→오) + 4행 3명(왼→오)
     api = {p["player"]["grid"]: p["player"]["id"] for p in api_lineup(bundle(), FX_ARS_COV, 0)["startXI"]}
@@ -149,6 +157,10 @@ def test_unmapped_starter_is_kept_with_null_player_and_reported(seeded, store, c
                                       "fplStarters": 10}]
     slots = lineup(query, ARS_COV, 57)[3]
     assert len(slots) == 11 and sum(s["player_id"] is None for s in slots) == 1
+    # 못 찾은 자리에도 API 선수 이름·ID가 남는다
+    missing = next(s for s in slots if s["player_id"] is None)
+    assert (missing["apifootball_name"], missing["mapped_by"]) == ("Bukayo Saka", None)
+    assert missing["apifootball_id"] == result["unmapped"][0]["apiFootballId"]
 
 
 def test_known_link_is_reused_even_outside_fpl_starters(seeded, store, connect, query):
@@ -194,11 +206,68 @@ def test_unfinished_unknown_team_and_missing_match_are_skipped(seeded, store, co
     assert (result["upserted"], result["skippedBy"]) == (0, {"unknownTeam": 1, "matchNotFound": 1})
 
 
+def test_slots_keep_the_mapping_stage(seeded, store, connect, query):
+    load(store, connect, bundle())
+    stages = [s["mapped_by"] for t in (57, 1076) for s in lineup(query, ARS_COV, t)[3]]
+    assert stages.count("weak") == 1 and stages.count("strong") == 21  # Gabriel Magalhães만 weak
+    second = load(store, connect, bundle(), minute=1)
+    assert second["lineupCheck"]["byStage"]["saved"]["mapped"] == 43
+    assert {s["mapped_by"] for s in lineup(query, ARS_COV, 57)[3]} == {"saved", "weak"}
+
+
+def test_reload_keeps_hit_count_and_sets_badge_from_this_load(seeded, store, connect, query):
+    load(store, connect, bundle())
+    # hit_count는 예상 선발 계산 쪽이 쓴다. badge는 지금 아무도 채우지 않으므로 이 적재가 정하는 값(null)이다
+    query("UPDATE lineups SET hit_count = 9, players = jsonb_set(players, '{0,badge}', '\"doubtful\"') "
+          "WHERE match_id = :m AND team_id = 57", m=ARS_COV)
+    load(store, connect, bundle(), minute=1)
+    _, _, hit_count, slots = lineup(query, ARS_COV, 57)
+    assert hit_count == 9
+    assert all(s["badge"] is None for s in slots)
+
+
+def shifted(payload, delta):
+    """경기별 fetchedAt을 delta만큼 옮긴 묶음."""
+    payload["fetchedAt"] = {k: (datetime.fromisoformat(v) + delta).isoformat() for k, v in payload["fetchedAt"].items()}
+    return payload
+
+
+def test_an_older_bundle_does_not_overwrite_newer_stats_or_lineups(seeded, store, connect, query):
+    load(store, connect, bundle())
+    before = snapshot(query)
+    older = shifted(bundle(), timedelta(days=-1))
+    for envelope in older["fixtures"].values():
+        f = af.fixture_of(envelope)
+        f["lineups"][0]["formation"] = "3-5-2"
+        f["statistics"][0]["statistics"] = [{"type": "Shots on Goal", "value": 99}]
+    result = load(store, connect, older, minute=1)
+    assert (result["upserted"], result["skippedBy"], result["status"]) == (0, {"olderThanStored": 2}, "success")
+    assert result["stale"] == {"stats": 2, "lineups": 4}
+    assert snapshot(query) == before
+    # 더 새 묶음은 덮는다. lineups.fetched_at에 그 경기를 받은 시각이 남는다
+    newer = shifted(bundle(), timedelta(hours=1))
+    af.fixture_of(newer["fixtures"][FX_ARS_COV])["lineups"][0]["formation"] = "3-4-3"
+    result = load(store, connect, newer, minute=2)
+    assert (result["upserted"], result["stale"]) == (2, {"stats": 0, "lineups": 0})
+    assert lineup(query, ARS_COV, 57)[0] == "3-4-3"
+    assert query("SELECT fetched_at FROM lineups WHERE match_id = :m AND team_id = 57 AND kind = 'actual'",
+                 m=ARS_COV)[0][0] == datetime.fromisoformat(newer["fetchedAt"][FX_ARS_COV])
+
+
+def test_lineups_without_fetched_at_are_overwritten(seeded, store, connect, query):
+    # V7 전에 적재한 행(fetched_at NULL)은 시각을 모르므로 오래된 묶음이라도 덮는다. 통계는 시각이 있어 막힌다
+    load(store, connect, bundle())
+    query("UPDATE lineups SET fetched_at = NULL, formation = 'old'")
+    result = load(store, connect, shifted(bundle(), timedelta(days=-1)), minute=1)
+    assert (result["upserted"], result["stale"]) == (2, {"stats": 2, "lineups": 0})
+    assert lineup(query, ARS_COV, 57)[0] == "4-2-3-1"
+
+
 def test_loading_twice_is_idempotent(seeded, store, connect, query):
     load(store, connect, bundle())
     first = snapshot(query)
     second = load(store, connect, bundle(), minute=1)
-    assert snapshot(query) == first
+    assert snapshot(query) == as_saved(first)
     assert second["lineupCheck"]["newPlayerLinks"] == 0 and second["lineupCheck"]["mapped"] == 44
 
 
@@ -434,11 +503,23 @@ def test_incomplete_official_lineup_is_rejected(seeded, store, connect, query):
     assert (result["upserted"], result["skippedBy"]) == (0, {"incompleteLineup": 2})
 
 
+def test_an_older_official_bundle_is_ignored(seeded, store, connect, query):
+    load_official(store, connect, official())
+    rows = query("SELECT * FROM lineups ORDER BY 1, 2, 3")
+    older = official()
+    older["fetchedAt"] = {k: "2026-08-21T17:50:00+00:00" for k in older["fetchedAt"]}
+    af.fixture_of(older["fixtures"][FX_ARS_COV])["lineups"][0]["formation"] = "3-5-2"
+    result = load_official(store, connect, older, minute=1)
+    assert (result["upserted"], result["skippedBy"], result["stale"]) == (0, {"olderThanStored": 1},
+                                                                          {"stats": 0, "lineups": 2})
+    assert query("SELECT * FROM lineups ORDER BY 1, 2, 3") == rows
+
+
 def test_official_loading_twice_is_idempotent(seeded, store, connect, query):
     load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN))
     first = snapshot(query)
     second = load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN), minute=1)
-    assert snapshot(query) == first
+    assert snapshot(query) == as_saved(first)
     stages = second["lineupCheck"]["byStage"]
     assert (stages["saved"]["mapped"], stages["weak"]["mapped"], second["lineupCheck"]["newPlayerLinks"]) == (43, 1, 0)
 

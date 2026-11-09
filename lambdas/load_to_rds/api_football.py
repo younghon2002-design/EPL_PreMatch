@@ -5,8 +5,15 @@ api-football-lineups  (collect-lineups, 킥오프 전)     → apifootball_fixtu
 
 - 경기는 시즌 안의 (홈, 원정) 쌍으로 찾는다(teams.apifootball_id). matches는 apifootball_fixture_id만 바꾼다
 - match_stats.home_stats·away_stats는 statistics의 팀별 [{type, value}] 배열 원본 그대로 (xG는 matches에 쓰지 않는다)
-- lineups.players는 backend Lineup.Slot 형식 {player_id, line, order, badge, grid}. line은 pos(G/D/M/F),
-  order는 그 줄 안에서 grid(행, 열) 순 = 뒤에서 앞, 왼쪽에서 오른쪽, grid는 API 값 "행:열" 그대로. 교체 선수는 넣지 않는다
+- lineups.players는 backend Lineup.Slot 형식 {player_id, line, order, badge, grid} + 매핑 흔적
+  {apifootball_id, apifootball_name, mapped_by}(backend는 모르는 키를 무시). line은 pos(G/D/M/F),
+  order는 그 줄 안에서 grid(행, 열) 순 = 뒤에서 앞, 왼쪽에서 오른쪽, grid는 API 값 "행:열" 그대로. 교체 선수는 넣지 않는다.
+  badge는 이 적재가 정하는 값이다(지금은 null, 이전 값을 이어받지 않는다). mapped_by = saved | strong | weak | leftover,
+  못 찾았으면 null
+- 다시 적재해도 lineups.hit_count는 지우지 않는다(계산하는 쪽이 쓴다)
+- 오래된 원본이 새 데이터를 덮지 않게 match_stats·lineups는 기준 시각(경기별 fetchedAt, 없으면 원본 키의 저장 시각)이
+  저장된 값보다 새롭거나 같을 때만 덮는다(lineups.fetched_at은 V7, NULL이면 시각 모름 → 덮는다).
+  통계·라인업이 모두 막힌 경기는 skippedBy olderThanStored, 막힌 쓰기 수는 결과의 stale
 - actual과 official은 kind가 달라 서로 덮어쓰지 않는다. official은 시작 전(NS)에 받은 원본만 넣는다(시작·종료된 원본은 거부)
 - 선발 매핑: players.apifootball_id가 있으면 그것(saved). 없으면 후보 안에서 이름(악센트·대소문자 무시) → 포지션으로 짝을 찾는다.
     actual   후보 = 그 경기·그 팀의 FPL 선발(player_match_stats.started). 남은 후보가 하나씩이면 그 둘도 짝(leftover)
@@ -278,8 +285,9 @@ def match_starters(starters, candidates, players, squad=False):
     return pairs
 
 
-def slots(team, mapped):
-    """Lineup.Slot 형식. 줄마다 grid(행, 열) 순으로 order 1, 2, ... (grid가 없으면 API 순서)"""
+def slots(team, mapped, stages=None):
+    """Lineup.Slot 형식 + 매핑 흔적. 줄마다 grid(행, 열) 순으로 order 1, 2, ... (grid가 없으면 API 순서)"""
+    stages = stages or {}
     by_line = {}
     for s in team.starters:
         by_line.setdefault(LINES[s.pos], []).append(s)
@@ -289,22 +297,29 @@ def slots(team, mapped):
                        key=lambda s: tuple(int(x) for x in s.grid.split(":")) if s.grid else (99, s.index))
         for order, s in enumerate(group, start=1):
             result.append({"player_id": mapped.get(s.api_id), "line": line, "order": order, "badge": None,
-                           "grid": s.grid})
+                           "grid": s.grid, "apifootball_id": s.api_id, "apifootball_name": s.name or None,
+                           "mapped_by": stages.get(s.api_id)})
     return result
 
 
+# 더 새롭거나 같은 원본일 때만 덮는다. 돌려받은 행이 없으면 오래된 원본이라 막힌 것
 UPSERT_STATS = """
 INSERT INTO match_stats (match_id, home_stats, away_stats, fetched_at)
 VALUES (:match_id, CAST(:home AS jsonb), CAST(:away AS jsonb), :fetched_at)
 ON CONFLICT (match_id) DO UPDATE SET home_stats = EXCLUDED.home_stats, away_stats = EXCLUDED.away_stats,
     fetched_at = EXCLUDED.fetched_at
+WHERE match_stats.fetched_at <= EXCLUDED.fetched_at
+RETURNING match_id
 """
 
+# hit_count는 덮지 않는다 (새 행만 NULL). fetched_at이 NULL인 예전 행(V7 전)은 언제나 덮는다
 UPSERT_LINEUP = """
-INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count)
-VALUES (:match_id, :team_id, :kind, :formation, CAST(:players AS jsonb), :method, NULL)
+INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count, fetched_at)
+VALUES (:match_id, :team_id, :kind, :formation, CAST(:players AS jsonb), :method, NULL, :fetched_at)
 ON CONFLICT (match_id, team_id, kind) DO UPDATE SET formation = EXCLUDED.formation, players = EXCLUDED.players,
-    method = EXCLUDED.method, hit_count = NULL
+    method = EXCLUDED.method, fetched_at = EXCLUDED.fetched_at
+WHERE lineups.fetched_at IS NULL OR lineups.fetched_at <= EXCLUDED.fetched_at
+RETURNING match_id
 """
 
 
@@ -392,9 +407,36 @@ def _resolve(con, rows, skipped):
     return resolved, changed
 
 
-def _upsert_lineup(con, kind, match_id, team_id, team, mapped):
-    con.run(UPSERT_LINEUP, match_id=match_id, team_id=team_id, kind=kind, formation=team.formation,
-            players=json.dumps(slots(team, mapped), ensure_ascii=False), method=METHOD)
+def _upsert_lineup(con, kind, row, match_id, team_id, team, mapped, stages):
+    """썼으면 True, 저장된 라인업이 더 새로워 막혔으면 False."""
+    return bool(con.run(UPSERT_LINEUP, match_id=match_id, team_id=team_id, kind=kind, formation=team.formation,
+                        players=json.dumps(slots(team, mapped, stages), ensure_ascii=False), method=METHOD,
+                        fetched_at=row.fetched_at))
+
+
+class _Writes:
+    """경기별 쓰기 결과: 막힌 쓰기 수(stale)와, 쓰려던 것이 모두 막힌 경기(olderThanStored)."""
+
+    def __init__(self):
+        self.stale = {"stats": 0, "lineups": 0}
+        self.written = self.blocked = 0
+
+    def start(self):
+        self.written = self.blocked = 0
+
+    def record(self, what, ok):
+        if ok:
+            self.written += 1
+        else:
+            self.blocked += 1
+            self.stale[what] += 1
+
+    def fixture_done(self, skipped):
+        """쓴 것이 하나라도 있으면 1(upserted). 쓰려던 것이 모두 막혔으면 olderThanStored로 세고 0."""
+        if self.written == 0 and self.blocked > 0:
+            skipped.add("olderThanStored")
+            return 0
+        return 1
 
 
 def upsert_bundle(con, rows):
@@ -415,10 +457,14 @@ def upsert_bundle(con, rows):
                 "WHERE started AND match_id = ANY(CAST(:ids AS integer[]))", ids=match_ids):
             fpl_starters.setdefault((match_id, team_id), set()).add(player_id)
 
+    writes = _Writes()
     for row, match_id, home, away in resolved:
+        writes.start()
         if row.home_stats is not None and row.away_stats is not None:
-            con.run(UPSERT_STATS, match_id=match_id, home=json.dumps(row.home_stats, ensure_ascii=False),
-                    away=json.dumps(row.away_stats, ensure_ascii=False), fetched_at=row.fetched_at)
+            writes.record("stats", con.run(UPSERT_STATS, match_id=match_id,
+                                           home=json.dumps(row.home_stats, ensure_ascii=False),
+                                           away=json.dumps(row.away_stats, ensure_ascii=False),
+                                           fetched_at=row.fetched_at))
         else:
             warnings.add("noStatistics")  # 경기는 넣었으므로 skippedBy가 아니다
         for team in row.lineups:
@@ -440,8 +486,8 @@ def upsert_bundle(con, rows):
             if agree != len(team.starters):
                 differences.append({"fixture": row.api_fixture_id, "teamId": team_id, "agree": agree,
                                      "starters": len(team.starters), "fplStarters": len(candidates)})
-            _upsert_lineup(con, "actual", match_id, team_id, team, mapped)
-        upserted += 1
+            writes.record("lineups", _upsert_lineup(con, "actual", row, match_id, team_id, team, mapped, stages))
+        upserted += writes.fixture_done(skipped)
 
     linker.save_links(con)
     linker.warn(warnings)
@@ -453,6 +499,7 @@ def upsert_bundle(con, rows):
         "unmapped": linker.unmapped,
         "conflicts": linker.conflicts,
         "fixtureIdChanged": changed,
+        "stale": writes.stale,
     })
 
 
@@ -469,7 +516,9 @@ def upsert_official(con, rows):
     upserted = 0
 
     resolved, changed = _resolve(con, rows, skipped)
+    writes = _Writes()
     for row, match_id, home, away in resolved:
+        writes.start()
         for team in row.lineups:
             team_id = {row.api_home: home, row.api_away: away}.get(team.api_team_id)
             if team_id is None:
@@ -482,8 +531,8 @@ def upsert_official(con, rows):
             totals["mapped"] += sum(1 for s in team.starters if s.api_id in mapped)
             for stage in stages.values():
                 by_stage[stage]["mapped"] += 1
-            _upsert_lineup(con, "official", match_id, team_id, team, mapped)
-        upserted += 1
+            writes.record("lineups", _upsert_lineup(con, "official", row, match_id, team_id, team, mapped, stages))
+        upserted += writes.fixture_done(skipped)
 
     linker.save_links(con)
     linker.warn(warnings)
@@ -493,4 +542,5 @@ def upsert_official(con, rows):
         "unmapped": linker.unmapped,
         "conflicts": linker.conflicts,
         "fixtureIdChanged": changed,
+        "stale": writes.stale,
     })
