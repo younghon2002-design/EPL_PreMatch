@@ -172,6 +172,32 @@ def test_s3_storage_reserve_never_overwrites_and_cleans_up():
     assert storage.load_raw(st, key) == {"n": 1}
 
 
+class DeleteDeniedS3Client(FakeS3Client):
+    """DeleteObject 권한이 없는 역할."""
+
+    def delete_object(self, Bucket, Key):
+        raise self.exceptions.ClientError("AccessDenied")
+
+
+def test_failed_reservation_delete_is_logged_and_does_not_change_the_result(caplog):
+    client = DeleteDeniedS3Client()
+    st = storage.S3Storage("bucket", client=client)
+    key = storage.raw_key("src-a", RESERVE_AT)
+
+    def run():
+        with storage.reserve(st, [key]):
+            return storage.save_raw(st, "src-a", {"n": 1}, RESERVE_AT)
+
+    assert run() == key  # 원본은 저장되고 결과도 그대로다
+    assert storage.reservation_key(key) in client.objects
+    assert "Could not delete reservation" in caplog.text
+    # 블록 안의 오류는 삭제 실패에 가려지지 않는다
+    other = storage.raw_key("src-b", RESERVE_AT)
+    with pytest.raises(RuntimeError, match="api failed"):
+        with storage.reserve(st, [other]):
+            raise RuntimeError("api failed")
+
+
 def test_same_source_in_same_minute_is_not_overwritten(tmp_path):
     # 3-1 확인 중 시즌 2026과 2025를 같은 분에 받아 2026 원본이 덮어써졌다. 이제는 두 번째 저장이 실패한다
     st = storage.LocalStorage(tmp_path)

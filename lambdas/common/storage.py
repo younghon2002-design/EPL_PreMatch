@@ -7,9 +7,11 @@ STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은
 수집 함수는 외부 API를 부르기 전에 reserve()로 이번 실행의 저장 자리를 잡는다. 자리 표시는 원본이 아니라
 reservations/{source}/{날짜}/{HHmm}.{확장자}.lock 빈 파일이고(원본 목록·S3 raw/ 이벤트에 걸리지 않음), 원본과 같은 방식
 (로컬 'xb', S3 IfNoneMatch)으로 만들어 같은 분의 두 번째 실행은 호출 없이 멈춘다. 실행이 끝나면(성공·실패 모두) 지운다.
+지우기가 실패하면 로그만 남기고 실행 결과는 그대로 둔다.
 """
 
 import json
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -17,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from common import config
+
+log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOCAL_DIR = REPO_ROOT / "data"
@@ -206,5 +210,10 @@ def reserve(storage, raw_keys):
         yield
     finally:
         for lock in held:
-            storage.delete(lock)
+            # 자리 표시를 못 지워도 원본은 이미 저장됐거나 실패가 정해졌다. 여기서 예외를 내면 결과가 오류로 바뀌어
+            # Lambda 재시도가 호출을 반복하므로 로그만 남긴다 (남은 자리 표시는 그 분에만 영향, S3 수명 주기 규칙으로 지운다)
+            try:
+                storage.delete(lock)
+            except Exception as e:  # noqa: BLE001 - 어떤 삭제 실패도 실행 결과를 바꾸지 않는다
+                log.warning("Could not delete reservation %s: %s: %s", lock, type(e).__name__, e)
 
