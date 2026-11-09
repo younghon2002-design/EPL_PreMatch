@@ -293,3 +293,18 @@ def test_lambda_time_left_stops_calls_and_saves_what_was_fetched(key, tmp_path):
     assert len(api.calls) == 2 and result["saved"] == [1, 2]
     assert result["skipped"] == {"overTime": [3, 4]} and result["status"] == "failed"
     assert set(storage.load_raw(store, result["key"])["fixtures"]) == {"1", "2"}
+
+
+def test_date_queries_skipped_for_lack_of_calls_are_reported(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    result, _ = run(FakeApi(), store, {"limit": 1})
+    assert result["skipped"] == {"dateQueryOverLimit": ["2026-11-09"]} and result["status"] == "success"
+    result, _ = run(FakeApi(day_remaining=0), store, now=NOW + timedelta(minutes=1))  # 첫 응답: 남은 호출 0
+    assert result["skipped"] == {"dateQueryOverQuota": ["2026-11-09"]}
+    api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
+    result, _ = run(api, store, now=NOW + timedelta(minutes=2))
+    assert result["skipped"] == {"dateQueryAfterStop": ["2026-11-09"]} and len(api.calls) == 1
+    context = LambdaContext(50)
+    result = collector.handler({}, context, fetch=context.timed(FakeApi(), 10), sleep=lambda s: None, store=store,
+                               now=NOW + timedelta(minutes=3))
+    assert result["skipped"] == {"dateQueryOverTime": ["2026-11-09"]} and result["status"] == "failed"

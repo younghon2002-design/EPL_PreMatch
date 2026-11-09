@@ -82,10 +82,15 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
 def _collect(dates, wanted, refetch, caller, store, now):
     records = af.stored_fixtures(store)
 
+    skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
+               "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
+               "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [], "dateQueryAfterStop": []}
     date_queries, failed_dates = {}, []
     for d in dates:
         if caller.budget() <= 0:
-            break
+            # 남은 호출이 없어 조회하지 못한 날짜도 결과에 남긴다 (collect_lineups와 같은 이름)
+            skipped[caller.date_skip_reason()].append(d)
+            continue
         what = f"date {d}"
         # 날짜 조회가 실패해도(API errors·HTTP·시간 초과·형식) 그 날짜만 실패로 남기고 다음 날짜로 간다
         try:
@@ -99,8 +104,6 @@ def _collect(dates, wanted, refetch, caller, store, now):
         wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
 
     fixtures, fetched_at, incomplete, failed = {}, {}, {}, []
-    skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
-               "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": []}
     for fixture_id in wanted:
         record = records.get(fixture_id)
         if record is not None and not refetch:
@@ -151,5 +154,5 @@ def _collect(dates, wanted, refetch, caller, store, now):
              result["skipped"], caller.quota)
     if result["status"] == "failed":
         log.error("collect-match-stats failed for %s, dates %s (stopped by %s, over time %s); saved what was "
-                  "fetched to %s", failed, failed_dates, caller.stopped, skipped["overTime"], key)
+                  "fetched to %s", failed, failed_dates, caller.stopped, skipped["overTime"] + skipped["dateQueryOverTime"], key)
     return result
