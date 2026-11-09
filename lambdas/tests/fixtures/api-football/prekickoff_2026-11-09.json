@@ -1,0 +1,543 @@
+{
+ "_note": "2026-11-09 실제 호출 3회를 줄인 것: 날짜 조회(01:14 UTC) 일부, 킥오프 15분 전 경기 ID 응답(라인업 있음), 54분 전 경기 ID 응답(lineups [])",
+ "dateQuery": {
+  "get": "fixtures",
+  "parameters": {
+   "date": "2026-11-09"
+  },
+  "errors": [],
+  "results": 5,
+  "response": [
+   {
+    "fixture": {
+     "id": 1551724,
+     "timezone": "UTC",
+     "date": "2026-11-09T00:30:00+00:00",
+     "timestamp": 1794184200,
+     "status": {
+      "long": "First Half",
+      "short": "1H",
+      "elapsed": 44,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 162,
+     "name": "Primera División",
+     "country": "Costa-Rica",
+     "season": 2026,
+     "round": "Apertura - 16"
+    },
+    "teams": {
+     "home": {
+      "id": 815,
+      "name": "CS Herediano"
+     },
+     "away": {
+      "id": 24391,
+      "name": "Inter San Carlos"
+     }
+    },
+    "goals": {
+     "home": 1,
+     "away": 0
+    }
+   },
+   {
+    "fixture": {
+     "id": 1549853,
+     "timezone": "UTC",
+     "date": "2026-11-09T01:15:00+00:00",
+     "timestamp": 1794186900,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 239,
+     "name": "Primera A",
+     "country": "Colombia",
+     "season": 2026,
+     "round": "Clausura - 18"
+    },
+    "teams": {
+     "home": {
+      "id": 1141,
+      "name": "Alianza Valledupar"
+     },
+     "away": {
+      "id": 1464,
+      "name": "Llaneros"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    }
+   },
+   {
+    "fixture": {
+     "id": 1549553,
+     "timezone": "UTC",
+     "date": "2026-11-09T01:30:00+00:00",
+     "timestamp": 1794187800,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 281,
+     "name": "Primera División",
+     "country": "Peru",
+     "season": 2026,
+     "round": "Clausura - 16"
+    },
+    "teams": {
+     "home": {
+      "id": 2540,
+      "name": "Universitario"
+     },
+     "away": {
+      "id": 22489,
+      "name": "UCV Moquegua"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    }
+   },
+   {
+    "fixture": {
+     "id": 1551037,
+     "timezone": "UTC",
+     "date": "2026-11-09T02:10:00+00:00",
+     "timestamp": 1794190200,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 262,
+     "name": "Liga MX",
+     "country": "Mexico",
+     "season": 2026,
+     "round": "Apertura - 16"
+    },
+    "teams": {
+     "home": {
+      "id": 2289,
+      "name": "Leon"
+     },
+     "away": {
+      "id": 2278,
+      "name": "Guadalajara Chivas"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    }
+   },
+   {
+    "fixture": {
+     "id": 1646995,
+     "timezone": "UTC",
+     "date": "2026-11-09T05:00:00+00:00",
+     "timestamp": 1794200400,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 764,
+     "name": "Premier League",
+     "country": "Mongolia",
+     "season": 2027,
+     "round": "Regular Season - 14"
+    },
+    "teams": {
+     "home": {
+      "id": 8027,
+      "name": "Erchim"
+     },
+     "away": {
+      "id": 26669,
+      "name": "Khovd Western"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    }
+   }
+  ]
+ },
+ "prekickoffWithLineups": {
+  "get": "fixtures",
+  "parameters": {
+   "id": "1549553"
+  },
+  "errors": [],
+  "results": 1,
+  "response": [
+   {
+    "fixture": {
+     "id": 1549553,
+     "timezone": "UTC",
+     "date": "2026-11-09T01:30:00+00:00",
+     "timestamp": 1794187800,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 281,
+     "name": "Primera División",
+     "country": "Peru",
+     "season": 2026,
+     "round": "Clausura - 16"
+    },
+    "teams": {
+     "home": {
+      "id": 2540,
+      "name": "Universitario"
+     },
+     "away": {
+      "id": 22489,
+      "name": "UCV Moquegua"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    },
+    "events": [],
+    "lineups": [
+     {
+      "team": {
+       "id": 2540,
+       "name": "Universitario"
+      },
+      "formation": "3-5-2",
+      "startXI": [
+       {
+        "player": {
+         "id": 11783,
+         "name": "M. Vargas",
+         "number": 25,
+         "pos": "G",
+         "grid": "1:1"
+        }
+       },
+       {
+        "player": {
+         "id": 5426,
+         "name": "C. Fara",
+         "number": 2,
+         "pos": "D",
+         "grid": "2:3"
+        }
+       },
+       {
+        "player": {
+         "id": 16451,
+         "name": "W. Riveros",
+         "number": 3,
+         "pos": "D",
+         "grid": "2:2"
+        }
+       },
+       {
+        "player": {
+         "id": 2423,
+         "name": "A. Santamaría",
+         "number": 4,
+         "pos": "D",
+         "grid": "2:1"
+        }
+       },
+       {
+        "player": {
+         "id": 2436,
+         "name": "A. Polo",
+         "number": 24,
+         "pos": "M",
+         "grid": "3:5"
+        }
+       },
+       {
+        "player": {
+         "id": 2429,
+         "name": "É. Flores",
+         "number": 19,
+         "pos": "M",
+         "grid": "3:4"
+        }
+       },
+       {
+        "player": {
+         "id": 39790,
+         "name": "H. Calcaterra",
+         "number": 10,
+         "pos": "M",
+         "grid": "3:3"
+        }
+       },
+       {
+        "player": {
+         "id": 39849,
+         "name": "J. Concha",
+         "number": 17,
+         "pos": "M",
+         "grid": "3:2"
+        }
+       },
+       {
+        "player": {
+         "id": 350935,
+         "name": "C. Inga",
+         "number": 33,
+         "pos": "M",
+         "grid": "3:1"
+        }
+       },
+       {
+        "player": {
+         "id": 30790,
+         "name": "G. Lapadula",
+         "number": 18,
+         "pos": "F",
+         "grid": "4:2"
+        }
+       },
+       {
+        "player": {
+         "id": 196678,
+         "name": "A. Valera",
+         "number": 20,
+         "pos": "F",
+         "grid": "4:1"
+        }
+       }
+      ],
+      "substitutes": [
+       {
+        "player": {
+         "id": 2422,
+         "name": "A. Corzo",
+         "number": 29,
+         "pos": "D",
+         "grid": null
+        }
+       },
+       {
+        "player": {
+         "id": 6348,
+         "name": "J. Requena",
+         "number": 15,
+         "pos": "M",
+         "grid": null
+        }
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": 22489,
+       "name": "UCV Moquegua"
+      },
+      "formation": "4-2-3-1",
+      "startXI": [
+       {
+        "player": {
+         "id": 39473,
+         "name": "C. Grados",
+         "number": 1,
+         "pos": "G",
+         "grid": "1:1"
+        }
+       },
+       {
+        "player": {
+         "id": 611172,
+         "name": "E. Montenegro",
+         "number": 22,
+         "pos": "D",
+         "grid": "2:4"
+        }
+       },
+       {
+        "player": {
+         "id": 39979,
+         "name": "J. Lojas",
+         "number": 13,
+         "pos": "D",
+         "grid": "2:3"
+        }
+       },
+       {
+        "player": {
+         "id": 96193,
+         "name": "C. Enciso",
+         "number": 3,
+         "pos": "D",
+         "grid": "2:2"
+        }
+       },
+       {
+        "player": {
+         "id": 39482,
+         "name": "A. Perleche",
+         "number": 4,
+         "pos": "D",
+         "grid": "2:1"
+        }
+       },
+       {
+        "player": {
+         "id": 39395,
+         "name": "D. Ramírez",
+         "number": 20,
+         "pos": "M",
+         "grid": "3:2"
+        }
+       },
+       {
+        "player": {
+         "id": 414737,
+         "name": "R. Chipao",
+         "number": 25,
+         "pos": "M",
+         "grid": "3:1"
+        }
+       },
+       {
+        "player": {
+         "id": 197013,
+         "name": "E. Lastre",
+         "number": 7,
+         "pos": "M",
+         "grid": "4:3"
+        }
+       },
+       {
+        "player": {
+         "id": 39492,
+         "name": "C. Mejía",
+         "number": 8,
+         "pos": "M",
+         "grid": "4:2"
+        }
+       },
+       {
+        "player": {
+         "id": 133990,
+         "name": "Y. Zapata",
+         "number": 17,
+         "pos": "M",
+         "grid": "4:1"
+        }
+       },
+       {
+        "player": {
+         "id": 39582,
+         "name": "J. Collazos",
+         "number": 90,
+         "pos": "F",
+         "grid": "5:1"
+        }
+       }
+      ],
+      "substitutes": [
+       {
+        "player": {
+         "id": 157475,
+         "name": "N. Chávez",
+         "number": 10,
+         "pos": "M",
+         "grid": null
+        }
+       },
+       {
+        "player": {
+         "id": 362196,
+         "name": "Allonso Alberto Dávila Cárdenas",
+         "number": 16,
+         "pos": "F",
+         "grid": null
+        }
+       }
+      ]
+     }
+    ],
+    "statistics": [],
+    "players": []
+   }
+  ]
+ },
+ "prekickoffEmpty": {
+  "get": "fixtures",
+  "parameters": {
+   "id": "1551037"
+  },
+  "errors": [],
+  "results": 1,
+  "response": [
+   {
+    "fixture": {
+     "id": 1551037,
+     "timezone": "UTC",
+     "date": "2026-11-09T02:10:00+00:00",
+     "timestamp": 1794190200,
+     "status": {
+      "long": "Not Started",
+      "short": "NS",
+      "elapsed": null,
+      "extra": null
+     }
+    },
+    "league": {
+     "id": 262,
+     "name": "Liga MX",
+     "country": "Mexico",
+     "season": 2026,
+     "round": "Apertura - 16"
+    },
+    "teams": {
+     "home": {
+      "id": 2289,
+      "name": "Leon"
+     },
+     "away": {
+      "id": 2278,
+      "name": "Guadalajara Chivas"
+     }
+    },
+    "goals": {
+     "home": null,
+     "away": null
+    },
+    "events": [],
+    "lineups": [],
+    "statistics": [],
+    "players": []
+   }
+  ]
+ }
+}
