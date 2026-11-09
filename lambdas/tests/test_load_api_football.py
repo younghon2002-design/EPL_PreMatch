@@ -74,8 +74,13 @@ def test_loads_fixture_ids_stats_and_lineups_with_full_mapping(seeded, store, co
     result = load(store, connect, bundle())
 
     assert (result["upserted"], result["skipped"], result["collector"]) == (2, 0, "collect-match-stats")
+    # Gabriel Magalhães(FPL 'Gabriel dos Santos Magalhães')는 마지막 단어 일치 = weak라 라인업에만 쓰고 저장하지 않는다
     assert result["lineupCheck"] == {"starters": 44, "mapped": 44, "agreeWithFpl": 44, "mappingRate": 1.0,
-                                     "newPlayerLinks": 44, "teamLineupsDifferentFromFpl": 0}
+                                     "newPlayerLinks": 43, "teamLineupsDifferentFromFpl": 0, "byStage": {
+                                         "saved": {"mapped": 0, "agreeWithFpl": 0},
+                                         "strong": {"mapped": 43, "agreeWithFpl": 43},
+                                         "weak": {"mapped": 1, "agreeWithFpl": 1},
+                                         "leftover": {"mapped": 0, "agreeWithFpl": 0}}}
     assert result["unmapped"] == [] and result["conflicts"] == []
     assert query("SELECT match_id, apifootball_fixture_id FROM matches ORDER BY 1") == [[ARS_COV, 1557367],
                                                                                        [HUL_MUN, 1557368]]
@@ -87,7 +92,7 @@ def test_loads_fixture_ids_stats_and_lineups_with_full_mapping(seeded, store, co
                                    m=ARS_COV)[0]
     assert home_stats == raw_stats[0]["statistics"] and away_stats == raw_stats[1]["statistics"]
     assert {"type": "expected_goals", "value": "1.88"} in home_stats
-    assert query("SELECT count(*) FROM players WHERE apifootball_id IS NOT NULL")[0][0] == 44
+    assert query("SELECT count(*) FROM players WHERE apifootball_id IS NOT NULL")[0][0] == 43
 
 
 def test_four_two_three_one_has_five_grid_rows_folded_into_four_lines(seeded, store, connect, query):
@@ -116,7 +121,19 @@ def test_abbreviated_and_accented_names_map(seeded, store, connect, query):
     api.update({p["player"]["name"]: p["player"]["id"] for p in api_lineup(bundle(), FX_ARS_COV, 0)["startXI"]})
     assert names[api["H. Maguire"]] == "Maguire"
     assert names[api["Martin Ødegaard"]] == "Ødegaard"
-    assert names[api["Gabriel Magalhães"]] == "Gabriel"
+    # weak 짝은 저장하지 않지만 라인업에는 들어간다
+    assert api["Gabriel Magalhães"] not in names
+    gabriel = next(p["player_id"] for p in seeded["players"] if p["web_name"] == "Gabriel")
+    assert gabriel in [s["player_id"] for s in lineup(query, ARS_COV, 57)[3]]
+
+
+def test_weak_pair_is_found_again_on_every_load_but_never_saved(seeded, store, connect, query):
+    load(store, connect, bundle())
+    second = load(store, connect, bundle(), minute=1)
+    stages = second["lineupCheck"]["byStage"]
+    assert (stages["saved"]["mapped"], stages["weak"]["mapped"], second["lineupCheck"]["newPlayerLinks"]) == (43, 1, 0)
+    gabriel = next(p["player_id"] for p in seeded["players"] if p["web_name"] == "Gabriel")
+    assert query("SELECT apifootball_id FROM players WHERE player_id = :p", p=gabriel)[0][0] is None
 
 
 def test_unmapped_starter_is_kept_with_null_player_and_reported(seeded, store, connect, query):
@@ -235,8 +252,8 @@ def test_match_starters_leftover_pair_and_ambiguity():
                3: {"first_name": "Dean", "second_name": "Henderson", "web_name": "Henderson", "position": "GKP"}}
     starters = [Starter(10, "Timur Tuterov", "F", "4:1", 0), Starter(20, "J. Henderson", "M", "3:1", 1),
                 Starter(30, "D. Henderson", "G", "1:1", 2)]
-    # 같은 성 두 명은 포지션으로 가르고, 이름이 다른 마지막 한 쌍은 '남은 후보 하나씩'으로 짓는다
-    assert match_starters(starters, {1, 2, 3}, players) == {20: 2, 30: 3, 10: 1}
+    # 같은 성 두 명은 포지션으로 가르고(이니셜도 맞아 strong), 이름이 다른 마지막 한 쌍은 '남은 후보 하나씩'(leftover)
+    assert match_starters(starters, {1, 2, 3}, players) == {20: (2, "strong"), 30: (3, "strong"), 10: (1, "leftover")}
     # 포지션도 같으면 짓지 않는다
     players[3]["position"] = "MID"
     starters[2] = Starter(30, "D. Henderson", "M", "3:2", 2)
@@ -269,8 +286,9 @@ def test_official_lineup_maps_the_squad_by_name_and_keeps_grid(seeded, store, co
     result = load_official(store, connect, official())
 
     assert (result["upserted"], result["skipped"], result["collector"]) == (1, 0, "collect-lineups")
-    assert result["lineupCheck"] == {"starters": 22, "mapped": 22, "byKnownLink": 0, "byName": 22,
-                                     "mappingRate": 1.0, "newPlayerLinks": 22}
+    assert result["lineupCheck"] == {"starters": 22, "mapped": 22, "mappingRate": 1.0, "newPlayerLinks": 21,
+                                     "byStage": {"saved": {"mapped": 0}, "strong": {"mapped": 21},
+                                                 "weak": {"mapped": 1}, "leftover": {"mapped": 0}}}
     formation, method, hit_count, slots = lineup(query, ARS_COV, 57, "official")
     assert (formation, method, hit_count) == ("4-2-3-1", "api-football", None)
     assert [s["grid"] for s in slots] == ["1:1", "2:1", "2:2", "2:3", "2:4", "3:1", "3:2", "4:1", "4:2", "4:3",
@@ -286,7 +304,9 @@ def test_official_uses_saved_links_first_and_leaves_actual_alone(seeded, store, 
     load(store, connect, bundle())
     actual = query("SELECT * FROM lineups WHERE kind = 'actual' ORDER BY 1, 2")
     result = load_official(store, connect, official(), minute=1)
-    assert result["lineupCheck"]["byKnownLink"] == 22 and result["lineupCheck"]["newPlayerLinks"] == 0
+    # 실제 선발 적재가 저장한 짝 21개를 먼저 쓰고, 저장되지 않은 weak 짝(Gabriel)은 스쿼드에서 다시 찾는다
+    stages = result["lineupCheck"]["byStage"]
+    assert (stages["saved"]["mapped"], stages["weak"]["mapped"], result["lineupCheck"]["newPlayerLinks"]) == (21, 1, 0)
     assert query("SELECT * FROM lineups WHERE kind = 'actual' ORDER BY 1, 2") == actual
     assert query("SELECT kind, count(*) FROM lineups WHERE match_id = :m GROUP BY 1 ORDER BY 1", m=ARS_COV) == [
         ["actual", 2], ["official", 2]]
@@ -333,7 +353,8 @@ def test_official_loading_twice_is_idempotent(seeded, store, connect, query):
     first = snapshot(query)
     second = load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN), minute=1)
     assert snapshot(query) == first
-    assert second["lineupCheck"]["byKnownLink"] == 44 and second["lineupCheck"]["newPlayerLinks"] == 0
+    stages = second["lineupCheck"]["byStage"]
+    assert (stages["saved"]["mapped"], stages["weak"]["mapped"], second["lineupCheck"]["newPlayerLinks"]) == (43, 1, 0)
 
 
 def test_official_fills_fixture_id_reports_a_changed_one_and_skips_unknown_match(seeded, store, connect, query):
@@ -357,9 +378,28 @@ def test_match_starters_squad_mode_is_stricter():
                3: {"first_name": "Tymur", "second_name": "Tutierov", "web_name": "Tutierov", "position": "MID"}}
     starters = [Starter(30, "D. Henderson", "G", "1:1", 0), Starter(20, "Y. Pino", "F", "4:1", 1),
                 Starter(10, "Timur Tuterov", "F", "4:2", 2)]
-    # FPL 선발 11명 안(actual)이면 성 일치·겹치는 단어·남은 한 쌍으로 모두 짓지만
-    assert match_starters(starters, {1, 2, 3}, players) == {30: 1, 20: 2, 10: 3}
+    # FPL 선발 11명 안(actual)에서도 D. Henderson(GK) ↔ Jordan Henderson(MID)는 성만 같고 이니셜·포지션이 다 달라
+    # 짝이 아니다. Y. Pino는 겹치는 단어(weak), 남은 API 선수가 둘이라 남은 한 쌍도 없다
+    assert match_starters(starters, {1, 2, 3}, players) == {20: (2, "weak")}
     # 스쿼드(official)에서는 골키퍼↔미드필더, 약한 단계의 포지션 불일치, 남은 한 쌍을 짓지 않는다
     assert match_starters(starters, {1, 2, 3}, players, squad=True) == {}
     # 포지션이 맞으면 스쿼드에서도 짓는다
-    assert match_starters([Starter(40, "J. Henderson", "M", "3:1", 0)], {1, 2, 3}, players, squad=True) == {40: 1}
+    assert match_starters([Starter(40, "J. Henderson", "M", "3:1", 0)], {1, 2, 3}, players, squad=True) == {
+        40: (1, "strong")}
+
+
+def test_strong_needs_compatible_position_and_matching_initial():
+    from load_to_rds.api_football import Starter, match_starters
+
+    players = {1: {"first_name": "Reece", "second_name": "James", "web_name": "James", "position": "DEF"},
+               2: {"first_name": "Abdul", "second_name": "Fatawu", "web_name": "Fatawu", "position": "MID"},
+               3: {"first_name": "Dean", "second_name": "Henderson", "web_name": "Henderson", "position": "GKP"},
+               4: {"first_name": "Jordan", "second_name": "Henderson", "web_name": "Henderson", "position": "MID"}}
+    # 풀백이 API에서 M이어도 COMPATIBLE(M ↔ DEF)이고 이니셜이 같으면 strong
+    assert match_starters([Starter(10, "R. James", "M", "3:1", 0)], {1}, players) == {10: (1, "strong")}
+    # 성 일치인데 이니셜이 다르면 weak (포지션이 같아 짝은 짓는다)
+    assert match_starters([Starter(20, "I. Fatawu", "M", "3:2", 0)], {2}, players) == {20: (2, "weak")}
+    # 이니셜이 없는 이름은 이니셜을 보지 않는다
+    assert match_starters([Starter(30, "Henderson", "G", "1:1", 0)], {3}, players) == {30: (3, "strong")}
+    # 성만 같고 이니셜·포지션이 다 다르면 남은 한 쌍으로도 짓지 않는다
+    assert match_starters([Starter(40, "D. Henderson", "G", "1:1", 0)], {4}, players) == {}

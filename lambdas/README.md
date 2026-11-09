@@ -55,7 +55,7 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
   - 남은 한 쌍 규칙은 쓰지 않는다.
   - 1~10라운드 실제 선발 2,200명으로 확인했다(3-3b, 저장된 짝 없이 매핑): 맞음 2,184, 틀림 0, 못 찾음 16. 못 찾은 16명 가운데 6명은 이적·u 선수, 10명은 철자 차이(Tuterov/Tutierov 등)였다.
 
-찾은 짝은 `players.apifootball_id`에 저장한다. 같은 선수에 다른 API 선수가 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률이 나온다. actual은 FPL 선발과의 일치 수, official은 저장된 짝(`byKnownLink`)·이름(`byName`)으로 찾은 수가 함께 나온다.
+짝은 단계가 있다(리뷰 반영 ②). **strong** = 전체 이름 일치, 또는 성 일치 + 포지션이 COMPATIBLE(풀백·윙백 DEF↔MID 등) + API 이름에 이니셜이 있으면 FPL 이름 첫 글자와 같음. **weak** = 그 밖의 이름 일치(성 일치인데 포지션·이니셜이 다름, 마지막 단어, 겹치는 단어), **leftover** = 남은 한 쌍(actual만). `players.apifootball_id`에는 strong만 저장한다. weak·leftover는 그 라인업에만 쓰고 다음 적재에서 다시 찾는다. 성만 같고 이름 첫 글자와 포지션이 둘 다 다르면(D. Henderson GK ↔ Jordan Henderson MID) 어느 단계에서도 짝이 아니다. 같은 선수에 다른 API 선수가 strong으로 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률과 단계별 수 `byStage: {saved, strong, weak, leftover}`가 나온다(actual은 단계마다 FPL 선발과의 일치 수 `agreeWithFpl`도). saved는 적재 전 저장된 짝과 이번 적재 앞 경기에서 strong으로 저장한 짝이다.
 
 라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge, grid}`이다. `grid`는 API-Football 경기장 위치 `"행:열"` 그대로다(행 1 = 골키퍼, 열 1 = 그 팀의 왼쪽). backend는 모르는 키를 무시한다(3-3b).
 
