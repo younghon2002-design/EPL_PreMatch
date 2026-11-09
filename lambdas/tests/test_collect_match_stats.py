@@ -414,3 +414,18 @@ def test_attempts_from_old_and_new_bundles_are_counted_together(key, tmp_path):
         {"error": "no id"}]}}, old + timedelta(hours=1, minutes=1))
     records = af.stored_fixtures(store)
     assert records == {1: af.StoredFixture(False, 2, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc))}
+
+
+def test_last_attempt_is_the_latest_time_even_if_an_older_bundle_has_it(key, tmp_path):
+    # 키(저장 시각) 순서와 fetchedAt 순서가 다를 수 있다: 20:00 묶음에 22:00에 받은 경기(수동 가져오기의 파일 시각 등),
+    # 21:00 묶음에 21:00에 받은 경기. 마지막 시도는 나중 묶음의 21:00이 아니라 22:00이다
+    store = storage.LocalStorage(tmp_path)
+    incomplete = envelope(fixture(1, stats_teams=()))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1": incomplete}, "fetchedAt": {"1": "2026-11-08T22:00:00+00:00"}},
+                     datetime(2026, 11, 8, 20, 0, tzinfo=timezone.utc))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1": incomplete}, "fetchedAt": {"1": "2026-11-08T21:00:00+00:00"}},
+                     datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc))
+    assert af.stored_fixtures(store)[1].last_at == datetime(2026, 11, 8, 22, 0, tzinfo=timezone.utc)
+    api = FakeApi(by_id={1: envelope(fixture(1))})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=datetime(2026, 11, 8, 22, 30, tzinfo=timezone.utc))
+    assert api.calls == [] and result["skipped"] == {"incompleteWaiting": [1]}
