@@ -17,7 +17,9 @@
 | `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-match-stats |
+| `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 60분 안의 경기만, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
+| `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
 | `load_to_rds/` | 원본 → RDS upsert. VPC 안 |
 | `tests/` | pytest. `fixtures/`는 실제 응답을 줄인 사본 (`data/`는 커밋 금지라서) |
 | `run_local.py` | 함수를 로컬에서 한 번 실행 |
@@ -37,8 +39,20 @@
 | `fpl-history` | collect-fpl-history | player_match_stats (끝난 경기만, 출전 0분은 저장 안 함) |
 | `football-data-uk-e0` (.csv) | collect-football-data-uk | `matches.home_xg`, `away_xg`, `xg_source`만 (팀 이름은 `teams.fduk_name`, 배당은 원본에만) |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
+| `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 
-**API-Football 선발 매핑**: 저장된 `players.apifootball_id`가 있으면 그것을 쓰고, 없으면 그 경기·그 팀의 FPL 선발(`player_match_stats.started`) 안에서 이름(악센트·대소문자 무시: 전체 → 성 → 마지막 단어 → 겹치는 단어) → 포지션 → 남은 후보가 하나씩이면 짝을 짓는다. 찾은 짝은 `players.apifootball_id`에 저장한다. 같은 FPL 선수에 다른 API 선수가 붙는 충돌은 저장하지 않고 `conflicts`로, 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다. 적재 결과의 `lineupCheck`에 매핑률과 FPL 선발과의 일치 수가 나온다. 라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge}` 그대로다(키를 더 넣으면 backend가 읽지 못한다). 원래 자리(`grid`)는 원본에만 있다.
+**API-Football 선발 매핑**: 저장된 `players.apifootball_id`가 있으면 그것을 쓴다. 없으면 후보 안에서 이름(악센트·대소문자 무시: 전체 → 성 → 마지막 단어 → 겹치는 단어) → 포지션으로 짝을 짓는다.
+
+- 실제 선발(actual): 후보는 그 경기·그 팀의 FPL 선발(`player_match_stats.started`)이다. 남은 후보가 하나씩이면 그 둘도 짝을 짓는다.
+- 공식 선발(official): 경기 전이라 FPL 기록이 없으므로, 후보는 그 팀 지금 소속 선수(`players.team_id`, status `u`·`n` 제외)다. 후보가 많아 더 엄격하게 매핑한다.
+  - 포지션이 맞지 않는 후보는 뺀다(골키퍼↔필드 등).
+  - 마지막 단어·겹치는 단어 단계는 포지션이 같아야 한다.
+  - 남은 한 쌍 규칙은 쓰지 않는다.
+  - 1~10라운드 실제 선발 2,200명으로 확인했다(3-3b, 저장된 짝 없이 매핑): 맞음 2,184, 틀림 0, 못 찾음 16. 못 찾은 16명 가운데 6명은 이적·u 선수, 10명은 철자 차이(Tuterov/Tutierov 등)였다.
+
+찾은 짝은 `players.apifootball_id`에 저장한다. 같은 선수에 다른 API 선수가 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률이 나온다. actual은 FPL 선발과의 일치 수, official은 저장된 짝(`byKnownLink`)·이름(`byName`)으로 찾은 수가 함께 나온다.
+
+라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge, grid}`이다. `grid`는 API-Football 경기장 위치 `"행:열"` 그대로다(행 1 = 골키퍼, 열 1 = 그 팀의 왼쪽). backend는 모르는 키를 무시한다(3-3b).
 
 **경기별 선수 기록 나누기**: FPL live는 라운드 합계라, 그 라운드에 경기가 둘이거나(더블 게임위크) 지금 소속 팀이 그 경기 팀이 아니면(이적. 합류일이 킥오프보다 늦은 경우 포함) 경기 하나에 붙일 수 없다. 이런 선수만 `collect_fpl_history`가 element-summary를 받아 두고, load-to-rds는 그 경기별 기록과 그때 소속(`was_home`)을 쓴다. 판단 규칙은 `common/fpl.py` 하나를 수집·적재가 같이 쓴다.
 
@@ -47,7 +61,7 @@
 | 이름 | 쓰는 함수 | 설명 |
 | --- | --- | --- |
 | `FOOTBALL_DATA_TOKEN` | collect_football_data | football-data.org 키 (`X-Auth-Token`). FPL·football-data.co.uk는 키가 없다 |
-| `APIFOOTBALL_KEY` | collect_match_stats | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
+| `APIFOOTBALL_KEY` | collect_match_stats, collect_lineups, `tools/measure_lineup_timing.py` | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | load_to_rds | `DB_URL`은 `jdbc:postgresql://host:port/db`, 비우면 `localhost:5432/epl` |
 | `STORAGE` | 공통 | `local`(기본) 또는 `s3` |
 | `LOCAL_DATA_DIR` | 공통 | `STORAGE=local`일 때 저장 위치, 기본은 리포 루트 `data/` |
@@ -72,9 +86,39 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_fpl
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_fpl_history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data_uk
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_match_stats
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
 ```
 
 `collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
+
+`collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
+
+- **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 60분' 안인 EPL 경기다. 창은 `--set windowMinutes=75`로 바꾼다. PLAN 9절은 75분 전부터 15분마다인데, 구단 발표가 보통 1시간 전이라 60분으로 시작한다. 실측 도구 결과를 보고 확정한다.
+- **경기 목록**:
+  - UTC 날짜 조회로 받되, 창이 걸친 날짜만 본다(보통 오늘만, 창이 자정을 넘으면 내일도).
+  - 저장해 둔 그 날짜 조회가 6시간 안이면 다시 부르지 않는다(`--set reuseHours=0`이면 매번 부른다).
+  - 경기 ID 응답의 상태·킥오프가 날짜 조회와 다르면(연기·시간 변경) 그 최신 상태를 원본에 남긴다. 다음 실행부터는 그것을 쓰므로 연기된 경기를 계속 부르지 않는다.
+  - 킥오프가 앞당겨져 새로 창에 들어온 경기는 다음 날짜 조회(최대 6시간 뒤) 때 안다.
+- **저장**:
+  - 두 팀 선발 11명씩이 다 온 경기만 저장한다. 라인업이 비었거나 한 팀만 있으면 저장하지 않고 다음 실행 때 다시 확인한다.
+  - 이미 공식 선발을 저장한 경기는 다시 부르지 않는다.
+  - 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 없는 실행은 원본을 만들지 않는다.
+- **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 60분 ÷ 간격 10분이라 킥오프 60분 전부터 0분 전까지 6~7회이고, 공식 선발이 오면 그 뒤로는 부르지 않는다.
+- **이번 실행의 최대 호출 수**: 날짜 조회를 포함해 `limit` 기본 12회다(같은 시각 경기 최대 10개 + 날짜 조회 2회, 호출 간격 6.5초라 약 72초). 넘친 경기는 다음 실행에서 확인한다.
+- **수동 확인**: 경기 ID로 바로 확인하려면 `--set fixtureIds=[경기 ID]`를 쓴다(날짜 조회와 창 없이, 시작 전 EPL 경기만 저장). 경기 ID는 결과의 `checked`나 원본의 `dateQueries`에 있다.
+
+**라인업 실측** (API-Football이 킥오프 몇 분 전에 라인업을 주는지, DB에 쓰지 않음). 킥오프 60분 전부터 10분마다 확인하므로, 라인업을 볼 때까지(늦어도 킥오프 직후) 창을 켜 둔다:
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\tools\measure_lineup_timing.py
+lambdas\.venv\Scripts\python.exe lambdas\tools\measure_lineup_timing.py --league 39
+```
+
+- 두 번째 줄(`--league 39`)은 EPL에서 킥오프까지 60분 이상 남은 가장 이른 경기를 고른다. 경기 ID를 알면 `--fixture 경기ID`로 날짜 조회 없이 바로 잰다.
+- 경기 ID가 없으면 UTC 오늘 날짜 조회 1회로, 킥오프까지 60분 이상 남은 시작 전 경기 중 가장 이른 것을 고른다. 주요 리그를 먼저 보고, 없으면 리그와 상관없이 고른다. `--league 262`로 리그를 정할 수 있다.
+- 두 팀 선발이 처음 보이면 멈춘다.
+- 최대 호출 수는 날짜 조회를 포함해 `--max-calls 8`(기본)이다. 시작 시점과 간격은 `--start-before 60`, `--interval 10`으로 바꾼다.
+- 결과는 화면과 `data/lineup-timing/{경기 ID}_{시작 시각}.json`에 남는다. `firstSeen`이 라인업을 처음 본 확인(킥오프 몇 분 전)이고, 실제 발표는 그 직전 확인(`previousCheckMinutesBefore`)과의 사이다.
 
 수동 저장 원본은 처음 한 번만 가져온다(다시 실행해도 이미 있는 경기는 넣지 않는다):
 
@@ -94,7 +138,8 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 3. `fpl-fixtures` (1의 경기에 FPL 경기 번호 연결)
 4. `fpl-history` (2의 선수와 3의 연결이 필요)
 5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요)
-6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩)
+6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩. 3-3a에 적재한 묶음을 다시 적재하면 `grid`가 채워진다)
+7. `api-football-lineups` (1의 경기, 2의 선수가 필요. FPL 기록은 필요 없다. 킥오프 전에 적재해야 화면이 예상 → 공식으로 바뀐다)
 
 ```powershell
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-matches
@@ -104,6 +149,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=f
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-e0
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-fixtures
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-lineups
 ```
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
@@ -131,3 +177,5 @@ build/load_to_rds/
 ```
 
 boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12로 맞춘다.
+
+제한 시간: API-Football 수집 함수는 호출 사이 6.5초를 기다리므로 `limit` × 6.5초보다 길게 둔다(collect_lineups 기본 12회 → 2분, collect_match_stats 기본 15회 → 2분 이상).
