@@ -77,6 +77,101 @@ def test_local_storage_round_trip_and_latest(tmp_path):
     assert storage.keys_of(st, "src-a", [datetime(2026, 11, d).date() for d in (8, 7, 6)]) == [k1, k2]
 
 
+RESERVE_AT = datetime(2026, 11, 21, 14, 0, tzinfo=timezone.utc)
+
+
+def lock_files(root):
+    return sorted(p.name for p in (root / "reservations").rglob("*.lock")) if (root / "reservations").exists() else []
+
+
+def test_reserve_stops_a_second_run_in_the_same_minute_and_cleans_up(tmp_path):
+    st = storage.LocalStorage(tmp_path)
+    key = storage.raw_key("src-a", RESERVE_AT)
+    with storage.reserve(st, [key]):
+        assert lock_files(tmp_path) == ["1400.json.lock"]
+        with pytest.raises(storage.StorageError, match="another run"):
+            with storage.reserve(st, [key]):
+                pytest.fail("second run must not get here")
+        assert storage.keys_of(st, "src-a") == []  # 자리 표시는 원본 목록에 보이지 않는다
+        storage.save_raw(st, "src-a", {"n": 1}, RESERVE_AT)
+    assert lock_files(tmp_path) == []
+    # 저장이 끝난 뒤 같은 분에 오면 원본이 있어서 멈춘다
+    with pytest.raises(storage.StorageError, match="already saved"):
+        with storage.reserve(st, [key]):
+            pytest.fail("must not get here")
+    assert storage.load_raw(st, key) == {"n": 1}
+
+
+def test_reserve_releases_on_failure_and_leaves_no_raw(tmp_path):
+    st = storage.LocalStorage(tmp_path)
+    keys = [storage.raw_key("src-a", RESERVE_AT), storage.raw_key("src-b", RESERVE_AT, "csv")]
+    with pytest.raises(RuntimeError):
+        with storage.reserve(st, keys):
+            raise RuntimeError("api failed")
+    assert lock_files(tmp_path) == [] and storage.keys_of(st, "src-a") == []
+    # 두 번째 자리를 다른 실행이 잡고 있으면 첫 자리도 놓는다
+    st.put(storage.reservation_key(keys[1]), b"")
+    with pytest.raises(storage.StorageError):
+        with storage.reserve(st, keys):
+            pytest.fail("must not get here")
+    assert lock_files(tmp_path) == ["1400.csv.lock"]
+
+
+class FakeS3Client:
+    """S3Storage가 쓰는 boto3 호출만 흉내 낸다 (IfNoneMatch는 이미 있으면 412)."""
+
+    class exceptions:
+        class ClientError(Exception):
+            def __init__(self, code):
+                super().__init__(code)
+                self.response = {"Error": {"Code": code}}
+
+        class NoSuchKey(Exception):
+            pass
+
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, ContentType, IfNoneMatch):
+        assert IfNoneMatch == "*"
+        if Key in self.objects:
+            raise self.exceptions.ClientError("PreconditionFailed")
+        self.objects[Key] = Body
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise self.exceptions.NoSuchKey(Key)
+        body = self.objects[Key]
+        return {"Body": type("B", (), {"read": lambda self: body})()}
+
+    def delete_object(self, Bucket, Key):
+        self.objects.pop(Key, None)
+
+    def get_paginator(self, name):
+        objects = self.objects
+
+        class Paginator:
+            def paginate(self, Bucket, Prefix):
+                return [{"Contents": [{"Key": k} for k in sorted(objects) if k.startswith(Prefix)]}]
+
+        return Paginator()
+
+
+def test_s3_storage_reserve_never_overwrites_and_cleans_up():
+    client = FakeS3Client()
+    st = storage.S3Storage("bucket", client=client)
+    key = storage.raw_key("src-a", RESERVE_AT)
+    with storage.reserve(st, [key]):
+        with pytest.raises(storage.StorageError, match="another run"):
+            with storage.reserve(st, [key]):
+                pytest.fail("must not get here")
+        storage.save_raw(st, "src-a", {"n": 1}, RESERVE_AT)
+    assert sorted(client.objects) == [key]
+    with pytest.raises(storage.StorageError, match="already exists"):
+        storage.save_raw(st, "src-a", {"n": 2}, RESERVE_AT)
+    assert storage.load_raw(st, key) == {"n": 1}
+
+
 def test_same_source_in_same_minute_is_not_overwritten(tmp_path):
     # 3-1 확인 중 시즌 2026과 2025를 같은 분에 받아 2026 원본이 덮어써졌다. 이제는 두 번째 저장이 실패한다
     st = storage.LocalStorage(tmp_path)

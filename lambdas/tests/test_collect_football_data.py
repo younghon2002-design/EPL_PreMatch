@@ -85,3 +85,16 @@ def test_bad_season_is_rejected(token, season):
 def test_http_error_message_does_not_contain_headers():
     err = HttpError("https://api.example/x", 403, "nope")
     assert "X-Auth-Token" not in str(err)
+
+
+def test_reserves_both_sources_before_calling_and_releases_after_failure(token, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    store.put(storage.reservation_key(storage.raw_key("football-data-standings", AT)), b"")
+    api = FakeApi()
+    with pytest.raises(storage.StorageError, match="another run"):
+        collector.handler({}, None, fetch=api, sleep=lambda s: None, store=store, now=AT)
+    assert api.calls == []  # 두 번째 source 자리를 못 잡아도 첫 호출 전에 멈춘다
+    store.delete(storage.reservation_key(storage.raw_key("football-data-standings", AT)))
+    with pytest.raises(HttpError):
+        collector.handler({}, None, fetch=FakeApi(fail_on="standings"), sleep=lambda s: None, store=store, now=AT)
+    assert list(tmp_path.rglob("*.lock")) == []

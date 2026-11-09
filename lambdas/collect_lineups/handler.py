@@ -97,9 +97,12 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     settings = parse_event(event)
     headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
     store = store or storage.from_env()
-    # 같은 분에 이미 저장한 묶음이 있으면 저장이 실패하므로, 하루 100회인 호출을 쓰기 전에 멈춘다
-    if storage.raw_key(af.LINEUPS_SOURCE, now) in storage.keys_of(store, af.LINEUPS_SOURCE, [now.date()]):
-        raise storage.StorageError(f"{af.LINEUPS_SOURCE} was already saved this minute; run again in a minute")
+    # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
+    with storage.reserve(store, [storage.raw_key(af.LINEUPS_SOURCE, now)]):
+        return _collect(settings, headers, fetch, sleep, store, clock, now)
+
+
+def _collect(settings, headers, fetch, sleep, store, clock, now):
     stored, queries, updates = known_state(store, now.date())
 
     calls = 0

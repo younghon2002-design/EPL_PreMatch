@@ -121,3 +121,20 @@ def test_missing_key_fails_before_any_call(monkeypatch, tmp_path):
 def test_bad_events(event):
     with pytest.raises(ValueError):
         collector.parse_event(event, NOW.date())
+
+
+def test_second_run_in_the_same_minute_stops_before_calling(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    store.put(storage.reservation_key(storage.raw_key(af.SOURCE, NOW)), b"")  # 다른 실행이 이 분을 잡고 있다
+    api = FakeApi()
+    with pytest.raises(storage.StorageError, match="another run"):
+        run(api, store)
+    assert api.calls == []
+
+
+def test_failed_run_leaves_no_reservation_and_no_raw(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
+    with pytest.raises(af.ApiFootballError):
+        run(api, store, {"dates": ["2026-11-08"]})
+    assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.SOURCE) == []

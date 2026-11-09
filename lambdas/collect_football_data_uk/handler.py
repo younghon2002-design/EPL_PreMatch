@@ -25,9 +25,11 @@ def handler(event, context, *, fetch=http.get_bytes, store=None, now=None):
     if not re.fullmatch(r"\d{4}", season):
         raise ValueError('season must look like "2627"')
     store = store or storage.from_env()
-    body = fetch(URL.format(season=season), {"User-Agent": USER_AGENT})
-    if not body:
-        raise ValueError("empty CSV")
-    key = storage.save_raw_bytes(store, SOURCE, body, "csv", now or datetime.now(timezone.utc))
+    at = now or datetime.now(timezone.utc)
+    with storage.reserve(store, [storage.raw_key(SOURCE, at, "csv")]):
+        body = fetch(URL.format(season=season), {"User-Agent": USER_AGENT})
+        if not body:
+            raise ValueError("empty CSV")
+        key = storage.save_raw_bytes(store, SOURCE, body, "csv", at)
     log.info("Saved %s (%d bytes) to %s", SOURCE, len(body), key)
     return {"collector": COLLECTOR, "season": season, "key": key, "bytes": len(body)}

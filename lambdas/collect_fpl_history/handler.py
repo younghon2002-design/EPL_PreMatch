@@ -59,7 +59,12 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     bootstrap_key, bootstrap = latest(store, "fpl-bootstrap")
     fixtures_key, fixtures = latest(store, "fpl-fixtures")
     rounds = pick_rounds(event, bootstrap["events"])
+    at = now or datetime.now(timezone.utc)
+    with storage.reserve(store, [storage.raw_key(SOURCE, at)]):
+        return _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at)
 
+
+def _collect(rounds, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at):
     calls = 0
 
     def get(path):
@@ -81,7 +86,7 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
         "live": live,
         "elementSummaries": summaries,
     }
-    key = storage.save_raw(store, SOURCE, bundle, now or datetime.now(timezone.utc))
+    key = storage.save_raw(store, SOURCE, bundle, at)
     reasons = list(needs.values())
     result = {
         "collector": COLLECTOR,

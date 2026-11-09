@@ -42,11 +42,12 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     store = store or storage.from_env()
     saved_at = now or datetime.now(timezone.utc)
     saved = []
-    for i, (source, path) in enumerate(REQUESTS):
-        if i > 0:
-            sleep(MIN_INTERVAL_SECONDS)
-        payload = fetch(BASE_URL + path.format(season=season), {"X-Auth-Token": token})
-        key = storage.save_raw(store, source, payload, saved_at)
-        log.info("Saved %s (season %d) to %s", source, season, key)
-        saved.append({"source": source, "key": key})
+    with storage.reserve(store, [storage.raw_key(source, saved_at) for source, _ in REQUESTS]):
+        for i, (source, path) in enumerate(REQUESTS):
+            if i > 0:
+                sleep(MIN_INTERVAL_SECONDS)
+            payload = fetch(BASE_URL + path.format(season=season), {"X-Auth-Token": token})
+            key = storage.save_raw(store, source, payload, saved_at)
+            log.info("Saved %s (season %d) to %s", source, season, key)
+            saved.append({"source": source, "key": key})
     return {"collector": COLLECTOR, "season": season, "saved": saved}

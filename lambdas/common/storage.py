@@ -3,10 +3,15 @@ CSV 원본(football-data.co.uk)은 그대로 두기 위해 확장자만 .csv로 
 
 STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은 키 경로로, s3면 S3_BUCKET에 같은 키로 저장한다.
 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 키가 겹친다. 원본을 잃지 않도록 덮어쓰지 않고 StorageError를 낸다.
+
+수집 함수는 외부 API를 부르기 전에 reserve()로 이번 실행의 저장 자리를 잡는다. 자리 표시는 원본이 아니라
+reservations/{source}/{날짜}/{HHmm}.{확장자}.lock 빈 파일이고(원본 목록·S3 raw/ 이벤트에 걸리지 않음), 원본과 같은 방식
+(로컬 'xb', S3 IfNoneMatch)으로 만들어 같은 분의 두 번째 실행은 호출 없이 멈춘다. 실행이 끝나면(성공·실패 모두) 지운다.
 """
 
 import json
 import re
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -72,6 +77,9 @@ class LocalStorage:
         return [p.relative_to(self.root).as_posix() for p in base.rglob("*")
                 if p.is_file() and p.suffix[1:] in EXTENSIONS]
 
+    def delete(self, key):
+        (self.root / key).unlink(missing_ok=True)
+
 
 class S3Storage:
     """미검증(3-1에서는 실행하지 않음). 8단계 배포 때 확인한다."""
@@ -106,6 +114,9 @@ class S3Storage:
         for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
             found.extend(obj["Key"] for obj in page.get("Contents", []))
         return found
+
+    def delete(self, key):
+        self.client.delete_object(Bucket=self.bucket, Key=key)
 
 
 def from_env():
@@ -154,3 +165,35 @@ def latest_raw_key(storage, source):
     """그 source의 가장 최근 원본 키."""
     keys = keys_of(storage, source)
     return keys[-1] if keys else None
+
+
+def reservation_key(raw):
+    """원본 키의 자리 표시 키: raw/{source}/... → reservations/{source}/....lock"""
+    source_of(raw)
+    return "reservations/" + raw[len("raw/"):] + ".lock"
+
+
+@contextmanager
+def reserve(storage, raw_keys):
+    """외부 API를 부르기 전에 이번 실행의 저장 자리(원본 키들)를 잡는다.
+
+    원본이 이미 있거나 같은 분에 다른 실행이 자리를 잡고 있으면 StorageError (호출 전에 멈춘다).
+    with 블록이 끝나면 성공·실패와 관계없이 자리 표시를 지운다. 원본은 블록 안에서 save_raw로 쓴다.
+    """
+    held = []
+    try:
+        for key in raw_keys:
+            if key in storage.keys(key.rsplit("/", 1)[0] + "/"):
+                raise StorageError(f"{key} was already saved this minute; run again in a minute")
+            lock = reservation_key(key)
+            try:
+                storage.put(lock, b"")
+            except StorageError:
+                message = f"{key} is being collected by another run this minute; run again in a minute"
+                raise StorageError(message) from None
+            held.append(lock)
+        yield
+    finally:
+        for lock in held:
+            storage.delete(lock)
+

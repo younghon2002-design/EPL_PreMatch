@@ -210,3 +210,18 @@ def test_missing_key_fails_before_any_call(monkeypatch, store):
 def test_bad_events(event):
     with pytest.raises(ValueError):
         collector.parse_event(event)
+
+
+def test_second_run_in_the_same_minute_stops_before_calling(store):
+    store.put(storage.reservation_key(storage.raw_key(af.LINEUPS_SOURCE, NOW)), b"")
+    api = FakeApi()
+    with pytest.raises(storage.StorageError, match="another run"):
+        run(api, store)
+    assert api.calls == []
+
+
+def test_failed_run_leaves_no_reservation_and_no_raw(store, tmp_path):
+    api = FakeApi(by_date={"2026-11-21": {"errors": {"requests": "limit reached"}, "response": []}})
+    with pytest.raises(af.ApiFootballError):
+        run(api, store)
+    assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.LINEUPS_SOURCE) == []
