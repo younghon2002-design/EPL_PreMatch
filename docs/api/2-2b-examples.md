@@ -1,6 +1,6 @@
 # 2-2b API 응답 예시
 
-로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05, 예측이 들어 있는 1·3·4·5·12·13은 2-2b 보완 후 2026-11-07 재호출, 7은 2026-11-08 재호출). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
+로컬 DB에 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 `bootRun`으로 실제 호출한 응답이다(2026-11-05, 예측이 들어 있는 1·3·4·5·12·13은 2-2b 보완 후 2026-11-07 재호출, 7은 2026-11-08 재호출, 6·7의 라인업 `grid`는 3-3b에서 추가). 팀은 실제 20개 팀이고, 경기·선수·라인업·투표는 가짜다(6-1만 실제 데이터). 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다. 화면 모델은 기본값 `elo-baseline-v1`이다.
 
 응답 규칙은 [conventions.md](conventions.md), 2-2a 목록 API 예시는 [2-2a-examples.md](2-2a-examples.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
 
@@ -932,6 +932,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "GKP",
         "line": "GKP",
         "order": 1,
+        "grid": null,
         "badge": null,
         "inPredicted": true
       },
@@ -941,6 +942,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "DEF",
         "line": "DEF",
         "order": 1,
+        "grid": null,
         "badge": null,
         "inPredicted": true
       },
@@ -950,6 +952,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "DEF",
         "line": "DEF",
         "order": 2,
+        "grid": null,
         "badge": null,
         "inPredicted": true
       }
@@ -978,6 +981,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "GKP",
         "line": "GKP",
         "order": 1,
+        "grid": null,
         "badge": null,
         "inPredicted": null
       },
@@ -987,6 +991,106 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "DEF",
         "line": "DEF",
         "order": 1,
+        "grid": null,
+        "badge": null,
+        "inPredicted": null
+      }
+    ]
+  }
+}
+```
+
+## 6-1. 라인업 (API-Football 실제 선발, grid 있음)
+
+`GET /api/matches/560542/lineups` → 200 (`application/json`). `home.players` 11개 중 앞 3개만 표시. `away.players` 11개 중 앞 2개만 표시.
+
+3-3b에서 추가한 예시다. 위 예시들과 달리 가짜 시드가 아니라, 일회용 DB에 실제 1~10라운드(football-data·FPL·API-Football 원본)를 적재하고 `bootRun`으로 호출했다(2026-11-09). `official`·`actual`은 `grid`(`"행:열"`)가 있다. 행 1이 골키퍼이고 열 1이 그 팀의 왼쪽이라 Calafiori(왼쪽 풀백)가 `"2:1"`이다. 4-2-3-1은 행이 5개(`"5:1"`까지)지만 `line`은 4줄이다. 6·7의 가짜 시드 행처럼 grid가 없는 행과 `predicted`는 `null`이다.
+
+```json
+{
+  "home": {
+    "team": {
+      "id": 57,
+      "name": "Arsenal FC",
+      "shortName": "Arsenal",
+      "tla": "ARS",
+      "nameKo": "아스널",
+      "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "kind": "actual",
+    "formation": "4-2-3-1",
+    "method": "api-football",
+    "hitCount": null,
+    "available": [
+      "actual"
+    ],
+    "players": [
+      {
+        "id": 1,
+        "webName": "Raya",
+        "position": "GKP",
+        "line": "GKP",
+        "order": 1,
+        "grid": "1:1",
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 8,
+        "webName": "Calafiori",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 1,
+        "grid": "2:1",
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 4,
+        "webName": "Gabriel",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 2,
+        "grid": "2:2",
+        "badge": null,
+        "inPredicted": null
+      }
+    ]
+  },
+  "away": {
+    "team": {
+      "id": 1076,
+      "name": "Coventry City FC",
+      "shortName": "Coventry City",
+      "tla": "COV",
+      "nameKo": "코번트리 시티",
+      "crestUrl": "https://crests.football-data.org/1076.png"
+    },
+    "kind": "actual",
+    "formation": "4-1-4-1",
+    "method": "api-football",
+    "hitCount": null,
+    "available": [
+      "actual"
+    ],
+    "players": [
+      {
+        "id": 110,
+        "webName": "Rushworth",
+        "position": "GKP",
+        "line": "GKP",
+        "order": 1,
+        "grid": "1:1",
+        "badge": null,
+        "inPredicted": null
+      },
+      {
+        "id": 176,
+        "webName": "Dasilva",
+        "position": "DEF",
+        "line": "DEF",
+        "order": 1,
+        "grid": "2:1",
         "badge": null,
         "inPredicted": null
       }
@@ -1027,6 +1131,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "GKP",
         "line": "GKP",
         "order": 1,
+        "grid": null,
         "badge": null,
         "inPredicted": null
       },
@@ -1036,6 +1141,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "DEF",
         "line": "DEF",
         "order": 1,
+        "grid": null,
         "badge": null,
         "inPredicted": null
       },
@@ -1045,6 +1151,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
         "position": "DEF",
         "line": "DEF",
         "order": 2,
+        "grid": null,
         "badge": null,
         "inPredicted": null
       }
