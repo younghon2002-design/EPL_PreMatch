@@ -29,7 +29,7 @@ from datetime import datetime
 
 from common import api_football as af
 from common import storage
-from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_int, as_utc
+from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_int, as_utc, counters_of
 
 METHOD = "api-football"
 LINES = {"G": "GKP", "D": "DEF", "M": "MID", "F": "FWD"}
@@ -81,7 +81,9 @@ def read_bundle(store, key):
     return {"key": key, "bundle": storage.load_raw(store, key)}
 
 
-def _starters(lineup, what):
+def _starters(lineup, what, warnings):
+    """선발 목록. pos가 없거나 모르는 값인 선수는 빼고(warnings noPosition·unknownPosition),
+    grid가 "행:열"이 아니면 그 선수의 grid만 None으로 둔다(warnings badGrid)."""
     start = lineup.get("startXI")
     if not isinstance(start, list):
         raise ParseError(f"{what}: startXI missing")
@@ -89,11 +91,16 @@ def _starters(lineup, what):
     for i, entry in enumerate(start):
         p = entry["player"]
         pos = p.get("pos")
+        if pos is None:
+            warnings.add("noPosition")
+            continue
         if pos not in LINES:
-            raise ParseError(f"{what}.startXI[{i}]: unknown pos {pos!r}")
+            warnings.add("unknownPosition")
+            continue
         grid = p.get("grid")
         if grid is not None and not re.fullmatch(r"\d+:\d+", str(grid)):
-            raise ParseError(f"{what}.startXI[{i}]: grid {grid!r} is not row:col")
+            warnings.add("badGrid")
+            grid = None
         starters.append(Starter(p.get("id"), p.get("name") or "", pos, None if grid is None else str(grid), i))
     return tuple(starters)
 
@@ -106,7 +113,7 @@ def _parse(payload, reject):
     except (KeyError, TypeError) as e:
         raise ParseError("bundle has no fixtures") from e
     rows = []
-    skipped = SkipCounter()
+    skipped, warnings = SkipCounter(), SkipCounter()
     for fixture_key, envelope in fixtures.items():
         what = f"fixtures[{fixture_key}]"
         try:
@@ -128,13 +135,13 @@ def _parse(payload, reject):
                 if not isinstance(team_stats, list):
                     raise ParseError(f"{what}: statistics must be a list of {{type, value}}")
             lineups = tuple(TeamLineup(as_int(lu["team"]["id"], what), lu.get("formation"),
-                                       _starters(lu, f"{what}.lineups[{j}]"))
+                                       _starters(lu, f"{what}.lineups[{j}]", warnings))
                             for j, lu in enumerate(f.get("lineups") or []))
             rows.append(FixtureRow(fixture_id, as_int(f["league"]["season"], f"{what}.league.season"), home, away,
                                    _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups))
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
-    return Rows(rows, skipped.counts)
+    return Rows(rows, skipped.counts, warnings.counts)
 
 
 def parse_bundle(payload):
@@ -384,7 +391,7 @@ def _upsert_lineup(con, kind, match_id, team_id, team, mapped):
 
 def upsert_bundle(con, rows):
     """api-football-fixtures → apifootball_fixture_id, match_stats, lineups(actual)."""
-    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    skipped, warnings = counters_of(rows)
     linker = _Linker(con)
     differences = []
     totals = {"starters": 0, "mapped": 0, "agreeWithFpl": 0}
@@ -405,11 +412,11 @@ def upsert_bundle(con, rows):
             con.run(UPSERT_STATS, match_id=match_id, home=json.dumps(row.home_stats, ensure_ascii=False),
                     away=json.dumps(row.away_stats, ensure_ascii=False), fetched_at=row.fetched_at)
         else:
-            skipped.add("noStatistics")
+            warnings.add("noStatistics")  # 경기는 넣었으므로 skippedBy가 아니다
         for team in row.lineups:
             team_id = {row.api_home: home, row.api_away: away}.get(team.api_team_id)
             if team_id is None:
-                skipped.add("lineupTeamNotInMatch")
+                warnings.add("lineupTeamNotInMatch")
                 continue
             candidates = fpl_starters.get((match_id, team_id), set())
             mapped, stages = linker.map_team(team, candidates, row.api_fixture_id, squad=False)
@@ -428,8 +435,7 @@ def upsert_bundle(con, rows):
 
     linker.save_links(con)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
-    return LoadResult(upserted, skipped.total, {
-        "skippedBy": skipped.counts,
+    return LoadResult(upserted, skipped.counts, warnings.counts, {
         "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links),
                         "teamLineupsDifferentFromFpl": len(differences), "byStage": by_stage},
         "differences": differences,
@@ -441,7 +447,7 @@ def upsert_bundle(con, rows):
 
 def upsert_official(con, rows):
     """api-football-lineups → apifootball_fixture_id, lineups(official). actual 행은 건드리지 않는다."""
-    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    skipped, warnings = counters_of(rows)
     linker = _Linker(con)
     totals = {"starters": 0, "mapped": 0}
     by_stage = {stage: {"mapped": 0} for stage in STAGES}
@@ -456,7 +462,7 @@ def upsert_official(con, rows):
         for team in row.lineups:
             team_id = {row.api_home: home, row.api_away: away}.get(team.api_team_id)
             if team_id is None:
-                skipped.add("lineupTeamNotInMatch")
+                warnings.add("lineupTeamNotInMatch")
                 continue
             mapped, stages = linker.map_team(team, squads.get(team_id, set()), row.api_fixture_id, squad=True)
             totals["starters"] += len(team.starters)
@@ -468,8 +474,7 @@ def upsert_official(con, rows):
 
     linker.save_links(con)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
-    return LoadResult(upserted, skipped.total, {
-        "skippedBy": skipped.counts,
+    return LoadResult(upserted, skipped.counts, warnings.counts, {
         "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links), "byStage": by_stage},
         "unmapped": linker.unmapped,
         "conflicts": linker.conflicts,

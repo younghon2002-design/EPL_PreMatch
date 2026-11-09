@@ -65,11 +65,28 @@ def _broken(mutate):
     lambda p: p["matches"][2]["homeTeam"].__setitem__("id", "57"),
     lambda p: p["matches"][2].__setitem__("matchday", None),
     lambda p: p["matches"][0]["score"].pop("fullTime"),
-    lambda p: p["matches"][0].__setitem__("status", ""),
+    lambda p: p["matches"][0].__setitem__("status", 5),
+    lambda p: [m.__setitem__("status", "") for m in p["matches"]],  # 모든 행을 건너뛰면 형식이 바뀐 것
 ])
 def test_parse_matches_rejects_bad_structure(mutate):
     with pytest.raises(ParseError):
         parse_matches(_broken(mutate))
+
+
+def test_a_match_with_empty_status_is_skipped_not_failed():
+    rows = parse_matches(_broken(lambda p: p["matches"][0].__setitem__("status", "")))
+    assert (len(rows), rows.skipped) == (5, {"noStatus": 1})
+
+
+def test_a_standing_with_bad_form_is_skipped_not_failed():
+    payload = copy.deepcopy(fixture_json("standings_2026.json"))
+    next(t for t in payload["standings"] if t["type"] == "TOTAL")["table"][1]["form"] = "W,X,D"
+    rows = parse_standings(payload)
+    assert (len(rows), rows.skipped) == (3, {"badForm": 1})
+    for row in next(t for t in payload["standings"] if t["type"] == "TOTAL")["table"]:
+        row["form"] = "?"
+    with pytest.raises(ParseError, match="every row"):
+        parse_standings(payload)
 
 
 def test_parse_standings_rejects_missing_total():

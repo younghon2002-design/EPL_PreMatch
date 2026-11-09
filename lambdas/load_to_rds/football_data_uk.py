@@ -2,6 +2,8 @@
 
 팀 이름은 teams.fduk_name(V5)으로 매핑하고, 시즌 안의 (홈, 원정) 쌍으로 경기를 찾는다.
 스코어·상태·배당 등 다른 값은 DB에 넣지 않는다(원본 CSV에만 남는다). HxG·AxG가 빈 행은 건드리지 않는다.
+머리글에 필요한 열이 없으면 실패. 값이 이상한 줄(쉼표만 → blankLine, 날짜 → badDate, 빈 팀 이름 → noTeamName,
+xG가 숫자가 아님 → badXg)은 그 줄만 건너뛰고, 모든 줄을 건너뛰면 실패.
 """
 
 import csv
@@ -10,7 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from common import storage
-from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_decimal, season_of
+from load_to_rds.base import (LoadResult, ParseError, Rows, SkipCounter, as_decimal, counters_of, require_some,
+                              season_of)
 
 XG_SOURCE = "football-data-uk"
 REQUIRED_COLUMNS = ("Date", "HomeTeam", "AwayTeam", "HxG", "AxG")
@@ -38,19 +41,32 @@ def parse_csv(text):
     if missing:
         raise ParseError(f"CSV is missing column(s): {', '.join(missing)}")
     parsed = []
+    skipped = SkipCounter()
+    lines = 0
     for i, r in enumerate(reader, start=2):  # 1행은 머리글
-        what = f"CSV line {i}"
+        lines += 1
+        # 값이 이상한 줄은 그 줄만 건너뛴다: 쉼표만 있는 줄, 날짜·팀 이름·xG 값이 이상한 줄
+        if not any((v or "").strip() for v in r.values() if isinstance(v, str)):
+            skipped.add("blankLine")
+            continue
         try:
-            date = datetime.strptime(r["Date"].strip(), "%d/%m/%Y")
-        except (ValueError, AttributeError) as e:
-            raise ParseError(f"{what}: Date {r['Date']!r} is not dd/mm/yyyy") from e
+            date = datetime.strptime((r["Date"] or "").strip(), "%d/%m/%Y")
+        except ValueError:
+            skipped.add("badDate")
+            continue
         home, away = (r["HomeTeam"] or "").strip(), (r["AwayTeam"] or "").strip()
         if not home or not away:
-            raise ParseError(f"{what}: empty team name")
-        parsed.append((date, home, away, as_decimal((r["HxG"] or "").strip(), f"{what}.HxG", 99),
-                       as_decimal((r["AxG"] or "").strip(), f"{what}.AxG", 99)))
+            skipped.add("noTeamName")
+            continue
+        try:
+            xg = (as_decimal((r["HxG"] or "").strip(), f"CSV line {i}.HxG", 99),
+                  as_decimal((r["AxG"] or "").strip(), f"CSV line {i}.AxG", 99))
+        except ParseError:
+            skipped.add("badXg")
+            continue
+        parsed.append((date, home, away, *xg))
+    require_some(parsed, skipped, lines, "CSV")
     season = season_of([d for d, *_ in parsed])
-    skipped = SkipCounter()
     rows = []
     for _, home, away, hxg, axg in parsed:
         if hxg is None or axg is None:
@@ -62,7 +78,7 @@ def parse_csv(text):
 
 def upsert_xg(con, rows):
     teams = {r[0]: r[1] for r in con.run("SELECT fduk_name, team_id FROM teams WHERE fduk_name IS NOT NULL")}
-    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    skipped, warnings = counters_of(rows)
     unknown_names = set()
     upserted = 0
     for row in rows:
@@ -78,5 +94,4 @@ def upsert_xg(con, rows):
             upserted += 1
         else:
             skipped.add("matchNotFound")
-    return LoadResult(upserted, skipped.total, {"skippedBy": skipped.counts,
-                                                "unknownTeamNames": sorted(unknown_names)})
+    return LoadResult(upserted, skipped.counts, warnings.counts, {"unknownTeamNames": sorted(unknown_names)})

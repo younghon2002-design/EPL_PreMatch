@@ -44,6 +44,16 @@
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 
+**적재 결과 모양 (모든 source 같음)**: `{source, key, collector, runId, upserted, skipped, skippedBy, warnings, ...source별 정보}`. `skippedBy`는 DB에 넣지 않은 입력 단위(API-Football은 경기, FPL bootstrap은 선수, history는 선수×경기, CSV는 줄, football-data는 경기·순위 행)의 이유별 건수이고 `skipped`는 그 합이다. `warnings`는 넣었지만 일부가 빠진 것(선발 한 명, 통계, 라인업 한 팀)의 이유별 건수다. 키가 없거나 타입이 다른 원본은 지금처럼 파일 전체가 실패하고, 키·타입은 맞는데 값이 이상한 행은 그 행만 건너뛴다(모든 행을 건너뛰면 실패).
+
+| source | 그 행만 건너뛰는 값 (skippedBy / warnings) |
+| --- | --- |
+| football-data | status 빈 값 `noStatus`, form에 W·D·L 밖 글자 `badForm` |
+| fpl-bootstrap | 모르는 element_type `unknownElementType`, status `unknownStatus`, 출전 가능성 `badChance` |
+| fpl-history | element-summary에 그 라운드 항목이 없음 `noRoundInSummary` |
+| football-data-uk-e0 | 쉼표만 있는 줄 `blankLine`, 날짜 `badDate`, 빈 팀 이름 `noTeamName`, xG가 숫자 아님 `badXg` |
+| api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 통계 없음 `noStatistics`, 경기에 없는 팀의 라인업 `lineupTeamNotInMatch` |
+
 V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Football) 수집에서 채운다'는 사실과 다르다. `matches.home_xg`·`away_xg`는 football-data.co.uk만 채우고, API-Football 통계의 `expected_goals`는 match_stats 원본에만 있다(적용된 마이그레이션이라 주석은 고치지 않는다).
 
 **API-Football 선발 매핑**: 저장된 `players.apifootball_id`가 있으면 그것을 쓴다. 없으면 후보 안에서 이름(악센트·대소문자 무시: 전체 → 성 → 마지막 단어 → 겹치는 단어) → 포지션으로 짝을 짓는다.

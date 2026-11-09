@@ -96,8 +96,7 @@ def test_players_reload_keeps_aliases_and_skips_unknown_team(store, connect, que
     assert query("SELECT aliases FROM players WHERE player_id = :id", id=NDIAYE)[0][0] == ["은디아예"]
 
 
-@pytest.mark.parametrize(("field", "value"), [("element_type", 5), ("status", "x"),
-                                              ("chance_of_playing_next_round", 33), ("expected_goals", "abc")])
+@pytest.mark.parametrize(("field", "value"), [("expected_goals", "abc"), ("minutes", None)])
 def test_bootstrap_bad_values_fail_without_touching_players(store, connect, query, field, value):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     before = query("SELECT * FROM players ORDER BY player_id")
@@ -109,7 +108,41 @@ def test_bootstrap_bad_values_fail_without_touching_players(store, connect, quer
     assert last_run(query)[:2] == ["collect-fpl", "failed"]
 
 
+def test_bootstrap_player_with_an_unknown_code_is_skipped_alone(store, connect, query):
+    broken = bootstrap()
+    broken["elements"][0]["element_type"] = 5  # 감독 칩 시즌의 감독
+    broken["elements"][1]["status"] = "x"
+    broken["elements"][2]["chance_of_playing_next_round"] = 33
+    result = load(store, connect, "fpl-bootstrap", broken, 1)
+    assert (result["upserted"], result["skippedBy"]) == (55, {"unknownElementType": 1, "unknownStatus": 1,
+                                                              "badChance": 1})
+    skipped_ids = [e["id"] for e in broken["elements"][:3]]
+    assert query("SELECT count(*) FROM players WHERE player_id = ANY(CAST(:ids AS integer[]))", ids=skipped_ids) == [[0]]
+    # 모든 선수가 모르는 코드면 형식이 바뀐 것으로 보고 실패한다
+    for e in broken["elements"]:
+        e["element_type"] = 5
+    with pytest.raises(ParseError, match="every row"):
+        load(store, connect, "fpl-bootstrap", broken, 2)
+
+
 # fpl-fixtures → matches.fpl_fixture_id
+
+def insert_other_season_twin(query, match_id=560542, season=2025):
+    """같은 (홈, 원정) 쌍을 다른 시즌 경기로 하나 더 넣는다. 새 match_id는 원래 + 9000000."""
+    query("INSERT INTO matches (match_id, season, matchday, kickoff_at, home_team_id, away_team_id, status) "
+          "SELECT match_id + 9000000, :season, matchday, kickoff_at - interval '365 days', home_team_id, away_team_id, "
+          "'FINISHED' FROM matches WHERE match_id = :m", season=season, m=match_id)
+    return match_id + 9000000
+
+
+def test_fixture_ids_go_only_to_the_match_of_the_fixtures_season(store, connect, query):
+    load(store, connect, "football-data-matches", fixture_json("matches_2026_r1_r2_r10.json"), 1)
+    twin = insert_other_season_twin(query)  # 2025 아스널-코번트리
+    result = load(store, connect, "fpl-fixtures", fpl_fixtures(), 2)
+    assert (result["upserted"], result["skipped"]) == (30, 0)
+    assert query("SELECT match_id, fpl_fixture_id FROM matches WHERE match_id IN (560542, :t) ORDER BY 1",
+                 t=twin) == [[560542, 1], [twin, None]]
+
 
 def test_fixture_ids_matched_by_team_pair_and_nothing_else_changes(store, connect, query):
     load(store, connect, "football-data-matches", fixture_json("matches_2026_r1_r2_r10.json"), 1)
@@ -212,6 +245,19 @@ def test_history_skips_unknown_player_unfinished_match_and_missing_match(chain, 
     assert result["upserted"] == 92 - rows_94 - rows_3 - rows_donnarumma
 
 
+def test_history_counts_a_player_whose_summary_lacks_the_round(chain, store, connect, query):
+    # element-summary가 있는데 그 라운드 항목이 없으면 조용히 버리지 않고 noRoundInSummary로 센다
+    bundle = history_bundle()
+    played = next(e for e in bundle["live"]["10"]["elements"] if e["stats"]["minutes"] > 0)
+    bundle["elementSummaries"][str(played["id"])] = {"history": []}
+    rounds = sum(1 for live in bundle["live"].values() for e in live["elements"]
+                 if e["id"] == played["id"] and e["stats"]["minutes"] > 0)  # 선수 × 라운드마다 하나
+    assert rounds >= 1
+    result = load_history(store, connect, bundle)
+    assert result["skippedBy"] == {"noRoundInSummary": rounds}
+    assert result["upserted"] + rounds == 92
+
+
 def test_history_before_fixture_ids_is_all_match_not_found(store, connect, query):
     load(store, connect, "football-data-matches", fixture_json("matches_2026_r1_r2_r10.json"), 1)
     load(store, connect, "fpl-bootstrap", bootstrap(), 2)
@@ -292,6 +338,33 @@ def test_csv_unknown_team_name_and_missing_matches_are_skipped(store, connect, q
     result = load_csv(store, connect, renamed, 3)
     assert result["unknownTeamNames"] == ["Arsenal FC"]
     assert result["upserted"] + result["skippedBy"]["unknownTeamName"] == 20
+
+
+def test_csv_lines_with_odd_values_are_skipped_alone(store, connect, query):
+    load(store, connect, "football-data-matches", fixture_json("matches_2026_r1_r2_r10.json"), 1)
+    lines = CSV.decode("utf-8-sig").splitlines()
+    width = lines[0].count(",")
+    first, second, third, fourth = lines[1].split(","), lines[2].split(","), lines[3].split(","), lines[4].split(",")
+    second[1] = "2026-08-22"   # 날짜 형식이 다름
+    third[3] = " "             # 빈 팀 이름
+    fourth[lines[0].split(",").index("HxG")] = "n/a"  # xG가 숫자가 아님
+    body = "\n".join([lines[0], ",".join(first), ",".join(second), ",".join(third), ",".join(fourth), "," * width,
+                      *lines[5:]]) + "\n"
+    result = load_csv(store, connect, b"\xef\xbb\xbf" + body.encode("utf-8"), 2)
+    assert (result["upserted"], result["skippedBy"]) == (17, {"badDate": 1, "noTeamName": 1, "badXg": 1,
+                                                              "blankLine": 1})
+    # 모든 줄이 이상하면 형식이 바뀐 것으로 보고 실패한다
+    with pytest.raises(ParseError, match="every row"):
+        load_csv(store, connect, b"\xef\xbb\xbf" + (lines[0] + "\n" + ("," * width + "\n") * 3).encode("utf-8"), 3)
+
+
+def test_csv_xg_goes_only_to_the_match_of_the_files_season(store, connect, query):
+    load(store, connect, "football-data-matches", fixture_json("matches_2026_r1_r2_r10.json"), 1)
+    twin = insert_other_season_twin(query)  # 2025 아스널-코번트리 (CSV 날짜는 2026/27 시즌)
+    result = load_csv(store, connect, CSV, 2)
+    assert result["upserted"] == 20
+    assert query("SELECT match_id, home_xg::text FROM matches WHERE match_id IN (560542, :t) ORDER BY 1",
+                 t=twin) == [[560542, "1.88"], [twin, None]]
 
 
 def test_csv_without_xg_columns_fails_and_keeps_db(store, connect, query):

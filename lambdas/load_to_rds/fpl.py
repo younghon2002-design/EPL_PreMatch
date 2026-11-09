@@ -2,6 +2,7 @@
 
 적재 순서가 있다: football-data 경기(matches) → fpl-bootstrap(players) → fpl-fixtures(fpl_fixture_id) → fpl-history.
 앞 단계 데이터가 없어 연결하지 못한 행은 실패가 아니라 이유별로 건너뛴 건수로 돌려준다.
+bootstrap에서 값 하나가 모르는 코드인 선수(element_type·status·chance_of_playing_next_round)는 그 선수만 건너뛴다.
 """
 
 from dataclasses import asdict, dataclass
@@ -10,7 +11,7 @@ from datetime import datetime
 from common import fpl as fpl_rules
 from common import storage
 from load_to_rds.base import (LoadResult, ParseError, Rows, SkipCounter, as_decimal, as_int, as_optional_int,
-                              as_utc, season_of)
+                              as_utc, counters_of, require_some, season_of)
 
 POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
 STATUSES = frozenset("adisun")
@@ -54,17 +55,22 @@ def parse_bootstrap(payload):
     except (KeyError, TypeError) as e:
         raise ParseError("bootstrap has no elements list") from e
     rows = []
+    skipped = SkipCounter()
     for i, e in enumerate(elements):
         what = f"elements[{i}]"
         try:
+            # 값 하나가 모르는 코드인 선수는 그 선수만 건너뛴다 (예: 감독 칩 시즌의 element_type 5)
             position = POSITIONS.get(e["element_type"])
             if position is None:
-                raise ParseError(f"{what}: unknown element_type {e['element_type']!r}")
+                skipped.add("unknownElementType")
+                continue
             if e["status"] not in STATUSES:
-                raise ParseError(f"{what}: unknown status {e['status']!r}")
+                skipped.add("unknownStatus")
+                continue
             chance = e["chance_of_playing_next_round"]
             if chance not in CHANCES:
-                raise ParseError(f"{what}: chance_of_playing_next_round {chance!r} not in 0/25/50/75/100")
+                skipped.add("badChance")
+                continue
             rows.append(PlayerRow(
                 player_id=as_int(e["id"], f"{what}.id"),
                 fpl_code=as_int(e["code"], f"{what}.code"),
@@ -90,7 +96,8 @@ def parse_bootstrap(payload):
             ))
         except (KeyError, TypeError) as err:
             raise ParseError(f"{what}: missing field {err}") from err
-    return rows
+    require_some(rows, skipped, len(elements), "bootstrap elements")
+    return Rows(rows, skipped.counts)
 
 
 # aliases(검색 별칭)는 덮어쓰지 않는다
@@ -114,7 +121,7 @@ ON CONFLICT (player_id) DO UPDATE SET
 
 def upsert_players(con, rows):
     teams = _fpl_team_map(con)
-    skipped = SkipCounter()
+    skipped, warnings = counters_of(rows)
     unknown = set()
     upserted = 0
     for row in rows:
@@ -127,7 +134,7 @@ def upsert_players(con, rows):
         params.pop("fpl_team_id")
         con.run(UPSERT_PLAYER, team_id=team_id, **params)
         upserted += 1
-    return LoadResult(upserted, skipped.total, {"skippedBy": skipped.counts, "unknownFplTeamIds": sorted(unknown)})
+    return LoadResult(upserted, skipped.counts, warnings.counts, {"unknownFplTeamIds": sorted(unknown)})
 
 
 # fixtures → matches.fpl_fixture_id
@@ -175,7 +182,7 @@ def upsert_fixture_ids(con, rows):
         else:
             skipped.add("matchNotFound")
             unmatched.append(row.fpl_fixture_id)
-    return LoadResult(upserted, skipped.total, {"skippedBy": skipped.counts, "unmatchedFplFixtureIds": unmatched})
+    return LoadResult(upserted, skipped.counts, {}, {"unmatchedFplFixtureIds": unmatched})
 
 
 # history(live + element-summary) → player_match_stats
@@ -268,9 +275,11 @@ def parse_history(payload):
                 player_id = as_int(element["id"], f"{what}.id")
                 summary = summaries.get(str(player_id))
                 if summary is not None:
-                    for j, h in enumerate(summary["history"]):
-                        if h["round"] != round_no:
-                            continue
+                    in_round = [(j, h) for j, h in enumerate(summary["history"]) if h["round"] == round_no]
+                    if not in_round:
+                        # live에는 뛰었다고 나오는데 element-summary에 그 라운드가 없다 (조용히 버리지 않고 센다)
+                        skipped.add("noRoundInSummary")
+                    for j, h in in_round:
                         fixture = fixtures_by_id.get(h["fixture"])
                         if fixture is None:
                             skipped.add("unknownFixture")
@@ -310,7 +319,7 @@ def upsert_player_stats(con, rows):
     known_players = {r[0] for r in con.run(
         "SELECT player_id FROM players WHERE player_id = ANY(CAST(:ids AS integer[]))", ids=player_ids)} \
         if player_ids else set()
-    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    skipped, warnings = counters_of(rows)
     upserted = 0
     for row in rows:
         match_id = match_by_fixture.get(row.fpl_fixture_id)
@@ -329,4 +338,4 @@ def upsert_player_stats(con, rows):
         params.pop("fpl_team_id")
         con.run(UPSERT_STAT, match_id=match_id, team_id=team_id, **params)
         upserted += 1
-    return LoadResult(upserted, skipped.total, {"skippedBy": skipped.counts})
+    return LoadResult(upserted, skipped.counts, warnings.counts)

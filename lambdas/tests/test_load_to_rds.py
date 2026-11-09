@@ -92,6 +92,9 @@ def test_rows_with_teams_not_in_teams_table_are_skipped_not_failed(store, connec
 
     assert (matches["upserted"], matches["skipped"], matches["unknownTeamIds"]) == (2, 2, [328, 563])
     assert (standings["upserted"], standings["skipped"], standings["unknownTeamIds"]) == (2, 3, [76, 328, 563])
+    # 다른 적재와 같은 모양의 skippedBy·warnings
+    assert (matches["skippedBy"], matches["warnings"]) == ({"unknownTeam": 2}, {})
+    assert standings["skippedBy"] == {"unknownTeam": 3}
     assert query("SELECT count(*) FROM matches WHERE season = 2025")[0][0] == 2
     assert query("SELECT team_id FROM standings WHERE season = 2025 ORDER BY team_id") == [[57], [65]]
     assert [r[:3] for r in runs(query)] == [["collect-football-data", "success", 2],

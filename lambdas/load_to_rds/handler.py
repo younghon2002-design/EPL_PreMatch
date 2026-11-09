@@ -95,9 +95,9 @@ def handler(event, context, *, store=None, connect=db.connect):
             log.error("Load failed for %s %s: %s", source, key, e)
             raise
         runs.finish(con, run_id, "success", result.upserted)
-        if result.skipped:
-            log.warning("Skipped %d row(s) of %s: %s", result.skipped, key, result.details)
-        return {"source": source, "key": key, "collector": loader.collector, "runId": run_id,
-                "upserted": result.upserted, "skipped": result.skipped, **result.details}
+        if result.skipped or result.warnings:
+            log.warning("Skipped %d row(s) of %s: %s, warnings %s", result.skipped, key, result.skipped_by,
+                        result.warnings)
+        return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, **result.summary()}
     finally:
         con.close()

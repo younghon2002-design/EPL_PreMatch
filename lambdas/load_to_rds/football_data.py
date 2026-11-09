@@ -1,13 +1,15 @@
 """football-data.org 원본(경기·순위)의 파싱과 upsert (PLAN 10-1절 matches·standings).
 
 파싱은 파일 전체를 먼저 끝낸다. 구조가 예상과 다르면 ParseError를 내고, 이때 DB는 건드리지 않는다(PLAN 9절).
-teams에 없는 팀(지난 시즌 강등팀 등)이 들어간 행은 실패가 아니라 건너뛰고 건수를 센다.
+teams에 없는 팀(지난 시즌 강등팀 등)이 들어간 행은 실패가 아니라 건너뛰고 건수를 센다(skippedBy.unknownTeam).
+값 하나가 이상한 행(status 빈 값 → noStatus, form에 W·D·L 밖 글자 → badForm)은 그 행만 건너뛴다. 모든 행을 건너뛰면 실패.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 
-from load_to_rds.base import LoadResult, ParseError  # noqa: F401  (ParseError는 이 모듈 이름으로도 쓴다)
+from load_to_rds.base import ParseError  # noqa: F401  (ParseError는 이 모듈 이름으로도 쓴다)
+from load_to_rds.base import LoadResult, Rows, SkipCounter, counters_of, require_some
 
 FORM_RESULTS = frozenset("WDL")
 
@@ -98,13 +100,17 @@ def parse_matches(payload):
     if not isinstance(matches, list):
         raise ParseError("matches must be a list")
     rows = []
+    skipped = SkipCounter()
     for i, m in enumerate(matches):
         what = f"matches[{i}]"
         try:
             full_time = m["score"]["fullTime"]
             status = m["status"]
-            if not isinstance(status, str) or not status:
-                raise ParseError(f"{what}: status must be a non-empty string")
+            if not isinstance(status, str):
+                raise ParseError(f"{what}: status must be a string")
+            if not status:
+                skipped.add("noStatus")
+                continue
             rows.append(MatchRow(
                 match_id=_int(m["id"], f"{what}.id"),
                 season=_season(m["season"], what),
@@ -118,7 +124,19 @@ def parse_matches(payload):
             ))
         except (KeyError, TypeError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
-    return rows
+    require_some(rows, skipped, len(matches), "matches")
+    return Rows(rows, skipped.counts)
+
+
+def _form_or_skip(value, skipped):
+    """(form, 건너뛸까). 문자열인데 W·D·L 밖 글자가 있으면 그 행을 건너뛴다(badForm). 문자열이 아니면 형식 오류."""
+    if isinstance(value, str):
+        try:
+            return normalize_form(value), False
+        except ParseError:
+            skipped.add("badForm")
+            return None, True
+    return normalize_form(value), False
 
 
 def parse_standings(payload):
@@ -131,9 +149,14 @@ def parse_standings(payload):
     if len(tables) != 1:
         raise ParseError(f"standings: expected one TOTAL table, found {len(tables)}")
     rows = []
-    for i, r in enumerate(tables[0].get("table") or []):
+    skipped = SkipCounter()
+    table = tables[0].get("table") or []
+    for i, r in enumerate(table):
         what = f"standings.TOTAL[{i}]"
         try:
+            form, skip = _form_or_skip(r.get("form"), skipped)
+            if skip:
+                continue
             rows.append(StandingRow(
                 season=season,
                 team_id=_int(r["team"]["id"], f"{what}.team.id"),
@@ -146,13 +169,14 @@ def parse_standings(payload):
                 goals_against=_int(r["goalsAgainst"], f"{what}.goalsAgainst"),
                 goal_diff=_int(r["goalDifference"], f"{what}.goalDifference"),
                 points=_int(r["points"], f"{what}.points"),
-                form=normalize_form(r.get("form")),
+                form=form,
             ))
         except (KeyError, TypeError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
-    if not rows:
+    if not table:
         raise ParseError("standings: TOTAL table is empty")
-    return rows
+    require_some(rows, skipped, len(table), "standings")
+    return Rows(rows, skipped.counts)
 
 
 # fpl_fixture_id, apifootball_fixture_id, home_xg, away_xg, xg_source는 다른 수집이 채우므로 덮어쓰지 않는다
@@ -181,18 +205,18 @@ ON CONFLICT (season, team_id) DO UPDATE SET
 
 def _upsert(con, sql, rows):
     known_team_ids = {r[0] for r in con.run("SELECT team_id FROM teams")}
+    skipped, warnings = counters_of(rows)
     upserted = 0
     unknown = set()
-    skipped = 0
     for row in rows:
         missing = [t for t in row.team_ids if t not in known_team_ids]
         if missing:
-            skipped += 1
+            skipped.add("unknownTeam")
             unknown.update(missing)
             continue
         con.run(sql, **row.__dict__)
         upserted += 1
-    return LoadResult(upserted, skipped, {"unknownTeamIds": sorted(unknown)})
+    return LoadResult(upserted, skipped.counts, warnings.counts, {"unknownTeamIds": sorted(unknown)})
 
 
 def upsert_matches(con, rows):

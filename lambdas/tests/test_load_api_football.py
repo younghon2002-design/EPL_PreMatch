@@ -202,10 +202,9 @@ def test_loading_twice_is_idempotent(seeded, store, connect, query):
 
 
 @pytest.mark.parametrize("break_it", [
-    lambda f: f["lineups"][0]["startXI"][3]["player"].__setitem__("pos", "X"),
-    lambda f: f["lineups"][1]["startXI"][0]["player"].__setitem__("grid", "left"),
     lambda f: f.pop("teams"),
     lambda f: f["statistics"][0].__setitem__("statistics", {"Shots": 3}),
+    lambda f: f["lineups"][0].__setitem__("startXI", None),
 ])
 def test_parse_failure_keeps_db(seeded, store, connect, query, break_it):
     load(store, connect, bundle())
@@ -216,6 +215,43 @@ def test_parse_failure_keeps_db(seeded, store, connect, query, break_it):
         load(store, connect, payload, minute=1)
     assert snapshot(query) == before
     assert query("SELECT status FROM collection_runs ORDER BY run_id DESC LIMIT 1")[0][0] == "failed"
+
+
+def test_odd_starter_values_skip_that_starter_only(seeded, store, connect, query):
+    payload = bundle()
+    f = af.fixture_of(payload["fixtures"][FX_HUL_MUN])
+    f["lineups"][0]["startXI"][3]["player"]["pos"] = None     # 그 선수만 슬롯에서 뺀다
+    f["lineups"][0]["startXI"][4]["player"]["pos"] = "X"
+    f["lineups"][1]["startXI"][0]["player"]["grid"] = "left"  # 슬롯은 두고 grid만 null
+    result = load(store, connect, payload)
+    assert (result["upserted"], result["skipped"]) == (2, 0)
+    assert result["warnings"] == {"noPosition": 1, "unknownPosition": 1, "badGrid": 1}
+    assert len(lineup(query, HUL_MUN, 322)[3]) == 9
+    away = lineup(query, HUL_MUN, 66)[3]
+    assert len(away) == 11 and sum(s["grid"] is None for s in away) == 1
+
+
+def test_missing_statistics_is_a_warning_not_a_skip(seeded, store, connect, query):
+    payload = bundle()
+    af.fixture_of(payload["fixtures"][FX_ARS_COV])["statistics"] = []
+    result = load(store, connect, payload)
+    # 경기(fixture ID·라인업)는 넣었으므로 upserted에만 세고, 빠진 통계는 warnings에
+    assert (result["upserted"], result["skipped"], result["skippedBy"]) == (2, 0, {})
+    assert result["warnings"] == {"noStatistics": 1}
+    assert query("SELECT match_id FROM match_stats") == [[HUL_MUN]]
+
+
+def test_bundle_goes_only_to_the_match_of_its_season(seeded, store, connect, query):
+    # 같은 아스널-코번트리가 2025 시즌에도 있으면 league.season(2026)의 경기에만 붙는다
+    twin = ARS_COV + 9000000
+    query("INSERT INTO matches (match_id, season, matchday, kickoff_at, home_team_id, away_team_id, status) "
+          "VALUES (:m, 2025, 1, '2025-08-21T19:00:00Z', 57, 1076, 'FINISHED')", m=twin)
+    result = load(store, connect, bundle())
+    assert result["upserted"] == 2
+    assert query("SELECT match_id, apifootball_fixture_id FROM matches WHERE match_id IN (:a, :t) ORDER BY 1",
+                 a=ARS_COV, t=twin) == [[ARS_COV, 1557367], [twin, None]]
+    assert query("SELECT count(*) FROM lineups WHERE match_id = :t", t=twin) == [[0]]
+    assert query("SELECT count(*) FROM match_stats WHERE match_id = :t", t=twin) == [[0]]
 
 
 def test_fetched_at_comes_from_the_bundle_or_the_key(seeded, store, connect, query):

@@ -10,21 +10,42 @@ class ParseError(Exception):
 
 
 class Rows(list):
-    """파싱 결과 행 목록. 파싱 단계에서 버린 행의 이유별 건수를 skipped에 담아 적재 결과로 넘긴다."""
+    """파싱 결과 행 목록. 파싱 단계에서 버린 행(skipped)과 넣지만 일부가 빠진 것(warnings)의 이유별 건수를 적재 결과로 넘긴다.
 
-    def __init__(self, rows=(), skipped=None):
+    collector_run: 원본 묶음에 수집 함수의 실행 결과(run)가 있으면 그것 (API-Football). 없으면 None
+    """
+
+    def __init__(self, rows=(), skipped=None, warnings=None, collector_run=None):
         super().__init__(rows)
         self.skipped = dict(skipped or {})
+        self.warnings = dict(warnings or {})
+        self.collector_run = collector_run
 
 
 @dataclass(frozen=True)
 class LoadResult:
+    """모든 적재가 같은 모양으로 돌려준다.
+
+    skipped_by: DB에 넣지 않은 입력 단위의 이유별 건수 (단위는 적재마다: 경기, 선수, 선수×경기, CSV 줄 등)
+    warnings:   넣었지만 일부가 빠졌거나(선발 한 명, 통계, 라인업 한 팀) 적재 순서 때문에 비어 있는 것의 이유별 건수
+    details:    적재별 추가 정보 (목록 등)
+    """
     upserted: int
-    skipped: int
+    skipped_by: dict = field(default_factory=dict)
+    warnings: dict = field(default_factory=dict)
     details: dict = field(default_factory=dict)
+
+    @property
+    def skipped(self):
+        return sum(self.skipped_by.values())
+
+    def summary(self):
+        return {"upserted": self.upserted, "skipped": self.skipped, "skippedBy": dict(self.skipped_by),
+                "warnings": dict(self.warnings), **self.details}
 
 
 class SkipCounter:
+    """이유별 건수 (skippedBy와 warnings에 같이 쓴다)."""
 
     def __init__(self, initial=None):
         self.counts = dict(initial or {})
@@ -35,6 +56,17 @@ class SkipCounter:
     @property
     def total(self):
         return sum(self.counts.values())
+
+
+def counters_of(rows):
+    """파싱 결과에서 이어 받은 (skipped, warnings) 카운터."""
+    return SkipCounter(getattr(rows, "skipped", {})), SkipCounter(getattr(rows, "warnings", {}))
+
+
+def require_some(rows, skipped, total, what):
+    """입력 행이 있는데 모두 건너뛰었으면 형식이 바뀐 것으로 보고 실패한다."""
+    if total and not rows:
+        raise ParseError(f"{what}: every row was skipped ({skipped.counts})")
 
 
 def as_int(value, what):
