@@ -7,6 +7,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     football-data-uk-e0 → matches.home_xg·away_xg·xg_source                        (collect-football-data-uk)
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
                             players.apifootball_id                                (collect-match-stats)
+    api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
 
 event (둘 중 하나):
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
@@ -48,6 +49,8 @@ LOADERS = {
                                   football_data_uk.read_csv),
     "api-football-fixtures": Loader("collect-match-stats", api_football.parse_bundle, api_football.upsert_bundle,
                                     api_football.read_bundle),
+    "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,
+                                   api_football.read_bundle),
 }
 
 

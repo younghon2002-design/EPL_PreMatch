@@ -1,14 +1,20 @@
-"""API-Football 원본 묶음(api-football-fixtures) → matches.apifootball_fixture_id, match_stats, lineups(kind=actual).
+"""API-Football 원본 묶음 → matches.apifootball_fixture_id, match_stats, lineups(actual·official), players.apifootball_id.
+
+api-football-fixtures (collect-match-stats, 끝난 경기) → apifootball_fixture_id, match_stats, lineups(kind=actual)
+api-football-lineups  (collect-lineups, 킥오프 전)     → apifootball_fixture_id, lineups(kind=official)
 
 - 경기는 시즌 안의 (홈, 원정) 쌍으로 찾는다(teams.apifootball_id). matches는 apifootball_fixture_id만 바꾼다
 - match_stats.home_stats·away_stats는 statistics의 팀별 [{type, value}] 배열 원본 그대로 (xG는 matches에 쓰지 않는다)
-- lineups.players는 backend Lineup.Slot 형식 {player_id, line, order, badge} 그대로다. line은 pos(G/D/M/F),
-  order는 그 줄 안에서 grid(행, 열) 순 = 뒤에서 앞, 왼쪽에서 오른쪽. 교체 선수는 넣지 않는다.
-  원래 자리 "grid" 키는 넣지 않는다: backend가 jsonb를 읽을 때 모르는 키가 있으면 실패한다(Hibernate의 Jackson 3 매퍼,
-  UnrecognizedPropertyException, 3-3a 확인). grid는 원본에 남아 있다
-- 선발 매핑: players.apifootball_id가 있으면 그것, 없으면 그 경기·그 팀의 FPL 선발(player_match_stats.started) 안에서
-  이름(악센트·대소문자 무시) → 포지션 → '남은 후보가 하나씩'이면 짝. 찾은 짝은 players.apifootball_id에 저장한다.
-  서로 다른 API 선수가 같은 FPL 선수에 붙으면 저장하지 않고 conflicts로 보고, 못 찾은 선발은 player_id null로 남긴다
+- lineups.players는 backend Lineup.Slot 형식 {player_id, line, order, badge, grid}. line은 pos(G/D/M/F),
+  order는 그 줄 안에서 grid(행, 열) 순 = 뒤에서 앞, 왼쪽에서 오른쪽, grid는 API 값 "행:열" 그대로. 교체 선수는 넣지 않는다
+- actual과 official은 kind가 달라 서로 덮어쓰지 않는다. official은 시작 전(NS)에 받은 원본만 넣는다(시작·종료된 원본은 거부)
+- 선발 매핑: players.apifootball_id가 있으면 그것. 없으면 후보 안에서 이름(악센트·대소문자 무시) → 포지션으로 짝을 찾는다.
+    actual   후보 = 그 경기·그 팀의 FPL 선발(player_match_stats.started). 남은 후보가 하나씩이면 그 둘도 짝
+    official 후보 = 그 팀 지금 소속 선수(players.team_id, status가 u·n이 아님). 후보가 많아 더 엄격하게:
+             포지션이 맞지 않는 후보는 빼고(골키퍼↔필드 등), 약한 이름 단계(마지막 단어·겹치는 단어)는 포지션이 같아야 하며,
+             '남은 한 쌍' 규칙은 쓰지 않는다
+  찾은 짝은 players.apifootball_id에 저장한다. 서로 다른 API 선수가 같은 선수에 붙으면 저장하지 않고 conflicts로 보고,
+  못 찾은 선발은 player_id null로 남기고 unmapped로 보고한다
 """
 
 import json
@@ -23,6 +29,8 @@ from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_int, 
 
 METHOD = "api-football"
 LINES = {"G": "GKP", "D": "DEF", "M": "MID", "F": "FWD"}
+# 공식 선발 매핑(스쿼드 후보)에서 API pos와 함께 볼 수 있는 FPL 포지션. FPL은 윙어·풀백을 MID로 두는 경우가 많다
+COMPATIBLE = {"G": {"GKP"}, "D": {"DEF", "MID"}, "M": {"DEF", "MID", "FWD"}, "F": {"MID", "FWD"}}
 # NFKD로 나뉘지 않는 글자
 TRANSLIT = str.maketrans({"ø": "o", "æ": "ae", "ß": "ss", "đ": "d", "ł": "l", "ı": "i", "œ": "oe", "þ": "th",
                           "ð": "d"})
@@ -60,7 +68,7 @@ def _fetched_at(bundle, fixture_id, key):
     value = (bundle.get("fetchedAt") or {}).get(str(fixture_id))
     if value:
         return as_utc(value, f"fetchedAt[{fixture_id}]")
-    # 수집 함수 묶음은 저장 시각(키의 날짜·분, UTC)을 쓴다
+    # fetchedAt이 없는 묶음(collect_match_stats)은 저장 시각(키의 날짜·분, UTC)을 쓴다
     m = re.match(r"^raw/[^/]+/(\d{4}-\d{2}-\d{2})/(\d{2})(\d{2})\.json$", key)
     return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}:{m.group(3)}:00+00:00")
 
@@ -82,11 +90,12 @@ def _starters(lineup, what):
         grid = p.get("grid")
         if grid is not None and not re.fullmatch(r"\d+:\d+", str(grid)):
             raise ParseError(f"{what}.startXI[{i}]: grid {grid!r} is not row:col")
-        starters.append(Starter(p.get("id"), p.get("name") or "", pos, grid, i))
+        starters.append(Starter(p.get("id"), p.get("name") or "", pos, None if grid is None else str(grid), i))
     return tuple(starters)
 
 
-def parse_bundle(payload):
+def _parse(payload, reject):
+    """reject(경기)가 이유(문자열)를 돌려주면 그 경기는 skippedBy에 세고 건너뛴다."""
     bundle, key = payload["bundle"], payload["key"]
     try:
         fixtures = bundle["fixtures"]
@@ -104,8 +113,9 @@ def parse_bundle(payload):
             if f["league"]["id"] != af.EPL_LEAGUE_ID:
                 skipped.add("notEpl")
                 continue
-            if not af.is_finished(f):
-                skipped.add("notFinished")
+            reason = reject(f)
+            if reason:
+                skipped.add(reason)
                 continue
             fixture_id = as_int(f["fixture"]["id"], f"{what}.fixture.id")
             home, away = as_int(f["teams"]["home"]["id"], what), as_int(f["teams"]["away"]["id"], what)
@@ -121,6 +131,25 @@ def parse_bundle(payload):
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
     return Rows(rows, skipped.counts)
+
+
+def parse_bundle(payload):
+    """api-football-fixtures: 끝난 경기만."""
+    return _parse(payload, lambda f: None if af.is_finished(f) else "notFinished")
+
+
+def _not_official(f):
+    status = f["fixture"]["status"]["short"]
+    if status != af.NOT_STARTED:
+        return "alreadyStarted" if status in af.STARTED else "notScheduled"
+    if af.lineup_state(f) != "complete":
+        return "incompleteLineup"
+    return None
+
+
+def parse_official(payload):
+    """api-football-lineups: 시작 전(NS)에 받았고 두 팀 선발 11명씩이 다 있는 경기만."""
+    return _parse(payload, _not_official)
 
 
 # 이름 매핑
@@ -165,8 +194,12 @@ def _name_tier(api, fpl):
     return None
 
 
-def match_starters(starters, candidates, players):
-    """API 선발(아직 매핑 안 된 것)과 FPL 선발 후보를 짝짓는다. {api_id: player_id}."""
+def match_starters(starters, candidates, players, squad=False):
+    """API 선발(아직 매핑 안 된 것)과 후보를 짝짓는다. {api_id: player_id}.
+
+    squad=False: 후보 = 그 경기 FPL 선발. 포지션은 동점일 때만 보고, 마지막에 하나씩 남으면 짝을 짓는다
+    squad=True:  후보 = 그 팀 스쿼드. 포지션이 맞지 않는 후보는 빼고, 약한 단계(2·3)는 포지션이 같아야 하며, 남은 한 쌍 규칙은 없다
+    """
     pairs = {}
     left_api = [s for s in starters if s.api_id is not None]
     left_fpl = set(candidates)
@@ -175,6 +208,9 @@ def match_starters(starters, candidates, players):
         for s in left_api:
             keys = _api_keys(s.name)
             hits = [p for p in left_fpl if _name_tier(keys, _fpl_keys(players[p])) == tier]
+            if squad:
+                allowed = {LINES[s.pos]} if tier >= 2 else COMPATIBLE[s.pos]
+                hits = [p for p in hits if players[p]["position"] in allowed]
             if len(hits) > 1:
                 same_pos = [p for p in hits if players[p]["position"] == LINES[s.pos]]
                 hits = same_pos if len(same_pos) == 1 else hits
@@ -185,7 +221,7 @@ def match_starters(starters, candidates, players):
                 pairs[wanted_by[0].api_id] = player_id
         left_api = [s for s in left_api if s.api_id not in pairs]
         left_fpl -= set(pairs.values())
-    if len(left_api) == 1 and len(left_fpl) == 1:
+    if not squad and len(left_api) == 1 and len(left_fpl) == 1:
         pairs[left_api[0].api_id] = next(iter(left_fpl))
     return pairs
 
@@ -200,7 +236,8 @@ def slots(team, mapped):
         group = sorted(by_line.get(line, []),
                        key=lambda s: tuple(int(x) for x in s.grid.split(":")) if s.grid else (99, s.index))
         for order, s in enumerate(group, start=1):
-            result.append({"player_id": mapped.get(s.api_id), "line": line, "order": order, "badge": None})
+            result.append({"player_id": mapped.get(s.api_id), "line": line, "order": order, "badge": None,
+                           "grid": s.grid})
     return result
 
 
@@ -213,37 +250,96 @@ ON CONFLICT (match_id) DO UPDATE SET home_stats = EXCLUDED.home_stats, away_stat
 
 UPSERT_LINEUP = """
 INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count)
-VALUES (:match_id, :team_id, 'actual', :formation, CAST(:players AS jsonb), :method, NULL)
+VALUES (:match_id, :team_id, :kind, :formation, CAST(:players AS jsonb), :method, NULL)
 ON CONFLICT (match_id, team_id, kind) DO UPDATE SET formation = EXCLUDED.formation, players = EXCLUDED.players,
     method = EXCLUDED.method, hit_count = NULL
 """
 
 
-def upsert_bundle(con, rows):
-    skipped = SkipCounter(getattr(rows, "skipped", {}))
-    teams = {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
-    players = {r[0]: {"first_name": r[1] or "", "second_name": r[2] or "", "web_name": r[3], "position": r[4],
-                      "apifootball_id": r[5]}
-               for r in con.run("SELECT player_id, first_name, second_name, web_name, position, apifootball_id "
-                                "FROM players")}
-    api_to_player = {p["apifootball_id"]: pid for pid, p in players.items() if p["apifootball_id"] is not None}
-    new_links = {}
-    conflicts, unmapped, differences = [], [], []
-    totals = {"starters": 0, "mapped": 0, "agreeWithFpl": 0}
-    upserted = 0
+class _Linker:
+    """이번 적재의 선수 매핑 상태: 저장된 짝, 새로 찾은 짝, 충돌·못 찾은 선수."""
 
-    resolved = []
+    def __init__(self, con):
+        self.players = {r[0]: {"first_name": r[1] or "", "second_name": r[2] or "", "web_name": r[3],
+                               "position": r[4], "apifootball_id": r[5]}
+                        for r in con.run("SELECT player_id, first_name, second_name, web_name, position, "
+                                         "apifootball_id FROM players")}
+        self.api_to_player = {p["apifootball_id"]: pid for pid, p in self.players.items()
+                              if p["apifootball_id"] is not None}
+        self.new_links, self.conflicts, self.unmapped = {}, [], []
+
+    def map_team(self, team, candidates, fixture_id, squad):
+        """({api_id: player_id}, 저장된 짝으로 찾은 수)."""
+        players = self.players
+        mapped = {s.api_id: self.api_to_player[s.api_id] for s in team.starters if s.api_id in self.api_to_player}
+        known = len(mapped)
+        open_starters = [s for s in team.starters if s.api_id not in mapped]
+        # 이미 다른 API 선수와 이어진 선수는 후보에서 뺀다
+        open_candidates = {p for p in candidates if p not in mapped.values()
+                           and players[p]["apifootball_id"] is None and p not in self.new_links.values()}
+        for api_id, player_id in match_starters(open_starters, open_candidates, players, squad).items():
+            mapped[api_id] = player_id
+            self.new_links[api_id] = player_id
+            self.api_to_player[api_id] = player_id
+        # 이름으로는 맞는데 그 선수가 이미 다른 API 선수와 이어진 경우 = 충돌 (저장하지 않음)
+        taken = {p for p in candidates if p not in open_candidates and p not in mapped.values()}
+        for s in team.starters:
+            if s.api_id in mapped:
+                continue
+            keys = _api_keys(s.name)
+            clash = [p for p in taken if _name_tier(keys, _fpl_keys(players[p])) in (0, 1)
+                     and (not squad or players[p]["position"] in COMPATIBLE[s.pos])]
+            if clash:
+                self.conflicts.append({"apiFootballId": s.api_id, "name": s.name, "fplPlayerId": clash[0],
+                                       "fixture": fixture_id})
+            else:
+                self.unmapped.append({"apiFootballId": s.api_id, "name": s.name, "fixture": fixture_id})
+        return mapped, known
+
+    def save_links(self, con):
+        for api_id, player_id in self.new_links.items():
+            con.run("UPDATE players SET apifootball_id = :a WHERE player_id = :p AND apifootball_id IS NULL",
+                    a=api_id, p=player_id)
+
+
+def _resolve(con, rows, skipped):
+    """[(행, match_id, 홈 team_id, 원정 team_id)]와 바뀐 경기 ID 목록. 받은 시각 순이라 같은 경기가 두 번이면 나중 것이 이긴다."""
+    teams = {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
+    resolved, changed = [], []
     for row in sorted(rows, key=lambda r: r.fetched_at):
         home, away = teams.get(row.api_home), teams.get(row.api_away)
         if home is None or away is None:
             skipped.add("unknownTeam")
             continue
-        found = con.run("SELECT match_id FROM matches WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
+        found = con.run("SELECT match_id, apifootball_fixture_id FROM matches "
+                        "WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
                         s=row.season, h=home, a=away)
         if not found:
             skipped.add("matchNotFound")
             continue
-        resolved.append((row, found[0][0], home, away))
+        match_id, current = found[0]
+        if current is not None and current != row.api_fixture_id:
+            changed.append({"matchId": match_id, "from": current, "to": row.api_fixture_id})
+        con.run("UPDATE matches SET apifootball_fixture_id = :af WHERE match_id = :m "
+                "AND apifootball_fixture_id IS DISTINCT FROM :af", af=row.api_fixture_id, m=match_id)
+        resolved.append((row, match_id, home, away))
+    return resolved, changed
+
+
+def _upsert_lineup(con, kind, match_id, team_id, team, mapped):
+    con.run(UPSERT_LINEUP, match_id=match_id, team_id=team_id, kind=kind, formation=team.formation,
+            players=json.dumps(slots(team, mapped), ensure_ascii=False), method=METHOD)
+
+
+def upsert_bundle(con, rows):
+    """api-football-fixtures → apifootball_fixture_id, match_stats, lineups(actual)."""
+    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    linker = _Linker(con)
+    differences = []
+    totals = {"starters": 0, "mapped": 0, "agreeWithFpl": 0}
+    upserted = 0
+
+    resolved, changed = _resolve(con, rows, skipped)
     match_ids = [m for _, m, _, _ in resolved]
     fpl_starters = {}
     if match_ids:
@@ -253,8 +349,6 @@ def upsert_bundle(con, rows):
             fpl_starters.setdefault((match_id, team_id), set()).add(player_id)
 
     for row, match_id, home, away in resolved:
-        con.run("UPDATE matches SET apifootball_fixture_id = :af WHERE match_id = :m "
-                "AND apifootball_fixture_id IS DISTINCT FROM :af", af=row.api_fixture_id, m=match_id)
         if row.home_stats is not None and row.away_stats is not None:
             con.run(UPSERT_STATS, match_id=match_id, home=json.dumps(row.home_stats, ensure_ascii=False),
                     away=json.dumps(row.away_stats, ensure_ascii=False), fetched_at=row.fetched_at)
@@ -266,27 +360,7 @@ def upsert_bundle(con, rows):
                 skipped.add("lineupTeamNotInMatch")
                 continue
             candidates = fpl_starters.get((match_id, team_id), set())
-            mapped = {s.api_id: api_to_player[s.api_id] for s in team.starters if s.api_id in api_to_player}
-            open_starters = [s for s in team.starters if s.api_id not in mapped]
-            # 이미 다른 API 선수와 이어진 FPL 선수는 후보에서 뺀다
-            open_candidates = {p for p in candidates if p not in mapped.values()
-                               and players[p]["apifootball_id"] is None and p not in new_links.values()}
-            for api_id, player_id in match_starters(open_starters, open_candidates, players).items():
-                mapped[api_id] = player_id
-                new_links[api_id] = player_id
-                api_to_player[api_id] = player_id
-            # 이름으로는 맞는데 그 FPL 선수가 이미 다른 API 선수와 이어진 경우 = 충돌 (저장하지 않음)
-            taken = {p for p in candidates if p not in open_candidates and p not in mapped.values()}
-            for s in team.starters:
-                if s.api_id in mapped:
-                    continue
-                keys = _api_keys(s.name)
-                clash = [p for p in taken if _name_tier(keys, _fpl_keys(players[p])) in (0, 1)]
-                if clash:
-                    conflicts.append({"apiFootballId": s.api_id, "name": s.name, "fplPlayerId": clash[0],
-                                      "fixture": row.api_fixture_id})
-                else:
-                    unmapped.append({"apiFootballId": s.api_id, "name": s.name, "fixture": row.api_fixture_id})
+            mapped, _ = linker.map_team(team, candidates, row.api_fixture_id, squad=False)
             agree = sum(1 for s in team.starters if mapped.get(s.api_id) in candidates)
             totals["starters"] += len(team.starters)
             totals["mapped"] += sum(1 for s in team.starters if s.api_id in mapped)
@@ -294,19 +368,55 @@ def upsert_bundle(con, rows):
             if agree != len(team.starters):
                 differences.append({"fixture": row.api_fixture_id, "teamId": team_id, "agree": agree,
                                      "starters": len(team.starters), "fplStarters": len(candidates)})
-            con.run(UPSERT_LINEUP, match_id=match_id, team_id=team_id, formation=team.formation,
-                    players=json.dumps(slots(team, mapped), ensure_ascii=False), method=METHOD)
+            _upsert_lineup(con, "actual", match_id, team_id, team, mapped)
         upserted += 1
 
-    for api_id, player_id in new_links.items():
-        con.run("UPDATE players SET apifootball_id = :a WHERE player_id = :p AND apifootball_id IS NULL",
-                a=api_id, p=player_id)
+    linker.save_links(con)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
     return LoadResult(upserted, skipped.total, {
         "skippedBy": skipped.counts,
-        "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(new_links),
+        "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links),
                         "teamLineupsDifferentFromFpl": len(differences)},
         "differences": differences,
-        "unmapped": unmapped,
-        "conflicts": conflicts,
+        "unmapped": linker.unmapped,
+        "conflicts": linker.conflicts,
+        "fixtureIdChanged": changed,
+    })
+
+
+def upsert_official(con, rows):
+    """api-football-lineups → apifootball_fixture_id, lineups(official). actual 행은 건드리지 않는다."""
+    skipped = SkipCounter(getattr(rows, "skipped", {}))
+    linker = _Linker(con)
+    totals = {"starters": 0, "mapped": 0, "byKnownLink": 0, "byName": 0}
+    squads = {}
+    for player_id, team_id in con.run("SELECT player_id, team_id FROM players "
+                                      "WHERE status IS NULL OR status NOT IN ('u', 'n')"):
+        squads.setdefault(team_id, set()).add(player_id)
+    upserted = 0
+
+    resolved, changed = _resolve(con, rows, skipped)
+    for row, match_id, home, away in resolved:
+        for team in row.lineups:
+            team_id = {row.api_home: home, row.api_away: away}.get(team.api_team_id)
+            if team_id is None:
+                skipped.add("lineupTeamNotInMatch")
+                continue
+            mapped, known = linker.map_team(team, squads.get(team_id, set()), row.api_fixture_id, squad=True)
+            found = sum(1 for s in team.starters if s.api_id in mapped)
+            totals["starters"] += len(team.starters)
+            totals["mapped"] += found
+            totals["byKnownLink"] += known
+            totals["byName"] += found - known
+            _upsert_lineup(con, "official", match_id, team_id, team, mapped)
+        upserted += 1
+
+    linker.save_links(con)
+    rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
+    return LoadResult(upserted, skipped.total, {
+        "skippedBy": skipped.counts,
+        "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links)},
+        "unmapped": linker.unmapped,
+        "conflicts": linker.conflicts,
+        "fixtureIdChanged": changed,
     })

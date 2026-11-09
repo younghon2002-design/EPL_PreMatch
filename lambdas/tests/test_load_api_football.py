@@ -52,14 +52,14 @@ def load(store, connect, payload, minute=0):
     return loader.handler({"source": af.SOURCE, "key": key}, None, store=store, connect=connect)
 
 
-def lineup(query, match_id, team_id):
+def lineup(query, match_id, team_id, kind="actual"):
     rows = query("SELECT formation, method, hit_count, players FROM lineups WHERE match_id = :m AND team_id = :t "
-                 "AND kind = 'actual'", m=match_id, t=team_id)
+                 "AND kind = :k", m=match_id, t=team_id, k=kind)
     return rows[0] if rows else None
 
 
 def snapshot(query):
-    return (query("SELECT match_id, team_id, kind, formation, players, method FROM lineups ORDER BY 1, 2"),
+    return (query("SELECT match_id, team_id, kind, formation, players, method FROM lineups ORDER BY 1, 2, 3"),
             query("SELECT match_id, home_stats, away_stats, fetched_at FROM match_stats ORDER BY 1"),
             query("SELECT player_id, apifootball_id FROM players ORDER BY 1"),
             query("SELECT match_id, apifootball_fixture_id FROM matches ORDER BY 1"))
@@ -94,15 +94,17 @@ def test_four_two_three_one_has_five_grid_rows_folded_into_four_lines(seeded, st
     load(store, connect, bundle())
     formation, method, hit_count, slots = lineup(query, ARS_COV, 57)
     assert (formation, method, hit_count) == ("4-2-3-1", "api-football", None)
-    # backend Lineup.Slot이 읽는 키만 (grid 같은 다른 키가 있으면 backend가 읽지 못한다)
-    assert all(set(s) == {"player_id", "line", "order", "badge"} for s in slots)
+    # backend Lineup.Slot 형식 + 경기장 위치 grid (3-3b)
+    assert all(set(s) == {"player_id", "line", "order", "badge", "grid"} for s in slots)
     assert [s["line"] for s in slots] == ["GKP"] + ["DEF"] * 4 + ["MID"] * 5 + ["FWD"]
     # MID 5명 = grid 3행 2명(왼→오) + 4행 3명(왼→오)
     api = {p["player"]["grid"]: p["player"]["id"] for p in api_lineup(bundle(), FX_ARS_COV, 0)["startXI"]}
     by_api = {r[1]: r[0] for r in query("SELECT player_id, apifootball_id FROM players")}
-    mids = [s["player_id"] for s in slots if s["line"] == "MID"]
-    assert mids == [by_api[api[g]] for g in ("3:1", "3:2", "4:1", "4:2", "4:3")]
-    assert [s["order"] for s in slots if s["line"] == "MID"] == [1, 2, 3, 4, 5]
+    mids = [s for s in slots if s["line"] == "MID"]
+    assert [s["grid"] for s in mids] == ["3:1", "3:2", "4:1", "4:2", "4:3"]
+    assert [s["player_id"] for s in mids] == [by_api[api[s["grid"]]] for s in mids]
+    assert [s["order"] for s in mids] == [1, 2, 3, 4, 5]
+    assert [s["grid"] for s in slots if s["line"] != "MID"] == ["1:1", "2:1", "2:2", "2:3", "2:4", "5:1"]
     assert lineup(query, HUL_MUN, 322)[0] == "5-4-1"
 
 
@@ -239,3 +241,125 @@ def test_match_starters_leftover_pair_and_ambiguity():
     players[3]["position"] = "MID"
     starters[2] = Starter(30, "D. Henderson", "M", "3:2", 2)
     assert match_starters(starters, {1, 2, 3}, players) == {}
+
+
+# 3-3b: 킥오프 전 공식 선발 (api-football-lineups, collect-lineups)
+
+def official(*fixture_keys, status="NS"):
+    """경기 후 원본을 킥오프 전 응답 모양으로 바꾼 것 (11-09 실제 호출: 킥오프 전에도 lineups 모양은 같다)."""
+    payload = bundle()
+    fixtures = {}
+    for k in fixture_keys or (FX_ARS_COV,):
+        envelope = payload["fixtures"][k]
+        f = af.fixture_of(envelope)
+        f["fixture"]["status"] = {"long": "Not Started", "short": status, "elapsed": None, "extra": None}
+        f["goals"] = {"home": None, "away": None}
+        f["statistics"] = []
+        fixtures[k] = envelope
+    return {"fixtures": fixtures, "fetchedAt": {k: "2026-08-21T18:10:00+00:00" for k in fixtures},
+            "dateQueries": {}, "dateQueriedAt": {}, "fixtureUpdates": {}}
+
+
+def load_official(store, connect, payload, minute=0):
+    key = storage.save_raw(store, af.LINEUPS_SOURCE, payload, BASE + timedelta(minutes=minute))
+    return loader.handler({"source": af.LINEUPS_SOURCE, "key": key}, None, store=store, connect=connect)
+
+
+def test_official_lineup_maps_the_squad_by_name_and_keeps_grid(seeded, store, connect, query):
+    result = load_official(store, connect, official())
+
+    assert (result["upserted"], result["skipped"], result["collector"]) == (1, 0, "collect-lineups")
+    assert result["lineupCheck"] == {"starters": 22, "mapped": 22, "byKnownLink": 0, "byName": 22,
+                                     "mappingRate": 1.0, "newPlayerLinks": 22}
+    formation, method, hit_count, slots = lineup(query, ARS_COV, 57, "official")
+    assert (formation, method, hit_count) == ("4-2-3-1", "api-football", None)
+    assert [s["grid"] for s in slots] == ["1:1", "2:1", "2:2", "2:3", "2:4", "3:1", "3:2", "4:1", "4:2", "4:3",
+                                          "5:1"]
+    assert lineup(query, ARS_COV, 1076, "official")[0] == "4-1-4-1"  # 코번트리
+    # 공식 선발만: 경기 ID는 채우고, 실제 선발·통계는 만들지 않는다
+    assert query("SELECT apifootball_fixture_id FROM matches WHERE match_id = :m", m=ARS_COV)[0][0] == 1557367
+    assert lineup(query, ARS_COV, 57) is None and query("SELECT count(*) FROM match_stats")[0][0] == 0
+    assert query("SELECT source, item_count FROM collection_runs") == [["collect-lineups", 1]]
+
+
+def test_official_uses_saved_links_first_and_leaves_actual_alone(seeded, store, connect, query):
+    load(store, connect, bundle())
+    actual = query("SELECT * FROM lineups WHERE kind = 'actual' ORDER BY 1, 2")
+    result = load_official(store, connect, official(), minute=1)
+    assert result["lineupCheck"]["byKnownLink"] == 22 and result["lineupCheck"]["newPlayerLinks"] == 0
+    assert query("SELECT * FROM lineups WHERE kind = 'actual' ORDER BY 1, 2") == actual
+    assert query("SELECT kind, count(*) FROM lineups WHERE match_id = :m GROUP BY 1 ORDER BY 1", m=ARS_COV) == [
+        ["actual", 2], ["official", 2]]
+    # 경기 후 실제 선발을 다시 적재해도 공식 선발은 그대로 (5단계 예상 적중 계산에 쓴다)
+    official_rows = query("SELECT * FROM lineups WHERE kind = 'official' ORDER BY 1, 2")
+    load(store, connect, bundle(), minute=2)
+    assert query("SELECT * FROM lineups WHERE kind = 'official' ORDER BY 1, 2") == official_rows
+
+
+def test_official_squad_excludes_departed_players_and_reports_conflicts(seeded, store, connect, query):
+    by_name = {p["web_name"]: p["player_id"] for p in seeded["players"]}
+    query("UPDATE players SET status = 'u' WHERE player_id = :p", p=by_name["Saka"])  # 이적·임대 → 후보 아님
+    query("UPDATE players SET apifootball_id = 999999 WHERE player_id = :p", p=by_name["Ødegaard"])
+    result = load_official(store, connect, official())
+
+    assert [u["name"] for u in result["unmapped"]] == ["Bukayo Saka"]
+    assert [(c["name"], c["fplPlayerId"]) for c in result["conflicts"]] == [("Martin Ødegaard", by_name["Ødegaard"])]
+    assert result["lineupCheck"]["mapped"] == 20
+    slots = lineup(query, ARS_COV, 57, "official")[3]
+    # 매핑하지 못한 자리(Ødegaard 4:2, Saka 4:3)도 줄·순서·grid는 남는다
+    assert [(s["line"], s["order"], s["grid"]) for s in slots if s["player_id"] is None] == [
+        ("MID", 4, "4:2"), ("MID", 5, "4:3")]
+    assert query("SELECT apifootball_id FROM players WHERE player_id = :p", p=by_name["Ødegaard"])[0][0] == 999999
+
+
+@pytest.mark.parametrize("status, reason", [("1H", "alreadyStarted"), ("FT", "alreadyStarted"),
+                                            ("PST", "notScheduled"), ("TBD", "notScheduled")])
+def test_started_or_unscheduled_official_raw_is_rejected(seeded, store, connect, query, status, reason):
+    result = load_official(store, connect, official(status=status))
+    assert (result["upserted"], result["skippedBy"]) == (0, {reason: 1})
+    assert query("SELECT count(*) FROM lineups")[0][0] == 0
+
+
+def test_incomplete_official_lineup_is_rejected(seeded, store, connect, query):
+    payload = official(FX_ARS_COV, FX_HUL_MUN)
+    af.fixture_of(payload["fixtures"][FX_ARS_COV])["lineups"].pop()
+    af.fixture_of(payload["fixtures"][FX_HUL_MUN])["lineups"][0]["startXI"].pop()
+    result = load_official(store, connect, payload)
+    assert (result["upserted"], result["skippedBy"]) == (0, {"incompleteLineup": 2})
+
+
+def test_official_loading_twice_is_idempotent(seeded, store, connect, query):
+    load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN))
+    first = snapshot(query)
+    second = load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN), minute=1)
+    assert snapshot(query) == first
+    assert second["lineupCheck"]["byKnownLink"] == 44 and second["lineupCheck"]["newPlayerLinks"] == 0
+
+
+def test_official_fills_fixture_id_reports_a_changed_one_and_skips_unknown_match(seeded, store, connect, query):
+    query("UPDATE matches SET apifootball_fixture_id = 1 WHERE match_id = :m", m=ARS_COV)
+    result = load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN))
+    assert result["fixtureIdChanged"] == [{"matchId": ARS_COV, "from": 1, "to": 1557367}]
+    assert query("SELECT match_id, apifootball_fixture_id FROM matches ORDER BY 1") == [[ARS_COV, 1557367],
+                                                                                       [HUL_MUN, 1557368]]
+    query("DELETE FROM lineups")
+    query("DELETE FROM player_match_stats WHERE match_id = :m", m=HUL_MUN)
+    query("DELETE FROM matches WHERE match_id = :m", m=HUL_MUN)
+    result = load_official(store, connect, official(FX_ARS_COV, FX_HUL_MUN), minute=1)
+    assert (result["upserted"], result["skippedBy"]) == (1, {"matchNotFound": 1})
+
+
+def test_match_starters_squad_mode_is_stricter():
+    from load_to_rds.api_football import Starter, match_starters
+
+    players = {1: {"first_name": "Jordan", "second_name": "Henderson", "web_name": "Henderson", "position": "MID"},
+               2: {"first_name": "Yeremy", "second_name": "Pino Santos", "web_name": "Yeremy", "position": "MID"},
+               3: {"first_name": "Tymur", "second_name": "Tutierov", "web_name": "Tutierov", "position": "MID"}}
+    starters = [Starter(30, "D. Henderson", "G", "1:1", 0), Starter(20, "Y. Pino", "F", "4:1", 1),
+                Starter(10, "Timur Tuterov", "F", "4:2", 2)]
+    # FPL 선발 11명 안(actual)이면 성 일치·겹치는 단어·남은 한 쌍으로 모두 짓지만
+    assert match_starters(starters, {1, 2, 3}, players) == {30: 1, 20: 2, 10: 3}
+    # 스쿼드(official)에서는 골키퍼↔미드필더, 약한 단계의 포지션 불일치, 남은 한 쌍을 짓지 않는다
+    assert match_starters(starters, {1, 2, 3}, players, squad=True) == {}
+    # 포지션이 맞으면 스쿼드에서도 짓는다
+    assert match_starters([Starter(40, "J. Henderson", "M", "3:1", 0)], {1, 2, 3}, players, squad=True) == {40: 1}
