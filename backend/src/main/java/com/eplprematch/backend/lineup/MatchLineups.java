@@ -19,11 +19,12 @@ public record MatchLineups(TeamLineup home, TeamLineup away) {
 	}
 
 	/**
-	 * webName·position은 players 테이블 값(그 선수가 없으면 null). inPredicted는 official·actual일 때 같은 경기 predicted에 있었는지,
-	 * predicted 자체이거나 predicted가 없으면 null.
+	 * webName·position은 players 테이블 값(그 선수가 없으면 null). grid는 API-Football 경기장 위치 "행:열"(행 1 = 골키퍼, 열 1 =
+	 * 그 팀의 왼쪽)로 official·actual에만 있고, predicted이거나 값이 없는 행은 null. inPredicted는 official·actual일 때 같은 경기
+	 * predicted에 있었는지, predicted 자체이거나 predicted가 없으면 null.
 	 */
-	public record LineupPlayer(Integer id, String webName, String position, String line, Integer order, String badge,
-			Boolean inPredicted) {
+	public record LineupPlayer(Integer id, String webName, String position, String line, Integer order, String grid,
+			String badge, Boolean inPredicted) {
 
 	}
 

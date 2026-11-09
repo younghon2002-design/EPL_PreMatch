@@ -201,6 +201,8 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home.players[0].webName").value("Holt"))
 			.andExpect(jsonPath("$.home.players[0].line").value("GKP"))
 			.andExpect(jsonPath("$.home.players[0].inPredicted").value(true))
+			// dev-seed 행에는 grid 키가 없다 → null
+			.andExpect(jsonPath("$.home.players[*].grid", everyItem(nullValue())))
 			// actual에만 있는 두 명
 			.andExpect(jsonPath("$.home.players[?(@.inPredicted == false)].webName", contains("Fontaine", "Mensah")))
 			// predicted가 없는 팀은 inPredicted가 null
@@ -249,6 +251,37 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home.formation").value("4-2-3-1"))
 			.andExpect(jsonPath("$.home.available", contains("predicted", "official")))
 			.andExpect(jsonPath("$.home.players[0].inPredicted").value(true));
+	}
+
+	@Test
+	@Transactional
+	void officialShowsGridPredictedHidesItAndUnknownKeysAreIgnored() throws Exception {
+		// 990008 홈(에버턴 62): predicted에 grid가 저장돼 있어도 null (포메이션과 같은 규칙)
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
+				VALUES (990008, 62, 'predicted', NULL,
+				        '[{"player_id": 99701, "line": "FWD", "order": 1, "badge": null, "grid": "5:1"}]'::jsonb,
+				        'rule-v1')
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("predicted"))
+			.andExpect(jsonPath("$.home.players[0].grid").value(nullValue()));
+		// official: grid는 그대로, grid가 없는 원소는 null, 모르는 키(number, name)가 있어도 200이고 응답에는 없다
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
+				VALUES (990008, 62, 'official', '4-2-3-1',
+				        '[{"player_id": 99701, "line": "FWD", "order": 1, "badge": null, "grid": "5:1",
+				           "number": 9, "name": "Doyle"},
+				          {"player_id": null, "line": "GKP", "order": 1, "badge": null}]'::jsonb, 'api-football')
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("official"))
+			.andExpect(jsonPath("$.home.players[0].line").value("GKP"))
+			.andExpect(jsonPath("$.home.players[0].grid").value(nullValue()))
+			.andExpect(jsonPath("$.home.players[1].webName").value("Doyle"))
+			.andExpect(jsonPath("$.home.players[1].grid").value("5:1"))
+			.andExpect(jsonPath("$.home.players[1].number").doesNotExist())
+			.andExpect(jsonPath("$.home.players[1].name").doesNotExist());
 	}
 
 	@Test

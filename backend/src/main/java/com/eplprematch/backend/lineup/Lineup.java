@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
@@ -87,8 +88,14 @@ public class Lineup {
 		return createdAt;
 	}
 
-	/** jsonb 원소 {player_id, line, order, badge}. line = GKP·DEF·MID·FWD 줄, badge = 경고 배지(없으면 null) */
-	public record Slot(@JsonProperty("player_id") Integer playerId, String line, Integer order, String badge) {
+	/**
+	 * jsonb 원소 {player_id, line, order, badge, grid}. line = GKP·DEF·MID·FWD 줄, badge = 경고 배지(없으면 null), grid =
+	 * API-Football 경기장 위치 "행:열"(공식·실제 선발만, 없으면 null). 모르는 키는 무시한다: 적재 쪽이 키를 더 넣어도 읽기가
+	 * 실패하지 않게(Hibernate JSON 매퍼는 기본으로 모르는 키에서 실패한다, 3-3a)
+	 */
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	public record Slot(@JsonProperty("player_id") Integer playerId, String line, Integer order, String badge,
+			String grid) {
 
 	}
 

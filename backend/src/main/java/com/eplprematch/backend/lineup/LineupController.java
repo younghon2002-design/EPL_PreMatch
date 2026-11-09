@@ -86,6 +86,8 @@ class LineupController {
 		Lineup predicted = byKind.get("predicted");
 		Set<Integer> predictedIds = (predicted != null && shown != predicted)
 				? predicted.getPlayers().stream().map(Slot::playerId).collect(Collectors.toSet()) : null;
+		// 포메이션 이름과 경기장 위치(grid)는 API-Football 공식·실제 선발에만 (기획서 6-1절). 예상 선발은 DB 값과 무관하게 null
+		boolean fromApiFootball = !"predicted".equals(shown.getKind());
 		List<LineupPlayer> lineupPlayers = shown.getPlayers()
 			.stream()
 			.sorted(Comparator.comparingInt((Slot s) -> lineIndex(s.line()))
@@ -93,12 +95,11 @@ class LineupController {
 			.map((s) -> {
 				Player p = playerById.get(s.playerId());
 				return new LineupPlayer(s.playerId(), (p != null) ? p.getWebName() : null,
-						(p != null) ? p.getPosition() : null, s.line(), s.order(), s.badge(),
-						(predictedIds != null) ? predictedIds.contains(s.playerId()) : null);
+						(p != null) ? p.getPosition() : null, s.line(), s.order(), fromApiFootball ? s.grid() : null,
+						s.badge(), (predictedIds != null) ? predictedIds.contains(s.playerId()) : null);
 			})
 			.toList();
-		// 포메이션 이름은 API-Football 공식·실제 선발에만 (기획서 6-1절). 예상 선발은 DB 값과 무관하게 null
-		String formation = "predicted".equals(shown.getKind()) ? null : shown.getFormation();
+		String formation = fromApiFootball ? shown.getFormation() : null;
 		return new TeamLineup(teamById.get(teamId), shown.getKind(), formation, shown.getMethod(),
 				shown.getHitCount(), available, lineupPlayers);
 	}
