@@ -206,10 +206,22 @@ class ListApiTests {
 	void freshnessListsLastSuccessPerSourceAndOldest() throws Exception {
 		call("/api/meta/freshness").andExpect(status().isOk())
 			.andExpect(jsonPath("$.items[*].source",
-					contains("collect-clubelo", "collect-football-data", "collect-fpl", "collect-news")))
+					contains("collect-clubelo", "collect-football-data", "collect-fpl", "collect-match-stats",
+							"collect-news")))
+			// 성공한 적 없음: lastSuccessAt null, 마지막 실행은 failed
 			.andExpect(jsonPath("$.items[0].lastSuccessAt").value(nullValue()))
+			.andExpect(jsonPath("$.items[0].lastStatus").value("failed"))
+			.andExpect(jsonPath("$.items[0].lastRunAt").value("2026-11-05T01:00:03Z"))
 			.andExpect(jsonPath("$.items[1].lastSuccessAt").value("2026-11-05T00:00:11Z"))
+			.andExpect(jsonPath("$.items[1].lastStatus").value("success"))
+			// 마지막 실행이 실패해도 lastSuccessAt은 그 전 성공 시각
 			.andExpect(jsonPath("$.items[2].lastSuccessAt").value("2026-11-04T23:00:30Z"))
+			.andExpect(jsonPath("$.items[2].lastStatus").value("failed"))
+			.andExpect(jsonPath("$.items[2].lastRunAt").value("2026-11-05T05:00:05Z"))
+			// partial(V7)은 데이터가 들어간 실행이라 lastSuccessAt에 들어가고 상태는 그대로 보인다
+			.andExpect(jsonPath("$.items[3].lastSuccessAt").value("2026-11-05T07:00:40Z"))
+			.andExpect(jsonPath("$.items[3].lastStatus").value("partial"))
+			.andExpect(jsonPath("$.items[3].lastRunAt").value("2026-11-05T07:00:40Z"))
 			.andExpect(jsonPath("$.oldestSuccessAt").value("2026-11-04T23:00:30Z"))
 			.andExpect(content().string(containsString("\"lastSuccessAt\":null")));
 	}

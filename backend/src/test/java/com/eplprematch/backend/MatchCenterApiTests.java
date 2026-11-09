@@ -278,6 +278,10 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home.kind").value("official"))
 			.andExpect(jsonPath("$.home.players[0].line").value("GKP"))
 			.andExpect(jsonPath("$.home.players[0].grid").value(nullValue()))
+			// 매핑에 실패한 자리(id null)는 predicted가 있어도 inPredicted가 null, 매핑된 자리는 true·false
+			.andExpect(jsonPath("$.home.players[0].id").value(nullValue()))
+			.andExpect(jsonPath("$.home.players[0].inPredicted").value(nullValue()))
+			.andExpect(jsonPath("$.home.players[1].inPredicted").value(true))
 			.andExpect(jsonPath("$.home.players[1].webName").value("Doyle"))
 			.andExpect(jsonPath("$.home.players[1].grid").value("5:1"))
 			.andExpect(jsonPath("$.home.players[1].number").doesNotExist())

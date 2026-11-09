@@ -539,24 +539,40 @@
 
 `GET /api/meta/freshness` → 200 (`application/json`)
 
+dev-seed 기준. collect-match-stats는 `partial`(데이터는 들어갔지만 경고 있음)이라 `lastSuccessAt`에 들어가고, collect-fpl·collect-news는 마지막 실행이 실패해도 `lastSuccessAt`은 그 전 성공 시각이다.
+
 ```json
 {
   "items": [
     {
       "source": "collect-clubelo",
-      "lastSuccessAt": null
+      "lastSuccessAt": null,
+      "lastStatus": "failed",
+      "lastRunAt": "2026-11-05T01:00:03Z"
     },
     {
       "source": "collect-football-data",
-      "lastSuccessAt": "2026-11-05T00:00:11Z"
+      "lastSuccessAt": "2026-11-05T00:00:11Z",
+      "lastStatus": "success",
+      "lastRunAt": "2026-11-05T00:00:11Z"
     },
     {
       "source": "collect-fpl",
-      "lastSuccessAt": "2026-11-04T23:00:30Z"
+      "lastSuccessAt": "2026-11-04T23:00:30Z",
+      "lastStatus": "failed",
+      "lastRunAt": "2026-11-05T05:00:05Z"
+    },
+    {
+      "source": "collect-match-stats",
+      "lastSuccessAt": "2026-11-05T07:00:40Z",
+      "lastStatus": "partial",
+      "lastRunAt": "2026-11-05T07:00:40Z"
     },
     {
       "source": "collect-news",
-      "lastSuccessAt": "2026-11-05T04:01:10Z"
+      "lastSuccessAt": "2026-11-05T04:01:10Z",
+      "lastStatus": "failed",
+      "lastRunAt": "2026-11-05T06:00:20Z"
     }
   ],
   "oldestSuccessAt": "2026-11-04T23:00:30Z"
