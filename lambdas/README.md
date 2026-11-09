@@ -5,7 +5,8 @@
 - 폴더 이름은 함수 이름을 snake_case로 쓴다 (예: `lambdas/collect_fpl/`)
 - 언어는 Python이다 (Lambda 런타임 Python 3.12)
 - DB 드라이버는 pg8000을 쓴다
-- API 키는 환경변수 또는 Secrets Manager에서 읽고, 코드·커밋에 넣지 않는다
+- API 키·DB 비밀번호는 지금은 환경변수에서만 읽는다(로컬은 `run_local.py`가 리포 루트 `.env`를 읽는다). Secrets Manager를 쓸지는 8단계에서 정한다. 코드·커밋에는 넣지 않는다
+- 외부 API 호출(`common/http.py`)은 리디렉션을 따라가지 않는다. 따라가면 API 키 헤더가 다른 호스트로도 가기 때문이다. 3xx는 `Location`을 담은 오류가 되므로 URL을 고친다
 
 ## 구성
 
@@ -28,6 +29,8 @@
 
 **원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다.
 
+**자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 만든다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다. 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
+
 **collection_runs**: 수집 함수는 DB에 닿지 않으므로 load-to-rds가 쓴다. `source`는 데이터를 만든 수집 함수 이름이라 `/api/meta/freshness`의 '마지막 성공'은 적재까지 끝난 시각이다.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
@@ -40,6 +43,8 @@
 | `football-data-uk-e0` (.csv) | collect-football-data-uk | `matches.home_xg`, `away_xg`, `xg_source`만 (팀 이름은 `teams.fduk_name`, 배당은 원본에만) |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
+
+V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Football) 수집에서 채운다'는 사실과 다르다. `matches.home_xg`·`away_xg`는 football-data.co.uk만 채우고, API-Football 통계의 `expected_goals`는 match_stats 원본에만 있다(적용된 마이그레이션이라 주석은 고치지 않는다).
 
 **API-Football 선발 매핑**: 저장된 `players.apifootball_id`가 있으면 그것을 쓴다. 없으면 후보 안에서 이름(악센트·대소문자 무시: 전체 → 성 → 마지막 단어 → 겹치는 단어) → 포지션으로 짝을 짓는다.
 
@@ -63,7 +68,7 @@
 | `FOOTBALL_DATA_TOKEN` | collect_football_data | football-data.org 키 (`X-Auth-Token`). FPL·football-data.co.uk는 키가 없다 |
 | `APIFOOTBALL_KEY` | collect_match_stats, collect_lineups, `tools/measure_lineup_timing.py` | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | load_to_rds | `DB_URL`은 `jdbc:postgresql://host:port/db`, 비우면 `localhost:5432/epl` |
-| `STORAGE` | 공통 | `local`(기본) 또는 `s3` |
+| `STORAGE` | 공통 | `local`(기본) 또는 `s3`. Lambda 안(`AWS_LAMBDA_FUNCTION_NAME`이 있음)에서는 반드시 지정한다. 없으면 호출 전에 실패한다 |
 | `LOCAL_DATA_DIR` | 공통 | `STORAGE=local`일 때 저장 위치, 기본은 리포 루트 `data/` |
 | `S3_BUCKET` | 공통 | `STORAGE=s3`일 때 버킷 |
 
@@ -91,6 +96,8 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
 
 `collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
 
+- **다 온 경기만 '받음'**: 두 팀 통계와 두 팀 선발 11명씩이 다 와야 받은 것으로 친다. 모자란 응답도 원본에 넣고 `incomplete`에 빠진 것(`statistics`·`lineups`)을 적는다. 마지막으로 받은 지 1시간이 지나면 다시 받고(그 전에는 `incompleteWaiting`), 처음 포함 3번 받아도 모자라면 더 부르지 않는다(`incompleteGaveUp`). 다시 받게 하려면 `--set refetch=true`. 다 왔는지는 저장된 응답으로 다시 계산하므로 예전 원본에도 같은 규칙이 적용된다.
+
 `collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
 
 - **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 60분' 안인 EPL 경기다. 창은 `--set windowMinutes=75`로 바꾼다. PLAN 9절은 75분 전부터 15분마다인데, 구단 발표가 보통 1시간 전이라 60분으로 시작한다. 실측 도구 결과를 보고 확정한다.
@@ -105,6 +112,12 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 없는 실행은 원본을 만들지 않는다.
 - **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 60분 ÷ 간격 10분이라 킥오프 60분 전부터 0분 전까지 6~7회이고, 공식 선발이 오면 그 뒤로는 부르지 않는다.
 - **이번 실행의 최대 호출 수**: 날짜 조회를 포함해 `limit` 기본 12회다(같은 시각 경기 최대 10개 + 날짜 조회 2회, 호출 간격 6.5초라 약 72초). 넘친 경기는 다음 실행에서 확인한다.
+- **실패 처리** (`collect_match_stats`도 같다):
+  - 경기별 호출이 실패하면(API `errors`, HTTP 오류, 시간 초과, 응답 형식) 그 경기만 결과의 `failed`에 이유와 함께 남기고 다음 경기로 간다.
+  - 하루 한도(`requests`), 키(`token`), 분당 한도(`rateLimit`), 접근(`access`), HTTP 401·403·429처럼 다음 호출도 실패할 오류면 남은 호출을 멈춘다(`stoppedBy`, 남은 경기는 `afterStop`).
+  - 받은 것은 저장하고, 실패가 하나라도 있으면 결과의 `status`가 `failed`다(예외를 던지지 않으므로 Lambda 재시도로 호출이 반복되지 않는다).
+  - 날짜 조회가 실패하면 저장 없이 바로 실패한다.
+- **남은 호출 수**: 응답 헤더(하루 `x-ratelimit-requests-remaining`, 분당 `x-ratelimit-remaining`)를 결과의 `quota`에 남긴다. 남은 하루 호출 수가 `limit`보다 적으면 그만큼만 쓴다(넘친 경기는 `overQuota`).
 - **수동 확인**: 경기 ID로 바로 확인하려면 `--set fixtureIds=[경기 ID]`를 쓴다(날짜 조회와 창 없이, 시작 전 EPL 경기만 저장). 경기 ID는 결과의 `checked`나 원본의 `dateQueries`에 있다.
 
 **라인업 실측** (API-Football이 킥오프 몇 분 전에 라인업을 주는지, DB에 쓰지 않음). 킥오프 60분 전부터 10분마다 확인하므로, 라인업을 볼 때까지(늦어도 킥오프 직후) 창을 켜 둔다:
@@ -127,7 +140,7 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py --d
 lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 ```
 
-`collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--set rounds=all`, 특정 라운드는 `--set rounds=[3,4]`(쉼표 뒤에 공백 없이).
+`collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--set rounds=all`, 특정 라운드는 `--set rounds=[3,4]`(쉼표 뒤에 공백 없이). element-summary는 한 번에 최대 150명(`--set maxSummaries=200`으로 바꿈)이다. 넘는 선수는 받지 않고 결과와 원본의 `summariesNotFetched`에 남는다(그 선수의 그 라운드 기록은 적재에서 빠진다). 라운드를 나눠 다시 실행하면 받을 수 있다.
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
@@ -178,4 +191,7 @@ build/load_to_rds/
 
 boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12로 맞춘다.
 
-제한 시간: API-Football 수집 함수는 호출 사이 6.5초를 기다리므로 `limit` × 6.5초보다 길게 둔다(collect_lineups 기본 12회 → 2분, collect_match_stats 기본 15회 → 2분 이상).
+제한 시간 (최악의 경우): 호출 수 × (호출 간격 + 호출당 HTTP 대기 최대 30초).
+
+- API-Football 수집 함수는 `limit` × (6.5초 + 30초)다. collect_lineups 기본 12회는 약 7.5분, collect_match_stats 기본 15회는 약 9분이다. Lambda 최대 15분에 들려면 `limit`은 24회 이하로 둔다.
+- collect_fpl_history는 (live 라운드 수 + `maxSummaries`) × (1.5초 + 30초)다. 응답이 보통 1초 안이라 실제로는 그보다 훨씬 짧지만, 최악의 경우는 15분을 넘을 수 있다. 시간 초과로 끝나면 원본이 저장되지 않으니 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
