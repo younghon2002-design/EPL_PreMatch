@@ -128,6 +128,9 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         "live": live,
         "elementSummaries": summaries,
         "summariesNotFetched": not_fetched,
+        # API-Football 묶음의 run과 같은 모양 (FPL은 호출 오류를 예외로 끝내므로 failed·stoppedBy는 늘 비어 있다)
+        "run": {"collector": COLLECTOR, "status": status, "calls": calls, "quota": None, "failed": [],
+                "failedDates": [], "stoppedBy": None, "skipped": skipped},
     }
     key = storage.save_raw(store, SOURCE, bundle, at)
     reasons = list(needs.values())

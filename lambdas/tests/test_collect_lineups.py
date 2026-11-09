@@ -294,7 +294,8 @@ def test_lambda_time_left_skips_the_date_query_and_fixtures(store):
     api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10))}, ids={1: by_id(1, 10)})
     result = collector.handler({}, context, fetch=api, sleep=lambda s: None, store=store, clock=lambda: NOW)
     assert api.take() == [] and result["skipped"] == {"dateQueryOverTime": ["2026-11-21"]}
-    assert result["status"] == "failed" and result["key"] is None
+    assert result["status"] == "failed"
+    assert storage.load_raw(store, result["key"])["run"]["skipped"] == {"dateQueryOverTime": ["2026-11-21"]}
     result = collector.handler({"fixtureIds": [1, 2]}, LambdaContext(50), fetch=api, sleep=lambda s: None,
                                store=store, clock=lambda: NOW + timedelta(minutes=1))
     assert api.take() == ["/fixtures?id=1"] and result["skipped"] == {"overTime": [2]} and result["saved"] == [1]
@@ -325,3 +326,35 @@ def test_fatal_date_query_error_stops_without_raising(store):
     assert api.take() == ["/fixtures?date=2026-11-21"]
     assert result["status"] == "failed" and "requests" in result["stoppedBy"]
     assert result["failedDates"][0]["date"] == "2026-11-21"
+
+
+# 원본 묶음의 run (실행 결과)
+
+def test_bundle_keeps_the_run_result(store):
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10), fixture(2, 20))},
+                  ids={1: {"errors": {"bug": "x"}, "response": []}, 2: by_id(2, 20)}, day_remaining=50)
+    result, _ = run(api, store)
+    run_info = storage.load_raw(store, result["key"])["run"]
+    assert run_info == {"collector": "collect-lineups", "status": "failed", "calls": 3, "quota": result["quota"],
+                        "failed": result["failed"], "failedDates": [], "stoppedBy": None, "skipped": {}}
+    assert run_info["failed"][0]["id"] == 1
+
+
+def test_failed_run_with_nothing_new_saves_only_the_run(store):
+    api = FakeApi(by_date={"2026-11-21": {"errors": {"token": "Missing application key"}, "response": []}})
+    result, _ = run(api, store)
+    bundle = storage.load_raw(store, result["key"])
+    assert (bundle["fixtures"], bundle["dateQueries"], bundle["fixtureUpdates"]) == ({}, {}, {})
+    assert bundle["run"]["status"] == "failed" and bundle["run"]["failedDates"][0]["date"] == "2026-11-21"
+    # 다음 실행은 이 묶음을 읽고도 그대로 날짜 조회를 다시 한다
+    api.by_date["2026-11-21"] = envelope()
+    result, _ = run(api, store, at=NOW + timedelta(minutes=10))
+    assert "/fixtures?date=2026-11-21" in api.take() and result["status"] == "success"
+
+
+def test_successful_run_with_nothing_new_saves_nothing(store):
+    storage.save_raw(store, af.LINEUPS_SOURCE, {"fixtures": {}, "dateQueries": {"2026-11-21": []},
+                                                "dateQueriedAt": {"2026-11-21": NOW.isoformat()}},
+                     NOW - timedelta(minutes=10))
+    result, _ = run(FakeApi(), store)
+    assert result["status"] == "success" and result["key"] is None

@@ -211,6 +211,9 @@ def test_history_lambda_time_left_stops_summaries_and_saves_the_rest(tmp_path):
     assert result["status"] == "failed" and result["skipped"] == {"summariesOverTime": [2, 3]}
     bundle = storage.load_raw(st, result["key"])
     assert set(bundle["elementSummaries"]) == {"1"} and bundle["summariesNotFetched"] == [2, 3]
+    assert bundle["run"] == {"collector": "collect-fpl-history", "status": "failed", "calls": 3, "quota": None,
+                             "failed": [], "failedDates": [], "stoppedBy": None,
+                             "skipped": {"summariesOverTime": [2, 3]}}
 
 
 def test_history_lambda_time_left_before_any_round(tmp_path):

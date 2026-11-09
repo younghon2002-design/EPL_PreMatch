@@ -325,3 +325,38 @@ def test_fetched_at_is_the_time_of_each_fixture_call(key, tmp_path):
     result, _ = run(api, store, {"fixtureIds": [1, 2]}, now=NOW + timedelta(minutes=65))
     assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=1"]  # 2는 아직 56분
     assert result["skipped"] == {"incompleteWaiting": [2]}
+
+
+# 원본 묶음의 run (실행 결과)
+
+def test_bundle_keeps_the_run_result(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={1: envelope(fixture(1)), 2: envelope(errors={"bug": "x"})})
+    result, _ = run(api, store, {"fixtureIds": [1, 2, 3], "limit": 2})
+    run_info = storage.load_raw(store, result["key"])["run"]
+    assert run_info["collector"] == "collect-match-stats" and run_info["status"] == "failed"
+    assert run_info["calls"] == 2 and [f["id"] for f in run_info["failed"]] == [2]
+    assert run_info["skipped"] == {"overLimit": [3]} and run_info["stoppedBy"] is None
+    assert set(run_info) == {"collector", "status", "calls", "quota", "failed", "failedDates", "stoppedBy", "skipped"}
+    ok, _ = run(FakeApi(by_id={5: envelope(fixture(5))}), store, {"fixtureIds": [5]}, now=NOW + timedelta(minutes=1))
+    assert storage.load_raw(store, ok["key"])["run"]["status"] == "success"
+
+
+def test_failed_run_with_nothing_fetched_saves_only_the_run(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
+    result, _ = run(api, store)
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["fixtures"] == {} and bundle["run"]["status"] == "failed"
+    assert bundle["run"]["skipped"] == {"dateQueryAfterStop": ["2026-11-09"]} and "token" in bundle["run"]["stoppedBy"]
+
+
+def test_run_only_bundle_loads_as_nothing(key, tmp_path):
+    # 8단계 S3 이벤트로 load-to-rds가 run만 담은 묶음을 받아도 파싱 오류 없이 0행이다
+    from load_to_rds import api_football as loader_af
+
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
+    result, _ = run(api, store)
+    rows = loader_af.parse_bundle(loader_af.read_bundle(store, result["key"]))
+    assert list(rows) == []

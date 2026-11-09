@@ -13,6 +13,7 @@ PLAN 9절 collect-lineups. 실행 주기는 8단계 EventBridge(10분 간격 가
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
   날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜(또는 재사용한 날짜 조회)로 계속한다.
+  묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 새로 얻은 것이 없어도 status가 failed면 run만 저장한다.
   저장된 경기·날짜 조회는 UTC 어제·오늘 폴더의 원본만 읽는다(S3 목록을 매번 전부 읽지 않게).
 
 event (모두 선택):
@@ -200,12 +201,14 @@ def _collect(settings, caller, store, clock, now):
         else:
             skipped["noLineupYet" if state == "empty" else "partialLineup"].append(fixture_id)
 
+    status = af.run_status(failed + failed_dates, caller.stopped, skipped)
     key = None
-    if fixtures or new_queries or fixture_updates:
+    # 실패한 실행은 새로 얻은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게)
+    if fixtures or new_queries or fixture_updates or status == "failed":
         key = storage.save_raw(store, af.LINEUPS_SOURCE, {
             "fixtures": fixtures, "fetchedAt": fetched_at, "dateQueries": new_queries,
-            "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates}, now)
-    status = af.run_status(failed + failed_dates, caller.stopped, skipped)
+            "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates,
+            "run": af.run_info(COLLECTOR, status, caller, failed, failed_dates, skipped)}, now)
     result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
               "failed": failed, "failedDates": failed_dates, "stoppedBy": caller.stopped, "checked": checked,

@@ -281,3 +281,16 @@ def test_deadline_needs_interval_plus_http_wait_plus_save_margin():
     assert not Deadline(LambdaContext(first - 0.01)).allows(0)
     assert not Deadline(LambdaContext(first)).allows(6.5)  # 두 번째 호출부터는 간격도 기다린다
     assert Deadline(LambdaContext(first + 6.5)).allows(6.5)
+
+
+def test_run_local_exits_1_when_the_result_failed(monkeypatch, capsys):
+    import types
+
+    assert run_local.exit_code({"status": "failed"}) == 1
+    assert run_local.exit_code({"status": "success"}) == 0 and run_local.exit_code({"saved": []}) == 0
+    monkeypatch.setattr(run_local, "load_dotenv", lambda path: 0)  # 테스트에서 리포 .env를 읽지 않는다
+    for status, code in (("failed", 1), ("success", 0)):
+        module = types.SimpleNamespace(handler=lambda event, context, s=status: {"status": s, "event": event})
+        monkeypatch.setattr(run_local.importlib, "import_module", lambda name, m=module: m)
+        assert run_local.main(["collect_lineups", "--set", "limit=3"]) == code
+        assert f'"status": "{status}"' in capsys.readouterr().out  # 실패여도 결과는 출력한다

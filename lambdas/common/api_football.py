@@ -7,15 +7,28 @@
 
 원본 묶음 api-football-fixtures (collect_match_stats, 끝난 경기):
     {"fixtures": {"<경기 ID>": <GET /fixtures?id= 응답 전체: {"get", "parameters", "errors", "results", "response": [...]}>},
-     "fetchedAt": {"<경기 ID>": ISO 시각},                                       (수동 원본 가져오기만)
+     "fetchedAt": {"<경기 ID>": ISO 시각},                                       그 경기를 받은 시각
+     "incomplete": {"<경기 ID>": ["statistics" | "lineups"]},                    (수집 함수만, 모자란 응답)
      "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, kickoff, home, away}]}, (수집 함수만, 찾는 데 쓴 요약)
+     "run": {...},                                                               (수집 함수만, 아래)
      "importedFrom": "..."}                                                      (수동 원본 가져오기만)
 
 원본 묶음 api-football-lineups (collect_lineups, 킥오프 전 공식 선발):
     {"fixtures": {...}, "fetchedAt": {...}                  위와 같은 모양. 두 팀 선발 11명씩이 다 있는 경기만
      "dateQueries": {...}, "dateQueriedAt": {"YYYY-MM-DD": ISO 시각}     이번 실행에서 새로 부른 날짜 조회만
-     "fixtureUpdates": {"<경기 ID>": {id, status, kickoff, home, away, at}}}
+     "fixtureUpdates": {"<경기 ID>": {id, status, kickoff, home, away, at}},
                                        경기 ID 응답이 날짜 조회와 달랐던 경기(연기·킥오프 변경)의 최신 상태
+     "run": {...}}
+
+run (두 묶음 공통, run_info): 이 묶음을 만든 실행의 결과. 적재 쪽이 collection_runs에 실패를 남길 때 쓴다.
+    {"collector": "collect-match-stats", "status": "success" | "failed", "calls": 호출 수,
+     "quota": {dayLimit, dayRemaining, minuteLimit, minuteRemaining} (없으면 null),
+     "failed": [{"id": 경기 ID, "error": 이유}],              경기별 호출 실패
+     "failedDates": [{"date": "YYYY-MM-DD", "error": 이유}],  날짜 조회 실패
+     "stoppedBy": 남은 호출을 멈춘 오류 | null,
+     "skipped": {이유: [경기 ID 또는 날짜]}}                  비어 있지 않은 이유만 (overLimit·overQuota·overTime·afterStop·
+                                                              dateQueryOver*·alreadyStored 등, 결과의 skipped와 같다)
+    받은 것이 없어도 status가 failed면 run만 담은 묶음(fixtures {})을 저장한다 (README '실패 기록').
 """
 
 from contextlib import contextmanager
@@ -147,6 +160,13 @@ def run_status(failed, stopped, skipped):
     if failed or stopped or any(ids and is_over_time(reason) for reason, ids in skipped.items()):
         return "failed"
     return "success"
+
+
+def run_info(collector, status, caller, failed, failed_dates, skipped):
+    """원본 묶음의 run 필드 (모양은 이 모듈 맨 위 설명)."""
+    return {"collector": collector, "status": status, "calls": caller.calls, "quota": caller.quota,
+            "failed": failed, "failedDates": failed_dates, "stoppedBy": caller.stopped,
+            "skipped": {k: v for k, v in skipped.items() if v}}
 
 
 def check(body, what):

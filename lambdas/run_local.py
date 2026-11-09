@@ -9,6 +9,7 @@
 
 리포 루트 .env를 읽어 환경변수로 넣는다(이미 있는 환경변수는 덮어쓰지 않고, 값은 출력하지 않는다).
 STORAGE를 지정하지 않으면 local(리포 루트 data/raw/...)을 쓴다.
+결과의 status가 "failed"면(일부 받고 실패한 경우 포함) 결과를 출력한 뒤 종료 코드 1로 끝낸다.
 """
 
 import argparse
@@ -60,6 +61,11 @@ def available_functions():
     return sorted(p.parent.name for p in LAMBDAS_DIR.glob("*/handler.py"))
 
 
+def exit_code(result):
+    """수집 함수는 실패를 예외 대신 status로 돌려주므로, 셸·스크립트가 알 수 있게 종료 코드로 바꾼다."""
+    return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run a Lambda handler locally")
     parser.add_argument("function", choices=available_functions())
@@ -85,7 +91,11 @@ def main(argv=None):
     handler = importlib.import_module(f"{args.function}.handler").handler
     result = handler(event, None)
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    code = exit_code(result)
+    if code:
+        logging.getLogger("run_local").error("%s finished with status failed (exit code %d)", args.function, code)
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -117,7 +117,9 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 하루 한도(`requests`), 키(`token`), 분당 한도(`rateLimit`), 접근(`access`), HTTP 401·403·429처럼 다음 호출도 실패할 오류면 남은 호출을 멈춘다(`stoppedBy`, 남은 경기는 `afterStop`).
   - 날짜 조회가 실패해도 같은 규칙이다. 그 날짜만 `failedDates`에 남기고, 성공한 날짜(collect_lineups는 재사용한 날짜 조회도)로 계속한다. 실패한 날짜 조회는 원본에 넣지 않아 다음 실행이 다시 조회한다.
   - 받은 것은 저장하고, 실패·멈춤·시간 부족(`overTime`)이 하나라도 있으면 결과의 `status`가 `failed`다.
-  - 호출 오류(API `errors`, HTTP 오류, 연결·시간 초과, 응답 형식)로는 예외를 던지지 않는다. 그래서 그런 실패로 Lambda 비동기 재시도가 같은 호출을 되풀이하지 않는다. 예외로 끝나는 것은 호출 전 설정 오류(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행)와 저장 실패, 코드 오류뿐이다. 저장 실패 때는 재시도가 호출을 반복할 수 있으니 8단계에서 비동기 재시도 횟수를 0으로 둘지 정한다.
+  - **실패 기록**: 원본 묶음의 `run`에 이번 실행의 결과(`status`, `calls`, `quota`, `failed`, `failedDates`, `stoppedBy`, `skipped`)를 함께 남긴다(모양은 `common/api_football.py` 맨 위). 받은 것이 없어도 `status`가 `failed`면 `run`만 담은 묶음(`fixtures: {}`)을 저장한다. 적재 쪽이 실패한 실행을 `collection_runs`에 남길 수 있게 하려는 것이다(적재 쪽은 다음 작업). 지금의 load-to-rds는 이 묶음을 0행으로 적재하고 `success`를 남기며, `--set source=...`로 '가장 최근 원본'을 적재하면 이 묶음이 골라질 수 있으니 그때는 `--set key=...`로 고른다.
+  - `run_local.py`는 결과의 `status`가 `failed`면 결과를 출력한 뒤 종료 코드 1로 끝난다.
+  - 호출 오류(API `errors`, HTTP 오류, 연결·시간 초과, 응답 형식)로는 예외를 던지지 않는다. 그래서 그런 실패로 Lambda 비동기 재시도가 같은 호출을 되풀이하지 않는다. 예외로 끝나는 것은 호출 전 설정 오류(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행)와 저장소 읽기·쓰기 실패, 코드 오류뿐이다. 저장 실패 때는 재시도가 호출을 반복할 수 있으니 8단계에서 비동기 재시도 횟수를 0으로 둘지 정한다.
 - **남은 호출 수**: 응답 헤더(하루 `x-ratelimit-requests-remaining`, 분당 `x-ratelimit-remaining`)를 결과의 `quota`에 남긴다. 남은 하루 호출 수가 `limit`보다 적으면 그만큼만 쓴다(넘친 경기는 `overQuota`).
 - **수동 확인**: 경기 ID로 바로 확인하려면 `--set fixtureIds=[경기 ID]`를 쓴다(날짜 조회와 창 없이, 시작 전 EPL 경기만 저장). 경기 ID는 결과의 `checked`나 원본의 `dateQueries`에 있다.
 

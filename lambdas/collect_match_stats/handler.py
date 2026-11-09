@@ -10,6 +10,7 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
   날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜의 경기는 그대로 받는다
+  묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
 
 event:
     {}                                기본: UTC 어제·오늘 날짜 조회
@@ -144,11 +145,13 @@ def _collect(dates, wanted, refetch, caller, store, now, clock):
             if missing:
                 incomplete[str(fixture_id)] = missing
 
-    key = None
-    if fixtures:
-        key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "fetchedAt": fetched_at,
-                                                  "incomplete": incomplete, "dateQueries": date_queries}, now)
     status = af.run_status(failed + failed_dates, caller.stopped, skipped)
+    key = None
+    # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게)
+    if fixtures or status == "failed":
+        key = storage.save_raw(store, af.SOURCE, {
+            "fixtures": fixtures, "fetchedAt": fetched_at, "incomplete": incomplete, "dateQueries": date_queries,
+            "run": af.run_info(COLLECTOR, status, caller, failed, failed_dates, skipped)}, now)
     result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
               "incomplete": {int(k): v for k, v in incomplete.items()}, "failed": failed, "failedDates": failed_dates,
