@@ -1,0 +1,85 @@
+"""common/http.py: 로컬 테스트 서버로 리디렉션·오류·헤더를 확인한다 (외부 네트워크 없음)."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from common import http
+
+SECRET = "secret-key-value"
+
+
+class Handler(BaseHTTPRequestHandler):
+    seen = []  # (경로, 받은 키 헤더)
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        Handler.seen.append((self.path, self.headers.get("x-apisports-key")))
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/target")
+            self.end_headers()
+        elif self.path == "/target":
+            self._send(200, b'{"reached": true}')
+        elif self.path == "/json":
+            self._send(200, b'{"ok": 1}', {"x-ratelimit-requests-remaining": "41", "X-RateLimit-Remaining": "9"})
+        elif self.path == "/html":
+            self._send(200, b"<html>maintenance</html>")
+        else:
+            self._send(503, b"busy")
+
+    def _send(self, status, body, extra=None):
+        self.send_response(status)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture(scope="module")
+def server():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def clear_seen():
+    Handler.seen.clear()
+
+
+def test_redirect_is_not_followed_and_the_key_is_not_forwarded(server):
+    with pytest.raises(http.HttpError, match="HTTP 302.*redirect to .*/target") as e:
+        http.get_json(server + "/redirect", {"x-apisports-key": SECRET})
+    assert e.value.status == 302
+    assert Handler.seen == [("/redirect", SECRET)]  # /target에는 요청이 가지 않았다
+    assert SECRET not in str(e.value)
+
+
+def test_json_with_lowercased_response_headers(server):
+    body, headers = http.get_json_with_headers(server + "/json")
+    assert body == {"ok": 1}
+    assert headers["x-ratelimit-requests-remaining"] == "41" and headers["x-ratelimit-remaining"] == "9"
+
+
+@pytest.mark.parametrize("path, error", [("/html", http.BadResponse), ("/down", http.HttpError)])
+def test_bad_body_and_server_errors_are_fetch_errors(server, path, error):
+    with pytest.raises(error) as e:
+        http.get_json(server + path, {"x-apisports-key": SECRET})
+    assert isinstance(e.value, http.FetchError) and SECRET not in str(e.value)
+
+
+def test_connection_failure_is_a_network_error():
+    with pytest.raises(http.NetworkError):
+        http.get_bytes("http://127.0.0.1:9/never", timeout=2)
+
+
+def test_bytes_are_returned_as_is(server):
+    assert json.loads(http.get_bytes(server + "/target")) == {"reached": True}

@@ -1,4 +1,8 @@
-"""외부 API GET (표준 라이브러리만). 요청 헤더(키 포함)는 예외 메시지·로그에 넣지 않는다."""
+"""외부 API GET (표준 라이브러리만). 요청 헤더(키 포함)는 예외 메시지·로그에 넣지 않는다.
+
+리디렉션은 따라가지 않는다: urllib은 리디렉션할 때 요청 헤더(API 키)를 다른 호스트에도 그대로 보내기 때문이다.
+3xx 응답은 HttpError가 되고, 메시지에 Location을 남겨 URL을 고칠 수 있게 한다.
+"""
 
 import json
 import urllib.error
@@ -8,22 +12,66 @@ DEFAULT_TIMEOUT_SECONDS = 30
 MAX_BODY_IN_ERROR = 300
 
 
-class HttpError(Exception):
+class FetchError(Exception):
+    """외부 호출 실패 (HTTP 오류·네트워크·응답 형식). 수집 함수가 한 경기 실패로 처리할 수 있는 오류."""
+
+
+class HttpError(FetchError):
 
     def __init__(self, url, status, body):
         super().__init__(f"GET {url} failed with HTTP {status}: {body[:MAX_BODY_IN_ERROR]}")
         self.status = status
 
 
-def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+class NetworkError(FetchError):
+    """연결 실패·시간 초과."""
+
+
+class BadResponse(FetchError):
+    """JSON이 아닌 응답."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # 3xx를 HTTPError로 남긴다
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def get_response(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+    """(본문 바이트, 응답 헤더 {소문자 이름: 값})."""
     request = urllib.request.Request(url, headers=headers or {})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
+        with _OPENER.open(request, timeout=timeout) as response:
+            return response.read(), {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            raise HttpError(url, e.code, f"redirect to {e.headers.get('Location')} (not followed)") from None
         raise HttpError(url, e.code, e.read().decode("utf-8", "replace")) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        raise NetworkError(f"GET {url} failed: {type(reason).__name__}: {reason}") from None
+
+
+def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+    return get_response(url, headers, timeout)[0]
+
+
+def _json(url, body):
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise BadResponse(f"GET {url} returned non-JSON: {e}") from None
 
 
 def get_json(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
-    body = get_bytes(url, {"Accept": "application/json", **(headers or {})}, timeout)
-    return json.loads(body.decode("utf-8"))
+    body, _ = get_response(url, {"Accept": "application/json", **(headers or {})}, timeout)
+    return _json(url, body)
+
+
+def get_json_with_headers(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+    """(JSON, 응답 헤더). API-Football 남은 호출 수 헤더를 읽을 때 쓴다."""
+    body, response_headers = get_response(url, {"Accept": "application/json", **(headers or {})}, timeout)
+    return _json(url, body), response_headers
