@@ -182,6 +182,10 @@ def failure(fixture_id, error):
     return {"id": fixture_id, "error": str(error)[:MAX_ERROR_LENGTH]}
 
 
+def date_failure(day, error):
+    return {"date": day, "error": str(error)[:MAX_ERROR_LENGTH]}
+
+
 def fixture_of(envelope):
     """경기 ID 조회 응답의 경기 하나. 없으면 None."""
     response = envelope.get("response") or []

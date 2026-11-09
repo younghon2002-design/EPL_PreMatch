@@ -115,10 +115,11 @@ def test_nothing_finished_saves_nothing(key, tmp_path):
     assert result["key"] is None and storage.keys_of(store, af.SOURCE) == []
 
 
-def test_api_errors_in_body_stop_the_run(key, tmp_path):
+def test_api_errors_in_date_query_fail_that_date_without_raising(key, tmp_path):
     api = FakeApi(by_date={"2026-11-08": envelope(errors={"plan": "Free plans do not have access to this date"})})
-    with pytest.raises(af.ApiFootballError, match="plan"):
-        run(api, storage.LocalStorage(tmp_path), {"dates": ["2026-11-08"]})
+    result, _ = run(api, storage.LocalStorage(tmp_path), {"dates": ["2026-11-08"]})
+    assert result["status"] == "failed" and result["stoppedBy"] is None  # plan은 그 요청만의 오류
+    assert [f["date"] for f in result["failedDates"]] == ["2026-11-08"] and "plan" in result["failedDates"][0]["error"]
 
 
 def test_refuses_before_calling_if_this_minute_is_already_saved(key, tmp_path):
@@ -155,9 +156,10 @@ def test_second_run_in_the_same_minute_stops_before_calling(key, tmp_path):
 
 
 def test_failed_run_leaves_no_reservation_and_no_raw(key, tmp_path):
+    # 호출 오류가 아닌 예외(코드 버그 등)는 그대로 나가고, 자리 표시는 지워진다
     store = storage.LocalStorage(tmp_path)
-    api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
-    with pytest.raises(af.ApiFootballError):
+    api = FakeApi(by_date={"2026-11-08": RuntimeError("bug")})
+    with pytest.raises(RuntimeError):
         run(api, store, {"dates": ["2026-11-08"]})
     assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.SOURCE) == []
 
@@ -224,15 +226,22 @@ def test_successful_run_has_success_status(key, tmp_path):
     assert (result["status"], result["failed"], result["stoppedBy"]) == ("success", [], None)
 
 
-def test_date_query_failure_still_fails_at_once_without_saving(key, tmp_path):
+@pytest.mark.parametrize("bad", [
+    "http", "shape",
+])
+def test_date_query_failure_keeps_the_other_date_and_does_not_raise(key, tmp_path, bad):
     from common import http
 
     store = storage.LocalStorage(tmp_path)
-    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1)), "2026-11-09": http.HttpError("u", 500, "down")},
+    failing = http.HttpError("u", 500, "down") if bad == "http" else {"errors": [], "response": [{"fixture": {}}]}
+    api = FakeApi(by_date={"2026-11-08": failing, "2026-11-09": envelope(fixture(1))},
                   by_id={1: envelope(fixture(1))})
-    with pytest.raises(http.HttpError):
-        run(api, store)
-    assert len(api.calls) == 2 and storage.keys_of(store, af.SOURCE) == []
+    result, _ = run(api, store)
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == [
+        "/fixtures?date=2026-11-08", "/fixtures?date=2026-11-09", "/fixtures?id=1"]
+    assert result["status"] == "failed" and result["saved"] == [1]
+    assert [f["date"] for f in result["failedDates"]] == ["2026-11-08"]
+    assert storage.load_raw(store, result["key"])["dateQueries"] == {"2026-11-09": [collector.summarize(fixture(1))]}
 
 
 def test_incomplete_fixture_is_saved_marked_and_refetched_up_to_the_limit(key, tmp_path):

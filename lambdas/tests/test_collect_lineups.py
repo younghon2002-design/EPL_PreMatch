@@ -232,8 +232,9 @@ def test_second_run_in_the_same_minute_stops_before_calling(store):
 
 
 def test_failed_run_leaves_no_reservation_and_no_raw(store, tmp_path):
-    api = FakeApi(by_date={"2026-11-21": {"errors": {"requests": "limit reached"}, "response": []}})
-    with pytest.raises(af.ApiFootballError):
+    # 호출 오류가 아닌 예외(코드 버그 등)는 그대로 나가고, 자리 표시는 지워진다
+    api = FakeApi(by_date={"2026-11-21": RuntimeError("bug")})
+    with pytest.raises(RuntimeError):
         run(api, store)
     assert list(tmp_path.rglob("*.lock")) == [] and storage.keys_of(store, af.LINEUPS_SOURCE) == []
 
@@ -297,3 +298,30 @@ def test_lambda_time_left_skips_the_date_query_and_fixtures(store):
     result = collector.handler({"fixtureIds": [1, 2]}, LambdaContext(50), fetch=api, sleep=lambda s: None,
                                store=store, clock=lambda: NOW + timedelta(minutes=1))
     assert api.take() == ["/fixtures?id=1"] and result["skipped"] == {"overTime": [2]} and result["saved"] == [1]
+
+
+def test_date_query_failure_does_not_raise_and_keeps_the_other_day(store):
+    from common import http
+
+    late = NOW.replace(hour=23, minute=30)  # 창(60분)이 다음 날로 넘어가 두 날짜를 조회한다
+    tomorrow_fixture = {**fixture(1, 0), "fixture": {"id": 1, "date": "2026-11-22T00:10:00+00:00",
+                                                     "status": {"short": "NS"}}}
+    by_id_1 = envelope({**tomorrow_fixture, "events": [], "lineups": copy.deepcopy(REAL["lineups"]),
+                        "statistics": [], "players": []})
+    api = FakeApi(by_date={"2026-11-21": http.NetworkError("timed out"), "2026-11-22": envelope(tomorrow_fixture)},
+                  ids={1: by_id_1})
+    result, _ = run(api, store, at=late)
+    assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?date=2026-11-22", "/fixtures?id=1"]
+    assert result["status"] == "failed" and result["saved"] == [1]
+    assert [f["date"] for f in result["failedDates"]] == ["2026-11-21"]
+    assert result["dateQueries"] == {"queried": ["2026-11-22"], "reused": []}
+    bundle = storage.load_raw(store, result["key"])
+    assert set(bundle["dateQueries"]) == {"2026-11-22"}  # 실패한 날짜는 저장하지 않아 다음 실행이 다시 조회한다
+
+
+def test_fatal_date_query_error_stops_without_raising(store):
+    api = FakeApi(by_date={"2026-11-21": {"errors": {"requests": "limit reached"}, "response": []}})
+    result, _ = run(api, store)
+    assert api.take() == ["/fixtures?date=2026-11-21"]
+    assert result["status"] == "failed" and "requests" in result["stoppedBy"]
+    assert result["failedDates"][0]["date"] == "2026-11-21"

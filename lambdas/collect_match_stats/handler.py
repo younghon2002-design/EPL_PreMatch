@@ -9,7 +9,7 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   다 왔는지는 저장된 응답 내용으로 다시 계산하므로 표시가 없는 예전 원본에도 같은 규칙이 적용된다
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
-  날짜 조회가 실패하면 저장 없이 바로 실패한다
+  날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜의 경기는 그대로 받는다
 
 event:
     {}                                기본: UTC 어제·오늘 날짜 조회
@@ -82,12 +82,19 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
 def _collect(dates, wanted, refetch, caller, store, now):
     records = af.stored_fixtures(store)
 
-    date_queries = {}
+    date_queries, failed_dates = {}, []
     for d in dates:
         if caller.budget() <= 0:
             break
-        body = caller.get(f"/fixtures?date={d}", f"date {d}")
-        epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
+        what = f"date {d}"
+        # 날짜 조회가 실패해도(API errors·HTTP·시간 초과·형식) 그 날짜만 실패로 남기고 다음 날짜로 간다
+        try:
+            body = caller.get(f"/fixtures?date={d}", what)
+            with af.response_shape(what):
+                epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
+        except af.CALL_ERRORS as e:
+            failed_dates.append(af.date_failure(d, e))
+            continue
         date_queries[d] = epl
         wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
 
@@ -134,14 +141,15 @@ def _collect(dates, wanted, refetch, caller, store, now):
     if fixtures:
         key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "fetchedAt": fetched_at,
                                                   "incomplete": incomplete, "dateQueries": date_queries}, now)
-    status = af.run_status(failed, caller.stopped, skipped)
+    status = af.run_status(failed + failed_dates, caller.stopped, skipped)
     result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
-              "incomplete": {int(k): v for k, v in incomplete.items()}, "failed": failed, "stoppedBy": caller.stopped, "skipped": {k: v for k, v in skipped.items() if v},
+              "incomplete": {int(k): v for k, v in incomplete.items()}, "failed": failed, "failedDates": failed_dates,
+              "stoppedBy": caller.stopped, "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": date_queries}
     log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
     if result["status"] == "failed":
-        log.error("collect-match-stats failed for %s (stopped by %s, over time %s); saved what was fetched to %s",
-                  failed, caller.stopped, skipped["overTime"], key)
+        log.error("collect-match-stats failed for %s, dates %s (stopped by %s, over time %s); saved what was "
+                  "fetched to %s", failed, failed_dates, caller.stopped, skipped["overTime"], key)
     return result

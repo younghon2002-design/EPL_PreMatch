@@ -12,7 +12,7 @@ PLAN 9절 collect-lineups. 실행 주기는 8단계 EventBridge(10분 간격 가
   이번 실행에서 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 있을 때만 원본 하나(api-football-lineups)로 저장한다.
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
-  날짜 조회가 실패하면 저장 없이 바로 실패한다.
+  날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜(또는 재사용한 날짜 조회)로 계속한다.
   저장된 경기·날짜 조회는 UTC 어제·오늘 폴더의 원본만 읽는다(S3 목록을 매번 전부 읽지 않게).
 
 event (모두 선택):
@@ -114,7 +114,7 @@ def _collect(settings, caller, store, clock, now):
     skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [],
                "noLineupYet": [], "partialLineup": [], "started": [], "notScheduled": [], "notEpl": [], "notFound": [],
                "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [], "dateQueryAfterStop": []}
-    new_queries, new_queried_at, reused = {}, {}, []
+    new_queries, new_queried_at, reused, failed_dates = {}, {}, [], []
     expected = {}
     if settings.fixture_ids is not None:
         wanted = list(settings.fixture_ids)
@@ -131,9 +131,19 @@ def _collect(settings, caller, store, clock, now):
                 skipped[caller.date_skip_reason()].append(day)
                 continue
             else:
-                body = get(f"/fixtures?date={day}", f"date {day}")
-                queried_at = clock()
-                summaries = [af.summary(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
+                what = f"date {day}"
+                # 날짜 조회가 실패해도(API errors·HTTP·시간 초과·형식) 그 날짜만 실패로 남기고 다음 날짜로 간다
+                try:
+                    body = get(f"/fixtures?date={day}", what)
+                    queried_at = clock()
+                    with af.response_shape(what):
+                        summaries = [af.summary(f) for f in body["response"]
+                                     if f["league"]["id"] == af.EPL_LEAGUE_ID]
+                        for s in summaries:
+                            _at(s["kickoff"])
+                except af.CALL_ERRORS as e:
+                    failed_dates.append(af.date_failure(day, e))
+                    continue
                 new_queries[day], new_queried_at[day] = summaries, queried_at.isoformat()
             for s in summaries:
                 info = (queried_at, s)
@@ -195,16 +205,17 @@ def _collect(settings, caller, store, clock, now):
         key = storage.save_raw(store, af.LINEUPS_SOURCE, {
             "fixtures": fixtures, "fetchedAt": fetched_at, "dateQueries": new_queries,
             "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates}, now)
-    status = af.run_status(failed, caller.stopped, skipped)
+    status = af.run_status(failed + failed_dates, caller.stopped, skipped)
     result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
-              "failed": failed, "stoppedBy": caller.stopped, "checked": checked,
+              "failed": failed, "failedDates": failed_dates, "stoppedBy": caller.stopped, "checked": checked,
               "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": {"queried": sorted(new_queries), "reused": reused},
               "fixtureUpdates": sorted(int(i) for i in fixture_updates)}
     log.info("collect-lineups: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
     if result["status"] == "failed":
-        log.error("collect-lineups failed for %s (stopped by %s, over time %s); saved what was fetched to %s",
-                  failed, caller.stopped, skipped["overTime"] + skipped["dateQueryOverTime"], key)
+        log.error("collect-lineups failed for %s, dates %s (stopped by %s, over time %s); saved what was fetched "
+                  "to %s", failed, failed_dates, caller.stopped, skipped["overTime"] + skipped["dateQueryOverTime"],
+                  key)
     return result
