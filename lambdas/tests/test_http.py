@@ -29,6 +29,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, b'{"ok": 1}', {"x-ratelimit-requests-remaining": "41", "X-RateLimit-Remaining": "9"})
         elif self.path == "/html":
             self._send(200, b"<html>maintenance</html>")
+        elif self.path == "/cut":
+            # 본문 길이를 100이라 하고 10바이트만 보낸 뒤 연결을 닫는다 → IncompleteRead
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"partial"')
+        elif self.path == "/garbage":
+            # 상태 줄이 HTTP 형식이 아니다 → BadStatusLine
+            self.wfile.write(b"NOT-HTTP\r\n\r\n")
         else:
             self._send(503, b"busy")
 
@@ -79,6 +88,14 @@ def test_bad_body_and_server_errors_are_fetch_errors(server, path, error):
 def test_connection_failure_is_a_network_error():
     with pytest.raises(http.NetworkError):
         http.get_bytes("http://127.0.0.1:9/never", timeout=2)
+
+
+@pytest.mark.parametrize("path", ["/cut", "/garbage"])
+def test_broken_responses_are_network_errors(server, path):
+    # http.client.HTTPException(IncompleteRead·BadStatusLine)은 OSError가 아니어서 따로 바꿔야 FetchError가 된다
+    with pytest.raises(http.NetworkError) as e:
+        http.get_json(server + path, {"x-apisports-key": SECRET})
+    assert SECRET not in str(e.value)
 
 
 def test_bytes_are_returned_as_is(server):

@@ -4,6 +4,7 @@
 3xx 응답은 HttpError가 되고, 메시지에 Location을 남겨 URL을 고칠 수 있게 한다.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -24,7 +25,7 @@ class HttpError(FetchError):
 
 
 class NetworkError(FetchError):
-    """연결 실패·시간 초과."""
+    """연결 실패·시간 초과·응답 도중 끊김(http.client.HTTPException: IncompleteRead·BadStatusLine 등)."""
 
 
 class BadResponse(FetchError):
@@ -50,7 +51,8 @@ def get_response(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
         if 300 <= e.code < 400:
             raise HttpError(url, e.code, f"redirect to {e.headers.get('Location')} (not followed)") from None
         raise HttpError(url, e.code, e.read().decode("utf-8", "replace")) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+        # IncompleteRead·BadStatusLine은 OSError가 아니라 따로 잡는다 (빠뜨리면 수집 함수의 경기별 실패 처리를 지나친다)
         reason = getattr(e, "reason", e)
         raise NetworkError(f"GET {url} failed: {type(reason).__name__}: {reason}") from None
 
