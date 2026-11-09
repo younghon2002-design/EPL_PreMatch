@@ -1,21 +1,37 @@
-"""API-Football 공통: 호출 설정과 원본 묶음 형식 (collect_match_stats, 수동 원본 가져오기, load_to_rds가 같이 쓴다).
+"""API-Football 공통: 호출 설정과 원본 묶음 형식 (collect_match_stats, collect_lineups, 수동 원본 가져오기, load_to_rds).
 
 무료 플랜(11-08 확인): 하루 100회(UTC 00:00 초기화), season=·ids= 조회 막힘, 날짜 조회는 UTC 어제·오늘·내일만,
 경기 ID 조회(/fixtures?id=)는 지난 경기도 된다. 경기 ID 조회 한 번에 경기 정보·통계·라인업이 모두 들어 있다.
+킥오프 전에는 lineups가 []이다가 발표되면 경기 후와 같은 모양(formation, startXI의 pos·grid)으로 온다(11-09 확인:
+킥오프 54분 전 [], 15분 전 두 팀 11명씩). 날짜 조회 응답에는 lineups가 없다.
 
-원본 묶음(source api-football-fixtures) 형식:
+원본 묶음 api-football-fixtures (collect_match_stats, 끝난 경기):
     {"fixtures": {"<경기 ID>": <GET /fixtures?id= 응답 전체: {"get", "parameters", "errors", "results", "response": [...]}>},
-     "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, home, away, kickoff}]},   (수집 함수만, 찾는 데 쓴 요약)
+     "fetchedAt": {"<경기 ID>": ISO 시각},                                       (수동 원본 가져오기만)
+     "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, kickoff, home, away}]}, (수집 함수만, 찾는 데 쓴 요약)
      "importedFrom": "..."}                                                      (수동 원본 가져오기만)
+
+원본 묶음 api-football-lineups (collect_lineups, 킥오프 전 공식 선발):
+    {"fixtures": {...}, "fetchedAt": {...}                  위와 같은 모양. 두 팀 선발 11명씩이 다 있는 경기만
+     "dateQueries": {...}, "dateQueriedAt": {"YYYY-MM-DD": ISO 시각}     이번 실행에서 새로 부른 날짜 조회만
+     "fixtureUpdates": {"<경기 ID>": {id, status, kickoff, home, away, at}}}
+                                       경기 ID 응답이 날짜 조회와 달랐던 경기(연기·킥오프 변경)의 최신 상태
 """
+
+from datetime import datetime
 
 from common import storage
 
 BASE_URL = "https://v3.football.api-sports.io"
 KEY_HEADER = "x-apisports-key"
 EPL_LEAGUE_ID = 39
+NOT_STARTED = "NS"
 FINISHED = frozenset({"FT", "AET", "PEN"})
+# 시작했거나 끝난 상태. 이 밖의 NS가 아닌 상태(TBD·PST·CANC)는 일정 미정·연기·취소
+STARTED = FINISHED | frozenset({"1H", "HT", "2H", "ET", "BT", "P", "SUSP", "INT", "LIVE", "ABD", "AWD", "WO"})
+STARTERS = 11
 SOURCE = "api-football-fixtures"
+LINEUPS_SOURCE = "api-football-lineups"
 # 무료 플랜 분당 호출 제한을 넘지 않게 (football-data와 같은 간격)
 MIN_INTERVAL_SECONDS = 6.5
 
@@ -48,10 +64,33 @@ def is_finished(fixture):
     return fixture["fixture"]["status"]["short"] in FINISHED
 
 
-def stored_fixture_ids(store):
-    """저장소에 이미 있는 경기 ID (DB가 아니라 원본 묶음에서 읽는다)."""
+def kickoff_of(fixture):
+    return datetime.fromisoformat(fixture["fixture"]["date"])
+
+
+def summary(fixture):
+    """날짜 조회·경기 ID 응답의 경기 요약 (원본 묶음의 dateQueries·fixtureUpdates)."""
+    return {"id": fixture["fixture"]["id"], "status": fixture["fixture"]["status"]["short"],
+            "kickoff": fixture["fixture"]["date"], "home": fixture["teams"]["home"]["id"],
+            "away": fixture["teams"]["away"]["id"]}
+
+
+def lineup_state(fixture):
+    """'complete'(두 팀 모두 선발 11명) / 'empty'(아직 없음) / 'partial'(한 팀만이거나 선발이 모자람)."""
+    lineups = fixture.get("lineups") or []
+    if not lineups:
+        return "empty"
+    teams = {fixture["teams"]["home"]["id"], fixture["teams"]["away"]["id"]}
+    by_team = {lu["team"]["id"]: lu for lu in lineups}
+    if set(by_team) != teams or any(len(lu.get("startXI") or []) != STARTERS for lu in by_team.values()):
+        return "partial"
+    return "complete"
+
+
+def stored_fixture_ids(store, source=SOURCE, dates=None):
+    """저장소에 이미 있는 경기 ID (DB가 아니라 원본 묶음에서 읽는다). dates를 주면 그 날짜 폴더만."""
     ids = set()
-    for key in storage.keys_of(store, SOURCE):
+    for key in storage.keys_of(store, source, dates):
         bundle = storage.load_raw(store, key)
         ids.update(int(i) for i in (bundle.get("fixtures") or {}))
     return ids

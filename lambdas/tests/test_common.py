@@ -72,6 +72,9 @@ def test_local_storage_round_trip_and_latest(tmp_path):
     assert storage.latest_raw_key(st, "src-a") == k2
     assert storage.load_raw(st, k2) == {"n": "두번째"}
     assert storage.latest_raw_key(st, "src-none") is None
+    # 날짜 폴더만 (collect_lineups가 S3 목록을 매번 전부 읽지 않게)
+    assert storage.keys_of(st, "src-a", [datetime(2026, 11, 8).date()]) == [k2]
+    assert storage.keys_of(st, "src-a", [datetime(2026, 11, d).date() for d in (8, 7, 6)]) == [k1, k2]
 
 
 def test_same_source_in_same_minute_is_not_overwritten(tmp_path):

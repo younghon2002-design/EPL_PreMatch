@@ -140,10 +140,14 @@ def load_raw_bytes(storage, key):
     return storage.get(key)
 
 
-def keys_of(storage, source):
-    """그 source의 원본 키 전체, 오래된 것부터 (키가 날짜·시각 순으로 정렬된다)."""
-    prefix = f"raw/{check_source(source)}/"
-    return sorted(k for k in storage.keys(prefix) if KEY_PATTERN.match(k))
+def keys_of(storage, source, dates=None):
+    """그 source의 원본 키, 오래된 것부터 (키가 날짜·시각 순으로 정렬된다).
+
+    dates(date 목록)를 주면 그 날짜 폴더만 본다. 자주 도는 함수가 S3 전체 목록을 읽지 않게.
+    """
+    base = f"raw/{check_source(source)}/"
+    prefixes = [base] if dates is None else [f"{base}{d.isoformat()}/" for d in dates]
+    return sorted({k for prefix in prefixes for k in storage.keys(prefix) if KEY_PATTERN.match(k)})
 
 
 def latest_raw_key(storage, source):
