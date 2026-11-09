@@ -1,7 +1,8 @@
-"""collect_match_stats (가짜 API, DB 없음)."""
+"""collect_match_stats (가짜 API, DB 없음). 라인업은 실제 원본(아스널 42 - 코번트리 1346)의 선발을 쓴다."""
 
+import copy
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -9,14 +10,22 @@ from collect_match_stats import handler as collector
 from common import api_football as af
 from common import storage
 from common.config import ConfigError
+from conftest import fixture_json
 
 NOW = datetime(2026, 11, 9, 0, 30, tzinfo=timezone.utc)
+REAL_LINEUPS = af.fixture_of(fixture_json("bundle.json", "api-football")["fixtures"]["1557367"])["lineups"]
 
 
-def fixture(fid, status="FT", league=39, home=42, away=1346):
+def fixture(fid, status="FT", league=39, stats_teams=(42, 1346), starters=11):
+    """다 온 경기가 기본. stats_teams·starters로 일부만 온 응답을 만든다."""
+    lineups = copy.deepcopy(REAL_LINEUPS)
+    for lu in lineups:
+        lu["startXI"] = lu["startXI"][:starters]
     return {"fixture": {"id": fid, "date": "2026-11-08T14:00:00+00:00", "status": {"short": status}},
-            "league": {"id": league, "season": 2026}, "teams": {"home": {"id": home}, "away": {"id": away}},
-            "lineups": [], "statistics": []}
+            "league": {"id": league, "season": 2026}, "teams": {"home": {"id": 42}, "away": {"id": 1346}},
+            "lineups": lineups,
+            "statistics": [{"team": {"id": t}, "statistics": [{"type": "Shots on Goal", "value": 3}]}
+                           for t in stats_teams]}
 
 
 def envelope(*fixtures, errors=None):
@@ -224,3 +233,42 @@ def test_date_query_failure_still_fails_at_once_without_saving(key, tmp_path):
     with pytest.raises(http.HttpError):
         run(api, store)
     assert len(api.calls) == 2 and storage.keys_of(store, af.SOURCE) == []
+
+
+def test_incomplete_fixture_is_saved_marked_and_refetched_up_to_the_limit(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={1: envelope(fixture(1, stats_teams=(42,))), 2: envelope(fixture(2, starters=10))})
+    first, _ = run(api, store, {"fixtureIds": [1, 2]})
+    # 모자란 응답도 원본에 넣고 빠진 것을 표시한다
+    assert first["saved"] == [1, 2] and first["incomplete"] == {1: ["statistics"], 2: ["lineups"]}
+    assert storage.load_raw(store, first["key"])["incomplete"] == {"1": ["statistics"], "2": ["lineups"]}
+    assert first["status"] == "success"
+
+    def again(minutes):
+        api.calls.clear()
+        result, _ = run(api, store, {"fixtureIds": [1, 2]}, now=NOW + timedelta(minutes=minutes))
+        return [u.removeprefix(af.BASE_URL) for u, _ in api.calls], result
+
+    calls, result = again(30)  # 1시간이 안 됐으면 기다린다
+    assert calls == [] and result["skipped"] == {"incompleteWaiting": [1, 2]}
+    api.by_id[2] = envelope(fixture(2))  # 2는 다 왔다
+    calls, result = again(61)
+    assert calls == ["/fixtures?id=1", "/fixtures?id=2"] and result["incomplete"] == {1: ["statistics"]}
+    calls, result = again(122)  # 1은 세 번째, 2는 이미 다 왔다
+    assert calls == ["/fixtures?id=1"] and result["skipped"] == {"alreadyStored": [2]}
+    calls, result = again(183)  # 1은 세 번 받아도 모자라 멈춘다
+    assert calls == [] and result["skipped"] == {"incompleteGaveUp": [1], "alreadyStored": [2]}
+    api.calls.clear()
+    run(api, store, {"fixtureIds": [1], "refetch": True}, now=NOW + timedelta(minutes=185))
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=1"]  # 수동 refetch는 받는다
+
+
+def test_old_bundle_without_marker_is_judged_by_its_content(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    old_at = datetime(2026, 11, 8, 20, 0, tzinfo=timezone.utc)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1": envelope(fixture(1)),
+                                                     "2": envelope(fixture(2, stats_teams=()))}}, old_at)
+    api = FakeApi(by_id={2: envelope(fixture(2))})
+    result, _ = run(api, store, {"fixtureIds": [1, 2]})
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=2"]
+    assert result["skipped"] == {"alreadyStored": [1]} and result["incomplete"] == {}

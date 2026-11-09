@@ -165,6 +165,13 @@ def keys_of(storage, source, dates=None):
     return sorted({k for prefix in prefixes for k in storage.keys(prefix) if KEY_PATTERN.match(k)})
 
 
+def key_time(key):
+    """원본 키의 저장 시각 (UTC, 분 단위)."""
+    source_of(key)
+    day, minute = key.split("/")[2], key.split("/")[3][:4]
+    return datetime.fromisoformat(f"{day}T{minute[:2]}:{minute[2:]}:00+00:00")
+
+
 def latest_raw_key(storage, source):
     """그 source의 가장 최근 원본 키."""
     keys = keys_of(storage, source)

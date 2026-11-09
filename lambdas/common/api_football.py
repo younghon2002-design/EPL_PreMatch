@@ -19,6 +19,7 @@
 """
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 
 from common import http, storage
@@ -182,6 +183,49 @@ def lineup_state(fixture):
     if set(by_team) != teams or any(len(lu.get("startXI") or []) != STARTERS for lu in by_team.values()):
         return "partial"
     return "complete"
+
+
+def missing_parts(fixture):
+    """끝난 경기 응답에서 빠진 것: 'statistics'(두 팀 통계), 'lineups'(두 팀 선발 11명씩). 다 있으면 []."""
+    try:
+        teams = {fixture["teams"]["home"]["id"], fixture["teams"]["away"]["id"]}
+        stats = {s["team"]["id"]: s.get("statistics") for s in fixture.get("statistics") or []}
+        missing = []
+        if set(stats) != teams or not all(isinstance(v, list) and v for v in stats.values()):
+            missing.append("statistics")
+        if lineup_state(fixture) != "complete":
+            missing.append("lineups")
+        return missing
+    except (KeyError, TypeError, AttributeError):
+        return ["statistics", "lineups"]
+
+
+@dataclass(frozen=True)
+class StoredFixture:
+    complete: bool       # 다 온 응답이 하나라도 저장돼 있다
+    fetches: int         # 저장된 횟수 (모자란 응답 포함)
+    last_at: datetime    # 마지막으로 받은 시각
+
+
+def stored_fixtures(store, source=SOURCE):
+    """저장소의 원본 묶음에서 경기별 저장 상태. 다 왔는지는 저장된 응답 내용으로 다시 계산한다(표시가 없는 예전 묶음도)."""
+    records = {}
+    for key in storage.keys_of(store, source):
+        bundle = storage.load_raw(store, key)
+        saved_at = storage.key_time(key)
+        fetched = bundle.get("fetchedAt") or {}
+        for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
+            fixture = fixture_of(envelope)
+            complete = fixture is not None and not missing_parts(fixture)
+            try:
+                at = datetime.fromisoformat(fetched[fixture_id]) if fixture_id in fetched else saved_at
+            except (TypeError, ValueError):
+                at = saved_at
+            before = records.get(int(fixture_id))
+            if before is not None:
+                complete, at = complete or before.complete, max(at, before.last_at)
+            records[int(fixture_id)] = StoredFixture(complete, (before.fetches if before else 0) + 1, at)
+    return records
 
 
 def stored_fixture_ids(store, source=SOURCE, dates=None):
