@@ -101,7 +101,7 @@ Nov 1, 2026 · @Won
 | 경기 중 | '경기 중' 표시 | 투표 마감, (확장 2) 실시간 확률 |
 | 경기 후 | 스코어·득점자, 경기 통계(점유율·슈팅·유효 슈팅·xG), 실제 선발 + 예상 적중 수(다르게 나온 선수 표시), 서랍: 그 경기 스탯, 관련 뉴스 | 확률 + AI 적중 배지, 팬 투표 결과와 AI vs 팬 |
 
-새 데이터: 경기 통계는 API-Football 무료(경기당 1회, 라운드당 약 10회, 11-02 테스트로 확인). 최근 맞대결은 football-data.org 무료로 조회되지만 승·무·패 집계가 0으로 와서(11-03 확인), 경기 결과로 직접 계산한다.
+새 데이터: 경기 통계는 API-Football 무료(경기당 1회, 라운드당 약 10회, 11-02 테스트로 확인). 최근 맞대결은 football-data.org 무료로 조회되지만 승·무·패 집계가 0으로 와서(11-03 확인), 경기 결과로 직접 계산한다. 부상·결장은 FPL의 현재 상태라 경기 전 칸에만 둔다(끝난 경기에서 보이면 그 경기에 뛴 선수도 결장처럼 보임, 11-09 확인).
 
 **공통 규칙**
 
@@ -122,9 +122,9 @@ Nov 1, 2026 · @Won
 | BBC Sport · Sky Sports · The Athletic RSS | 뉴스(제목 + 요약문) | 없음 | Sky·Athletic은 구단별 피드 제공, 20개 구단 피드 주소 정리 필요 | MVP |
 | Gemini API (Flash 계열) | 뉴스 한국어 제목·요약 | AI Studio 키 | 무료 티어는 Flash 계열만, 정확한 일일 한도는 AI Studio에서 확인, 무료 티어 입력은 Google 제품 개선에 쓰일 수 있음 | MVP |
 | football-data.co.uk (+ 과거 xG는 538·API-Football) | 모델 학습용 과거 경기·배당, 이번 시즌(2026/27) 경기별 xG(HxG·AxG)·배당 | 없음 | Understat는 스크래핑 성격이라 비공식 소스 금지 원칙에 따라 쓰지 않는다. 과거 xG는 538 spi\_matches(2016/17\~2022/23, CC BY 4.0) + API-Football 무료 경기 통계(2023/24 영훈, 2024/25 팀원 키로 수집). 2025/26은 API-Football 경기 ID 조회로 받을 수 있어(11-08 확인) 팀원이 모델에 쓰기로 했고 영훈이 수집 중(모델 기획서 2절). 2026/27 CSV는 개막전부터 HxG·AxG가 있어 이번 시즌 xG는 이 파일로 채운다(API-Football 경기 통계 xG도 경기 ID 조회로 지난 경기까지 받을 수 있어 1\~9라운드 원본을 11-08에 소급 저장, 비교용) | 모델 |
-| API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 공식 선발 라인업·포메이션 (무료 조회 확인 11-02, 발표 시점은 실측 필요), 라이브 통계 (확장 2) | 경기 상세 경기 통계, 인플레이 | season 조회는 2022\~2024만. 날짜·경기 ID·라이브 조회는 이번 시즌 가능(11-02 테스트). 키는 .env에만 | MVP |
+| API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 실제·공식 선발 라인업·포메이션·선수 위치(grid) (경기 ID 1회 조회로 통계와 함께 옴 11-08, 킥오프 전 반영 시점은 실측 필요), 라이브 통계 (확장 2) | 경기 상세 경기 통계, 인플레이 | season 조회는 2022\~2024만. 날짜 조회는 UTC 어제·오늘·내일만, 경기 ID 조회는 지난 경기·2025·2026 시즌 모두 가능, 여러 ID 한 번에(ids=)는 막힘(11-08). 키는 .env에만 | MVP |
 
-**라인업 소스 조사 결과 (2026-11-02)**: 경기 전 확정 라인업을 무료로, 약관 문제 없이 받는 소스는 찾지 못했다. 그래서 라인업은 FPL 데이터로 직접 계산한다(6-1절).
+**라인업 소스 조사 결과 (2026-11-02)**: 경기 전 확정 라인업을 무료로, 약관 문제 없이 받는 소스는 찾지 못했다. 그래서 예상 선발은 FPL 데이터로 직접 계산하고, 공식·실제 선발은 API-Football을 쓴다(6-1절).
 
 | 소스 | 결과 |
 | --- | --- |
@@ -132,6 +132,7 @@ Nov 1, 2026 · @Won
 | TheSportsDB 무료 키 | 직접 테스트 결과 라인업이 5명까지만 반환, 데이터 오류 포함 |
 | balldontlie EPL | 라인업은 유료 티어($9.99/월)부터 |
 | ESPN·네이버 스포츠·FotMob·SofaScore | 비공식 내부 API 또는 크롤링 → 약관·라이선스 문제로 제외 |
+| premierleague.com·구단 공식 사이트·X 크롤링 | 11-09 검토: 크롤링 자체는 불법이 아니지만(대법원 2021도1533), PL 약관은 개인 이용만 허용하고 재배포·DB 생성을 금지, X는 2023년부터 스크래핑 금지 → 우리 서비스는 재배포라 쓰지 않음. API-Football이 늦으면 화면에 '공식 발표 확인 중' 표시 |
 
 **팀·선수 ID 매핑**: football-data.org, FPL, API-Football, football-data.co.uk는 팀 ID와 이름 표기가 서로 다르다. 팀은 20개뿐이므로 `teams` 테이블에 소스별 ID·이름을 손으로 매핑해 고정한다. 선수는 FPL ID를 기준 키로 쓴다.
 
@@ -189,9 +190,9 @@ Nov 1, 2026 · @Won
 
 ## 6-1. 라인업과 선수 상세
 
-경기 전에는 **FPL 데이터로 직접 계산한 예상 선발**을, 경기 후에는 **FPL 기록상 실제 선발**을 보여준다. 그 사이 공식 발표가 나오면 API-Football 공식 선발로 바꿔 보여준다(아래 '공식 선발'). 예상 선발은 외부 라인업을 가져오지 않고 직접 계산하므로 비용 0원·약관 문제 없이 자동으로 돈다. 확률 예측처럼 경기 전 배치로 계산해 저장한다.
+경기 전에는 **FPL 데이터로 직접 계산한 예상 선발**을, 경기 후에는 **API-Football 실제 선발(포메이션·선수 위치 포함, FPL 선발 기록과 대조)**을 보여준다. 그 사이 공식 발표가 나오면 API-Football 공식 선발로 바꿔 보여준다(아래 '공식 선발'). 예상 선발은 외부 라인업을 가져오지 않고 직접 계산하므로 비용 0원·약관 문제 없이 자동으로 돈다. 확률 예측처럼 경기 전 배치로 계산해 저장한다.
 
-**공식 선발 (11-02 추가)**: API-Football 무료로 공식 선발과 포메이션이 조회된다(11-02 확인). 공식·실제 선발은 포지션 개수 근사 대신 이 포메이션을 쓴다. 이름 표기가 FPL과 다르므로(예: R. Araújo) 이름·팀·포지션으로 매핑한다(FPL은 등번호를 제공하지 않음, 11-03 확인). 발표 시점(보통 킥오프 약 1시간 전, 첫 경기일에 실측)부터 예상 선발 대신 공식 선발을 보여주고 예상 적중 수를 바로 계산한다. 라인업은 예상(자체 계산) → 공식(API-Football) → 실제 기록(FPL) 3단계가 된다. 조회가 안 되거나 경기 시간에 Learner Lab 세션이 꺼져 있으면(스케줄이 멈춤, 12절) 예상 → 실제 2단계로 운영한다. EPL 경기는 한국 시간 밤·새벽이라, 3단계를 보여줄 경기(시연용 등)는 그 시간에 세션을 켜 둔다.
+**공식 선발 (11-02 추가)**: API-Football 무료로 공식 선발과 포메이션이 조회된다(11-02 확인). 공식·실제 선발은 포지션 개수 근사 대신 이 포메이션을 쓴다. 이름 표기가 FPL과 다르므로(예: R. Araújo) 매핑한다(FPL은 등번호를 제공하지 않음, 11-03 확인). 실제 선발은 그 경기 FPL 선발 11명 안에서 이름·포지션으로 짝짓고, 찾은 짝은 players.apifootball\_id(V6)에 저장한다(3-3a: 1\~10라운드 2,200명 매핑률 100%, FPL 선발과 다른 경기 0). 공식 선발은 저장된 짝을 먼저 쓰고, 없으면 그 팀 현재 스쿼드에서 찾는다. 발표 시점(구단 발표는 보통 킥오프 약 1시간 전, API-Football 반영은 더 늦을 수 있어 11-21 첫 경기에서 실측)부터 예상 선발 대신 공식 선발을 보여주고 예상 적중 수를 바로 계산한다. 라인업은 예상(자체 계산) → 공식(API-Football) → 실제(API-Football, FPL 선발과 대조) 3단계가 된다. 조회가 안 되거나 경기 시간에 Learner Lab 세션이 꺼져 있으면(스케줄이 멈춤, 12절) 예상 → 실제 2단계로 운영한다. EPL 경기는 한국 시간 밤·새벽이라, 3단계를 보여줄 경기(시연용 등)는 그 시간에 세션을 켜 둔다.
 
 **예상 선발 규칙 (rule-v1)**
 
@@ -201,11 +202,11 @@ Nov 1, 2026 · @Won
 4. 예상 선발에는 포메이션 이름을 붙이지 않는다. FPL 포지션은 윙어·풀백을 MID로 분류하는 경우가 많아 줄 수가 실제 포메이션과 크게 다르다(11-05 실험: 맨유 4-6-0)
 5. `lineups`에 kind = predicted로 저장한다
 
-**경기 후**: FPL 경기 기록의 선발 여부로 실제 11명을 확인해 kind = actual로 저장하고, 예상과 겹치는 인원을 적중 수(예: 10/11)로 표시한다.
+**경기 후**: API-Football 실제 라인업을 kind = actual로 저장하고(3-3a, FPL 선발 기록과 대조), 예상과 겹치는 인원을 적중 수(예: 10/11)로 표시한다. API 원본이 없는 경기는 실제 라인업이 비므로, 필요하면 FPL 선발 기록으로 대신 채우는 방법을 검토한다.
 
 **화면 규칙**
 
-- 피치는 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할, 미드필더가 5명 이상이면 두 줄(예: 2 + 3) (좌우 위치 정보는 없음)
+- 공식·실제 선발은 API-Football의 선수 위치(grid, 예: 4:2 = 4번째 줄 2번째 자리)로 배치해 4-2-3-1처럼 5줄 포메이션도 그대로 그린다(3-3b). 예상 선발은 위치 정보가 없어 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할, 미드필더가 5명 이상이면 두 줄(예: 2 + 3)
 - 선수는 이니셜 원형 배지 + 이름, 상태 배지(부상·징계·출전 불투명·대체 투입)
 - 라벨 필수: 경기 전 '자체 계산 예상 선발 · 공식 발표 아님', 포메이션 이름은 API-Football 공식·실제 선발에만 표시
 - 라인업에서 선수를 누르면 서랍(경기 전: 상태+최근 5경기 / 경기 후: 그 경기 스탯), 팀 스쿼드에서 누르면 선수 페이지: 시즌 스탯(출전·선발·득점·도움·xG·xA·클린시트·카드, GK는 선방), 상태, 남은 일정, 경기별 기록
@@ -275,13 +276,13 @@ Nov 1, 2026 · @Won
 | 함수 | 트리거 | 하는 일 | 위치 |
 | --- | --- | --- | --- |
 | collect-football-data | 하루 1회 + 경기일 수시 + 세션 시작 시 수동 | 시즌 전체 경기 1회 + 순위 1회 → S3 (3-1 구축). 득점 순위는 받지 않음(선수 순위는 FPL). 지난 시즌(2025/26)도 무료로 조회돼 최근 맞대결용으로 경기만 적재 | VPC 밖 |
-| collect-fpl | 하루 1회 | `bootstrap-static/`(선수·부상·팀), `fixtures/` → S3 | VPC 밖 |
-| collect-fpl-history | 하루 1회 + 경기 종료 후 1회 (서랍에 경기 직후 스탯 표시) | 경기별 선수 기록(출전 시간·선발 여부·득점·도움·xG) → S3. 라운드당 1회 호출인 `event/{라운드}/live/`로 받는다(11-05 확인: 경기별 선발 여부가 있어 개막전부터 백필 가능). 자책골(own\_goals)도 저장하고, 소속 팀은 경기 당시 기준. 이 방식이 막히면 출전 기록 있는 선수만 `element-summary/{id}/`를 간격 두고 호출 | VPC 밖 |
-| collect-football-data-uk | 하루 1회 + 세션 시작 시 수동 | football-data.co.uk 이번 시즌 CSV(E0.csv) → S3. 결과·배당·경기별 xG(HxG·AxG). 이번 시즌 xG를 개막전부터 채우는 유일한 무료 소스(11-07). 팀 이름은 teams 매핑 필요. ClubElo 수집은 만들지 않는다 | VPC 밖 |
-| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기. 지난 경기도 경기 ID 조회로 받을 수 있어 세션이 꺼져 있던 날의 경기는 다음 세션에서 받는다(11-08 확인). 날짜 조회는 UTC 기준 어제·오늘·내일만 됨 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 ID 조회(\`/fixtures?id=\`) 1회로 경기 정보·통계·라인업을 함께 받아 S3(11-08 확인, 경기당 1회). \`season=\` 조회와 여러 ID 한 번에(\`ids=\`) 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록 | VPC 밖 |
-| collect-lineups | 킥오프 75분 전부터 15분마다, 공식 선발이 오면 중단 (경기당 최대 5회). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). FPL 선수와 이름·팀·포지션으로 매핑(FPL은 등번호 없음). 무료 조회 확인(11-02) | VPC 밖 |
+| collect-fpl | 하루 1회 | `bootstrap-static/`(선수·부상·팀), `fixtures/` → S3 (3-2 구축). fixtures는 팀 쌍으로 matches.fpl\_fixture\_id에 연결 | VPC 밖 |
+| collect-fpl-history | 하루 1회 + 경기 종료 후 1회 (서랍에 경기 직후 스탯 표시) | 경기별 선수 기록(출전 시간·선발 여부·득점·도움·xG) → S3. 라운드당 1회 호출인 `event/{라운드}/live/`로 받는다(11-05 확인: 경기별 선발 여부가 있어 개막전부터 백필 가능). 자책골(own\_goals)도 저장하고, 소속 팀은 경기 당시 기준. live는 라운드 합계라, 한 라운드에 두 경기를 뛴 선수와 이적 선수만 `element-summary/{id}/`로 경기별 기록과 당시 소속을 보충한다. 끝난 경기만 저장하고 출전 0분 기록은 저장하지 않는다(3-2 구축) | VPC 밖 |
+| collect-football-data-uk | 하루 1회 + 세션 시작 시 수동 | football-data.co.uk 이번 시즌 CSV(E0.csv) → S3. 결과·배당·경기별 xG(HxG·AxG). 이번 시즌 xG를 개막전부터 채우는 유일한 무료 소스(11-07). 팀 이름은 teams.fduk\_name(V5)으로 매핑, 스코어는 덮어쓰지 않고 xG만 넣는다(3-2 구축). 사이트 반영이 하루 이틀 늦다. ClubElo 수집은 만들지 않는다 | VPC 밖 |
+| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기. 지난 경기도 경기 ID 조회로 받을 수 있어 세션이 꺼져 있던 날의 경기는 다음 세션에서 받는다(11-08 확인). 날짜 조회는 UTC 기준 어제·오늘·내일만 됨 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 ID 조회(\`/fixtures?id=\`) 1회로 경기 정보·통계·라인업을 함께 받아 S3(11-08 확인, 경기당 1회). \`season=\` 조회와 여러 ID 한 번에(\`ids=\`) 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록. 이미 받은 경기는 건너뛰고, 끊긴 경기는 경기 ID를 직접 지정해 받는다(3-3a 구축, 수동 저장 원본은 가져오기 도구로 변환) | VPC 밖 |
+| collect-lineups | 킥오프 60분 전부터 10분마다, 공식 선발이 오면 중단 (경기당 최대 6회, 잠정: 11-21 실측 후 확정). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). 저장된 짝(players.apifootball\_id) → 그 팀 현재 스쿼드에서 이름·포지션으로 매핑(FPL은 등번호 없음). 경기 목록은 저장해 둔 날짜 조회를 재사용해 호출을 아낀다(3-3b) | VPC 밖 |
 | collect-news | 1\~2시간 | RSS → 새 기사만 → Gemini 한국어 제목·요약 → S3 | VPC 밖 |
-| load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert, 경기 후 실제 선발 `lineups`(actual) 저장, Elo 기준선 elo-baseline-v1 예측 upsert(킥오프 전 경기만, 계산 방식은 모델 기획서 0단계) | VPC 안 |
+| load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert(선수·경기별 기록·xG·경기 통계·실제/공식 선발과 API-Football↔FPL 선수 매핑), 실행 기록 `collection_runs`, Elo 기준선 `elo-baseline-v1` 예측 upsert(킥오프 전 경기만, 계산 방식은 모델 기획서 0단계) | VPC 안 |
 | predict-batch (팀원 담당) | 하루 1회 + 적재 직후 + 공식 선발 발표 후 1회(킥오프 전) | 예정 경기 피처 계산 → 확률 → `predictions` upsert | VPC 안 |
 | predict-lineup | 하루 1회 + 적재 직후 | 6-1절 규칙으로 예정 경기 예상 선발 계산 → `lineups`(predicted) upsert | VPC 안 |
 
@@ -296,15 +297,15 @@ Nov 1, 2026 · @Won
 
 ## 10. DB 설계 초안
 
-RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)에 이어 V4(matches.home\_xg·away\_xg·xg\_source, player\_match\_stats.own\_goals, 3-1)까지 적용했다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
+RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)에 이어 V4(matches.home\_xg·away\_xg·xg\_source, player\_match\_stats.own\_goals, 3-1)·V5(teams.fduk\_name, 3-2)·V6(players.apifootball\_id, 3-3a)까지 적용했다. 라인업의 선수 위치(grid)는 jsonb라 마이그레이션 없이 3-3b에서 더한다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
 
 | 테이블 | 기본 키 | 주요 컬럼 | 단계 |
 | --- | --- | --- | --- |
-| teams | team\_id | name, short\_name, tla, name\_ko, crest\_url, fpl\_code, fpl\_id, clubelo\_name, apifootball\_id, aliases | MVP |
-| players | player\_id (FPL id) | team\_id, name, position, status, news(부상 메모), chance\_of\_playing\_next, minutes, starts, goals, assists, xg, xa, clean\_sheets, cards, saves, updated\_at | MVP |
-| player\_match\_stats | (player\_id, match\_id) | team\_id, started, minutes, goals, assists, bps, xg, xa | MVP |
-| matches | match\_id (football-data.org id) | season, matchday, kickoff\_at, home\_team\_id, away\_team\_id, status, home\_score, away\_score, fpl\_fixture\_id, updated\_at | MVP |
-| lineups | (match\_id, team\_id, kind) | kind(predicted / official / actual), formation, players(json: 선수 id·포지션 줄·상태 배지), method(rule-v1 / api-football / fpl-actual), hit\_count, created\_at | MVP |
+| teams | team\_id | name, short\_name, tla, name\_ko, crest\_url, fpl\_code, fpl\_id, clubelo\_name, apifootball\_id, fduk\_name, aliases | MVP |
+| players | player\_id (FPL id) | team\_id, name, position, status, news(부상 메모), chance\_of\_playing\_next, minutes, starts, goals, assists, xg, xa, clean\_sheets, cards, saves, apifootball\_id, updated\_at | MVP |
+| player\_match\_stats | (player\_id, match\_id) | team\_id, started, minutes, goals, assists, own\_goals, bps, xg, xa | MVP |
+| matches | match\_id (football-data.org id) | season, matchday, kickoff\_at, home\_team\_id, away\_team\_id, status, home\_score, away\_score, fpl\_fixture\_id, apifootball\_fixture\_id, home\_xg, away\_xg, xg\_source, updated\_at | MVP |
+| lineups | (match\_id, team\_id, kind) | kind(predicted / official / actual), formation, players(json: 선수 id·줄·순서·상태 배지·위치 grid), method(rule-v1 / api-football), hit\_count, created\_at | MVP |
 | standings | (season, team\_id) | position, played, won, draw, lost, goals\_for, goals\_against, goal\_diff, points, form, updated\_at | MVP |
 | team\_elo | (team\_id, date) | elo | MVP |
 | predictions | (match\_id, model\_version) | p\_home, p\_draw, p\_away, predicted\_at, features(json) | MVP |
@@ -341,6 +342,7 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | fpl\_id | smallint | unique | FPL 이번 시즌 팀 번호 (1\~20, 시즌마다 바뀜) |
 | clubelo\_name | varchar(50) | unique | ClubElo 표기 이름 |
 | apifootball\_id | integer | unique | API-Football 팀 ID (경기 통계·인플레이) |
+| fduk\_name | varchar | unique | football-data.co.uk CSV 팀 이름 (V5, 예: Man United) |
 | aliases | text\[\] | default '{}' | 검색용 별칭 (확장: 키워드 검색) |
 | active | boolean | not null default true | 이번 시즌 EPL 소속 여부 |
 
@@ -350,6 +352,7 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | --- | --- | --- | --- |
 | player\_id | integer | PK | FPL element ID (이번 시즌 기준) |
 | fpl\_code | integer | unique | FPL 선수 고유 코드 (시즌 간 매칭용) |
+| apifootball\_id | integer | unique | API-Football 선수 ID (V6, 라인업 매핑으로 찾은 짝) |
 | team\_id | integer | FK teams, not null | 소속 팀 |
 | web\_name | varchar(50) | not null | 화면 표시 이름 |
 | first\_name / second\_name | varchar(50) |  | 이름 / 성 |
@@ -412,6 +415,7 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | started | boolean | not null | 선발 여부 |
 | minutes | smallint | not null default 0 | 출전 시간 |
 | goals, assists, yellow\_cards, red\_cards, saves | smallint | not null default 0 | 경기 기록 |
+| own\_goals | smallint | not null default 0 | 자책골 (V4) |
 | bps | smallint |  | FPL 보너스 포인트 시스템 점수 (선수 퍼포먼스 지표) |
 | xg, xa | numeric(4,2) |  | 경기 xG, xA |
 
@@ -425,8 +429,8 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | team\_id | integer | PK, FK teams | 팀 |
 | kind | varchar(10) | PK, check in (predicted, official, actual) | 예상(경기 전) / 공식(발표 후) / 실제(경기 후) |
 | formation | varchar(10) |  | 예상은 null(포메이션 이름을 붙이지 않음, 6-1절), 공식·실제는 API-Football 포메이션 (예: 4-3-3) |
-| players | jsonb | not null | `[{player_id, line, order, badge}]` line = GKP·DEF·MID·FWD 줄, badge = 경고 배지 (예: doubtful) |
-| method | varchar(20) | not null | `rule-v1` (예상) / `api-football` (공식) / `fpl-actual` (실제) |
+| players | jsonb | not null | `[{player_id, line, order, badge`, grid}\] line = GKP·DEF·MID·FWD 줄(공식·실제는 API-Football pos 기준), order = 줄 안 왼쪽→오른쪽, badge = 경고 배지 (예: doubtful), grid = API-Football 위치(예: 4:2, 예상은 null, 3-3b). 백엔드는 모르는 키를 무시 |
+| method | varchar(20) | not null | `rule-v1` (예상) / `api-football` (공식·실제) |
 | hit\_count | smallint |  | official·actual 행에만: 예상 선발 중 공식·실제 선발에 든 수 (0\~11) |
 | created\_at | timestamptz | not null default now() | 최초 생성 |
 
@@ -602,7 +606,8 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 크레딧 소진 | 계정이 멈춰 시연 불가 | 작업 종료 체크리스트, ALB·Auto Scaling은 시연 직전만, 1주차 사용액 실측 |
 | 세션 제약 | 데이터 공백, 시연 직전 데이터가 오래됨 | 7일 백필, 시연 당일 절차. 경기 시간에 세션이 꺼져 있으면 공식 선발은 건너뛰고 예상 → 실제 2단계로 운영, 시연할 경기는 세션을 켜 둠 |
 | football-data.org 제한 | 분당 10회, 무료 플랜은 지연 제공 | 대회 단위 목록 조회, 캐싱, 라이브 통계·공식 선발은 API-Football이 맡음 |
-| API-Football 하루 100회 한도 | 경기 통계·공식 선발이 빠짐 | 경기 통계는 경기당 1회, 공식 선발은 경기당 최대 5회(토요일 6경기면 최대 30회 + 경기 통계 6회), 호출 수 기록(9절). 학습용 과거 xG는 각자 계정으로 모아 서비스 한도와 분리 |
+| API-Football 하루 100회 한도 | 경기 통계·공식 선발이 빠짐 | 경기 통계는 경기당 1회, 공식 선발은 경기당 최대 6회(토요일 6경기면 최대 36회 + 경기 통계 6회), 호출 수 기록(9절). 학습용 과거 xG는 각자 계정으로 모아 서비스 한도와 분리 |
+| 공식 선발 반영 지연 | API-Football에 킥오프 직전에야 올라오면 공식 단계가 짧거나 없음 | 실측 도구로 11-21 첫 경기에서 몇 분 전인지 기록해 시간 창 확정, 늦으면 화면에 '공식 발표 확인 중' 표시. 크롤링은 약관 위반이라 대안으로 쓰지 않음(11-09) |
 | xG 업체 불일치 | 학습(538)과 예측 입력(football-data.co.uk·API-Football)의 xG 기준이 달라 확률이 틀어짐 | 23/24·24/25 API-Football xG로 538 학습 모델을 채점해 차이 확인, 리그 평균 대비 상대값 피처 제안(모델 기획서 2절), 피처 계산 코드는 학습·예측이 공유 |
 | 소스 간 ID 불일치 | 팀·선수 연결 오류 | 20개 팀 수동 매핑 테이블, 선수는 FPL id 기준 |
 | 저작권·약관 | 콘텐츠 사용 문제 | RSS 제목·요약만, 기사·선수 사진 미사용, 예상 선발은 자체 계산·공식 선발은 API-Football 무료 API, 출처·고지문 |
@@ -616,9 +621,11 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-09 | 4단계부터 설계 선택이 많은 단계(4·5·8)는 docs/intent/의 단계별 intent(누가 쓰나·무엇·완성 기준·반드시 지킬 제약) + Claude Code plan 모드로 계획을 먼저 받고 검토 후 실행. docs/intent/mvp-scope.md는 삭제하고 범위·우선순위는 이 문서 2절만 기준. agent-skills는 단계에 맞는 것만 골라 쓰고 CLAUDE.md가 우선 | 코드 속 제약을 시작 전에 잡고(3-3a grid 500 사례), 영훈이 코드가 생기기 전에 계획을 읽으며 백엔드를 배움. 같은 내용의 요약 사본은 금방 낡음 |
+| 11-09 | 실제 선발은 API-Football 라인업(포메이션·위치)으로 만들고 FPL 선발과 대조. 선수 매핑은 그 경기 FPL 선발 11명 안에서 찾고 players.apifootball\_id(V6)에 저장. 라인업 jsonb에 grid를 더하고 백엔드는 모르는 키를 무시. 공식 선발 시간 창은 60분 전부터 10분마다(잠정). 공식 라인업 크롤링은 하지 않음. CSV 팀 이름은 teams.fduk\_name(V5) | FPL에는 포메이션·위치가 없고 4줄 구분으로는 4-2-3-1을 못 그림. 후보를 11명으로 좁히면 매핑이 거의 틀리지 않음(매핑률 100%). 모르는 키 하나로 /lineups가 500이 됐던 구조를 고침. 구단 발표가 약 1시간 전. PL 약관은 재배포·DB 생성 금지, X는 스크래핑 금지 |
 | 11-09 | 3단계를 3-1(뼈대·football-data.org·V4)·3-2(FPL·football-data.co.uk)·3-3(API-Football)으로 나눔. 수집 함수는 DB에 접근하지 않고 collection\_runs는 load-to-rds가 수집 함수 이름으로 기록. football-data.org는 시즌 전체 1회 호출, 득점 순위 제외. 2025/26 경기는 최근 맞대결용으로만 적재(순위는 넣지 않음). 경기 일정 화면은 이번 시즌만 | 수집 Lambda는 VPC 밖이라 RDS에 닿지 않음. 시즌 전체 1회가 호출 제한에 유리하고 멱등. 강등팀이 빠진 17팀 순위표는 오해 소지. 지난 시즌 화면은 MVP 범위 밖 |
 | 11-08 | API-Football은 경기 ID 1회 조회(/fixtures?id=)로 통계·라인업을 함께 받는다. 2025/26 xG도 이 방식으로 수집해 팀원 모델에 쓴다 | 무료 플랜에서 지난 경기·2025·2026 시즌 모두 ID 조회가 되고 경기당 1회로 끝남. 여러 ID 한 번에(ids=)는 막힘 |
-| 11-08 | Claude Code는 프롬프트 > docs/api/conventions.md > docs/PLAN.md 순으로 따른다(리포 CLAUDE.md에 명시 예정). 백엔드 구축 보고서를 단계마다 갱신 | 결정이 계속 바뀌어 리포 사본이 늦을 수 있음. 보고서는 발표·포트폴리오용 |
+| 11-08 | Claude Code는 프롬프트 > docs/api/conventions.md > docs/PLAN.md 순으로 따른다(리포 CLAUDE.md에 명시, 11-08). 백엔드 구축 보고서를 단계마다 갱신 | 결정이 계속 바뀌어 리포 사본이 늦을 수 있음. 보고서는 발표·포트폴리오용 |
 | 11-07 | 이번 시즌 경기별 xG는 football-data.co.uk 2026/27 CSV로 개막전부터 채우고 V4에 숫자 컬럼 추가. 23/24·24/25 API-Football xG는 업체 차이 검증용(모델 기획서 2절). 23/24 수집 완료(380경기) | 팀원 모델의 1순위 피처가 xG인데 API-Football은 지난 경기를 소급해 받을 수 없음. 538은 2023년 이후 갱신 없음 → 11-08: 경기 ID 조회로 지난 경기도 받을 수 있음을 확인, 1\~9라운드 소급 저장 |
 | 11-05 | 예측 표시는 모든 API가 ‘설정 모델 → 없으면 기준선’ 한 규칙 + modelVersion. 킥오프가 지난 경기는 킥오프 전에 계산된 예측만 표시·적중·성적에 인정. 기준선 코드는 영훈, 방식은 팀원 합의 | 같은 경기인데 목록과 상세의 확률이 다르게 나오던 문제, 결과를 본 뒤 바뀐 확률이 성적을 부풀리는 것을 서버가 막음. 기준선은 모델이 늦어도 화면을 지키는 보험이라 모델 담당과 분리 |
 | 11-05 | 시즌 주요 선발은 FPL 선발 기록의 최다 줄 구성 + 줄별 선발 수 상위, 포메이션 이름은 FPL로 만들지 않음. 스쿼드는 u·n 제외, 부상·결장은 i·s·d. 선수 순위는 공동 순위(1·1·3) | 1\~9라운드 실험: 상위 10명 방식은 로테이션 자리를 빠뜨림, FPL 줄 구성은 실제와 다름(맨유 4-6-0). 이적·임대 선수(FPL 106명)가 부상 칸을 채우는 문제. 네이버 방식 |
@@ -679,19 +686,19 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 - [ ] 스케일링 시연(ALB·Auto Scaling·k6 부하 테스트)을 확장 2에서 분리해 필수(A)로 올릴지 (영훈 동의, 11-03)
 - [ ] 예측 결과 테이블 형식 합의 (5절, 모델 기획서 6절)
 - [ ] Elo 기준선 채택: 영훈이 만든 기준선 평가 요청 (11-05)
-- [ ] 538로 학습하고 다른 업체 xG로 예측해도 되는지, 23/24·24/25 검증 방식 (모델 기획서 2절)
+- [ ] 538로 학습하고 다른 업체 xG로 예측해도 되는지, 23/24·24/25 검증 방식 (모델 기획서 2절). 24/25 수집 진행 상황, 25/26 데이터 전달 방식(압축)
 - [ ] 팀원 시안의 '공모전 규정 확인' 문구 정리 (수업 팀플)
 
 **직접 확인**
 
 - [x] football-data.org 무료 토큰 발급, 이번 시즌 EPL 일정·순위 조회 확인 (11-03 완료)
 - [ ] FPL 응답 확인: 부상 메모·출전 가능성, 선발 여부(`starts`), `event/{라운드}/live/`의 경기 중 갱신 여부, 등번호 유무 → 11-03 확인: 등번호는 없음, 경기 중 갱신 여부만 경기일에 확인
-- [ ] football-data.co.uk 팀 이름 표기를 teams에 매핑 (3단계. ClubElo는 쓰지 않아 확인 불필요)
+- [ ] football-data.co.uk 팀 이름 표기를 teams에 매핑 → 11-09 완료: teams.fduk\_name(V5)에 20팀
 - [ ] 팀원 계정 크레딧 별도 여부
 - [ ] BBC RSS 주소와 description 포함 여부, Sky·Athletic 20개 구단 피드 주소 정리 → 11-03: 6개 피드 정상 확인, 구단별 피드 주소 정리는 7-1단계에서
 - [ ] Gemini Flash 무료 일일 한도 AI Studio에서 확인
 - [x] football-data.org 무료 플랜에서 맞대결(head2head) 조회 가능 여부 → 11-03: 조회는 무료, 집계가 0이라 직접 계산
-- [ ] API-Football 공식 선발(`/fixtures/lineups?fixture=1557453`) 무료 조회는 확인(11-02), 남은 것: 다음 경기에서 킥오프 몇 분 전에 올라오는지 실측
+- [ ] API-Football 공식 선발(`/fixtures/lineups?fixture=1557453`) 무료 조회는 확인(11-02), 남은 것: 킥오프 몇 분 전에 올라오는지 실측(3-3b 실측 도구, A매치 기간 다른 리그 경기와 11-21 EPL 첫 경기)
 
 ## 17. Claude Code 개발 진행 가이드
 
@@ -708,6 +715,9 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 - 디자인은 Claude Design 시안을 파일 경로로 전달한다
 - 단계가 끝날 때마다 백엔드 구축 보고서(현재 구축 상태만, 과정은 쓰지 않음)를 갱신한다
 - 팀원이 프론트엔드에 합류하기 전에 11절 API의 응답 JSON 예시를 확정한다. 팀원은 그 예시(가짜 데이터)로 화면을 먼저 만들고, 나중에 실제 API로 바꾼다
+- 설계 선택이 많은 단계(4·5·8)는 docs/intent/stage-N-\*.md에 누가 쓰나·무엇을 만드나·완성 기준·반드시 지킬 제약을 짧게 쓰고, Claude Code plan 모드로 계획을 먼저 받아 검토한 뒤 실행한다. 단계가 끝나면 intent에 '완료'를 표시하고, 바뀐 결정은 이 문서에 반영한다
+- agent-skills는 단계에 맞는 것만 골라 쓴다(3단계 끝 review·doubt-driven-development, 4·5단계 frontend-ui-engineering·browser-testing-with-devtools·webperf, 8단계 security-and-hardening·observability-and-instrumentation, 스케일링 performance-optimization). push·배포를 권하는 스킬은 쓰지 않고, CLAUDE.md의 반드시 규칙이 스킬보다 우선
+- 다른 문서에 이 문서 내용을 요약한 사본을 두지 않는다(범위·우선순위는 2절만 기준)
 
 **리포지토리 구조 (제안)**
 
@@ -727,14 +737,14 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | --- | --- | --- |
 | 0 | 리포 세팅, `docs/PLAN.md`, `.env.example`, `.gitignore` | 빈 프로젝트들이 로컬에서 실행됨, .gitignore에 .env·data/ 포함 |
 | 1 | 소스별 응답 샘플 저장, 20개 팀 ID 매핑, FPL 필드 확인(starts·live 갱신·등번호), ClubElo 확인(11-03 결과: Fixtures 중단, 점수 API 502 → docs/source-check.md) | `samples/`에 JSON·CSV, `teams` 시드 데이터, 확인 결과 기록 |
-| 2 | 2-1 로컬 PostgreSQL·Flyway·팀 시드 → 2-2a 목록 조회 API 7개 → 2-2b 경기 중심 API 6개·시즌 주요 선발·공동 순위 (완료, 예측 표시 규칙 보완 중) | 11절 MVP API가 시드 데이터로 응답 |
-| 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk → 3-3 API-Football. 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
-| 4 | React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
+| 2 | 2-1 로컬 PostgreSQL·Flyway·팀 시드 → 2-2a 목록 조회 API 7개 → 2-2b 경기 중심 API 6개·시즌 주요 선발·공동 순위 (완료) | 11절 MVP API가 시드 데이터로 응답 |
+| 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk·V5 (완료) → 3-3a API-Football 경기 통계·실제 라인업·선수 매핑·V6 (완료) → 3-3b 공식 라인업·grid (진행 중). 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
+| 4 | docs/intent/stage-4-frontend.md + plan 모드로 계획 검토 후, React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
 | 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발 Lambda(6-1절) | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
 | 6 | Elo 기준선 예측 연결 (3단계 직후 우선 진행, 코드는 영훈) (모델 기획서 0단계를 서비스가 먼저 연결) | 예정 경기에 확률 표시, 종료 경기에 적중 배지·모델 성적 표시 |
 | 7 | 팬 투표 | 투표·마감·집계 동작 |
 | 7-1 | 뉴스: collect-news(RSS 제목·링크) → Gemini 한국어 제목·요약 → 뉴스 화면 (7절) | 팀별 뉴스 목록에 한국어 제목·요약과 원문 링크 표시 |
-| 8 | AWS 배포: EC2 + RDS → Lambda + EventBridge + S3 → ALB + Auto Scaling | ALB 주소로 전체 시연 가능 |
+| 8 | AWS 배포(intent + plan 모드): EC2 + RDS → Lambda + EventBridge + S3 → ALB + Auto Scaling | ALB 주소로 전체 시연 가능 |
 | 9 | 팀원 모델로 교체 (predict-batch 배포) | 예정 경기에 팀원 모델 확률 표시. 이후 확장은 2절 번호 순서대로 |
 | 10 | (확장 1, MVP 완료 후) 키워드 검색: 팀·선수 별칭 데이터 + /api/search + 상단 검색창 | "맨유", "Salah", "부상" 검색 시 결과 표시 |
 
