@@ -67,8 +67,11 @@ def summarize(fixture):
             "away": fixture["teams"]["away"]["id"]}
 
 
-def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.sleep, store=None, now=None):
-    now = now or datetime.now(timezone.utc)
+def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.sleep, store=None, now=None, clock=None):
+    """now: 이번 실행 시각(원본 키·다시 받기 판단). clock: 경기마다 받은 시각(fetchedAt). 테스트가 고정할 수 있다."""
+    if clock is None:
+        clock = (lambda: now) if now is not None else (lambda: datetime.now(timezone.utc))
+    now = now or clock()
     dates, wanted, limit = parse_event(event, now.date())
     refetch = bool((event or {}).get("refetch"))
     headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
@@ -76,10 +79,10 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.SOURCE, now)]):
         return _collect(dates, wanted, refetch, af.Caller(fetch, sleep, headers, limit, Deadline(context)), store,
-                        now)
+                        now, clock)
 
 
-def _collect(dates, wanted, refetch, caller, store, now):
+def _collect(dates, wanted, refetch, caller, store, now, clock):
     records = af.stored_fixtures(store)
 
     skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
@@ -123,6 +126,7 @@ def _collect(dates, wanted, refetch, caller, store, now):
         # 이 경기 호출이 실패해도(API errors·HTTP·시간 초과·형식) 그 경기만 실패로 남기고 다음 경기로 간다
         try:
             body = caller.get(f"/fixtures?id={fixture_id}", what)
+            at = clock()  # 실행 시작이 아니라 이 경기를 받은 시각 (다시 받기 1시간 간격의 기준)
             with af.response_shape(what):
                 fixture = af.fixture_of(body)
                 finished = fixture is not None and af.is_finished(fixture)
@@ -136,7 +140,7 @@ def _collect(dates, wanted, refetch, caller, store, now):
             skipped["notFinished"].append(fixture_id)
         else:
             fixtures[str(fixture_id)] = body
-            fetched_at[str(fixture_id)] = now.isoformat()
+            fetched_at[str(fixture_id)] = at.isoformat()
             if missing:
                 incomplete[str(fixture_id)] = missing
 

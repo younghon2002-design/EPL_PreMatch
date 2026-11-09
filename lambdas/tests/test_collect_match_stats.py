@@ -308,3 +308,20 @@ def test_date_queries_skipped_for_lack_of_calls_are_reported(key, tmp_path):
     result = collector.handler({}, context, fetch=context.timed(FakeApi(), 10), sleep=lambda s: None, store=store,
                                now=NOW + timedelta(minutes=3))
     assert result["skipped"] == {"dateQueryOverTime": ["2026-11-09"]} and result["status"] == "failed"
+
+
+def test_fetched_at_is_the_time_of_each_fixture_call(key, tmp_path):
+    # 실행이 10:00에 시작해도 경기마다 받은 시각을 남긴다. 늦게 받은 경기는 1시간 간격도 그 시각부터 센다
+    store = storage.LocalStorage(tmp_path)
+    times = iter([NOW + timedelta(minutes=m) for m in (0, 2, 9)])  # 실행 시작, 경기 1, 경기 2
+    api = FakeApi(by_id={1: envelope(fixture(1, stats_teams=())), 2: envelope(fixture(2, stats_teams=()))})
+    result = collector.handler({"fixtureIds": [1, 2]}, None, fetch=api, sleep=lambda s: None, store=store,
+                               clock=lambda: next(times))
+    bundle = storage.load_raw(store, result["key"])
+    assert result["key"].endswith("/0030.json")
+    assert bundle["fetchedAt"] == {"1": (NOW + timedelta(minutes=2)).isoformat(),
+                                   "2": (NOW + timedelta(minutes=9)).isoformat()}
+    api.calls.clear()
+    result, _ = run(api, store, {"fixtureIds": [1, 2]}, now=NOW + timedelta(minutes=65))
+    assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=1"]  # 2는 아직 56분
+    assert result["skipped"] == {"incompleteWaiting": [2]}
