@@ -180,7 +180,7 @@ def _collect(settings, caller, store, clock, now):
                 kickoff = fixture and _at(latest["kickoff"])
                 state = fixture and af.lineup_state(fixture)
         except af.CALL_ERRORS as e:
-            failed.append(af.failure(fixture_id, e))
+            failed.append(af.failure(fixture_id, e, clock(), stopped_run=caller.stopped is not None))
             continue
         if fixture is None:
             skipped["notFound"].append(fixture_id)

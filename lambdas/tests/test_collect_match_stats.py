@@ -360,3 +360,57 @@ def test_run_only_bundle_loads_as_nothing(key, tmp_path):
     result, _ = run(api, store)
     rows = loader_af.parse_bundle(loader_af.read_bundle(store, result["key"]))
     assert list(rows) == []
+
+
+# 경기별 실패도 다시 받기 시도로 센다
+
+def ids_called(api):
+    calls = [u.removeprefix(af.BASE_URL) for u, _ in api.calls]
+    api.calls.clear()
+    return calls
+
+
+def test_failed_fixture_waits_an_hour_and_stops_after_three_attempts(key, tmp_path):
+    from common import http
+
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={1: http.HttpError("u", 500, "down")})
+
+    def at(minutes):
+        result, _ = run(api, store, {"fixtureIds": [1]}, now=NOW + timedelta(minutes=minutes))
+        return ids_called(api), result
+
+    calls, result = at(0)
+    assert calls == ["/fixtures?id=1"] and result["failed"][0]["at"] == NOW.isoformat()
+    assert storage.load_raw(store, result["key"])["fixtures"] == {}  # 받은 것은 없어도 실패 기록은 남는다
+    calls, result = at(30)
+    assert calls == [] and result["skipped"] == {"incompleteWaiting": [1]}
+    assert at(61)[0] == ["/fixtures?id=1"]
+    api.by_id[1] = envelope(fixture(1, stats_teams=()))  # 세 번째는 받았지만 모자란다
+    calls, result = at(122)
+    assert calls == ["/fixtures?id=1"] and result["incomplete"] == {1: ["statistics"]}
+    calls, result = at(183)
+    assert calls == [] and result["skipped"] == {"incompleteGaveUp": [1]}
+
+
+def test_failure_that_stopped_the_run_is_not_counted_against_the_fixture(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={1: envelope(errors={"requests": "limit reached"})})
+    result, _ = run(api, store, {"fixtureIds": [1, 2]})
+    assert result["failed"][0].get("stoppedRun") is True and result["skipped"] == {"afterStop": [2]}
+    ids_called(api)
+    api.by_id[1] = envelope(fixture(1))
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=NOW + timedelta(minutes=1))
+    assert ids_called(api) == ["/fixtures?id=1"] and result["saved"] == [1]  # 1시간을 기다리지 않는다
+
+
+def test_attempts_from_old_and_new_bundles_are_counted_together(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    old = datetime(2026, 11, 8, 20, 0, tzinfo=timezone.utc)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1": envelope(fixture(1, stats_teams=()))}}, old)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {}, "run": {"failed": [
+        {"id": 1, "error": "HTTP 500", "at": "2026-11-08T21:00:00"},  # 시간대 없는 시각은 UTC로 본다
+        {"id": 1, "error": "token", "at": "2026-11-08T21:30:00+00:00", "stoppedRun": True},
+        {"error": "no id"}]}}, old + timedelta(hours=1, minutes=1))
+    records = af.stored_fixtures(store)
+    assert records == {1: af.StoredFixture(False, 2, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc))}

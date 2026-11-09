@@ -96,7 +96,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
 
 `collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
 
-- **다 온 경기만 '받음'**: 두 팀 통계와 두 팀 선발 11명씩이 다 와야 받은 것으로 친다. 모자란 응답도 원본에 넣고 `incomplete`에 빠진 것(`statistics`·`lineups`)을 적는다. 마지막으로 받은 지 1시간이 지나면 다시 받고(그 전에는 `incompleteWaiting`), 처음 포함 3번 받아도 모자라면 더 부르지 않는다(`incompleteGaveUp`). 다시 받게 하려면 `--set refetch=true`. 다 왔는지는 저장된 응답으로 다시 계산하므로 예전 원본에도 같은 규칙이 적용된다.
+- **다 온 경기만 '받음'**: 두 팀 통계와 두 팀 선발 11명씩이 다 와야 받은 것으로 친다. 모자란 응답도 원본에 넣고 `incomplete`에 빠진 것(`statistics`·`lineups`)을 적는다. 마지막으로 받은 지 1시간이 지나면 다시 받고(그 전에는 `incompleteWaiting`), 처음 포함 3번 받아도 모자라면 더 부르지 않는다(`incompleteGaveUp`). 경기별 호출이 실패한 경기(원본 `run.failed`)도 같은 규칙이다: 실패한 시각부터 1시간 뒤에 다시 부르고, 받은 것과 실패를 합쳐 3번이면 멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패(`stoppedRun`)는 그 경기 탓이 아니라 세지 않는다. 다시 받게 하려면 `--set refetch=true`. 다 왔는지는 저장된 응답으로 다시 계산하므로 예전 원본에도 같은 규칙이 적용된다.
 
 `collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
 

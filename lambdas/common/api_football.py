@@ -23,7 +23,8 @@
 run (두 묶음 공통, run_info): 이 묶음을 만든 실행의 결과. 적재 쪽이 collection_runs에 실패를 남길 때 쓴다.
     {"collector": "collect-match-stats", "status": "success" | "failed", "calls": 호출 수,
      "quota": {dayLimit, dayRemaining, minuteLimit, minuteRemaining} (없으면 null),
-     "failed": [{"id": 경기 ID, "error": 이유}],              경기별 호출 실패
+     "failed": [{"id": 경기 ID, "error": 이유, "at": ISO 시각}],  경기별 호출 실패. 그 실패로 실행 전체가 멈췄으면
+                                                              "stoppedRun": true도 붙는다(그 경기 탓이 아니라 시도로 세지 않음)
      "failedDates": [{"date": "YYYY-MM-DD", "error": 이유}],  날짜 조회 실패
      "stoppedBy": 남은 호출을 멈춘 오류 | null,
      "skipped": {이유: [경기 ID 또는 날짜]}}                  비어 있지 않은 이유만 (overLimit·overQuota·overTime·afterStop·
@@ -33,7 +34,7 @@ run (두 묶음 공통, run_info): 이 묶음을 만든 실행의 결과. 적재
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from common import http, storage
 
@@ -198,8 +199,14 @@ def response_shape(what):
         raise ApiFootballError(f"{what}: unexpected response shape ({type(e).__name__}: {e})") from None
 
 
-def failure(fixture_id, error):
-    return {"id": fixture_id, "error": str(error)[:MAX_ERROR_LENGTH]}
+def failure(fixture_id, error, at=None, stopped_run=False):
+    """경기별 호출 실패 기록. at은 실패한 시각, stopped_run은 이 실패(하루 한도·키 오류 등)로 실행 전체가 멈췄는지."""
+    entry = {"id": fixture_id, "error": str(error)[:MAX_ERROR_LENGTH]}
+    if at is not None:
+        entry["at"] = at.isoformat()
+    if stopped_run:
+        entry["stoppedRun"] = True
+    return entry
 
 
 def date_failure(day, error):
@@ -257,28 +264,46 @@ def missing_parts(fixture):
 @dataclass(frozen=True)
 class StoredFixture:
     complete: bool       # 다 온 응답이 하나라도 저장돼 있다
-    fetches: int         # 저장된 횟수 (모자란 응답 포함)
-    last_at: datetime    # 마지막으로 받은 시각
+    attempts: int        # 시도 횟수: 저장된 응답(모자란 응답 포함) + 경기별 호출 실패(run.failed, 실행을 멈춘 실패는 빼고)
+    last_at: datetime    # 마지막으로 시도한 시각 (받은 시각 또는 실패한 시각)
+
+
+def _time_or(value, default):
+    """ISO 시각. 없거나 형식이 다르면 default, 시간대가 없으면 UTC로 본다."""
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return default
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+
+
+def _attempts_in(bundle, saved_at):
+    """묶음 하나의 시도: (경기 ID, 다 왔는가, 시각)."""
+    fetched = bundle.get("fetchedAt") or {}
+    for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
+        fixture = fixture_of(envelope)
+        yield int(fixture_id), fixture is not None and not missing_parts(fixture), _time_or(fetched.get(fixture_id),
+                                                                                            saved_at)
+    for failed in (bundle.get("run") or {}).get("failed") or []:
+        if not isinstance(failed, dict) or failed.get("stoppedRun"):
+            continue
+        try:
+            fixture_id = int(failed["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        yield fixture_id, False, _time_or(failed.get("at"), saved_at)
 
 
 def stored_fixtures(store, source=SOURCE):
-    """저장소의 원본 묶음에서 경기별 저장 상태. 다 왔는지는 저장된 응답 내용으로 다시 계산한다(표시가 없는 예전 묶음도)."""
+    """저장소의 원본 묶음에서 경기별 시도 상태. 다 왔는지는 저장된 응답 내용으로 다시 계산한다(표시가 없는 예전 묶음도).
+    경기별 호출 실패도 시도로 세어 다시 받기 상한·간격을 똑같이 적용한다(하루 한도·키 오류로 실행이 멈춘 실패는 빼고)."""
     records = {}
     for key in storage.keys_of(store, source):
-        bundle = storage.load_raw(store, key)
-        saved_at = storage.key_time(key)
-        fetched = bundle.get("fetchedAt") or {}
-        for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
-            fixture = fixture_of(envelope)
-            complete = fixture is not None and not missing_parts(fixture)
-            try:
-                at = datetime.fromisoformat(fetched[fixture_id]) if fixture_id in fetched else saved_at
-            except (TypeError, ValueError):
-                at = saved_at
-            before = records.get(int(fixture_id))
+        for fixture_id, complete, at in _attempts_in(storage.load_raw(store, key), storage.key_time(key)):
+            before = records.get(fixture_id)
             if before is not None:
                 complete, at = complete or before.complete, max(at, before.last_at)
-            records[int(fixture_id)] = StoredFixture(complete, (before.fetches if before else 0) + 1, at)
+            records[fixture_id] = StoredFixture(complete, (before.attempts if before else 0) + 1, at)
     return records
 
 

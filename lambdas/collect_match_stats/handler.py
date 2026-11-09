@@ -6,6 +6,8 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   3. 받은 응답은 원본 하나(api-football-fixtures)로 묶어 저장한다. 끝나지 않은 경기는 저장하지 않는다
   '받음'은 두 팀 통계와 두 팀 선발 11명씩이 다 온 응답이다. 모자란 응답도 원본에 넣고(빠진 것은 incomplete에 표시) 다음 실행에서
   다시 받는다. 마지막으로 받은 뒤 REFETCH_AFTER가 지나야 다시 부르고, REFETCH_LIMIT번 받아도 모자라면 더 부르지 않는다.
+  경기별 호출 실패도 시도로 센다(run.failed의 시각): 실패한 경기도 1시간 뒤에 다시 부르고, 받은 것과 합쳐 REFETCH_LIMIT번이면
+  멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패는 그 경기 탓이 아니라 세지 않는다
   다 왔는지는 저장된 응답 내용으로 다시 계산하므로 표시가 없는 예전 원본에도 같은 규칙이 적용된다
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
@@ -114,7 +116,7 @@ def _collect(dates, wanted, refetch, caller, store, now, clock):
             if record.complete:
                 skipped["alreadyStored"].append(fixture_id)
                 continue
-            if record.fetches >= REFETCH_LIMIT:
+            if record.attempts >= REFETCH_LIMIT:
                 skipped["incompleteGaveUp"].append(fixture_id)
                 continue
             if now - record.last_at < REFETCH_AFTER:
@@ -133,7 +135,8 @@ def _collect(dates, wanted, refetch, caller, store, now, clock):
                 finished = fixture is not None and af.is_finished(fixture)
                 missing = af.missing_parts(fixture) if finished else []
         except af.CALL_ERRORS as e:
-            failed.append(af.failure(fixture_id, e))
+            # 다시 받기 횟수·간격에 쓰도록 실패한 시각을 남긴다. 이 실패로 실행이 멈췄으면(stopped) 그 경기 시도로 세지 않는다
+            failed.append(af.failure(fixture_id, e, clock(), stopped_run=caller.stopped is not None))
             continue
         if fixture is None:
             skipped["notFound"].append(fixture_id)
