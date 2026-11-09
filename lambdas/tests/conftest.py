@@ -108,6 +108,22 @@ def store(tmp_path):
     return storage.LocalStorage(tmp_path)
 
 
+class LambdaContext:
+    """Lambda context 흉내: 남은 실행 시간(초)을 테스트가 정하고, timed(fetch, 초)로 호출마다 줄인다."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+
+    def get_remaining_time_in_millis(self):
+        return int(self.seconds * 1000)
+
+    def timed(self, fetch, seconds_per_call):
+        def wrapped(*args, **kwargs):
+            self.seconds -= seconds_per_call
+            return fetch(*args, **kwargs)
+        return wrapped
+
+
 def fixture_json(name, folder="football-data"):
     return json.loads((FIXTURES_DIR / folder / name).read_text(encoding="utf-8"))
 

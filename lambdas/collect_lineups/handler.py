@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 from common import api_football as af
 from common import config, http, storage
+from common.deadline import Deadline
 
 COLLECTOR = "collect-lineups"
 # 구단 발표가 보통 킥오프 약 1시간 전(PLAN 6-1절). PLAN 9절의 75분은 실측(tools/measure_lineup_timing.py) 뒤 확정
@@ -102,16 +103,17 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.LINEUPS_SOURCE, now)]):
-        return _collect(settings, af.Caller(fetch, sleep, headers, settings.limit), store, clock, now)
+        return _collect(settings, af.Caller(fetch, sleep, headers, settings.limit, Deadline(context)), store,
+                        clock, now)
 
 
 def _collect(settings, caller, store, clock, now):
     stored, queries, updates = known_state(store, now.date())
     get = caller.get
 
-    skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "afterStop": [], "noLineupYet": [],
-               "partialLineup": [], "started": [], "notScheduled": [], "notEpl": [], "notFound": [],
-               "dateQueryOverLimit": [], "dateQueryOverQuota": []}
+    skipped = {"alreadyStored": [], "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [],
+               "noLineupYet": [], "partialLineup": [], "started": [], "notScheduled": [], "notEpl": [], "notFound": [],
+               "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [], "dateQueryAfterStop": []}
     new_queries, new_queried_at, reused = {}, {}, []
     expected = {}
     if settings.fixture_ids is not None:
@@ -126,8 +128,7 @@ def _collect(settings, caller, store, clock, now):
                 queried_at, summaries = cached
                 reused.append(day)
             elif caller.budget() <= 0:
-                over = "dateQueryOverLimit" if caller.skip_reason() == "overLimit" else "dateQueryOverQuota"
-                skipped[over].append(day)
+                skipped[caller.date_skip_reason()].append(day)
                 continue
             else:
                 body = get(f"/fixtures?date={day}", f"date {day}")
@@ -194,7 +195,8 @@ def _collect(settings, caller, store, clock, now):
         key = storage.save_raw(store, af.LINEUPS_SOURCE, {
             "fixtures": fixtures, "fetchedAt": fetched_at, "dateQueries": new_queries,
             "dateQueriedAt": new_queried_at, "fixtureUpdates": fixture_updates}, now)
-    result = {"collector": COLLECTOR, "status": "failed" if failed or caller.stopped else "success", "key": key,
+    status = af.run_status(failed, caller.stopped, skipped)
+    result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
               "failed": failed, "stoppedBy": caller.stopped, "checked": checked,
               "skipped": {k: v for k, v in skipped.items() if v},
@@ -203,6 +205,6 @@ def _collect(settings, caller, store, clock, now):
     log.info("collect-lineups: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
     if result["status"] == "failed":
-        log.error("collect-lineups failed for %s (stopped by %s); saved what was fetched to %s",
-                  failed, caller.stopped, key)
+        log.error("collect-lineups failed for %s (stopped by %s, over time %s); saved what was fetched to %s",
+                  failed, caller.stopped, skipped["overTime"] + skipped["dateQueryOverTime"], key)
     return result

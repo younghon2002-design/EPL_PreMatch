@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 
 from common import http, storage
+from common.deadline import Deadline
 
 COLLECTOR = "collect-football-data-uk"
 SOURCE = "football-data-uk-e0"
@@ -26,10 +27,18 @@ def handler(event, context, *, fetch=http.get_bytes, store=None, now=None):
         raise ValueError('season must look like "2627"')
     store = store or storage.from_env()
     at = now or datetime.now(timezone.utc)
+    deadline = Deadline(context)
     with storage.reserve(store, [storage.raw_key(SOURCE, at, "csv")]):
+        # 호출 뒤 저장할 시간이 없으면 부르지 않는다 (common/deadline.py)
+        if not deadline.allows(0):
+            log.error("collect-football-data-uk has too little Lambda time left (%.1fs); not fetched",
+                      deadline.remaining_seconds())
+            return {"collector": COLLECTOR, "status": "failed", "season": season, "key": None, "bytes": 0,
+                    "skipped": {"overTime": [SOURCE]}}
         body = fetch(URL.format(season=season), {"User-Agent": USER_AGENT})
         if not body:
             raise ValueError("empty CSV")
         key = storage.save_raw_bytes(store, SOURCE, body, "csv", at)
     log.info("Saved %s (%d bytes) to %s", SOURCE, len(body), key)
-    return {"collector": COLLECTOR, "season": season, "key": key, "bytes": len(body)}
+    return {"collector": COLLECTOR, "status": "success", "season": season, "key": key, "bytes": len(body),
+            "skipped": {}}

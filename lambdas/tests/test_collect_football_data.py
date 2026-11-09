@@ -7,6 +7,7 @@ from collect_football_data import handler as collector
 from common import storage
 from common.config import ConfigError
 from common.http import HttpError
+from conftest import LambdaContext
 
 AT = datetime(2026, 11, 8, 3, 0, tzinfo=timezone.utc)
 
@@ -42,7 +43,7 @@ def test_fetches_matches_and_standings_once_each_with_gap(token, tmp_path):
     assert all(headers["X-Auth-Token"] == "test-token" for _, headers in api.calls)
     # 분당 10회 제한: 두 호출 사이 6초 이상
     assert sleeps == [collector.MIN_INTERVAL_SECONDS] and sleeps[0] >= 6
-    assert result == {"collector": "collect-football-data", "season": 2025, "saved": [
+    assert result == {"collector": "collect-football-data", "status": "success", "season": 2025, "skipped": {}, "saved": [
         {"source": "football-data-matches", "key": "raw/football-data-matches/2026-11-08/0300.json"},
         {"source": "football-data-standings", "key": "raw/football-data-standings/2026-11-08/0300.json"},
     ]}
@@ -98,3 +99,13 @@ def test_reserves_both_sources_before_calling_and_releases_after_failure(token, 
     with pytest.raises(HttpError):
         collector.handler({}, None, fetch=FakeApi(fail_on="standings"), sleep=lambda s: None, store=store, now=AT)
     assert list(tmp_path.rglob("*.lock")) == []
+
+
+def test_lambda_time_left_skips_the_remaining_source(token, tmp_path):
+    context = LambdaContext(60)
+    api = FakeApi()
+    store = storage.LocalStorage(tmp_path)
+    result = collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None, store=store, now=AT)
+    assert len(api.calls) == 1 and [s["source"] for s in result["saved"]] == ["football-data-matches"]
+    assert result["skipped"] == {"overTime": ["football-data-standings"]} and result["status"] == "failed"
+    assert not (tmp_path / "reservations").exists() or not list((tmp_path / "reservations").rglob("*.lock"))

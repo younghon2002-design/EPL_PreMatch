@@ -8,6 +8,7 @@ from collect_football_data_uk import handler as uk
 from collect_fpl import handler as fpl_collector
 from collect_fpl_history import handler as history
 from common import fpl, storage
+from conftest import LambdaContext
 
 AT = datetime(2026, 11, 9, 3, 0, tzinfo=timezone.utc)
 EARLIER = datetime(2026, 11, 9, 2, 0, tzinfo=timezone.utc)
@@ -124,7 +125,8 @@ def test_history_fetches_live_then_only_needed_summaries_and_saves_one_bundle(tm
     assert [u.removeprefix(fpl.BASE_URL) for u, _ in api.calls] == [
         "/event/1/live/", "/event/2/live/", "/element-summary/1/", "/element-summary/2/", "/element-summary/3/"]
     assert len(sleeps) == 4 and all(s >= 1 for s in sleeps)
-    assert result == {"collector": "collect-fpl-history", "key": "raw/fpl-history/2026-11-09/0300.json",
+    assert result == {"collector": "collect-fpl-history", "status": "success", "skipped": {},
+                      "key": "raw/fpl-history/2026-11-09/0300.json",
                       "rounds": [1, 2], "liveCalls": 2, "elementSummaryCalls": 3, "doubleRoundPlayers": 1,
                       "transferredPlayers": 2, "unknownPlayers": 0, "summariesNotFetched": []}
     bundle = storage.load_raw(st, result["key"])
@@ -184,3 +186,44 @@ def test_uk_saves_csv_bytes_as_is(tmp_path):
 def test_uk_bad_season(tmp_path, season):
     with pytest.raises(ValueError):
         uk.handler({"season": season}, None, fetch=lambda u, h: b"x", store=storage.LocalStorage(tmp_path), now=AT)
+
+
+# 남은 실행 시간 (common/deadline.py)
+
+def test_collect_fpl_lambda_time_left_skips_fixtures(tmp_path):
+    context = LambdaContext(60)
+    api = FakeApi()
+    result = fpl_collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None,
+                                   store=storage.LocalStorage(tmp_path), now=AT)
+    assert len(api.calls) == 1 and result["skipped"] == {"overTime": ["fpl-fixtures"]}
+    assert result["status"] == "failed"
+
+
+def test_history_lambda_time_left_stops_summaries_and_saves_the_rest(tmp_path):
+    # 필요한 시간: 첫 호출 45초, 그 뒤 46.5초(간격 1.5초). 호출마다 10초 → 76·66·56초에서 부르고 46초에서 멈춘다
+    st = seeded_store(tmp_path)
+    context = LambdaContext(76)
+    api = FakeApi({"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"]})
+    result = history.handler({"rounds": [1, 2]}, context, fetch=context.timed(api, 10), sleep=lambda s: None,
+                             store=st, now=AT)
+    assert [u.removeprefix(fpl.BASE_URL) for u, _ in api.calls] == [
+        "/event/1/live/", "/event/2/live/", "/element-summary/1/"]
+    assert result["status"] == "failed" and result["skipped"] == {"summariesOverTime": [2, 3]}
+    bundle = storage.load_raw(st, result["key"])
+    assert set(bundle["elementSummaries"]) == {"1"} and bundle["summariesNotFetched"] == [2, 3]
+
+
+def test_history_lambda_time_left_before_any_round(tmp_path):
+    st = seeded_store(tmp_path)
+    api = FakeApi()
+    result = history.handler({"rounds": [1, 2]}, LambdaContext(30), fetch=api, sleep=lambda s: None, store=st, now=AT)
+    assert api.calls == [] and result["rounds"] == [] and result["skipped"] == {"roundsOverTime": [1, 2]}
+    assert storage.load_raw(st, result["key"])["live"] == {}
+
+
+def test_uk_lambda_time_left_does_not_call(tmp_path):
+    calls = []
+    st = storage.LocalStorage(tmp_path)
+    result = uk.handler({}, LambdaContext(44), fetch=lambda u, h: calls.append(u) or b"x", store=st, now=AT)
+    assert calls == [] and result["status"] == "failed" and result["skipped"] == {"overTime": [uk.SOURCE]}
+    assert storage.keys_of(st, uk.SOURCE) == []

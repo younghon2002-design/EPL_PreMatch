@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 
 from common import fpl, http, storage
+from common.deadline import Deadline
 
 COLLECTOR = "collect-fpl-history"
 SOURCE = "fpl-history"
@@ -77,11 +78,19 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     at = now or datetime.now(timezone.utc)
     with storage.reserve(store, [storage.raw_key(SOURCE, at)]):
         return _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store,
-                        at)
+                        at, Deadline(context))
 
 
-def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at):
+def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at,
+             deadline):
     calls = 0
+    out_of_time = False
+
+    def can_call():
+        """다음 호출 뒤 저장할 시간이 남는가 (common/deadline.py). 한 번 모자라면 남은 호출은 모두 하지 않는다."""
+        nonlocal out_of_time
+        out_of_time = out_of_time or not deadline.allows(fpl.MIN_INTERVAL_SECONDS if calls > 0 else 0)
+        return not out_of_time
 
     def get(path):
         nonlocal calls
@@ -90,14 +99,29 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         calls += 1
         return fetch(fpl.url(path), fpl.HEADERS)
 
-    live = {str(r): get(f"/event/{r}/live/") for r in rounds}
+    live, rounds_over_time = {}, []
+    for r in rounds:
+        if can_call():
+            live[str(r)] = get(f"/event/{r}/live/")
+        else:
+            rounds_over_time.append(r)
+    fetched_rounds = [r for r in rounds if str(r) in live]
     needs = fpl.summary_needs(live, bootstrap, fixtures)
     wanted = sorted(needs)
-    summaries = {str(element_id): get(f"/element-summary/{element_id}/") for element_id in wanted[:max_summaries]}
-    not_fetched = wanted[max_summaries:]
+    summaries, summaries_over_time = {}, []
+    for element_id in wanted[:max_summaries]:
+        if can_call():
+            summaries[str(element_id)] = get(f"/element-summary/{element_id}/")
+        else:
+            summaries_over_time.append(element_id)
+    over_limit = wanted[max_summaries:]
+    not_fetched = sorted(summaries_over_time + over_limit)
+    skipped = {k: v for k, v in {"roundsOverTime": rounds_over_time, "summariesOverTime": summaries_over_time,
+                                 "summariesOverLimit": over_limit}.items() if v}
+    status = "failed" if rounds_over_time or summaries_over_time else "success"
 
     bundle = {
-        "rounds": rounds,
+        "rounds": fetched_rounds,
         "bootstrapKey": bootstrap_key,
         "fixturesKey": fixtures_key,
         "summaryReasons": {str(k): v for k, v in sorted(needs.items())},
@@ -109,17 +133,22 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
     reasons = list(needs.values())
     result = {
         "collector": COLLECTOR,
+        "status": status,
         "key": key,
-        "rounds": rounds,
+        "rounds": fetched_rounds,
         "liveCalls": len(live),
         "elementSummaryCalls": len(summaries),
         "doubleRoundPlayers": reasons.count("double"),
         "transferredPlayers": reasons.count("transfer"),
         "unknownPlayers": reasons.count("unknown"),
         "summariesNotFetched": not_fetched,
+        "skipped": skipped,
     }
-    if not_fetched:
+    if status == "failed":
+        log.error("collect-fpl-history ran out of Lambda time; rounds not fetched %s, element-summaries not fetched %s",
+                  rounds_over_time, summaries_over_time)
+    if over_limit:
         log.warning("element-summary limit %d reached; %d player(s) not fetched: %s", max_summaries,
-                    len(not_fetched), not_fetched)
+                    len(over_limit), over_limit)
     log.info("Saved %s: %s", key, result)
     return result

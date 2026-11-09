@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 
 from common import api_football as af
 from common import config, http, storage
+from common.deadline import Deadline
 
 COLLECTOR = "collect-match-stats"
 DEFAULT_LIMIT = 15
@@ -74,7 +75,8 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.SOURCE, now)]):
-        return _collect(dates, wanted, refetch, af.Caller(fetch, sleep, headers, limit), store, now)
+        return _collect(dates, wanted, refetch, af.Caller(fetch, sleep, headers, limit, Deadline(context)), store,
+                        now)
 
 
 def _collect(dates, wanted, refetch, caller, store, now):
@@ -91,7 +93,7 @@ def _collect(dates, wanted, refetch, caller, store, now):
 
     fixtures, fetched_at, incomplete, failed = {}, {}, {}, []
     skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
-               "overLimit": [], "overQuota": [], "afterStop": [], "notFound": []}
+               "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": []}
     for fixture_id in wanted:
         record = records.get(fixture_id)
         if record is not None and not refetch:
@@ -132,13 +134,14 @@ def _collect(dates, wanted, refetch, caller, store, now):
     if fixtures:
         key = storage.save_raw(store, af.SOURCE, {"fixtures": fixtures, "fetchedAt": fetched_at,
                                                   "incomplete": incomplete, "dateQueries": date_queries}, now)
-    result = {"collector": COLLECTOR, "status": "failed" if failed or caller.stopped else "success", "key": key,
+    status = af.run_status(failed, caller.stopped, skipped)
+    result = {"collector": COLLECTOR, "status": status, "key": key,
               "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
               "incomplete": {int(k): v for k, v in incomplete.items()}, "failed": failed, "stoppedBy": caller.stopped, "skipped": {k: v for k, v in skipped.items() if v},
               "dateQueries": date_queries}
     log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
              result["skipped"], caller.quota)
     if result["status"] == "failed":
-        log.error("collect-match-stats failed for %s (stopped by %s); saved what was fetched to %s",
-                  failed, caller.stopped, key)
+        log.error("collect-match-stats failed for %s (stopped by %s, over time %s); saved what was fetched to %s",
+                  failed, caller.stopped, skipped["overTime"], key)
     return result

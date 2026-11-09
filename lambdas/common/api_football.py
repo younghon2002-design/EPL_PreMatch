@@ -76,13 +76,18 @@ class Caller:
     fetch(url, headers)는 (JSON, 응답 헤더)를 돌려준다(http.get_json_with_headers). 남은 하루 호출 수는 응답마다
     헤더로 갱신하고, 그 수가 이번 실행의 limit보다 적으면 그만큼만 쓴다(첫 응답 전에는 모른다).
     다음 호출도 실패할 오류(FATAL_*)가 나면 stopped에 이유를 남기고 그 뒤로는 budget이 0이다.
+    deadline(common.deadline.Deadline)이 다음 호출 뒤 저장할 시간이 없다고 하면 budget이 0이다(overTime).
     """
 
-    def __init__(self, fetch, sleep, headers, limit):
+    def __init__(self, fetch, sleep, headers, limit, deadline=None):
         self.fetch, self.sleep, self.headers, self.limit = fetch, sleep, headers, limit
+        self.deadline = deadline
         self.calls = 0
         self.quota = quota_of({})
         self.stopped = None
+
+    def _interval(self):
+        return MIN_INTERVAL_SECONDS if self.calls > 0 else 0
 
     def budget(self):
         """이번 실행에서 더 부를 수 있는 호출 수."""
@@ -91,13 +96,24 @@ class Caller:
         left = self.limit - self.calls
         if self.quota["dayRemaining"] is not None:
             left = min(left, self.quota["dayRemaining"])
+        if left > 0 and self.deadline is not None and not self.deadline.allows(self._interval()):
+            return 0
         return max(left, 0)
 
     def skip_reason(self):
-        """budget이 0일 때 남은 경기를 건너뛰는 이유."""
+        """budget이 0일 때 남은 경기를 건너뛰는 이유: afterStop / overLimit / overQuota / overTime."""
         if self.stopped:
             return "afterStop"
-        return "overLimit" if self.calls >= self.limit else "overQuota"
+        if self.calls >= self.limit:
+            return "overLimit"
+        if self.quota["dayRemaining"] is not None and self.quota["dayRemaining"] <= 0:
+            return "overQuota"
+        return "overTime"
+
+    def date_skip_reason(self):
+        """budget이 0이라 건너뛴 날짜 조회의 이유: dateQueryOverLimit·OverQuota·OverTime·AfterStop."""
+        reason = self.skip_reason()
+        return "dateQuery" + reason[0].upper() + reason[1:]
 
     def get(self, path, what):
         if self.calls > 0:
@@ -117,6 +133,20 @@ class Caller:
             if e.fatal:
                 self.stopped = str(e)[:MAX_ERROR_LENGTH]
             raise
+
+
+def is_over_time(reason):
+    """skipped의 이유 이름이 시간 부족(overTime, dateQueryOverTime)인가."""
+    return reason == "overTime" or reason.endswith("OverTime")
+
+
+def run_status(failed, stopped, skipped):
+    """수집 결과의 status. 실패한 호출·멈춤·시간 부족으로 못 한 일이 있으면 failed.
+    overLimit·overQuota는 정해 둔 상한이라 실패가 아니다(다음 실행이 이어 받는다). 시간 부족은 Lambda 제한 시간이
+    이번 일에 모자란다는 뜻이라(설정 문제일 수 있어) 실패로 드러낸다."""
+    if failed or stopped or any(ids and is_over_time(reason) for reason, ids in skipped.items()):
+        return "failed"
+    return "success"
 
 
 def check(body, what):

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import run_local
-from common import config, storage
+from common import config, http, storage
 from common.config import ConfigError
 
 
@@ -268,3 +268,16 @@ def test_set_builds_event_without_json_quotes():
         "source": "fpl-bootstrap", "season": 2026, "rounds": "all", "rounds2": [3, 4]}
     with pytest.raises(SystemExit):
         run_local.parse_set(["no-equals"])
+
+
+# 남은 실행 시간 (common/deadline.py)
+
+def test_deadline_needs_interval_plus_http_wait_plus_save_margin():
+    from common.deadline import SAVE_MARGIN_SECONDS, Deadline
+    from conftest import LambdaContext
+    assert Deadline(None).allows(6.5)  # 로컬 실행(context 없음)은 제한이 없다
+    first = 0 + http.DEFAULT_TIMEOUT_SECONDS + SAVE_MARGIN_SECONDS  # 30 + 15
+    assert Deadline(LambdaContext(first)).allows(0)
+    assert not Deadline(LambdaContext(first - 0.01)).allows(0)
+    assert not Deadline(LambdaContext(first)).allows(6.5)  # 두 번째 호출부터는 간격도 기다린다
+    assert Deadline(LambdaContext(first + 6.5)).allows(6.5)

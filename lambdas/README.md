@@ -191,7 +191,9 @@ build/load_to_rds/
 
 boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12로 맞춘다.
 
-제한 시간 (최악의 경우): 호출 수 × (호출 간격 + 호출당 HTTP 대기 최대 30초).
+제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유 15초`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
-- API-Football 수집 함수는 `limit` × (6.5초 + 30초)다. collect_lineups 기본 12회는 약 7.5분, collect_match_stats 기본 15회는 약 9분이다. Lambda 최대 15분에 들려면 `limit`은 24회 이하로 둔다.
-- collect_fpl_history는 (live 라운드 수 + `maxSummaries`) × (1.5초 + 30초)다. 응답이 보통 1초 안이라 실제로는 그보다 훨씬 짧지만, 최악의 경우는 15분을 넘을 수 있다. 시간 초과로 끝나면 원본이 저장되지 않으니 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
+- 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).
+- Lambda 제한 시간은 첫 호출에 필요한 45초보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
+- 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 45초`가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
+- 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 15초가 그 일부를 덮는다.

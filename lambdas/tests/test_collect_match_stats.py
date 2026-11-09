@@ -10,7 +10,7 @@ from collect_match_stats import handler as collector
 from common import api_football as af
 from common import storage
 from common.config import ConfigError
-from conftest import fixture_json
+from conftest import LambdaContext, fixture_json
 
 NOW = datetime(2026, 11, 9, 0, 30, tzinfo=timezone.utc)
 REAL_LINEUPS = af.fixture_of(fixture_json("bundle.json", "api-football")["fixtures"]["1557367"])["lineups"]
@@ -272,3 +272,15 @@ def test_old_bundle_without_marker_is_judged_by_its_content(key, tmp_path):
     result, _ = run(api, store, {"fixtureIds": [1, 2]})
     assert [u.removeprefix(af.BASE_URL) for u, _ in api.calls] == ["/fixtures?id=2"]
     assert result["skipped"] == {"alreadyStored": [1]} and result["incomplete"] == {}
+
+
+def test_lambda_time_left_stops_calls_and_saves_what_was_fetched(key, tmp_path):
+    # 호출마다 40초가 걸린다고 보면 120초에서 1번(45초 필요), 80초에서 2번(51.5초 필요), 40초에서는 못 부른다
+    store = storage.LocalStorage(tmp_path)
+    context = LambdaContext(120)
+    api = FakeApi(by_id={i: envelope(fixture(i)) for i in (1, 2, 3, 4)})
+    result = collector.handler({"fixtureIds": [1, 2, 3, 4]}, context, fetch=context.timed(api, 40),
+                               sleep=lambda s: None, store=store, now=NOW)
+    assert len(api.calls) == 2 and result["saved"] == [1, 2]
+    assert result["skipped"] == {"overTime": [3, 4]} and result["status"] == "failed"
+    assert set(storage.load_raw(store, result["key"])["fixtures"]) == {"1", "2"}

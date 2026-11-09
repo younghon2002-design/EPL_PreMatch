@@ -13,7 +13,7 @@ from collect_lineups import handler as collector
 from common import api_football as af
 from common import storage
 from common.config import ConfigError
-from conftest import fixture_json
+from conftest import LambdaContext, fixture_json
 
 NOW = datetime(2026, 11, 21, 14, 0, tzinfo=timezone.utc)
 REAL = af.fixture_of(fixture_json("bundle.json", "api-football")["fixtures"]["1557367"])
@@ -286,3 +286,14 @@ def test_malformed_fixture_response_fails_only_that_fixture(store):
     result, _ = run(api, store, {"fixtureIds": [7, 8]})
     assert result["saved"] == [8] and result["failed"][0]["id"] == 7
     assert "unexpected response shape" in result["failed"][0]["error"]
+
+
+def test_lambda_time_left_skips_the_date_query_and_fixtures(store):
+    context = LambdaContext(44)  # 첫 호출에도 45초(HTTP 30 + 저장 15)가 필요하다
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10))}, ids={1: by_id(1, 10)})
+    result = collector.handler({}, context, fetch=api, sleep=lambda s: None, store=store, clock=lambda: NOW)
+    assert api.take() == [] and result["skipped"] == {"dateQueryOverTime": ["2026-11-21"]}
+    assert result["status"] == "failed" and result["key"] is None
+    result = collector.handler({"fixtureIds": [1, 2]}, LambdaContext(50), fetch=api, sleep=lambda s: None,
+                               store=store, clock=lambda: NOW + timedelta(minutes=1))
+    assert api.take() == ["/fixtures?id=1"] and result["skipped"] == {"overTime": [2]} and result["saved"] == [1]
