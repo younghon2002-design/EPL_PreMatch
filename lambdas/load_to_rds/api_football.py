@@ -141,7 +141,8 @@ def _parse(payload, reject):
                                    _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups))
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
-    return Rows(rows, skipped.counts, warnings.counts)
+    run = bundle.get("run")
+    return Rows(rows, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None)
 
 
 def parse_bundle(payload):
@@ -354,6 +355,13 @@ class _Linker:
                 self.unmapped.append({"apiFootballId": s.api_id, "name": s.name, "fixture": fixture_id})
         return mapped, stages
 
+    def warn(self, warnings):
+        """못 찾은 선발(players에 아직 없는 새 선수 포함)과 충돌을 warnings에 센다."""
+        if self.unmapped:
+            warnings.add("unmappedStarters", len(self.unmapped))
+        if self.conflicts:
+            warnings.add("linkConflicts", len(self.conflicts))
+
     def save_links(self, con):
         for api_id, player_id in self.new_links.items():
             con.run("UPDATE players SET apifootball_id = :a WHERE player_id = :p AND apifootball_id IS NULL",
@@ -419,6 +427,8 @@ def upsert_bundle(con, rows):
                 warnings.add("lineupTeamNotInMatch")
                 continue
             candidates = fpl_starters.get((match_id, team_id), set())
+            if not candidates:
+                warnings.add("noFplStarters")  # fpl-history를 아직 적재하지 않았거나 그 경기 기록이 없다 (적재 순서)
             mapped, stages = linker.map_team(team, candidates, row.api_fixture_id, squad=False)
             agree = sum(1 for s in team.starters if mapped.get(s.api_id) in candidates)
             for api_id, stage in stages.items():
@@ -434,6 +444,7 @@ def upsert_bundle(con, rows):
         upserted += 1
 
     linker.save_links(con)
+    linker.warn(warnings)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
     return LoadResult(upserted, skipped.counts, warnings.counts, {
         "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links),
@@ -464,6 +475,8 @@ def upsert_official(con, rows):
             if team_id is None:
                 warnings.add("lineupTeamNotInMatch")
                 continue
+            if not squads.get(team_id):
+                warnings.add("noSquad")  # fpl-bootstrap을 아직 적재하지 않았다 (적재 순서)
             mapped, stages = linker.map_team(team, squads.get(team_id, set()), row.api_fixture_id, squad=True)
             totals["starters"] += len(team.starters)
             totals["mapped"] += sum(1 for s in team.starters if s.api_id in mapped)
@@ -473,6 +486,7 @@ def upsert_official(con, rows):
         upserted += 1
 
     linker.save_links(con)
+    linker.warn(warnings)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
     return LoadResult(upserted, skipped.counts, warnings.counts, {
         "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links), "byStage": by_stage},

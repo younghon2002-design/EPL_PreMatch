@@ -16,6 +16,11 @@ event (둘 중 하나):
 
 collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿지 않음). source는 데이터를 만든 수집 함수 이름이다.
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
+적재가 끝나면 상태를 정한다 (run_status):
+    failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
+    partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / warnings가 있음
+    success  그 밖 (notFinished처럼 예상된 건너뛰기만 있으면 success)
+결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
 """
 
 import logging
@@ -29,19 +34,28 @@ from load_to_rds import api_football, football_data, football_data_uk, fpl
 log = logging.getLogger(__name__)
 
 
+# 정상 동작에서 늘 생기는 건너뛰기 (partial로 만들지 않는다)
+EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notScheduled", "incompleteLineup", "noXg",
+                            "olderThanStored"})
+
+
 @dataclass(frozen=True)
 class Loader:
     collector: str
     parse: Callable
     upsert: Callable
     read: Callable = storage.load_raw
+    expected_skips: frozenset = EXPECTED_SKIPS
 
+
+# football-data 원본에는 지난 시즌 강등팀처럼 teams에 없는 팀이 늘 있다
+FOOTBALL_DATA_SKIPS = EXPECTED_SKIPS | {"unknownTeam"}
 
 LOADERS = {
     "football-data-matches": Loader("collect-football-data", football_data.parse_matches,
-                                    football_data.upsert_matches),
+                                    football_data.upsert_matches, expected_skips=FOOTBALL_DATA_SKIPS),
     "football-data-standings": Loader("collect-football-data", football_data.parse_standings,
-                                      football_data.upsert_standings),
+                                      football_data.upsert_standings, expected_skips=FOOTBALL_DATA_SKIPS),
     "fpl-bootstrap": Loader("collect-fpl", fpl.parse_bootstrap, fpl.upsert_players),
     "fpl-fixtures": Loader("collect-fpl", fpl.parse_fixtures, fpl.upsert_fixture_ids),
     "fpl-history": Loader("collect-fpl-history", fpl.parse_history, fpl.upsert_player_stats, fpl.read_history),
@@ -56,6 +70,35 @@ LOADERS = {
 
 class LoadError(Exception):
     pass
+
+
+def _collector_summary(run):
+    """원본 묶음의 run(common/api_football.py 맨 위) 요약. run이 없거나 모양이 다르면 None."""
+    if not isinstance(run, dict):
+        return None
+    return {"status": run.get("status"), "calls": run.get("calls"), "failed": len(run.get("failed") or []),
+            "failedDates": len(run.get("failedDates") or []), "stoppedBy": run.get("stoppedBy"),
+            "skipped": {k: len(v) for k, v in (run.get("skipped") or {}).items() if isinstance(v, list)}}
+
+
+def run_status(result, collector_run, expected_skips):
+    """(status, error 요약 또는 None). 모양은 이 모듈 맨 위."""
+    collector = _collector_summary(collector_run)
+    collector_failed = collector is not None and collector["status"] == "failed"
+    unexpected = {k: v for k, v in result.skipped_by.items() if v and k not in expected_skips}
+    problems = []
+    if collector_failed:
+        problems.append(f"collector run failed (failed calls {collector['failed']}, failed dates "
+                        f"{collector['failedDates']}, stoppedBy {collector['stoppedBy']}, skipped {collector['skipped']})")
+    if unexpected:
+        problems.append(f"skippedBy {unexpected}")
+    if result.warnings:
+        problems.append(f"warnings {result.warnings}")
+    if collector_failed and result.upserted == 0:
+        return "failed", "; ".join(problems)
+    if problems:
+        return "partial", "; ".join(problems)
+    return "success", None
 
 
 def resolve(event, store):
@@ -91,13 +134,17 @@ def handler(event, context, *, store=None, connect=db.connect):
             with db.transaction(con):
                 result = loader.upsert(con, rows)
         except Exception as e:
-            runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}")
+            runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}", {"key": key})
             log.error("Load failed for %s %s: %s", source, key, e)
             raise
-        runs.finish(con, run_id, "success", result.upserted)
-        if result.skipped or result.warnings:
-            log.warning("Skipped %d row(s) of %s: %s, warnings %s", result.skipped, key, result.skipped_by,
-                        result.warnings)
-        return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, **result.summary()}
+        collector_run = getattr(rows, "collector_run", None)
+        status, error = run_status(result, collector_run, loader.expected_skips)
+        runs.finish(con, run_id, status, result.upserted, error,
+                    {"key": key, "skippedBy": result.skipped_by, "warnings": result.warnings,
+                     "collectorRun": _collector_summary(collector_run)})
+        if status != "success":
+            log.warning("Load of %s finished %s: %s", key, status, error)
+        return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,
+                **result.summary()}
     finally:
         con.close()

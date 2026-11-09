@@ -181,6 +181,7 @@ def test_unfinished_unknown_team_and_missing_match_are_skipped(seeded, store, co
     af.fixture_of(payload["fixtures"][FX_ARS_COV])["fixture"]["status"]["short"] = "2H"
     result = load(store, connect, payload)
     assert (result["upserted"], result["skippedBy"]) == (1, {"notFinished": 1})
+    assert result["status"] == "success"  # 아직 안 끝난 경기는 예상된 건너뛰기
 
     payload = bundle()
     af.fixture_of(payload["fixtures"][FX_HUL_MUN])["teams"]["home"]["id"] = 424242
@@ -254,6 +255,52 @@ def test_bundle_goes_only_to_the_match_of_its_season(seeded, store, connect, que
     assert query("SELECT count(*) FROM match_stats WHERE match_id = :t", t=twin) == [[0]]
 
 
+def collector_run(status, **extra):
+    """수집 함수가 묶음에 남기는 run (common/api_football.py 맨 위)."""
+    return {"collector": "collect-match-stats", "status": status, "calls": 3, "quota": None, "failed": [],
+            "failedDates": [], "stoppedBy": None, "skipped": {}, **extra}
+
+
+def last_run_row(query):
+    return query("SELECT source, status, item_count, error, details FROM collection_runs ORDER BY run_id DESC "
+                 "LIMIT 1")[0]
+
+
+def test_clean_load_with_a_successful_collector_run_is_success(seeded, store, connect, query):
+    payload = bundle()
+    payload["run"] = collector_run("success")
+    result = load(store, connect, payload)
+    assert result["status"] == "success"
+    source, status, count, error, details = last_run_row(query)
+    assert (source, status, count, error) == ("collect-match-stats", "success", 2, None)
+    assert details == {"key": result["key"], "skippedBy": {}, "warnings": {},
+                       "collectorRun": {"status": "success", "calls": 3, "failed": 0, "failedDates": 0,
+                                        "stoppedBy": None, "skipped": {}}}
+
+
+def test_failed_collector_run_with_some_fixtures_is_partial(seeded, store, connect, query):
+    payload = bundle()
+    payload["run"] = collector_run("failed", failed=[{"id": 1557999, "error": "HTTP 500",
+                                                      "at": "2026-11-09T00:00:00Z"}])
+    result = load(store, connect, payload)
+    assert (result["status"], result["upserted"]) == ("partial", 2)  # 받은 경기는 넣는다
+    _, status, count, error, details = last_run_row(query)
+    assert (status, count) == ("partial", 2) and "collector run failed (failed calls 1" in error
+    assert details["collectorRun"]["failed"] == 1
+
+
+def test_run_only_bundle_of_a_failed_collector_is_a_failed_run(seeded, store, connect, query):
+    # 받은 것이 없어도 수집 함수는 run만 담은 묶음을 저장한다 → 적재 쪽은 failed로 남긴다
+    payload = {"fixtures": {}, "run": collector_run("failed", stoppedBy="fixture 1: {'requests': 'limit'}",
+                                                   skipped={"afterStop": [1, 2, 3]})}
+    result = load(store, connect, payload)
+    assert (result["status"], result["upserted"]) == ("failed", 0)
+    _, status, count, error, details = last_run_row(query)
+    assert (status, count) == ("failed", 0)
+    assert "stoppedBy fixture 1" in error and "'afterStop': 3" in error
+    assert details["collectorRun"]["skipped"] == {"afterStop": 3}
+
+
 def test_fetched_at_comes_from_the_bundle_or_the_key(seeded, store, connect, query):
     load(store, connect, bundle())
     expected = datetime.fromisoformat(bundle()["fetchedAt"][FX_ARS_COV])
@@ -277,6 +324,9 @@ def test_bundle_without_fpl_data_still_stores_lineups_unmapped(store, connect, q
     result = load(store, connect, bundle())
     assert result["upserted"] == 2 and result["lineupCheck"]["mapped"] == 0
     assert len(result["unmapped"]) == 44
+    # 조용히 비지 않게 경고로 남고 collection_runs는 partial
+    assert result["warnings"] == {"noFplStarters": 4, "unmappedStarters": 44}
+    assert query("SELECT status FROM collection_runs") == [["partial"]]
     assert json.dumps(lineup(query, ARS_COV, 57)[3]).count('"player_id": null') == 11
 
 

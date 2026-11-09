@@ -31,7 +31,17 @@
 
 **자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 만든다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다. 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. 지우기가 실패하면(예: S3 역할에 `reservations/*` 삭제 권한이 없음) 경고 로그만 남기고 실행 결과는 바꾸지 않는다. 8단계 S3 역할에는 `reservations/*`에만 `DeleteObject`를 준다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
 
-**collection_runs**: 수집 함수는 DB에 닿지 않으므로 load-to-rds가 쓴다. `source`는 데이터를 만든 수집 함수 이름이라 `/api/meta/freshness`의 '마지막 성공'은 적재까지 끝난 시각이다.
+**collection_runs**: 수집 함수는 DB에 닿지 않으므로 load-to-rds가 쓴다. `source`는 데이터를 만든 수집 함수 이름이라 `/api/meta/freshness`의 '마지막 성공'은 적재까지 끝난 시각이다. 상태(V7):
+
+| status | 언제 |
+| --- | --- |
+| `success` | 데이터를 넣었고 문제 없음 (`notFinished`·`notEpl`·`alreadyStarted`·`notScheduled`·`incompleteLineup`·`noXg`·`olderThanStored`, football-data의 `unknownTeam`처럼 예상된 건너뛰기만 있음) |
+| `partial` | 데이터는 넣었지만 원본 묶음의 `run.status`가 `failed`이거나, 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등)이나 `warnings`가 있음 |
+| `failed` | 적재 실패(롤백), 또는 `run.status`가 `failed`인데 넣은 것이 없음(run만 담은 묶음 등) |
+
+`error`에는 partial·failed의 한 줄 요약, `details`(jsonb)에는 `{key, skippedBy, warnings, collectorRun}`이 남는다. 적재 결과에도 같은 `status`가 들어가 `run_local.py`는 `failed`면 종료 코드 1로 끝난다. `/api/meta/freshness`는 `success`·`partial`을 데이터가 들어간 실행으로 보고(`lastSuccessAt`), 마지막 실행의 상태를 `lastStatus`로 보여 준다.
+
+적재 순서가 꼬여 조용히 비는 경우는 warnings로 남는다: API-Football 실제 선발의 그 경기·팀 FPL 선발 기록이 없음 `noFplStarters`, 공식 선발의 그 팀 스쿼드가 비어 있음 `noSquad`, 못 찾은 선발(players에 아직 없는 새 선수 포함) `unmappedStarters`, 짝 충돌 `linkConflicts`.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
 | --- | --- | --- |
@@ -127,7 +137,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 하루 한도(`requests`), 키(`token`), 분당 한도(`rateLimit`), 접근(`access`), HTTP 401·403·429처럼 다음 호출도 실패할 오류면 남은 호출을 멈춘다(`stoppedBy`, 남은 경기는 `afterStop`).
   - 날짜 조회가 실패해도 같은 규칙이다. 그 날짜만 `failedDates`에 남기고, 성공한 날짜(collect_lineups는 재사용한 날짜 조회도)로 계속한다. 실패한 날짜 조회는 원본에 넣지 않아 다음 실행이 다시 조회한다.
   - 받은 것은 저장하고, 실패·멈춤·시간 부족(`overTime`)이 하나라도 있으면 결과의 `status`가 `failed`다.
-  - **실패 기록**: 원본 묶음의 `run`에 이번 실행의 결과(`status`, `calls`, `quota`, `failed`, `failedDates`, `stoppedBy`, `skipped`)를 함께 남긴다(모양은 `common/api_football.py` 맨 위). 받은 것이 없어도 `status`가 `failed`면 `run`만 담은 묶음(`fixtures: {}`)을 저장한다. 적재 쪽이 실패한 실행을 `collection_runs`에 남길 수 있게 하려는 것이다(적재 쪽은 다음 작업). 지금의 load-to-rds는 이 묶음을 0행으로 적재하고 `success`를 남기며, `--set source=...`로 '가장 최근 원본'을 적재하면 이 묶음이 골라질 수 있으니 그때는 `--set key=...`로 고른다.
+  - **실패 기록**: 원본 묶음의 `run`에 이번 실행의 결과(`status`, `calls`, `quota`, `failed`, `failedDates`, `stoppedBy`, `skipped`)를 함께 남긴다(모양은 `common/api_football.py` 맨 위). 받은 것이 없어도 `status`가 `failed`면 `run`만 담은 묶음(`fixtures: {}`)을 저장한다. load-to-rds는 이 `run`을 읽어 `collection_runs`에 남긴다: 받은 것이 있으면 `partial`, run만 담은 묶음이면 `failed`(위 'collection_runs'). `--set source=...`로 '가장 최근 원본'을 적재하면 run만 담은 묶음이 골라질 수 있으니 그때는 `--set key=...`로 고른다.
   - `run_local.py`는 결과의 `status`가 `failed`면 결과를 출력한 뒤 종료 코드 1로 끝난다.
   - 호출 오류(API `errors`, HTTP 오류, 연결·시간 초과, 응답 형식)로는 예외를 던지지 않는다. 그래서 그런 실패로 Lambda 비동기 재시도가 같은 호출을 되풀이하지 않는다. 예외로 끝나는 것은 호출 전 설정 오류(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행)와 저장소 읽기·쓰기 실패, 코드 오류뿐이다. 저장 실패 때는 재시도가 호출을 반복할 수 있으니 8단계에서 비동기 재시도 횟수를 0으로 둘지 정한다.
 - **남은 호출 수**: 응답 헤더(하루 `x-ratelimit-requests-remaining`, 분당 `x-ratelimit-remaining`)를 결과의 `quota`에 남긴다. 남은 하루 호출 수가 `limit`보다 적으면 그만큼만 쓴다(넘친 경기는 `overQuota`).

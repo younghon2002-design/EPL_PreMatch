@@ -162,7 +162,10 @@ def test_fixture_ids_matched_by_team_pair_and_nothing_else_changes(store, connec
 def test_fixtures_loaded_before_matches_are_skipped_not_failed(store, connect, query):
     result = load(store, connect, "fpl-fixtures", fpl_fixtures(), 1)
     assert (result["upserted"], result["skipped"], result["skippedBy"]) == (0, 30, {"matchNotFound": 30})
-    assert last_run(query)[:2] == ["collect-fpl", "success"]
+    # 실패는 아니지만 적재 순서가 꼬여 비었다는 것이 collection_runs에 partial로 드러난다
+    assert result["status"] == "partial"
+    run = last_run(query)
+    assert run[:2] == ["collect-fpl", "partial"] and "matchNotFound" in run[3]
 
 
 # fpl-history → player_match_stats
@@ -263,7 +266,7 @@ def test_history_before_fixture_ids_is_all_match_not_found(store, connect, query
     load(store, connect, "fpl-bootstrap", bootstrap(), 2)
     result = load_history(store, connect)
     assert (result["upserted"], result["skippedBy"]) == (0, {"matchNotFound": 92})
-    assert last_run(query)[:2] == ["collect-fpl-history", "success"]
+    assert last_run(query)[:2] == ["collect-fpl-history", "partial"]
 
 
 def test_history_parse_failure_keeps_db(chain, store, connect, query):
