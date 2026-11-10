@@ -642,3 +642,41 @@ def test_a_wrong_full_name_pair_is_not_saved_on_load(seeded, store, connect, que
     saka = next(p["player_id"] for p in seeded["players"] if p["web_name"] == "Saka")
     slot = next(s for s in lineup(query, ARS_COV, 57)[3] if s["apifootball_id"] == api_id)
     assert (slot["player_id"], slot["mapped_by"]) == (saka, "weak")
+
+
+def test_missing_parts_are_not_written_and_a_worse_refetch_keeps_the_good_values(seeded, store, connect, query):
+    load(store, connect, bundle())
+    stats_before = query("SELECT match_id, home_stats, away_stats, fetched_at FROM match_stats ORDER BY 1")
+    ars_home_before = lineup(query, ARS_COV, 57)
+    hul_away_before = lineup(query, HUL_MUN, 66)
+    # 1시간 뒤 다시 받은 응답이 더 나쁘다: 아스널-코번트리는 통계가 둘 다 빈 배열이고 아스널 선발이 10명,
+    # 헐-맨유는 홈 통계만 있고 맨유 라인업이 없다
+    worse = shifted(bundle(), timedelta(hours=1))
+    ars = af.fixture_of(worse["fixtures"][FX_ARS_COV])
+    for team_stats in ars["statistics"]:
+        team_stats["statistics"] = []
+    ars["lineups"][0]["startXI"].pop()
+    hul = af.fixture_of(worse["fixtures"][FX_HUL_MUN])
+    hul["statistics"] = hul["statistics"][:1]
+    hul["lineups"] = hul["lineups"][:1]
+    result = load(store, connect, worse, minute=1)
+
+    assert result["warnings"] == {"noStatistics": 1, "incompleteStatistics": 1, "incompleteTeamLineup": 1,
+                                  "noTeamLineup": 1}
+    assert (result["status"], result["upserted"]) == ("partial", 2)  # 데이터가 빠진 경고라 partial
+    assert query("SELECT match_id, home_stats, away_stats, fetched_at FROM match_stats ORDER BY 1") == stats_before
+    assert lineup(query, ARS_COV, 57) == ars_home_before and lineup(query, HUL_MUN, 66) == hul_away_before
+    # 다 온 팀은 새 응답으로 덮는다
+    assert query("SELECT fetched_at FROM lineups WHERE match_id = :m AND team_id = 1076 AND kind = 'actual'",
+                 m=ARS_COV)[0][0] == datetime.fromisoformat(worse["fetchedAt"][FX_ARS_COV])
+
+
+def test_first_load_of_an_incomplete_response_writes_only_the_complete_parts(seeded, store, connect, query):
+    payload = bundle()
+    ars = af.fixture_of(payload["fixtures"][FX_ARS_COV])
+    ars["statistics"][1]["statistics"] = []
+    ars["lineups"][1]["startXI"].append(copy.deepcopy(ars["lineups"][1]["startXI"][0]))  # 12명도 11명이 아니다
+    result = load(store, connect, payload)
+    assert result["warnings"] == {"incompleteStatistics": 1, "incompleteTeamLineup": 1}
+    assert query("SELECT match_id FROM match_stats") == [[HUL_MUN]]
+    assert lineup(query, ARS_COV, 57) is not None and lineup(query, ARS_COV, 1076) is None

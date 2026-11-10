@@ -14,6 +14,9 @@ api-football-lineups  (collect-lineups, 킥오프 전)     → apifootball_fixtu
 - 오래된 원본이 새 데이터를 덮지 않게 match_stats·lineups는 기준 시각(경기별 fetchedAt, 없으면 원본 키의 저장 시각)이
   저장된 값보다 새롭거나 같을 때만 덮는다(lineups.fetched_at은 V7, NULL이면 시각 모름 → 덮는다).
   통계·라인업이 모두 막힌 경기는 skippedBy olderThanStored, 막힌 쓰기 수는 결과의 stale
+- 수집 쪽 af.missing_parts와 같은 기준으로, 빠진 부분은 쓰지 않고 저장된 값을 그대로 둔다(다시 받은 응답이 더 나빠도 덮지 않게):
+  두 팀 통계가 다 비어 있지 않을 때만 match_stats, 선발(startXI)이 11명인 팀만 lineups.
+  warnings noStatistics(두 팀 다 없음)·incompleteStatistics(한 팀만)·incompleteTeamLineup(11명 아님)·noTeamLineup(그 팀 라인업 없음)
 - actual과 official은 kind가 달라 서로 덮어쓰지 않는다. official은 시작 전(NS)에 받은 원본만 넣는다(시작·종료된 원본은 거부)
 - 선발 매핑: players.apifootball_id가 있으면 그것(saved). 없으면 후보 안에서 이름(악센트·대소문자 무시) → 포지션으로 짝을 찾는다.
     actual   후보 = 그 경기·그 팀의 FPL 선발(player_match_stats.started). 남은 후보가 하나씩이면 그 둘도 짝(leftover)
@@ -63,6 +66,7 @@ class TeamLineup:
     api_team_id: int
     formation: str | None
     starters: tuple
+    complete: bool = True  # API startXI가 11명 (수집 쪽 af.lineup_state와 같은 기준. pos가 이상해 뺀 선수와는 따로)
 
 
 @dataclass(frozen=True)
@@ -144,7 +148,8 @@ def _parse(payload, reject):
                 if not isinstance(team_stats, list):
                     raise ParseError(f"{what}: statistics must be a list of {{type, value}}")
             lineups = tuple(TeamLineup(as_int(lu["team"]["id"], what), lu.get("formation"),
-                                       _starters(lu, f"{what}.lineups[{j}]", warnings))
+                                       _starters(lu, f"{what}.lineups[{j}]", warnings),
+                                       len(lu["startXI"]) == af.STARTERS)
                             for j, lu in enumerate(f.get("lineups") or []))
             rows.append(FixtureRow(fixture_id, as_int(f["league"]["season"], f"{what}.league.season"), home, away,
                                    _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups))
@@ -473,17 +478,24 @@ def upsert_bundle(con, rows):
     writes = _Writes()
     for row, match_id, home, away in resolved:
         writes.start()
-        if row.home_stats is not None and row.away_stats is not None:
+        # 빠진 것은 쓰지 않고(저장된 값을 그대로 둔다) warnings에 센다. 경기는 넣었으므로 skippedBy가 아니다
+        filled = sum(1 for s in (row.home_stats, row.away_stats) if s)
+        if filled == 2:
             writes.record("stats", con.run(UPSERT_STATS, match_id=match_id,
                                            home=json.dumps(row.home_stats, ensure_ascii=False),
                                            away=json.dumps(row.away_stats, ensure_ascii=False),
                                            fetched_at=row.fetched_at))
         else:
-            warnings.add("noStatistics")  # 경기는 넣었으므로 skippedBy가 아니다
+            warnings.add("noStatistics" if filled == 0 else "incompleteStatistics")
+        seen = set()
         for team in row.lineups:
             team_id = {row.api_home: home, row.api_away: away}.get(team.api_team_id)
             if team_id is None:
                 warnings.add("lineupTeamNotInMatch")
+                continue
+            seen.add(team_id)
+            if not team.complete:
+                warnings.add("incompleteTeamLineup")
                 continue
             candidates = fpl_starters.get((match_id, team_id), set())
             if not candidates:
@@ -500,6 +512,8 @@ def upsert_bundle(con, rows):
                 differences.append({"fixture": row.api_fixture_id, "teamId": team_id, "agree": agree,
                                      "starters": len(team.starters), "fplStarters": len(candidates)})
             writes.record("lineups", _upsert_lineup(con, "actual", row, match_id, team_id, team, mapped, stages))
+        for _ in {home, away} - seen:
+            warnings.add("noTeamLineup")
         upserted += writes.fixture_done(skipped)
 
     linker.save_links(con)
