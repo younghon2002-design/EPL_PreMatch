@@ -618,15 +618,15 @@ def test_one_word_name_needs_the_same_position_to_be_strong():
 def test_identical_multi_word_name_is_strong_whatever_the_position():
     from load_to_rds.api_football import Starter, match_starters
 
-    players = {1: {"first_name": "Morgan", "second_name": "Rogers", "web_name": "Rogers", "position": "MID"},
-               2: {"first_name": "Jarrod", "second_name": "Bowen", "web_name": "Bowen", "position": "MID"}}
-    # FPL MID인 선수가 API에서 D(윙백)·F로 나와도 여러 단어 전체 이름이 같으면 strong, 스쿼드 포지션 필터에서도 빼지 않는다
+    players = {1: {"first_name": "Jarrod", "second_name": "Bowen", "web_name": "Bowen", "position": "FWD"},
+               2: {"first_name": "Ollie", "second_name": "Watkins", "web_name": "Watkins", "position": "FWD"}}
+    # FPL FWD인 선수가 API에서 D(윙백)로 나오면 COMPATIBLE(D: DEF·MID) 밖이다. 그래도 여러 단어 전체 이름이 같으면 strong이고,
+    # 스쿼드(official)의 포지션 필터에서도 빼지 않는다
     for squad in (False, True):
-        assert match_starters([Starter(10, "Morgan Rogers", "D", "2:1", 0)], {1, 2}, players, squad) == {
+        assert match_starters([Starter(10, "Jarrod Bowen", "D", "2:1", 0)], {1, 2}, players, squad) == {
             10: (1, "strong")}
-    # 성만 같으면 스쿼드에서는 COMPATIBLE 밖(D ↔ FWD)이라 빠진다
-    players[2]["position"] = "FWD"
-    assert match_starters([Starter(20, "J. Bowen", "D", "2:2", 0)], {2}, players, squad=True) == {}
+    # 성만 같으면(이니셜) 스쿼드에서는 COMPATIBLE 밖이라 후보에서 빠진다
+    assert match_starters([Starter(20, "J. Bowen", "D", "2:2", 0)], {1, 2}, players, squad=True) == {}
 
 
 def test_a_wrong_full_name_pair_is_not_saved_on_load(seeded, store, connect, query):
