@@ -15,6 +15,7 @@ event (둘 중 하나):
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
 
 collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿지 않음). source는 데이터를 만든 수집 함수 이름이다.
+연결하면 먼저 flyway_schema_history로 V7 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
@@ -28,11 +29,16 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import unquote_plus
 
+import pg8000.native
+
 from common import db, runs, storage
 from load_to_rds import api_football, football_data, football_data_uk, fpl
 
 log = logging.getLogger(__name__)
 
+# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at). 연결하자마자 확인한다
+REQUIRED_SCHEMA_VERSION = 7
+APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 
 # 정상 동작에서 늘 생기는 건너뛰기 (partial로 만들지 않는다)
 EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notScheduled", "incompleteLineup", "noXg",
@@ -122,12 +128,25 @@ def resolve(event, store):
     return source, key
 
 
+def check_schema(con):
+    """DB에 적용된 Flyway 버전이 REQUIRED_SCHEMA_VERSION 이상인지 본다. 아니면 아무것도 쓰기 전에 LoadError."""
+    try:
+        versions = con.run("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL")
+    except pg8000.native.DatabaseError as e:
+        raise LoadError(f"flyway_schema_history not found: apply the migrations first ({APPLY_MIGRATIONS})") from e
+    applied = max((int(str(v).split(".")[0]) for (v,) in versions), default=0)
+    if applied < REQUIRED_SCHEMA_VERSION:
+        raise LoadError(f"DB schema is V{applied}, load-to-rds needs V{REQUIRED_SCHEMA_VERSION} or later. "
+                        f"Apply the migrations first ({APPLY_MIGRATIONS}); nothing was written")
+
+
 def handler(event, context, *, store=None, connect=db.connect):
     store = store or storage.from_env()
     source, key = resolve(event, store)
     loader = LOADERS[source]
     con = connect()
     try:
+        check_schema(con)
         run_id = runs.start(con, loader.collector)
         try:
             rows = loader.parse(loader.read(store, key))

@@ -173,6 +173,8 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 
 `collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--set rounds=all`, 특정 라운드는 `--set rounds=[3,4]`(쉼표 뒤에 공백 없이). element-summary는 한 번에 최대 150명(`--set maxSummaries=200`으로 바꿈)이다. 넘는 선수는 받지 않고 결과와 원본의 `summariesNotFetched`에 남는다(그 선수의 그 라운드 기록은 적재에서 빠진다). 라운드를 나눠 다시 실행하면 받을 수 있다.
 
+**V7 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7)을 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V7 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다.
+
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
 앞 단계 데이터가 없으면 그 행은 실패가 아니라 건너뛰고, 결과의 `skippedBy`에 이유별 건수가 나온다(`matchNotFound`, `unknownPlayer`, `unknownTeam` 등). 순서를 틀렸으면 앞 단계를 적재한 뒤 같은 source를 다시 적재하면 된다.

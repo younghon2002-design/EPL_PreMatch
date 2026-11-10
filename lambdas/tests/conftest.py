@@ -1,4 +1,4 @@
-"""DB 테스트 공통: Testcontainers PostgreSQL 16에 backend의 Flyway SQL(V1~)을 순서대로 적용한다.
+"""DB 테스트 공통: Testcontainers PostgreSQL 16에 backend의 Flyway SQL(V1~)을 순서대로 적용하고 flyway_schema_history에 남긴다.
 
 로컬 개발 DB(docker compose)는 쓰지 않는다. Docker Desktop이 켜져 있어야 한다.
 """
@@ -55,6 +55,19 @@ def split_sql(text):
     return [s for s in statements if s]
 
 
+def record_migrations(con):
+    """Flyway가 남기는 이력 표를 같은 이름·열로 만든다 (load-to-rds가 연결하자마자 적용된 버전을 확인한다)."""
+    con.run("CREATE TABLE flyway_schema_history (installed_rank integer PRIMARY KEY, version varchar(50), "
+            "description varchar(200) NOT NULL, type varchar(20) NOT NULL, script varchar(1000) NOT NULL, "
+            "checksum integer, installed_by varchar(100) NOT NULL, installed_on timestamp NOT NULL DEFAULT now(), "
+            "execution_time integer NOT NULL, success boolean NOT NULL)")
+    for rank, path in enumerate(migration_files(), start=1):
+        version, description = re.match(r"V(\d+)__(.+)\.sql$", path.name).groups()
+        con.run("INSERT INTO flyway_schema_history (installed_rank, version, description, type, script, "
+                "installed_by, execution_time, success) VALUES (:r, :v, :d, 'SQL', :s, 'test', 0, true)",
+                r=rank, v=version, d=description.replace("_", " "), s=path.name)
+
+
 @pytest.fixture(scope="session")
 def pg():
     from testcontainers.community.postgres import PostgresContainer
@@ -72,6 +85,7 @@ def pg():
             for path in migration_files():
                 for statement in split_sql(path.read_text(encoding="utf-8")):
                     con.run(statement)
+            record_migrations(con)
         finally:
             con.close()
         yield settings
