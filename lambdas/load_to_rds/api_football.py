@@ -18,10 +18,12 @@ api-football-lineups  (collect-lineups, 킥오프 전)     → apifootball_fixtu
 - 선발 매핑: players.apifootball_id가 있으면 그것(saved). 없으면 후보 안에서 이름(악센트·대소문자 무시) → 포지션으로 짝을 찾는다.
     actual   후보 = 그 경기·그 팀의 FPL 선발(player_match_stats.started). 남은 후보가 하나씩이면 그 둘도 짝(leftover)
     official 후보 = 그 팀 지금 소속 선수(players.team_id, status가 u·n이 아님). 후보가 많아 더 엄격하게:
-             포지션이 맞지 않는 후보는 빼고(골키퍼↔필드 등), 약한 이름 단계(마지막 단어·겹치는 단어)는 포지션이 같아야 하며,
-             '남은 한 쌍' 규칙은 쓰지 않는다
-  짝의 단계: strong = 전체 이름 일치, 또는 성 일치 + 포지션이 COMPATIBLE + (API 이름에 이니셜이 있으면 FPL 이름 첫 글자와 같음).
-             weak = 그 밖의 이름 일치(성 일치인데 포지션·이니셜이 다름, 마지막 단어, 겹치는 단어). leftover = 남은 한 쌍
+             포지션이 맞지 않는 후보는 빼고(골키퍼↔필드 등. 여러 단어 전체 이름이 그대로 같으면 빼지 않는다),
+             약한 이름 단계(마지막 단어·겹치는 단어)는 포지션이 같아야 하며, '남은 한 쌍' 규칙은 쓰지 않는다
+  짝의 단계: strong = 여러 단어 전체 이름 일치(포지션 무관), 한 단어 이름 = web_name + 같은 포지션,
+                      또는 성 일치 + COMPATIBLE 포지션 + API 이름 첫 글자(이니셜이든 다 적힌 이름이든) = FPL first_name 첫 글자.
+             weak = 그 밖의 이름 일치(한 단어 이름인데 포지션이 다름, 성 일치인데 포지션·첫 글자가 다름, 마지막 단어,
+                    겹치는 단어). leftover = 남은 한 쌍
   strong만 players.apifootball_id에 저장한다. weak·leftover는 그 라인업에만 쓰고 저장하지 않는다(다음 적재에서 다시 찾는다).
   성만 같고 이름 첫 글자와 포지션이 둘 다 다르면(D. Henderson GK ↔ Jordan Henderson MID) 어느 단계에서도 짝이 아니다.
   서로 다른 API 선수가 같은 선수에 strong으로 붙으면 저장하지 않고 conflicts로 보고,
@@ -213,12 +215,10 @@ def _name_tier(api, fpl):
     return None
 
 
-def _first_letters(name):
-    """(API 이름의 이니셜 또는 None, 이름 첫 글자 또는 None). 'D. Henderson' → ('d', 'd'), 'Dean Henderson' → (None, 'd')."""
+def _first_letter(name):
+    """API 이름의 첫 단어 첫 글자. 'D. Henderson'·'Dean Henderson' → 'd'. 한 단어 이름은 None."""
     tokens = normalize(name).split()
-    if len(tokens) < 2:
-        return None, None
-    return (tokens[0] if len(tokens[0]) == 1 else None), tokens[0][0]
+    return tokens[0][0] if len(tokens) > 1 else None
 
 
 def _fpl_first_letter(player):
@@ -226,21 +226,34 @@ def _fpl_first_letter(player):
     return first[0] if first else None
 
 
+def is_full_name(starter):
+    """API 이름이 여러 단어인가 ('Martin Ødegaard', 'B. Fernandes'). 한 단어('Gabriel', 'Rodri')는 web_name과만 맞는다."""
+    return len(normalize(starter.name).split()) > 1
+
+
 def is_strong(starter, player, tier):
-    """저장해도 되는 짝인가: 전체 이름 일치, 또는 성 일치 + COMPATIBLE 포지션 + (이니셜이 있으면 FPL 이름 첫 글자와 같음)."""
+    """저장해도 되는 짝인가.
+
+    tier 0  여러 단어 이름이 그대로 같으면 포지션과 관계없이 strong. 한 단어 이름(= web_name)은 포지션이 같을 때만.
+            COMPATIBLE은 M ↔ DEF를 허용해 'Gabriel'(M)이 DEF 'Gabriel'에 붙으므로, 다른 단서가 없는 한 단어 이름은 더 엄격하게 본다
+    tier 1  성 일치 + COMPATIBLE 포지션 + API 이름의 첫 글자(이니셜 'D.'이든 다 적힌 'Dean'이든)가 FPL first_name 첫 글자와 같음.
+            API 이름이 성 한 단어뿐이면 첫 글자를 볼 수 없어 포지션만 본다
+    그 밖은 weak
+    """
     if tier == 0:
-        return True
-    if tier != 1 or player["position"] not in COMPATIBLE[starter.pos]:
+        return is_full_name(starter) or player["position"] == LINES[starter.pos]
+    compatible = player["position"] in COMPATIBLE[starter.pos]
+    if tier != 1 or not compatible:
         return False
-    initial, _ = _first_letters(starter.name)
-    return initial is None or initial == _fpl_first_letter(player)
+    first = _first_letter(starter.name)
+    return first is None or first == _fpl_first_letter(player)
 
 
 def contradicts(starter, player, tier):
     """성만 같고 이름 첫 글자와 포지션이 둘 다 다르면 다른 선수다 (D. Henderson GK ↔ Jordan Henderson MID)."""
     if tier not in (1, 2):
         return False
-    _, first = _first_letters(starter.name)
+    first = _first_letter(starter.name)
     fpl_first = _fpl_first_letter(player)
     return (first is not None and fpl_first is not None and first != fpl_first
             and player["position"] != LINES[starter.pos])
@@ -264,7 +277,7 @@ def match_starters(starters, candidates, players, squad=False):
         proposals = {}
         for s in left_api:
             hits = [p for p in left_fpl if tier_of(s, p) == tier and not contradicts(s, players[p], tier)]
-            if squad:
+            if squad and not (tier == 0 and is_full_name(s)):  # 여러 단어 전체 이름이 같으면 포지션으로 빼지 않는다
                 allowed = {LINES[s.pos]} if tier >= 2 else COMPATIBLE[s.pos]
                 hits = [p for p in hits if players[p]["position"] in allowed]
             if len(hits) > 1:

@@ -570,3 +570,57 @@ def test_strong_needs_compatible_position_and_matching_initial():
     assert match_starters([Starter(30, "Henderson", "G", "1:1", 0)], {3}, players) == {30: (3, "strong")}
     # 성만 같고 이니셜·포지션이 다 다르면 남은 한 쌍으로도 짓지 않는다
     assert match_starters([Starter(40, "D. Henderson", "G", "1:1", 0)], {4}, players) == {}
+
+
+def test_a_written_out_first_name_must_match_too():
+    from load_to_rds.api_football import Starter, match_starters
+
+    players = {1: {"first_name": "Jordan", "second_name": "Henderson", "web_name": "Henderson", "position": "MID"},
+               2: {"first_name": "Lewis", "second_name": "Hall", "web_name": "Hall", "position": "DEF"}}
+    # 이름이 다 적혀 있어도 FPL first_name과 첫 글자가 달라야 weak (이니셜일 때와 같다). 짝은 그 라인업에만 쓴다
+    for squad in (False, True):
+        assert match_starters([Starter(10, "Dean Henderson", "M", "3:1", 0)], {1}, players, squad) == {10: (1, "weak")}
+        assert match_starters([Starter(20, "Grant Hall", "D", "2:1", 0)], {2}, players, squad) == {20: (2, "weak")}
+    # 첫 글자가 같으면 지금처럼 strong
+    assert match_starters([Starter(30, "Jordan Henderson", "M", "3:1", 0)], {1}, players) == {30: (1, "strong")}
+    assert match_starters([Starter(40, "Lew Hall", "D", "2:1", 0)], {2}, players, squad=True) == {40: (2, "strong")}
+
+
+def test_one_word_name_needs_the_same_position_to_be_strong():
+    from load_to_rds.api_football import Starter, match_starters
+
+    players = {1: {"first_name": "Gabriel", "second_name": "dos Santos Magalhães", "web_name": "Gabriel",
+                   "position": "DEF"}}
+    # 한 단어 이름은 web_name과만 맞아 단서가 적다: M(API) ↔ DEF는 COMPATIBLE이어도 weak
+    assert match_starters([Starter(10, "Gabriel", "M", "3:1", 0)], {1}, players) == {10: (1, "weak")}
+    assert match_starters([Starter(10, "Gabriel", "M", "3:1", 0)], {1}, players, squad=True) == {10: (1, "weak")}
+    assert match_starters([Starter(20, "Gabriel", "D", "2:1", 0)], {1}, players, squad=True) == {20: (1, "strong")}
+
+
+def test_identical_multi_word_name_is_strong_whatever_the_position():
+    from load_to_rds.api_football import Starter, match_starters
+
+    players = {1: {"first_name": "Morgan", "second_name": "Rogers", "web_name": "Rogers", "position": "MID"},
+               2: {"first_name": "Jarrod", "second_name": "Bowen", "web_name": "Bowen", "position": "MID"}}
+    # FPL MID인 선수가 API에서 D(윙백)·F로 나와도 여러 단어 전체 이름이 같으면 strong, 스쿼드 포지션 필터에서도 빼지 않는다
+    for squad in (False, True):
+        assert match_starters([Starter(10, "Morgan Rogers", "D", "2:1", 0)], {1, 2}, players, squad) == {
+            10: (1, "strong")}
+    # 성만 같으면 스쿼드에서는 COMPATIBLE 밖(D ↔ FWD)이라 빠진다
+    players[2]["position"] = "FWD"
+    assert match_starters([Starter(20, "J. Bowen", "D", "2:2", 0)], {2}, players, squad=True) == {}
+
+
+def test_a_wrong_full_name_pair_is_not_saved_on_load(seeded, store, connect, query):
+    # 실제 적재에서도: API 'Bukayo Saka'를 'Tom Saka'로 바꾸면 FPL Bukayo Saka와 성만 같고 첫 글자가 달라 weak → 저장하지 않는다
+    payload = bundle()
+    for entry in api_lineup(payload, FX_ARS_COV, 0)["startXI"]:
+        if entry["player"]["name"] == "Bukayo Saka":
+            entry["player"]["name"] = "Tom Saka"
+            api_id = entry["player"]["id"]
+    result = load(store, connect, payload)
+    assert result["lineupCheck"]["newPlayerLinks"] == 42
+    assert query("SELECT count(*) FROM players WHERE apifootball_id = :a", a=api_id)[0][0] == 0
+    saka = next(p["player_id"] for p in seeded["players"] if p["web_name"] == "Saka")
+    slot = next(s for s in lineup(query, ARS_COV, 57)[3] if s["apifootball_id"] == api_id)
+    assert (slot["player_id"], slot["mapped_by"]) == (saka, "weak")
