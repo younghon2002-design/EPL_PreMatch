@@ -19,29 +19,11 @@ public interface CollectionRunRepository extends JpaRepository<CollectionRun, Lo
 			""")
 	List<SourceFreshness> lastSuccessBySource();
 
-	/** 소스별 마지막으로 끝난 실행 (끝난 시각이 같은 실행이 둘이면 둘 다 나온다. 아직 끝난 실행이 없는 소스는 없다) */
-	@Query("""
-			select r.source as source, r.status as status, r.finishedAt as finishedAt from CollectionRun r
-			where r.finishedAt = (select max(r2.finishedAt) from CollectionRun r2 where r2.source = r.source)
-			order by r.source, r.runId desc
-			""")
-	List<LastRun> lastFinishedRunBySource();
-
 	interface SourceFreshness {
 
 		String getSource();
 
 		Instant getLastSuccessAt();
-
-	}
-
-	interface LastRun {
-
-		String getSource();
-
-		String getStatus();
-
-		Instant getFinishedAt();
 
 	}
 
