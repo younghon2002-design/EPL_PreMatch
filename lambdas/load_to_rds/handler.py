@@ -19,8 +19,8 @@ collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
-    partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / warnings가 있음
-    success  그 밖 (notFinished처럼 예상된 건너뛰기만 있으면 success)
+    partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
+    success  그 밖 (notFinished처럼 예상된 건너뛰기, unmappedStarters 같은 매핑 품질 경고(MAPPING_WARNINGS)만 있으면 success)
 결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
 """
 
@@ -43,6 +43,11 @@ APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 # 정상 동작에서 늘 생기는 건너뛰기 (partial로 만들지 않는다)
 EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notScheduled", "incompleteLineup", "noXg",
                             "olderThanStored"})
+
+
+# 매핑 품질 경고: 데이터는 넣었고 선수 이름이 맞지 않았거나(적재 순서 포함) 짝이 충돌했을 뿐이다.
+# 결과·details에는 남기지만 status를 partial로 만들지 않는다 (철자가 다른 선수 한 명이 그 팀의 모든 적재를 partial로 만들지 않게)
+MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad"})
 
 
 @dataclass(frozen=True)
@@ -92,14 +97,15 @@ def run_status(result, collector_run, expected_skips):
     collector = _collector_summary(collector_run)
     collector_failed = collector is not None and collector["status"] == "failed"
     unexpected = {k: v for k, v in result.skipped_by.items() if v and k not in expected_skips}
+    missing = {k: v for k, v in result.warnings.items() if v and k not in MAPPING_WARNINGS}
     problems = []
     if collector_failed:
         problems.append(f"collector run failed (failed calls {collector['failed']}, failed dates "
                         f"{collector['failedDates']}, stoppedBy {collector['stoppedBy']}, skipped {collector['skipped']})")
     if unexpected:
         problems.append(f"skippedBy {unexpected}")
-    if result.warnings:
-        problems.append(f"warnings {result.warnings}")
+    if missing:
+        problems.append(f"warnings {missing}")
     if collector_failed and result.upserted == 0:
         return "failed", "; ".join(problems)
     if problems:

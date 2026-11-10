@@ -35,13 +35,13 @@
 
 | status | 언제 |
 | --- | --- |
-| `success` | 데이터를 넣었고 문제 없음 (`notFinished`·`notEpl`·`alreadyStarted`·`notScheduled`·`incompleteLineup`·`noXg`·`olderThanStored`, football-data의 `unknownTeam`처럼 예상된 건너뛰기만 있음) |
-| `partial` | 데이터는 넣었지만 원본 묶음의 `run.status`가 `failed`이거나, 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등)이나 `warnings`가 있음 |
+| `success` | 데이터를 넣었고 문제 없음. 예상된 건너뛰기(`notFinished`·`notEpl`·`alreadyStarted`·`notScheduled`·`incompleteLineup`·`noXg`·`olderThanStored`, football-data의 `unknownTeam`)와 매핑 품질 경고(`unmappedStarters`·`linkConflicts`·`noFplStarters`·`noSquad`)만 있어도 success다 |
+| `partial` | 원본 묶음의 `run.status`가 `failed`인데 일부 넣음, 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등), 또는 데이터가 빠진 `warnings`(매핑 품질 경고를 뺀 나머지: 선발 한 명·통계·라인업 한 팀이 빠짐, `noRounds` 등)가 있음 |
 | `failed` | 적재 실패(롤백), 또는 `run.status`가 `failed`인데 넣은 것이 없음(run만 담은 묶음 등) |
 
 `error`에는 partial·failed의 한 줄 요약, `details`(jsonb)에는 `{key, skippedBy, warnings, collectorRun}`이 남는다. 적재 결과에도 같은 `status`가 들어가 `run_local.py`는 `failed`면 종료 코드 1로 끝난다. `/api/meta/freshness`는 `success`·`partial`을 데이터가 들어간 실행으로 보고(`lastSuccessAt`), 마지막 실행의 상태를 `lastStatus`로 보여 준다.
 
-적재 순서가 꼬여 조용히 비는 경우는 warnings로 남는다: API-Football 실제 선발의 그 경기·팀 FPL 선발 기록이 없음 `noFplStarters`, 공식 선발의 그 팀 스쿼드가 비어 있음 `noSquad`, 못 찾은 선발(players에 아직 없는 새 선수 포함) `unmappedStarters`, 짝 충돌 `linkConflicts`.
+적재 순서가 꼬여 조용히 비는 경우는 warnings로 남는다: API-Football 실제 선발의 그 경기·팀 FPL 선발 기록이 없음 `noFplStarters`, 공식 선발의 그 팀 스쿼드가 비어 있음 `noSquad`, 못 찾은 선발(players에 아직 없는 새 선수 포함) `unmappedStarters`, 짝 충돌 `linkConflicts`. 이 넷은 매핑 품질 경고(`load_to_rds/handler.py`의 `MAPPING_WARNINGS`)라 결과와 `details.warnings`에만 남고 status를 바꾸지 않는다. 철자가 다른 선수 한 명(Tuterov/Tutierov 등)이 그 팀의 모든 적재를 partial로 만들지 않게 하려는 것이다. 확인은 `details`로 한다.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
 | --- | --- | --- |

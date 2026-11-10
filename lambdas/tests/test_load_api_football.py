@@ -370,6 +370,23 @@ def test_run_only_bundle_of_a_failed_collector_is_a_failed_run(seeded, store, co
     assert details["collectorRun"]["skipped"] == {"afterStop": 3}
 
 
+def test_mapping_warnings_stay_in_details_but_missing_data_makes_it_partial(seeded, store, connect, query):
+    # 공식 선발: Saka가 스쿼드에 없고(unmapped), Ødegaard는 다른 API 선수와 이어져 있다(conflict) → 매핑 품질만 → success
+    by_name = {p["web_name"]: p["player_id"] for p in seeded["players"]}
+    query("UPDATE players SET status = 'u' WHERE player_id = :p", p=by_name["Saka"])
+    query("UPDATE players SET apifootball_id = 999999 WHERE player_id = :p", p=by_name["Ødegaard"])
+    result = load_official(store, connect, official())
+    assert (result["status"], result["warnings"]) == ("success", {"unmappedStarters": 1, "linkConflicts": 1})
+    # 선발에서 선수 하나가 빠지면(pos 없음) 데이터가 빠진 것 → partial, error에는 그 경고만 적는다
+    payload = bundle()
+    api_lineup(payload, FX_HUL_MUN, 0)["startXI"][3]["player"]["pos"] = None
+    result = load(store, connect, payload)
+    assert result["status"] == "partial"
+    _, status, _, error, details = last_run_row(query)
+    assert (status, error) == ("partial", "warnings {'noPosition': 1}")
+    assert details["warnings"] == result["warnings"]
+
+
 def test_fetched_at_comes_from_the_bundle_or_the_key(seeded, store, connect, query):
     load(store, connect, bundle())
     expected = datetime.fromisoformat(bundle()["fetchedAt"][FX_ARS_COV])
@@ -393,9 +410,10 @@ def test_bundle_without_fpl_data_still_stores_lineups_unmapped(store, connect, q
     result = load(store, connect, bundle())
     assert result["upserted"] == 2 and result["lineupCheck"]["mapped"] == 0
     assert len(result["unmapped"]) == 44
-    # 조용히 비지 않게 경고로 남고 collection_runs는 partial
+    # 조용히 비지 않게 경고와 details에 남는다. 매핑 품질 경고라 status는 success (데이터는 다 들어갔다)
     assert result["warnings"] == {"noFplStarters": 4, "unmappedStarters": 44}
-    assert query("SELECT status FROM collection_runs") == [["partial"]]
+    assert query("SELECT status, error, details -> 'warnings' FROM collection_runs") == [
+        ["success", None, {"noFplStarters": 4, "unmappedStarters": 44}]]
     assert json.dumps(lineup(query, ARS_COV, 57)[3]).count('"player_id": null') == 11
 
 
