@@ -39,9 +39,22 @@
 | `partial` | 원본 묶음의 `run.status`가 `failed`인데 일부 넣음, 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등), 또는 데이터가 빠진 `warnings`(매핑 품질 경고를 뺀 나머지: 선발 한 명·통계·라인업 한 팀이 빠짐, `noRounds` 등)가 있음 |
 | `failed` | 적재 실패(롤백), 또는 `run.status`가 `failed`인데 넣은 것이 없음(run만 담은 묶음 등) |
 
-`error`에는 partial·failed의 한 줄 요약, `details`(jsonb)에는 `{key, skippedBy, warnings, collectorRun}`이 남는다. 적재 결과에도 같은 `status`가 들어가 `run_local.py`는 `failed`면 종료 코드 1로 끝난다. `/api/meta/freshness`는 `success`·`partial`을 데이터가 들어간 실행으로 보고(`lastSuccessAt`), 마지막 실행의 상태를 `lastStatus`로 보여 준다.
+`error`에는 partial·failed의 한 줄 요약, `details`(jsonb)에는 `{key, skippedBy, warnings, collectorRun}`이 남는다. 적재 결과에도 같은 `status`가 들어가 `run_local.py`는 `failed`면 종료 코드 1로 끝난다. `/api/meta/freshness`는 `success`·`partial`로 끝난 마지막 실행을 '마지막으로 정상 확인한 시각'(`lastSuccessAt`, 0행 실행 포함)으로 보여 준다. `lastStatus`는 원본 종류(`details.key`)별 마지막 실행 중 가장 나쁜 상태다(collect-fpl은 `fpl-bootstrap`·`fpl-fixtures`, collect-football-data는 matches·standings).
 
 적재 순서가 꼬여 조용히 비는 경우는 warnings로 남는다: API-Football 실제 선발의 그 경기·팀 FPL 선발 기록이 없음 `noFplStarters`, 공식 선발의 그 팀 스쿼드가 비어 있음 `noSquad`, 못 찾은 선발(players에 아직 없는 새 선수 포함) `unmappedStarters`, 짝 충돌 `linkConflicts`. 이 넷은 매핑 품질 경고(`load_to_rds/handler.py`의 `MAPPING_WARNINGS`)라 결과와 `details.warnings`에만 남고 status를 바꾸지 않는다. 철자가 다른 선수 한 명(Tuterov/Tutierov 등)이 그 팀의 모든 적재를 partial로 만들지 않게 하려는 것이다. 확인은 `details`로 한다.
+
+**collection_runs에 남지 않는 실패 (한계)**: collection_runs는 load-to-rds가 원본을 적재할 때만 생긴다. 그래서 아래 경우는 행이 없거나 `running`으로 남고, `/api/meta/freshness`는 직전 실행을 그대로 보여 준다.
+
+| 경우 | 남는 것 |
+| --- | --- |
+| 수집 함수가 예외로 끝남(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행, 저장소 읽기·쓰기 실패, 코드 오류) | 원본이 없어 행 없음 |
+| collect-fpl·collect-football-data·collect-football-data-uk가 시간 부족(`overTime`)으로 원본 일부를 못 받음 | 받은 원본만 적재된다(그 원본에는 `run`이 없어 success). 못 받은 원본 종류는 행 없음 |
+| API-Football 수집이 하루 한도(`overQuota`)·실행 상한(`overLimit`)으로 아무것도 받지 못함 | 실패가 아니라 원본을 만들지 않아 행 없음(다음 실행이 이어 받는다) |
+| collect-lineups에 새로 얻은 것이 없음 | 원본을 만들지 않아 행 없음(정상) |
+| load-to-rds가 `runs.start` 전에 멈춤(잘못된 event·키, DB 연결 실패, V7 미적용) | 행 없음 |
+| load-to-rds가 적재 중 Lambda 시간 초과·강제 종료 | `running` 행이 끝나지 않고 남음(`lastStatus`·`lastRunAt`에 나오지 않음) |
+
+8단계에서 함수마다 CloudWatch Lambda `Errors` 알람(수집 6개 + load-to-rds)을 두어 예외로 끝난 실행을 잡는다. 시간 초과도 `Errors`에 잡힌다. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
 | --- | --- | --- |
