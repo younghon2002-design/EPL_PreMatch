@@ -206,7 +206,8 @@ FROM (VALUES
 ON CONFLICT (article_id) DO NOTHING;
 
 -- 수집 실행 기록: success·partial·failed 섞기. collect-clubelo는 성공 기록이 없어 lastSuccessAt이 null이 된다.
--- collect-match-stats는 partial(V7: 데이터는 들어갔지만 경고 있음)만 있어 lastSuccessAt = 그 시각, lastStatus = partial
+-- collect-match-stats는 partial(V7: 수집 실행에 실패한 호출이 있었지만 받은 경기는 넣음)만 있어 lastSuccessAt = 그 시각, lastStatus = partial.
+-- error는 load-to-rds가 남기는 모양 그대로
 INSERT INTO collection_runs (source, started_at, finished_at, status, item_count, error)
 SELECT v.source, v.started_at::timestamptz, v.finished_at::timestamptz, v.status, v.item_count, v.error
 FROM (VALUES
@@ -217,7 +218,7 @@ FROM (VALUES
     ('collect-news', '2026-11-05T04:00:00Z', '2026-11-05T04:01:10Z', 'success', 42, NULL),
     ('collect-news', '2026-11-05T06:00:00Z', '2026-11-05T06:00:20Z', 'failed', 0, 'RSS timeout'),
     ('collect-clubelo', '2026-11-05T01:00:00Z', '2026-11-05T01:00:03Z', 'failed', 0, 'HTTP 502'),
-    ('collect-match-stats', '2026-11-05T07:00:00Z', '2026-11-05T07:00:40Z', 'partial', 10, 'partial: warnings {"unmappedStarters": 1}')
+    ('collect-match-stats', '2026-11-05T07:00:00Z', '2026-11-05T07:00:40Z', 'partial', 10, 'collector run failed (failed calls 1, failed dates 0, stoppedBy None, skipped {})')
 ) AS v (source, started_at, finished_at, status, item_count, error)
 WHERE NOT EXISTS (
     SELECT 1 FROM collection_runs r WHERE r.source = v.source AND r.started_at = v.started_at::timestamptz

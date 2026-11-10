@@ -85,9 +85,8 @@ def _fetched_at(bundle, fixture_id, key):
     value = (bundle.get("fetchedAt") or {}).get(str(fixture_id))
     if value:
         return as_utc(value, f"fetchedAt[{fixture_id}]")
-    # fetchedAt이 없는 묶음(collect_match_stats)은 저장 시각(키의 날짜·분, UTC)을 쓴다
-    m = re.match(r"^raw/[^/]+/(\d{4}-\d{2}-\d{2})/(\d{2})(\d{2})\.json$", key)
-    return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}:{m.group(3)}:00+00:00")
+    # fetchedAt이 없는 예전 묶음은 저장 시각(키의 날짜·분, UTC)을 쓴다
+    return storage.key_time(key)
 
 
 def read_bundle(store, key):
