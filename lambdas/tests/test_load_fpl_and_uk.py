@@ -269,6 +269,38 @@ def test_history_before_fixture_ids_is_all_match_not_found(store, connect, query
     assert last_run(query)[:2] == ["collect-fpl-history", "partial"]
 
 
+def history_run(status, **skipped):
+    """collect_fpl_history가 묶음에 남기는 run."""
+    return {"collector": "collect-fpl-history", "status": status, "calls": 3, "quota": None, "failed": [],
+            "failedDates": [], "stoppedBy": None, "skipped": skipped}
+
+
+def test_history_collector_failure_shows_in_collection_runs(chain, store, connect, query):
+    # 라운드 하나를 시간 안에 못 받은 실행: 받은 라운드는 넣지만 success가 아니다
+    bundle = history_bundle()
+    bundle["run"] = history_run("failed", roundsOverTime=[11])
+    result = load_history(store, connect, bundle)
+    assert (result["status"], result["upserted"]) == ("partial", 92)
+    run = last_run(query)
+    assert run[:2] == ["collect-fpl-history", "partial"] and "'roundsOverTime': 1" in run[3]
+    details = query("SELECT details FROM collection_runs ORDER BY run_id DESC LIMIT 1")[0][0]
+    assert details["collectorRun"]["skipped"] == {"roundsOverTime": 1}
+
+
+def test_history_without_any_round_is_not_success(chain, store, connect, query):
+    bundle = history_bundle()
+    bundle["live"] = {}
+    # 받은 라운드가 없으면(0행) 수집 실행이 성공이었어도 partial, 실패였으면 failed
+    bundle["run"] = history_run("success")
+    result = load_history(store, connect, bundle, minute=50)
+    assert (result["status"], result["upserted"], result["warnings"]) == ("partial", 0, {"noRounds": 1})
+    bundle["run"] = history_run("failed", roundsOverTime=[10, 11])
+    assert load_history(store, connect, bundle, minute=51)["status"] == "failed"
+    # run이 없는 예전 묶음도 0행이면 success가 아니다
+    del bundle["run"]
+    assert load_history(store, connect, bundle, minute=52)["status"] == "partial"
+
+
 def test_history_parse_failure_keeps_db(chain, store, connect, query):
     load_history(store, connect, minute=50)
     before = stats_snapshot(query)

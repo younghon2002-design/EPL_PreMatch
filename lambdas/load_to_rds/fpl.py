@@ -240,6 +240,8 @@ def parse_history(payload):
 
     element-summary가 있는 선수는 그 경기별 기록과 그때 소속(was_home)을 쓰고, 없는 선수는 live 합계를
     explain의 경기 하나와 지금 소속 팀에 붙인다. 나눌 수 없는데 element-summary도 없으면 건너뛴다.
+    묶음의 run(collect_fpl_history: 라운드·element-summary를 시간 안에 다 받았는지)은 적재 상태에 쓰도록 넘긴다.
+    live가 비었으면(받은 라운드가 없음) warnings noRounds: 0행 적재가 success로 보이지 않게 한다.
     """
     try:
         bundle, bootstrap, fixtures = payload["bundle"], payload["bootstrap"], payload["fixtures"]
@@ -251,7 +253,9 @@ def parse_history(payload):
         raise ParseError(f"history bundle: missing field {e}") from e
 
     rows = []
-    skipped = SkipCounter()
+    skipped, warnings = SkipCounter(), SkipCounter()
+    if not live_by_round:
+        warnings.add("noRounds")
 
     def add(player_id, fixture, team, stats, what):
         if (stats.get("minutes") or 0) <= 0:
@@ -294,7 +298,8 @@ def parse_history(payload):
                 add(player_id, fixture, elements_by_id[player_id]["team"], element["stats"], what)
             except (KeyError, TypeError) as e:
                 raise ParseError(f"{what}: missing field {e}") from e
-    return Rows(rows, skipped.counts)
+    run = bundle.get("run")
+    return Rows(rows, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None)
 
 
 UPSERT_STAT = """

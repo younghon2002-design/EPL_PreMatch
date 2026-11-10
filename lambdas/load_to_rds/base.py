@@ -12,7 +12,7 @@ class ParseError(Exception):
 class Rows(list):
     """파싱 결과 행 목록. 파싱 단계에서 버린 행(skipped)과 넣지만 일부가 빠진 것(warnings)의 이유별 건수를 적재 결과로 넘긴다.
 
-    collector_run: 원본 묶음에 수집 함수의 실행 결과(run)가 있으면 그것 (API-Football). 없으면 None
+    collector_run: 원본 묶음에 수집 함수의 실행 결과(run)가 있으면 그것 (API-Football, fpl-history). 없으면 None
     """
 
     def __init__(self, rows=(), skipped=None, warnings=None, collector_run=None):
