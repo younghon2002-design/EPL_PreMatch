@@ -539,7 +539,7 @@
 
 `GET /api/meta/freshness` → 200 (`application/json`)
 
-dev-seed 기준. collect-match-stats는 `partial`(데이터는 들어갔지만 경고 있음)이라 `lastSuccessAt`에 들어가고, collect-fpl·collect-news는 마지막 실행이 실패해도 `lastSuccessAt`은 그 전 성공 시각이다.
+dev-seed 기준. `lastSuccessAt`은 마지막으로 정상 확인한 시각(`success`·`partial`, 넣은 행이 0개인 실행 포함)이라 데이터가 마지막으로 바뀐 시각과 다를 수 있다. collect-match-stats는 `partial`(수집 실패가 섞이는 등)이라 `lastSuccessAt`에 들어가고, collect-fpl·collect-news는 마지막 실행이 실패해도 `lastSuccessAt`은 그 전 성공 시각이다. dev-seed 행은 `details`가 없어(V7 전 모양) `lastStatus`는 마지막 실행의 상태다.
 
 ```json
 {

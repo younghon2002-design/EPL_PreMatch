@@ -24,7 +24,7 @@ class FreshnessController {
 	}
 
 	/**
-	 * lastSuccessAt은 데이터가 들어간 마지막 실행(success·partial)의 종료 시각. lastStatus는 원본 종류별 마지막 실행 중 가장 나쁜
+	 * lastSuccessAt은 마지막으로 정상 확인한 시각 = success·partial 실행의 마지막 종료 시각(0행 실행 포함). lastStatus는 원본 종류별 마지막 실행 중 가장 나쁜
 	 * 상태(LastRunQuery), lastRunAt은 마지막으로 끝난 실행의 종료 시각(끝난 실행이 없으면 둘 다 null). oldestSuccessAt은
 	 * lastSuccessAt이 있는 소스들 중 가장 오래된 값 (하나도 없으면 null)
 	 */
