@@ -176,7 +176,8 @@ def test_uk_saves_csv_bytes_as_is(tmp_path):
 
     st = storage.LocalStorage(tmp_path)
     result = uk.handler({}, None, fetch=fetch, store=st, now=AT)
-    assert calls == ["https://www.football-data.co.uk/mmz4281/2627/E0.csv"]
+    # www 없는 주소: www는 302로 여기로 보내는데 common/http.py는 리디렉션을 따라가지 않는다
+    assert calls == ["https://football-data.co.uk/mmz4281/2627/E0.csv"]
     assert result["key"] == "raw/football-data-uk-e0/2026-11-09/0300.csv"
     assert storage.load_raw_bytes(st, result["key"]) == body
     assert storage.latest_raw_key(st, "football-data-uk-e0") == result["key"]

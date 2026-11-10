@@ -6,7 +6,7 @@
 - 언어는 Python이다 (Lambda 런타임 Python 3.12)
 - DB 드라이버는 pg8000을 쓴다
 - API 키·DB 비밀번호는 지금은 환경변수에서만 읽는다(로컬은 `run_local.py`가 리포 루트 `.env`를 읽는다). Secrets Manager를 쓸지는 8단계에서 정한다. 코드·커밋에는 넣지 않는다
-- 외부 API 호출(`common/http.py`)은 리디렉션을 따라가지 않는다. 따라가면 API 키 헤더가 다른 호스트로도 가기 때문이다. 3xx는 `Location`을 담은 오류가 되므로 URL을 고친다
+- 외부 API 호출(`common/http.py`)은 리디렉션을 따라가지 않는다. 따라가면 API 키 헤더가 다른 호스트로도 가기 때문이다. 3xx는 `Location`을 담은 오류가 되므로 URL을 고친다(아래 '운영 메모')
 
 ## 구성
 
@@ -244,3 +244,8 @@ boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12�
 - Lambda 제한 시간은 첫 호출에 필요한 45초보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
 - 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 45초`가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
 - 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 15초가 그 일부를 덮는다.
+
+## 운영 메모
+
+- **사이트 주소가 바뀌면 리디렉션 오류로 멈춘다.** `common/http.py`는 리디렉션을 따라가지 않으므로(API 키 헤더를 다른 호스트로 보내지 않으려고) 외부 사이트가 주소를 옮기면 수집 함수가 `GET <URL> failed with HTTP 30x: redirect to <Location> (not followed)`로 실패한다. 오류의 `Location`으로 그 함수의 URL 상수(`BASE_URL`·`URL`)와 그 URL을 확인하는 테스트를 고친다. 리디렉션을 따라가게 바꾸지 않는다
+- 11-10 실제 호출 확인: football-data.co.uk만 `www.football-data.co.uk` → `football-data.co.uk`로 302 리디렉션되어 `collect_football_data_uk`의 URL을 www 없는 주소로 바꿨다. FPL(`fantasy.premierleague.com/api`)·football-data.org(`api.football-data.org/v4`)는 200, API-Football(`v3.football.api-sports.io`)도 11-10에 따로 확인해 리디렉션 없음

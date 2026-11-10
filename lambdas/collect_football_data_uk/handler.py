@@ -15,7 +15,8 @@ from common.deadline import Deadline
 COLLECTOR = "collect-football-data-uk"
 SOURCE = "football-data-uk-e0"
 DEFAULT_SEASON = "2627"
-URL = "https://www.football-data.co.uk/mmz4281/{season}/E0.csv"
+# www 주소는 이 주소로 302 리디렉션된다(11-10 확인). 리디렉션은 따라가지 않으므로 대상 주소를 바로 쓴다 (README 운영 메모)
+URL = "https://football-data.co.uk/mmz4281/{season}/E0.csv"
 USER_AGENT = "EPL-PreMatch-student-project"
 
 log = logging.getLogger(__name__)
