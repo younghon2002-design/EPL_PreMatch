@@ -98,6 +98,24 @@ def summarize(fixture):
             "away": fixture["teams"]["away"]["id"]}
 
 
+def retry_state(record, now):
+    """저장된 시도 기록으로 이 경기를 지금 부를지. 부르면 None, 아니면 이유:
+    'alreadyStored'(다 온 응답이 있음) / 'gaveUp'(받기·실패 합쳐 REFETCH_LIMIT번) / 'waiting'(마지막 시도 뒤 REFETCH_AFTER 전)."""
+    if record is None:
+        return None
+    if record.complete:
+        return "alreadyStored"
+    if record.attempts >= REFETCH_LIMIT:
+        return "gaveUp"
+    if now - record.last_at < REFETCH_AFTER:
+        return "waiting"
+    return None
+
+
+# retry_state 결과 → 날짜 조회·ID를 아는 경기에서 건너뛴 이유 (지금까지와 같은 이름)
+WANTED_SKIP = {"alreadyStored": "alreadyStored", "gaveUp": "incompleteGaveUp", "waiting": "incompleteWaiting"}
+
+
 def stored_dates(today):
     """기본 실행이 읽는 날짜 폴더: 오늘부터 STORED_DAYS_BACK일 전까지."""
     return [today - timedelta(days=n) for n in range(STORED_DAYS_BACK + 1)]
@@ -192,17 +210,10 @@ class _Run:
 
     def fetch_wanted(self, wanted, records, refetch):
         for fixture_id in wanted:
-            record = records.get(fixture_id)
-            if record is not None and not refetch:
-                if record.complete:
-                    self.skipped["alreadyStored"].append(fixture_id)
-                    continue
-                if record.attempts >= REFETCH_LIMIT:
-                    self.skipped["incompleteGaveUp"].append(fixture_id)
-                    continue
-                if self.now - record.last_at < REFETCH_AFTER:
-                    self.skipped["incompleteWaiting"].append(fixture_id)
-                    continue
+            state = None if refetch else retry_state(records.get(fixture_id), self.now)
+            if state is not None:
+                self.skipped[WANTED_SKIP[state]].append(fixture_id)
+                continue
             if self.caller.budget() <= 0:
                 self.skipped[self.caller.skip_reason()].append(fixture_id)
                 continue
