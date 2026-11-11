@@ -40,6 +40,96 @@ def test_db_settings_hides_password_and_names_missing_setting(monkeypatch):
         config.db_settings()
 
 
+DB_TLS_ENV = ("DB_URL", "DB_SSLMODE", "DB_SSLROOTCERT", "DB_CONNECT_TIMEOUT_SECONDS", "DB_STATEMENT_TIMEOUT_SECONDS")
+
+
+@pytest.fixture
+def db_env(monkeypatch):
+    for name in DB_TLS_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DB_USER", "u")
+    monkeypatch.setenv("DB_PASSWORD", "s3cret-value")
+    return monkeypatch
+
+
+def test_db_tls_and_timeouts_default_to_today(db_env):
+    s = config.db_settings()
+    assert (s.sslmode, s.sslrootcert, s.connect_timeout, s.statement_timeout) == ("disable", None, 10, 60)
+
+
+def test_db_settings_read_tls_and_timeouts(db_env):
+    db_env.setenv("DB_SSLMODE", "verify-full")
+    db_env.setenv("DB_SSLROOTCERT", "/var/task/certs/global-bundle.pem")
+    db_env.setenv("DB_CONNECT_TIMEOUT_SECONDS", "5")
+    db_env.setenv("DB_STATEMENT_TIMEOUT_SECONDS", "120")
+    s = config.db_settings()
+    assert (s.sslmode, s.sslrootcert, s.connect_timeout, s.statement_timeout) == (
+        "verify-full", "/var/task/certs/global-bundle.pem", 5, 120)
+
+
+@pytest.mark.parametrize("mode", ["require", "verify-ca", "prefer", "VERIFY-FULL", "on"])
+def test_only_disable_or_verify_full(db_env, mode):
+    db_env.setenv("DB_SSLMODE", mode)
+    with pytest.raises(ConfigError, match="DB_SSLMODE"):
+        config.db_settings()
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("DB_CONNECT_TIMEOUT_SECONDS", "0"), ("DB_CONNECT_TIMEOUT_SECONDS", "61"), ("DB_CONNECT_TIMEOUT_SECONDS", "1.5"),
+    ("DB_STATEMENT_TIMEOUT_SECONDS", "0"), ("DB_STATEMENT_TIMEOUT_SECONDS", "601"),
+    ("DB_STATEMENT_TIMEOUT_SECONDS", "-5"), ("DB_STATEMENT_TIMEOUT_SECONDS", "ten"),
+])
+def test_timeouts_must_be_in_range(db_env, name, value):
+    db_env.setenv(name, value)
+    with pytest.raises(ConfigError, match=name):
+        config.db_settings()
+
+
+def test_ca_without_tls_is_a_mistake(db_env):
+    db_env.setenv("DB_SSLROOTCERT", "/certs/ca.pem")
+    with pytest.raises(ConfigError, match="DB_SSLROOTCERT"):
+        config.db_settings()
+
+
+@pytest.mark.parametrize("url_mode", ["verify-full", "require", "disable"])
+def test_sslmode_in_db_url_must_match_db_sslmode(db_env, url_mode):
+    # backend용으로 DB_URL에 sslmode를 넣고 DB_SSLMODE를 빠뜨리면 lambdas만 평문이 된다
+    db_env.setenv("DB_URL", f"jdbc:postgresql://secret-host.internal:5432/epl?sslmode={url_mode}")
+    db_env.setenv("DB_SSLMODE", "verify-full" if url_mode == "disable" else "disable")
+    with pytest.raises(ConfigError) as raised:
+        config.db_settings()
+    message = str(raised.value)
+    assert "DB_URL" in message and "DB_SSLMODE" in message
+    assert "secret-host" not in message and url_mode not in message.replace("DB_SSLMODE", "")
+    assert "s3cret-value" not in message
+
+
+def test_sslmode_unset_but_db_url_wants_tls_fails(db_env):
+    db_env.setenv("DB_URL", "jdbc:postgresql://h:5432/epl?sslmode=verify-full")
+    with pytest.raises(ConfigError, match="DB_SSLMODE"):
+        config.db_settings()
+
+
+@pytest.mark.parametrize(("url", "mode"), [
+    ("jdbc:postgresql://h:5432/epl?sslmode=verify-full&sslrootcert=/c.pem", "verify-full"),
+    ("jdbc:postgresql://h:5432/epl?sslmode=disable", "disable"),
+    ("jdbc:postgresql://h:5432/epl?ApplicationName=backend", "disable"),
+    ("jdbc:postgresql://h:5432/epl", "disable"),
+])
+def test_matching_or_absent_sslmode_in_db_url_is_fine(db_env, url, mode):
+    db_env.setenv("DB_URL", url)
+    if mode != "disable":
+        db_env.setenv("DB_SSLMODE", mode)
+    assert config.db_settings().sslmode == mode
+
+
+def test_jdbc_sslmodes():
+    assert config.jdbc_sslmodes("jdbc:postgresql://h/epl?a=1&sslmode=require&sslmode=disable") == ["require",
+                                                                                                    "disable"]
+    assert config.jdbc_sslmodes("jdbc:postgresql://h/epl") == []
+    assert config.jdbc_sslmodes(None) == []
+
+
 # storage
 
 def test_raw_key_uses_utc_date_and_minute():

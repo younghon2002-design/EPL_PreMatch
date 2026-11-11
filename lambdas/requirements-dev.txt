@@ -2,3 +2,5 @@
 -r requirements.txt
 pytest==9.2.0
 testcontainers[postgres]==4.15.0
+# DB TLS 테스트용 인증서 생성 (tests/test_db_tls.py)
+cryptography==50.0.2
