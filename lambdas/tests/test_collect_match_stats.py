@@ -429,3 +429,45 @@ def test_last_attempt_is_the_latest_time_even_if_an_older_bundle_has_it(key, tmp
     api = FakeApi(by_id={1: envelope(fixture(1))})
     result, _ = run(api, store, {"fixtureIds": [1]}, now=datetime(2026, 11, 8, 22, 30, tzinfo=timezone.utc))
     assert api.calls == [] and result["skipped"] == {"incompleteWaiting": [1]}
+
+
+# 저장된 원본 읽기 범위 (S3 전체를 매번 읽지 않게)
+
+class RecordingStorage(storage.LocalStorage):
+    """읽은 원본 키와 목록을 조회한 접두사를 남긴다."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.read, self.listed = [], []
+
+    def get(self, key):
+        self.read.append(key)
+        return super().get(key)
+
+    def keys(self, prefix):
+        self.listed.append(prefix)
+        return super().keys(prefix)
+
+
+def test_default_run_reads_only_recent_date_folders(key, tmp_path):
+    store = RecordingStorage(tmp_path)
+    edge = NOW - timedelta(days=collector.STORED_DAYS_BACK)       # 가장 오래된 읽는 날짜(11-01)
+    old = NOW - timedelta(days=collector.STORED_DAYS_BACK + 1)    # 그 전날(10-31)은 읽지 않는다
+    edge_key = storage.save_raw(store, af.SOURCE, {"fixtures": {"2": envelope(fixture(2))}}, edge)
+    old_key = storage.save_raw(store, af.SOURCE, {"fixtures": {"1": envelope(fixture(1))}}, old)
+    store.read.clear()
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(2))})
+    result, _ = run(api, store)
+    assert edge_key in store.read and old_key not in store.read
+    assert f"raw/{af.SOURCE}/" not in store.listed  # 전체 목록을 보지 않는다
+    assert result["skipped"] == {"alreadyStored": [2]}
+
+
+def test_fixture_ids_read_every_stored_bundle(key, tmp_path):
+    # 수동 재수집은 옛 경기일 수 있어 전체를 읽는다
+    store = storage.LocalStorage(tmp_path)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1": envelope(fixture(1))}},
+                     datetime(2026, 9, 1, tzinfo=timezone.utc))
+    api = FakeApi()
+    result, _ = run(api, store, {"fixtureIds": [1]})
+    assert api.calls == [] and result["skipped"] == {"alreadyStored": [1]}

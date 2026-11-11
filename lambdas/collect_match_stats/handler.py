@@ -13,6 +13,8 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
   날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜의 경기는 그대로 받는다
   묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
+  저장된 원본은 UTC 오늘부터 STORED_DAYS_BACK일 전까지의 날짜 폴더만 읽는다(S3 전체를 매번 읽지 않게). 그 기간의 경기는
+  날짜 조회·받기·실패가 모두 그 폴더들에 있다. fixtureIds·refetch(옛 경기 수동 재수집)일 때만 전체를 읽는다
 
 event:
     {}                                기본: UTC 어제·오늘 날짜 조회
@@ -38,6 +40,9 @@ MAX_LIMIT = 90  # 하루 100회 중 수동 확인·공식 라인업 몫을 남�
 # 처음 포함 3번(최대 추가 호출 2회), 1시간 간격. 3번 받아도 모자라면 API에 없는 것으로 보고 멈춘다(수동은 refetch)
 REFETCH_LIMIT = 3
 REFETCH_AFTER = timedelta(hours=1)
+# 저장된 원본을 읽는 기간: 백필 7일 + 1일('내일' 날짜 조회는 경기 전날 폴더에 저장된다)
+BACKFILL_DAYS = 7
+STORED_DAYS_BACK = BACKFILL_DAYS + 1
 
 log = logging.getLogger(__name__)
 
@@ -85,8 +90,15 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
                         now, clock)
 
 
+def stored_dates(today):
+    """기본 실행이 읽는 날짜 폴더: 오늘부터 STORED_DAYS_BACK일 전까지."""
+    return [today - timedelta(days=n) for n in range(STORED_DAYS_BACK + 1)]
+
+
 def _collect(dates, wanted, refetch, caller, store, now, clock):
-    records = af.stored_fixtures(store)
+    # fixtureIds(옛 경기일 수 있음)·refetch는 드문 수동 실행이라 전체를 읽는다
+    manual = bool(wanted) or refetch
+    records = af.stored_fixtures(store, dates=None if manual else stored_dates(now.date()))
 
     skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
                "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
