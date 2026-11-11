@@ -14,7 +14,7 @@ import pytest
 from collect_match_stats import backfill
 from collect_match_stats import handler as collector
 from common import api_football as af
-from common import storage, teams
+from common import http, storage, teams
 from conftest import LAMBDAS_DIR
 from test_collect_match_stats import REAL_LINEUPS, FakeApi, envelope, quota_headers
 
@@ -297,6 +297,78 @@ def test_failed_probes_are_tried_again_next_run(key, tmp_path):
     again = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
     result = run(again, store, now=NOW + timedelta(hours=2))
     assert result["saved"] == [R12[0]]
+
+
+def server_error(fid):
+    return http.HttpError(f"{af.BASE_URL}/fixtures?id={fid}", 500, "boom")  # 그 경기만 실패 (실행은 계속)
+
+
+def calls_to(api, fid):
+    return paths(api).count(f"/fixtures?id={fid}")
+
+
+def test_failed_probe_waits_an_hour_before_it_is_called_again(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    run(FakeApi(by_id={**others(R12, 1), R12[0]: server_error(R12[0])}), store)   # 나머지 9개는 '다른 경기'로 앎
+    soon = FakeApi(by_id={R12[0]: server_error(R12[0])})
+    result = run(soon, store, now=NOW + timedelta(minutes=30))
+    assert calls_to(soon, R12[0]) == 0 and result["backfill"]["estimateCalls"] == 0
+    assert result["skipped"] == {"estimateWaiting": [R12[0]]}
+    assert result["backfill"]["missing"][0]["reason"] == "probeWaiting" and result["status"] == "success"
+    later = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(later, store, now=NOW + timedelta(minutes=61))
+    assert calls_to(later, R12[0]) == 1 and result["saved"] == [R12[0]]
+
+
+def test_failed_probe_stops_after_three_attempts(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    run(FakeApi(by_id={**others(R12, 1), R12[0]: server_error(R12[0])}), store)
+    for hours in (1, 2):
+        api = FakeApi(by_id={R12[0]: server_error(R12[0])})
+        run(api, store, now=NOW + timedelta(hours=hours))
+        assert calls_to(api, R12[0]) == 1
+    last = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(last, store, now=NOW + timedelta(hours=3))
+    assert calls_to(last, R12[0]) == 0
+    assert result["skipped"] == {"estimateGaveUp": [R12[0]]}
+    assert result["backfill"]["missing"][0]["reason"] == "probeGaveUp" and result["status"] == "failed"
+
+
+def test_failure_that_stopped_the_run_is_not_counted_for_a_probe(key, tmp_path):
+    # 하루 한도 오류는 그 ID 탓이 아니라 시도로 세지 않는다 → 1시간을 기다리지 않고 다음 실행이 다시 부른다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    limit_hit = FakeApi(by_id={R12[0]: envelope(errors={"requests": "You have reached the request limit"})})
+    result = run(limit_hit, store)
+    assert result["stoppedBy"] is not None and result["failed"][0]["stoppedRun"] is True
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(api, store, now=NOW + timedelta(minutes=5))
+    assert calls_to(api, R12[0]) == 1 and result["saved"] == [R12[0]]
+
+
+def test_hourly_runs_for_a_day_call_a_failing_probe_three_times(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    total = 0
+    for hour in range(24):
+        api = FakeApi(by_id={**others(R12, 1), R12[0]: server_error(R12[0])})
+        result = run(api, store, now=NOW + timedelta(hours=hour))
+        total += calls_to(api, R12[0])
+    assert total == 3
+    assert result["backfill"]["missing"][0]["reason"] == "probeGaveUp"
+
+
+def test_waiting_probe_is_skipped_and_the_next_candidate_is_called_without_counting_it(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    run(FakeApi(by_id={R12[0]: server_error(R12[0])}), store, {"estimateLimit": 1})
+    api = FakeApi(by_id={R12[0]: server_error(R12[0]), R12[1]: envelope(api_fixture(R12[1], ARS, COV))})
+    result = run(api, store, {"estimateLimit": 1}, now=NOW + timedelta(minutes=30))
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[1]}"]
+    assert result["backfill"]["estimateCalls"] == 1 and result["saved"] == [R12[1]]
+    assert result["skipped"] == {"estimateWaiting": [R12[0]]} and result["status"] == "success"
 
 
 def test_whole_block_without_the_match_is_a_failure(key, tmp_path):

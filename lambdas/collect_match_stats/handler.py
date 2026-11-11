@@ -51,7 +51,8 @@ REFETCH_AFTER = timedelta(hours=1)
 BACKFILL_DAYS = backfill.DEFAULT_DAYS
 STORED_DAYS_BACK = BACKFILL_DAYS + 1
 # 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨졌거나 시간이 모자람)
-FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime"})
+# probeGaveUp: 그 ID를 3번 불러도 실패해 더 부르지 않는다 → 경기 ID를 직접 찾아 fixtureIds로 받는다
+FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp"})
 
 log = logging.getLogger(__name__)
 
@@ -145,7 +146,8 @@ class _Run:
         self.skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
                         "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
                         "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [],
-                        "dateQueryAfterStop": [], "estimateOther": [], "estimateMismatch": [], "estimateBroken": []}
+                        "dateQueryAfterStop": [], "estimateOther": [], "estimateMismatch": [], "estimateBroken": [],
+                        "estimateWaiting": [], "estimateGaveUp": []}
         self.date_queries, self.failed_dates = {}, []
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates = {}
@@ -163,7 +165,7 @@ class _Run:
             info, waiting = self.plan_backfill(days, window, bundles, records, wanted)
         self.fetch_wanted(wanted, records, refetch)
         if waiting:
-            self.estimate(waiting, info, estimate_limit)
+            self.estimate(waiting, info, estimate_limit, records)
         return self.finish(info)
 
     def query_dates(self, dates, wanted):
@@ -273,14 +275,25 @@ class _Run:
             return info, {}
         return info, waiting
 
-    def estimate(self, waiting, info, limit):
-        """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터."""
+    def estimate(self, waiting, info, limit, records):
+        """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터.
+        호출이 실패했던 ID도 다시 받기 규칙(retry_state)을 따른다: 마지막 실패 뒤 1시간이 지나야 다시 부르고, 3번 실패하면
+        더 부르지 않는다. 기다리거나 포기한 ID는 부르지 않고 추정 호출 수에도 세지 않은 채 다음 후보로 간다."""
         stop = None  # 남은 라운드 전부를 멈춘 이유
         for round_ in sorted(waiting):
-            pending, probe_failed = list(waiting[round_]), False
+            pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, False
             for fixture_id in backfill.candidates(round_, self.known):
                 if not pending or stop:
                     break
+                state = retry_state(records.get(fixture_id), self.now)
+                if state == "waiting":
+                    self.skipped["estimateWaiting"].append(fixture_id)
+                    waited = True
+                    continue
+                if state == "gaveUp":
+                    self.skipped["estimateGaveUp"].append(fixture_id)
+                    gave_up = True
+                    continue
                 if info["estimateCalls"] >= limit:
                     stop = "estimateOverLimit"
                     break
@@ -321,8 +334,10 @@ class _Run:
                     self.keep(fixture_id, body, fixture, at)
                     info["found"].append(fixture_id)
             if pending:
-                # 블록을 다 봤는데 못 찾음: 호출 실패가 있었으면 다음 실행이 다시 보고, 없었으면 번호 규칙 밖이다
-                reason = stop or ("probeFailed" if probe_failed else "notInBlock")
+                # 블록을 다 봤는데 못 찾음: 3번 실패해 포기한 ID가 있으면 probeGaveUp(실패), 이번에 호출이 실패했으면
+                # probeFailed, 1시간을 기다리는 ID가 있으면 probeWaiting(다음 실행이 이어 본다), 아니면 번호 규칙 밖이다
+                reason = stop or ("probeGaveUp" if gave_up else "probeFailed" if probe_failed
+                                  else "probeWaiting" if waited else "notInBlock")
                 info["missing"].extend(t.describe(reason) for t in pending)
 
     def finish(self, info):

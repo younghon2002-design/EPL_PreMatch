@@ -158,6 +158,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 추정 ID 응답 확인: league 39, season 2026, 라운드 `Regular Season - r`, 두 팀이 그 라운드의 놓친 경기, 킥오프가 football-data와 24시간 안, 끝난 상태. 다 맞아야 저장한다. 그 라운드의 다른 경기면(`estimateOther`) 응답은 저장하지 않고 요약만 묶음의 `estimates`에 남겨 다음 실행이 다시 부르지 않는다. 아직 끝나지 않았으면 요약만 남기고 다음 실행이 그 ID로 부른다.
   - 번호 규칙이 깨진 것으로 보는 경우(실행 `failed`): 응답의 리그·시즌·라운드가 다름(`estimateBroken`, 남은 추정을 멈춤), 저장된 경기가 자기 라운드 블록 밖(`estimateDisabled`, 추정하지 않음. ID를 아는 경기 백필은 그대로), 블록을 다 봤는데 없음(`notInBlock`), 두 팀은 맞는데 킥오프가 24시간 밖(`estimateMismatch`). 이때는 경기 ID를 직접 찾아 `--set fixtureIds=[...]`로 받는다.
   - 상한: 확인 안 된 ID를 부르는 호출은 `estimateLimit`(기본 10 = 한 라운드 블록, 0..30)까지만 한다. 넘으면 `estimateOverLimit`(실패 아님, 다음 실행이 이어 본다). 전체 `limit`·남은 하루 호출 수·남은 시간 규칙이 그 위에 걸린다. 호출 순서는 날짜 조회 → 날짜 조회로 찾은 경기 → 백필(ID를 아는 경기) → 번호 추정.
+  - 추정 호출이 실패한 ID도 다시 받기 규칙을 따른다: 마지막 실패 뒤 1시간이 지나야 다시 부르고(그 전에는 `estimateWaiting`, 못 찾은 경기는 `probeWaiting`), 3번 실패하면 더 부르지 않는다(`estimateGaveUp`, 못 찾은 경기는 `probeGaveUp`으로 실행 `failed` → 경기 ID를 찾아 `fixtureIds`로 받는다). 그래서 계속 실패하는 ID 하나는 7일 창 전체에서 최대 3번 불린다. 하루 한도·키 오류로 실행 전체가 멈춘 실패는 세지 않는다.
   - 결과와 묶음의 `backfill`: `targets`(놓친 경기 후보 수), `stored`(이미 다 받은 경기), `fetching`(ID를 알아 부른 경기), `estimateCalls`, `found`(추정으로 찾은 경기), `missing`(못 찾은 경기와 이유), `problems`(실패 이유).
   - 끄기: `--set backfillDays=0`. `fixtureIds`·`refetch` 실행에는 백필이 없다. 기간은 `--set backfillDays=3`처럼 줄일 수 있다(최대 7).
   - 세션을 며칠 만에 켰으면 한 번에 다 받도록 `--set limit=40`으로 돌린다(기본 15회면 두 라운드 20경기를 두 번에 나눠 받는다).
