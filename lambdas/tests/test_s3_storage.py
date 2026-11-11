@@ -1,0 +1,183 @@
+"""S3 원본 저장소를 가짜 S3(moto)로 확인한다: 저장·읽기, 덮어쓰기 금지(IfNoneMatch 412·409), 자리 파일, 목록 페이지.
+
+가짜 자격 증명만 넣어 진짜 AWS에 닿지 않는다. 실제 버킷 확인은 8단계.
+"""
+
+import logging
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import boto3
+import pytest
+from botocore.exceptions import ClientError
+from moto import mock_aws
+
+from common import storage
+from common.config import ConfigError
+
+BUCKET = "epl-prematch-test-raw"
+AT = datetime(2026, 11, 21, 14, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def aws(monkeypatch):
+    for name, value in {"AWS_ACCESS_KEY_ID": "testing", "AWS_SECRET_ACCESS_KEY": "testing",
+                        "AWS_SESSION_TOKEN": "testing", "AWS_DEFAULT_REGION": "us-east-1"}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    with mock_aws():
+        client = boto3.client("s3", region_name="us-east-1")
+        client.create_bucket(Bucket=BUCKET)
+        yield client
+
+
+@pytest.fixture
+def s3(aws):
+    return storage.S3Storage(BUCKET, client=aws)
+
+
+class Proxy:
+    """moto 클라이언트에 호출 하나만 바꿔 끼운다 (권한 없음·동시 쓰기 같은 S3 응답 흉내)."""
+
+    def __init__(self, client, **overrides):
+        self._client, self._overrides = client, overrides
+
+    def __getattr__(self, name):
+        return self._overrides.get(name) or getattr(self._client, name)
+
+
+def error(code, operation):
+    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
+
+
+def test_save_and_load_round_trip_with_content_type(s3, aws):
+    key = storage.save_raw(s3, "src-a", {"n": 1}, AT)
+    csv = storage.save_raw_bytes(s3, "src-b", b"Div,Date\r\n", "csv", AT)
+    assert storage.load_raw(s3, key) == {"n": 1}
+    assert storage.load_raw_bytes(s3, csv) == b"Div,Date\r\n"
+    assert aws.head_object(Bucket=BUCKET, Key=key)["ContentType"] == "application/json"
+    assert aws.head_object(Bucket=BUCKET, Key=csv)["ContentType"] == "text/csv"
+    assert storage.latest_raw_key(s3, "src-a") == key
+
+
+def test_same_key_twice_is_refused_and_the_first_body_stays(s3):
+    key = storage.save_raw(s3, "src-a", {"n": 1}, AT)
+    with pytest.raises(storage.StorageError, match="already exists"):
+        storage.save_raw(s3, "src-a", {"n": 2}, AT)
+    assert storage.load_raw(s3, key) == {"n": 1}
+
+
+def test_put_sends_if_none_match(aws):
+    seen = []
+
+    def put_object(**kwargs):
+        seen.append(kwargs.get("IfNoneMatch"))
+        return aws.put_object(**kwargs)
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
+    storage.save_raw(st, "src-a", {"n": 1}, AT)
+    assert seen == ["*"]
+
+
+def test_concurrent_write_conflict_is_not_an_overwrite(aws):
+    def put_object(**kwargs):
+        raise error("ConditionalRequestConflict", "PutObject")
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
+    with pytest.raises(storage.StorageError, match="another run"):
+        storage.save_raw(st, "src-a", {"n": 1}, AT)
+
+
+def test_other_put_errors_are_not_hidden(aws):
+    def put_object(**kwargs):
+        raise error("AccessDenied", "PutObject")
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
+    with pytest.raises(ClientError, match="AccessDenied"):
+        storage.save_raw(st, "src-a", {"n": 1}, AT)
+
+
+def test_missing_key_is_a_storage_error(s3):
+    with pytest.raises(storage.StorageError, match="not found"):
+        storage.load_raw(s3, storage.raw_key("src-a", AT))
+
+
+def test_reserve_makes_and_removes_the_lock_and_refuses_a_second_run(s3, aws):
+    key = storage.raw_key("src-a", AT)
+    lock = storage.reservation_key(key)
+    with storage.reserve(s3, [key]):
+        assert lock in s3.keys("reservations/")
+        with pytest.raises(storage.StorageError, match="another run"):
+            with storage.reserve(s3, [key]):
+                pytest.fail("must not get here")
+        storage.save_raw(s3, "src-a", {"n": 1}, AT)
+    assert s3.keys("reservations/") == []
+    with pytest.raises(storage.StorageError, match="already saved"):
+        with storage.reserve(s3, [key]):
+            pytest.fail("must not get here")
+    assert [o["Key"] for o in aws.list_objects_v2(Bucket=BUCKET)["Contents"]] == [key]
+
+
+def test_failed_lock_delete_only_warns(aws, caplog):
+    def delete_object(**kwargs):
+        raise error("AccessDenied", "DeleteObject")
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, delete_object=delete_object))
+    key = storage.raw_key("src-a", AT)
+
+    def run():
+        with storage.reserve(st, [key]):
+            return storage.save_raw(st, "src-a", {"n": 1}, AT)
+
+    with caplog.at_level(logging.WARNING):
+        assert run() == key  # 원본은 저장되고 결과도 그대로다
+    assert "Could not delete reservation" in caplog.text
+    assert storage.reservation_key(key) in st.keys("reservations/")
+    # 블록 안의 오류는 삭제 실패에 가려지지 않는다
+    with pytest.raises(RuntimeError, match="api failed"):
+        with storage.reserve(st, [storage.raw_key("src-b", AT)]):
+            raise RuntimeError("api failed")
+
+
+def test_listing_follows_pages_past_1000_keys(s3, aws):
+    for i in range(1001):
+        aws.put_object(Bucket=BUCKET, Key=f"raw/src-a/2026-11-{1 + i // 1440:02d}/{(i % 1440) // 60:02d}"
+                                            f"{i % 60:02d}.json", Body=b"{}")
+    assert len(s3.keys("raw/src-a/")) == 1001
+    assert len(storage.keys_of(s3, "src-a")) == 1001
+
+
+def test_keys_of_ignores_locks_and_files_outside_the_rule(s3, aws):
+    key = storage.save_raw(s3, "src-a", {"n": 1}, AT)
+    aws.put_object(Bucket=BUCKET, Key="raw/src-a/2026-11-21/notes.txt", Body=b"x")
+    aws.put_object(Bucket=BUCKET, Key="raw/src-a/2026-11-21/1400.json.lock", Body=b"")
+    assert storage.keys_of(s3, "src-a") == [key]
+
+
+def old_client():
+    """IfNoneMatch를 모르는 오래된 botocore 흉내."""
+    shape = SimpleNamespace(members={"Bucket": None, "Key": None, "Body": None, "ContentType": None})
+    model = SimpleNamespace(operation_model=lambda name: SimpleNamespace(input_shape=shape))
+
+    def put_object(**kwargs):
+        pytest.fail("must stop before any S3 call")
+
+    return SimpleNamespace(meta=SimpleNamespace(service_model=model), put_object=put_object)
+
+
+def test_old_boto3_without_if_none_match_stops_at_start():
+    with pytest.raises(ConfigError, match="IfNoneMatch"):
+        storage.S3Storage(BUCKET, client=old_client())
+
+
+def test_installed_boto3_knows_if_none_match(aws):
+    storage.check_conditional_put(aws)
+
+
+def test_from_env_builds_s3_storage_with_boto3(aws, monkeypatch):
+    monkeypatch.setenv("STORAGE", "s3")
+    monkeypatch.setenv("S3_BUCKET", BUCKET)
+    st = storage.from_env()
+    assert isinstance(st, storage.S3Storage) and st.bucket == BUCKET
+    key = storage.save_raw(st, "src-a", {"n": 1}, AT)
+    assert storage.load_raw(st, key) == {"n": 1}

@@ -86,26 +86,44 @@ class LocalStorage:
         (self.root / key).unlink(missing_ok=True)
 
 
+# 덮어쓰기 금지(PutObject IfNoneMatch)를 아는 최소 버전: botocore 1.35.2 (2024-08, S3 conditional writes).
+# boto3는 Lambda 런타임 것을 쓴다(zip에 넣지 않음). 런타임 것이 더 오래됐으면 S3Storage가 시작할 때 멈춘다(README 8단계)
+MIN_BOTOCORE_FOR_IF_NONE_MATCH = "1.35.2"
+
+
+def check_conditional_put(client):
+    """boto3 클라이언트가 PutObject의 IfNoneMatch를 아는지. 모르면 덮어쓰기 금지가 안 되므로 외부 호출 전에 멈춘다."""
+    members = client.meta.service_model.operation_model("PutObject").input_shape.members
+    if "IfNoneMatch" not in members:
+        raise config.ConfigError(f"boto3/botocore is too old for S3 IfNoneMatch (needs botocore >= "
+                                 f"{MIN_BOTOCORE_FOR_IF_NONE_MATCH}); bundle a newer boto3 in the zip")
+
+
 class S3Storage:
-    """미검증(3-1에서는 실행하지 않음). 8단계 배포 때 확인한다."""
+    """S3 원본 저장소. 가짜 S3(moto) 테스트는 tests/test_s3_storage.py, 실제 버킷 확인은 8단계."""
 
     def __init__(self, bucket, client=None):
         if client is None:
-            import boto3  # Lambda 런타임에 포함, 로컬에는 설치하지 않아도 된다
+            import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
 
             client = boto3.client("s3")
+        check_conditional_put(client)
         self.bucket = bucket
         self.client = client
 
     def put(self, key, body):
         content_type = "text/csv" if key.endswith(".csv") else "application/json"
-        # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412로 거절한다 (덮어쓰지 않음)
+        # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412(PreconditionFailed)로 거절한다 (덮어쓰지 않음).
+        # 같은 키를 동시에 쓰는 중이면 409(ConditionalRequestConflict)다. 둘 다 덮어쓰지 않은 것이다
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
                                    IfNoneMatch="*")
         except self.client.exceptions.ClientError as e:
-            if e.response.get("Error", {}).get("Code") == "PreconditionFailed":
+            code = e.response.get("Error", {}).get("Code")
+            if code == "PreconditionFailed":
                 raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
+            if code == "ConditionalRequestConflict":
+                raise StorageError(f"Raw file is being written by another run: {key}") from e
             raise
 
     def get(self, key):

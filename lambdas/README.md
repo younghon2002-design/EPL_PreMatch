@@ -249,6 +249,14 @@ build/load_to_rds/
 
 boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12로 맞춘다.
 
+**boto3 버전**: 원본 덮어쓰기 금지는 S3 `PutObject`의 `IfNoneMatch`로 하므로 botocore 1.35.2 이상이 필요하다. `S3Storage`는 시작할 때(외부 호출 전) 이것을 확인하고, 런타임 boto3가 더 오래됐으면 `boto3/botocore is too old for S3 IfNoneMatch` 오류로 멈춘다. 그러면 boto3를 zip에 함께 넣는다(zip이 수십 MB 커진다):
+
+```
+pip install "boto3>=1.35.2" -t build/<함수폴더>
+```
+
+로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
+
 제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유 15초`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
 - 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).

@@ -1,2 +1,3 @@
 # Lambda 런타임에 함께 넣는 패키지 (Python 3.12). boto3는 Lambda 런타임에 이미 있어 넣지 않는다
+# (boto3 최소 버전: botocore 1.35.2 이상, S3 IfNoneMatch. 런타임 것이 더 오래되면 S3Storage가 시작할 때 멈춘다 → README 8단계)
 pg8000==1.31.6
