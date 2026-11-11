@@ -1,0 +1,404 @@
+"""collect_match_stats 7일 백필 (가짜 API·저장소, DB 없음).
+
+NOW는 11-23 12:00 UTC: 11-21(토) 경기를 기본 날짜 조회(11-22·11-23)가 잡지 못하는 때다.
+12라운드 경기 ID 블록 = 1557477~1557486 (1557367 + 10 × 11).
+"""
+
+import copy
+import csv
+import logging
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from collect_match_stats import backfill
+from collect_match_stats import handler as collector
+from common import api_football as af
+from common import storage, teams
+from conftest import LAMBDAS_DIR
+from test_collect_match_stats import REAL_LINEUPS, FakeApi, envelope, quota_headers
+
+NOW = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
+SAT = datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc)
+R12 = list(backfill.block(12))
+# football-data 팀 ID → API-Football 팀 ID (common/teams.py)
+ARS, COV, MCI, CHE, LIV, TOT = (57, 42), (1076, 1346), (65, 50), (61, 49), (64, 40), (73, 47)
+
+
+@pytest.fixture
+def key(monkeypatch):
+    monkeypatch.setenv("APIFOOTBALL_KEY", "test-key")
+
+
+def fd_match(match_id, home, away, kickoff=SAT, status="FINISHED", matchday=12):
+    return {"id": match_id, "utcDate": kickoff.strftime("%Y-%m-%dT%H:%M:%SZ"), "status": status,
+            "matchday": matchday, "homeTeam": {"id": home[0]}, "awayTeam": {"id": away[0]}}
+
+
+def save_fd(store, *matches, at=NOW - timedelta(hours=1), season=2026):
+    return storage.save_raw(store, backfill.FOOTBALL_DATA_SOURCE,
+                            {"filters": {"season": season}, "matches": list(matches)}, at)
+
+
+def api_fixture(fid, home, away, kickoff=SAT, status="FT", round_=12, league=39, season=2026):
+    """다 온 경기 응답(두 팀 통계·선발 11명). home·away는 (football-data ID, API-Football ID)."""
+    lineups = copy.deepcopy(REAL_LINEUPS)
+    lineups[0]["team"]["id"], lineups[1]["team"]["id"] = home[1], away[1]
+    return {"fixture": {"id": fid, "date": kickoff.isoformat(), "status": {"short": status}},
+            "league": {"id": league, "season": season, "round": f"Regular Season - {round_}"},
+            "teams": {"home": {"id": home[1]}, "away": {"id": away[1]}}, "lineups": lineups,
+            "statistics": [{"team": {"id": t[1]}, "statistics": [{"type": "Shots on Goal", "value": 3}]}
+                           for t in (home, away)]}
+
+
+def run(api, store, event=None, now=NOW):
+    return collector.handler(event or {}, None, fetch=api, sleep=lambda s: None, store=store, now=now)
+
+
+def paths(api):
+    return [u.removeprefix(af.BASE_URL) for u, _ in api.calls]
+
+
+DATE_QUERIES = ["/fixtures?date=2026-11-22", "/fixtures?date=2026-11-23"]
+
+
+# 팀 대응
+
+def test_team_map_matches_the_backend_seed():
+    seed = LAMBDAS_DIR.parent / "backend/src/main/resources/seed/teams.csv"
+    with seed.open(encoding="utf-8") as f:
+        expected = {int(r["team_id"]): int(r["apifootball_id"]) for r in csv.DictReader(f)}
+    assert teams.FOOTBALL_DATA_TO_API_FOOTBALL == expected
+
+
+# 놓친 경기 판단 (football-data 원본)
+
+def test_targets_window_status_and_staleness():
+    week_ago = NOW - timedelta(days=7)
+    payload = {"matches": [
+        fd_match(1, ARS, COV, kickoff=week_ago - timedelta(minutes=1)),              # 7일 밖
+        fd_match(2, MCI, CHE, kickoff=week_ago + timedelta(minutes=1)),              # 안
+        fd_match(3, LIV, TOT, kickoff=NOW - timedelta(minutes=149)),                 # 아직 안 끝났을 수 있음
+        fd_match(4, CHE, ARS, kickoff=NOW - timedelta(minutes=151)),                 # 안
+        fd_match(5, COV, MCI, status="POSTPONED"),
+        fd_match(6, TOT, LIV, status="CANCELLED"),
+        fd_match(7, ARS, MCI, status="SUSPENDED"),
+        fd_match(8, COV, TOT, status="TIMED"),                                       # 원본이 오래돼 아직 TIMED
+        fd_match(9, (999, None), ARS),                                               # seed에 없는 팀
+    ]}
+    found, unknown = backfill.targets(payload, NOW, 7)
+    assert sorted(t.match_id for t in found) == [2, 4, 8]
+    assert unknown == [9]
+    assert {t.match_id: t.pair for t in found}[2] == (50, 49)
+
+
+def test_bad_football_data_shape_is_a_backfill_error():
+    with pytest.raises(backfill.BackfillError):
+        backfill.targets({"matches": [{"id": 1}]}, NOW, 7)
+
+
+# ID를 저장된 원본에서 찾기
+
+def test_id_from_a_stored_date_query_needs_no_estimate(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.LINEUPS_SOURCE, {"dateQueries": {"2026-11-21": [
+        {"id": 1557480, "status": "NS", "kickoff": SAT.isoformat(), "home": 42, "away": 1346}]}},
+                     SAT - timedelta(hours=2))
+    api = FakeApi(by_id={1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + ["/fixtures?id=1557480"]
+    assert result["saved"] == [1557480] and result["status"] == "success"
+    assert result["backfill"]["fetching"] == [1557480] and result["backfill"]["estimateCalls"] == 0
+
+
+def test_id_from_lineups_fixture_updates(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.LINEUPS_SOURCE, {"fixtureUpdates": {"1557483": {
+        "id": 1557483, "status": "NS", "kickoff": SAT.isoformat(), "home": 42, "away": 1346,
+        "at": SAT.isoformat()}}}, SAT - timedelta(hours=3))
+    api = FakeApi(by_id={1557483: envelope(api_fixture(1557483, ARS, COV))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + ["/fixtures?id=1557483"] and result["saved"] == [1557483]
+
+
+def test_already_complete_match_is_not_called(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557480": envelope(api_fixture(1557480, ARS, COV))}},
+                     SAT + timedelta(hours=3))
+    api = FakeApi()
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES
+    assert result["backfill"]["stored"] == [1557480] and result["key"] is None
+
+
+# 번호 추정
+
+def test_estimate_finds_the_match_in_its_round_block(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE)),   # 같은 라운드의 다른 경기
+                         R12[1]: envelope(api_fixture(R12[1], ARS, COV))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}", f"/fixtures?id={R12[1]}"]
+    assert result["status"] == "success" and result["saved"] == [R12[1]]
+    assert result["skipped"] == {"estimateOther": [R12[0]]}
+    info = result["backfill"]
+    assert (info["estimateCalls"], info["found"], info["missing"], info["problems"]) == (2, [R12[1]], [], [])
+    bundle = storage.load_raw(store, result["key"])
+    assert sorted(bundle["fixtures"]) == [str(R12[1])]          # 다른 경기 응답은 저장하지 않는다
+    assert bundle["estimates"][str(R12[0])] == {"id": R12[0], "status": "FT", "kickoff": SAT.isoformat(),
+                                                 "home": 50, "away": 49, "round": 12}
+    assert bundle["run"]["status"] == "success" and bundle["backfill"]["found"] == [R12[1]]
+
+    # 다음 실행은 estimates로 두 ID를 알아 다시 부르지 않는다
+    again = FakeApi()
+    result = run(again, store, now=NOW + timedelta(minutes=5))
+    assert paths(again) == DATE_QUERIES
+    assert result["backfill"]["stored"] == [R12[1]] and result["backfill"]["estimateCalls"] == 0
+
+
+def test_estimate_skips_ids_already_known(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.LINEUPS_SOURCE, {"dateQueries": {"2026-11-22": [
+        {"id": R12[0], "status": "FT", "kickoff": SAT.isoformat(), "home": 50, "away": 49}]}}, NOW - timedelta(days=1))
+    api = FakeApi(by_id={R12[1]: envelope(api_fixture(R12[1], ARS, COV))})
+    run(api, store)
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[1]}"]
+
+
+@pytest.mark.parametrize("change", [{"league": 140}, {"season": 2025}, {"round_": 13}])
+def test_other_league_season_or_round_breaks_the_rule_and_stops_estimating(key, tmp_path, change):
+    # 11라운드가 먼저(오래된 라운드부터): 그 블록 첫 ID에서 깨지면 12라운드도 부르지 않는다
+    store = storage.LocalStorage(tmp_path)
+    tue = SAT - timedelta(days=4)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560800, LIV, TOT, kickoff=tue, matchday=11))
+    r11 = list(backfill.block(11))
+    change = {"round_": 11, **change} if "round_" not in change else change
+    api = FakeApi(by_id={r11[0]: envelope(api_fixture(r11[0], LIV, TOT, kickoff=tue, **change))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={r11[0]}"]
+    assert result["status"] == "failed" and result["saved"] == []
+    assert result["skipped"] == {"estimateBroken": [r11[0]]}
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateBroken"] * 2
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["fixtures"] == {} and "estimates" not in bundle and bundle["run"]["status"] == "failed"
+
+
+def test_same_pair_but_kickoff_far_from_football_data_is_not_saved(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV, kickoff=SAT + timedelta(days=2)))})
+    result = run(api, store)
+    assert result["status"] == "failed" and result["saved"] == []
+    assert result["skipped"] == {"estimateMismatch": [R12[0]]}
+    assert result["backfill"]["problems"] == [{"reason": "estimateMismatch", "fixture": R12[0], "match": 560700}]
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]  # 짝은 시즌에 하나라 더 찾지 않는다
+
+
+def test_kickoff_within_a_day_is_the_same_match(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV, kickoff=SAT + timedelta(hours=23)))})
+    assert run(api, store)["saved"] == [R12[0]]
+
+
+def test_unfinished_estimated_match_is_not_saved_but_remembered(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV, status="NS"))})
+    result = run(api, store)
+    assert result["saved"] == [] and result["status"] == "success"
+    assert result["skipped"] == {"notFinished": [R12[0]]}
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["fixtures"] == {} and bundle["estimates"][str(R12[0])]["status"] == "NS"
+    # 다음 실행은 알려진 ID로 부른다 (추정 아님)
+    later = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(later, store, now=NOW + timedelta(hours=2))
+    assert paths(later) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]
+    assert result["saved"] == [R12[0]] and result["backfill"]["estimateCalls"] == 0
+
+
+def others(round_ids, start=0):
+    """블록의 모든 ID가 '다른 경기'를 돌려주는 응답 (두 팀이 대상과 다름)."""
+    pairs = [(MCI, CHE), (CHE, MCI), (LIV, TOT), (TOT, LIV), (MCI, LIV), (LIV, MCI), (CHE, TOT), (TOT, CHE),
+             (MCI, TOT), (TOT, MCI)]
+    return {fid: envelope(api_fixture(fid, *pairs[i])) for i, fid in enumerate(round_ids[start:])}
+
+
+def test_estimate_limit_caps_unconfirmed_calls(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, COV, ARS))
+    api = FakeApi(by_id=others(R12))
+    result = run(api, store, {"estimateLimit": 3})
+    assert result["backfill"]["estimateCalls"] == 3 and len(paths(api)) == 2 + 3
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateOverLimit"] * 2
+    assert result["status"] == "success"  # 상한은 실패가 아니다(다음 실행이 이어 본다)
+
+
+def test_estimate_limit_zero_turns_estimating_off(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi()
+    result = run(api, store, {"estimateLimit": 0})
+    assert paths(api) == DATE_QUERIES and result["backfill"]["missing"][0]["reason"] == "estimateOverLimit"
+
+
+def test_run_limit_and_daily_quota_stop_estimating_first(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    result = run(FakeApi(by_id=others(R12)), store, {"limit": 3})
+    assert result["backfill"]["estimateCalls"] == 1 and result["calls"] == 3
+    assert result["backfill"]["missing"][0]["reason"] == "overLimit" and result["status"] == "success"
+
+    store2 = storage.LocalStorage(tmp_path / "quota")
+    save_fd(store2, fd_match(560700, ARS, COV))
+    # 응답마다 남은 수 3, 2, 1, 0 → 날짜 조회 2회 + 추정 2회 뒤 멈춤
+    result = run(FakeApi(by_id=others(R12), day_remaining=3), store2)
+    assert result["calls"] == 4 and result["backfill"]["estimateCalls"] == 2
+    assert result["backfill"]["missing"][0]["reason"] == "overQuota"
+
+
+class HeaderlessErrors(FakeApi):
+    """날짜 조회는 남은 호출 수 헤더를 주고, 경기 ID 조회는 헤더 없는 plan 오류를 준다 (11-11 실제 응답 모양)."""
+
+    def __init__(self, date_headers):
+        super().__init__()
+        self.date_headers = date_headers
+
+    def __call__(self, url, headers):
+        self.calls.append((url, headers))
+        if "date=" in url:
+            return envelope(), quota_headers(50) if self.date_headers else {}
+        return envelope(errors={"plan": "Free plans do not have access to the Last parameter."}), {}
+
+
+@pytest.mark.parametrize("date_headers", [True, False])
+def test_error_responses_without_quota_headers_still_stop_at_the_estimate_limit(key, tmp_path, date_headers):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = HeaderlessErrors(date_headers)
+    result = run(api, store, {"estimateLimit": 3})
+    assert result["backfill"]["estimateCalls"] == 3 and len(api.calls) == 5
+    assert result["quota"]["dayRemaining"] == (50 if date_headers else None)  # 헤더 없는 응답이 지우지 않는다
+    assert len(result["failed"]) == 3 and result["status"] == "failed"
+    assert result["backfill"]["missing"][0]["reason"] == "estimateOverLimit"
+
+
+def test_failed_probes_are_tried_again_next_run(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = HeaderlessErrors(True)
+    result = run(api, store, {"estimateLimit": 10})
+    assert result["backfill"]["missing"][0]["reason"] == "probeFailed"
+    again = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(again, store, now=NOW + timedelta(hours=2))
+    assert result["saved"] == [R12[0]]
+
+
+def test_whole_block_without_the_match_is_a_failure(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    result = run(FakeApi(by_id=others(R12)), store, {"limit": 20})
+    assert result["backfill"]["estimateCalls"] == 10
+    assert result["backfill"]["missing"][0]["reason"] == "notInBlock" and result["status"] == "failed"
+
+
+def test_stored_fixture_outside_its_block_turns_estimating_off(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557400": envelope(api_fixture(1557400, MCI, CHE))}},
+                     NOW - timedelta(days=2))
+    api = FakeApi()
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES and result["status"] == "failed"
+    assert result["backfill"]["problems"] == [{"reason": "estimateDisabled", "fixtures": [1557400]}]
+    assert result["backfill"]["missing"][0]["reason"] == "estimateDisabled"
+
+
+def test_outside_block_with_nothing_to_estimate_only_warns(key, tmp_path, caplog):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, MCI, CHE))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557400": envelope(api_fixture(1557400, MCI, CHE))}},
+                     NOW - timedelta(days=2))
+    with caplog.at_level(logging.WARNING):
+        result = run(FakeApi(), store)
+    assert result["status"] == "success" and result["backfill"]["outsideBlocks"] == [1557400]
+    assert "outside their round's ID block" in caplog.text
+
+
+def test_unknown_team_in_football_data_is_a_failure(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, (999, None), COV))
+    result = run(FakeApi(), store)
+    assert result["status"] == "failed"
+    assert result["backfill"]["problems"] == [{"reason": "unknownTeam", "match": 560700}]
+
+
+# football-data 원본 고르기
+
+def test_no_football_data_skips_backfill_without_failing(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi()
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES and result["status"] == "success"
+    assert result["backfill"]["skipped"] == "noFootballData"
+
+
+def test_football_data_older_than_the_read_window_is_not_used(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), at=NOW - timedelta(days=collector.STORED_DAYS_BACK + 1))
+    assert run(FakeApi(), store)["backfill"]["skipped"] == "noFootballData"
+
+
+def test_latest_this_season_football_data_is_used(key, tmp_path):
+    # collect_football_data는 지난 시즌(최근 맞대결용)도 받는다: 가장 최근 것이 2025여도 2026을 쓴다
+    store = storage.LocalStorage(tmp_path)
+    fd2026 = save_fd(store, fd_match(560700, ARS, COV), at=NOW - timedelta(hours=3))
+    save_fd(store, fd_match(1, MCI, CHE), at=NOW - timedelta(hours=1), season=2025)
+    result = run(FakeApi(by_id=others(R12)), store, {"estimateLimit": 1})
+    assert result["backfill"]["footballDataKey"] == fd2026 and result["backfill"]["targets"] == 1
+    assert result["backfill"]["missing"][0]["match"] == 560700
+
+
+def test_stale_football_data_is_used_with_a_warning(key, tmp_path, caplog):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV, status="TIMED"), at=NOW - timedelta(hours=30))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    with caplog.at_level(logging.WARNING):
+        result = run(api, store)
+    assert result["saved"] == [R12[0]] and result["backfill"]["footballDataAgeHours"] == 30.0
+    assert "hours old" in caplog.text
+
+
+# 백필 끄기
+
+@pytest.mark.parametrize("event", [{"backfillDays": 0}, {"fixtureIds": [5]}, {"refetch": True}])
+def test_backfill_is_off_for_zero_days_and_manual_runs(key, tmp_path, event):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    api = FakeApi()
+    result = run(api, store, event)
+    assert result["backfill"] is None
+    assert all("id=15574" not in p for p in paths(api))
+
+
+def test_backfill_days_narrow_the_window(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))  # 11-21 15:00 = 1.875일 전
+    assert run(FakeApi(), store, {"backfillDays": 1, "estimateLimit": 0})["backfill"]["targets"] == 0
+
+
+@pytest.mark.parametrize("event", [{"backfillDays": 8}, {"backfillDays": -1}, {"backfillDays": "7"},
+                                   {"estimateLimit": 31}, {"estimateLimit": True}, {"estimateLimit": -1}])
+def test_bad_backfill_events(event):
+    with pytest.raises(ValueError):
+        collector.parse_backfill(event)
+
+
+def test_block_numbers_match_the_observed_rounds():
+    assert list(backfill.block(1))[0] == 1557367 and list(backfill.block(10))[-1] == 1557466
+    assert R12 == list(range(1557477, 1557487))

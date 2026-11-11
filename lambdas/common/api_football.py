@@ -298,9 +298,19 @@ def stored_fixtures(store, source=SOURCE, dates=None):
     """저장소의 원본 묶음에서 경기별 시도 상태. 다 왔는지는 저장된 응답 내용으로 다시 계산한다(표시가 없는 예전 묶음도).
     경기별 호출 실패도 시도로 세어 다시 받기 상한·간격을 똑같이 적용한다(하루 한도·키 오류로 실행이 멈춘 실패는 빼고).
     dates를 주면 그 날짜 폴더의 원본만 읽는다(S3 전체 목록·전체 원본을 매번 읽지 않게)."""
+    return records_of(load_bundles(store, source, dates))
+
+
+def load_bundles(store, source, dates=None):
+    """[(키, 묶음)], 오래된 것부터. 한 번 읽어 시도 기록과 백필이 같이 쓴다."""
+    return [(key, storage.load_raw(store, key)) for key in storage.keys_of(store, source, dates)]
+
+
+def records_of(keyed_bundles):
+    """load_bundles 결과 → {경기 ID: StoredFixture}."""
     records = {}
-    for key in storage.keys_of(store, source, dates):
-        for fixture_id, complete, at in _attempts_in(storage.load_raw(store, key), storage.key_time(key)):
+    for key, bundle in keyed_bundles:
+        for fixture_id, complete, at in _attempts_in(bundle, storage.key_time(key)):
             before = records.get(fixture_id)
             if before is not None:
                 complete, at = complete or before.complete, max(at, before.last_at)

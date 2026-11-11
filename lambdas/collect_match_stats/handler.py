@@ -2,8 +2,12 @@
 
 PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통계와 실제 라인업이 함께 온다.
   1. 날짜 조회(/fixtures?date=, UTC 어제·오늘·내일만 됨)로 EPL(league 39) 경기 중 끝난 것(FT·AET·PEN)을 찾는다
-  2. 저장소에 다 온 원본이 아직 없는 경기만 경기 ID로 받는다 (DB가 아니라 저장소의 원본 묶음을 본다)
-  3. 받은 응답은 원본 하나(api-football-fixtures)로 묶어 저장한다. 끝나지 않은 경기는 저장하지 않는다
+  2. 7일 백필(backfill.py): 저장소의 football-data 원본으로 지난 7일의 놓친 경기를 찾아, 저장된 API-Football 원본에서
+     경기 ID를 알면 그 ID로, 모르면 번호 추정으로 받는다(추정 응답은 확인을 통과해야만 저장)
+  3. 저장소에 다 온 원본이 아직 없는 경기만 경기 ID로 받는다 (DB가 아니라 저장소의 원본 묶음을 본다)
+  4. 받은 응답은 원본 하나(api-football-fixtures)로 묶어 저장한다. 끝나지 않은 경기는 저장하지 않는다
+  호출 순서: 날짜 조회 → 날짜 조회로 찾은 경기 → 백필(ID를 아는 경기) → 백필(번호 추정). limit·남은 하루 호출 수·
+  남은 시간 규칙이 모두 걸리고, 번호 추정 호출은 따로 estimateLimit까지만 한다
   '받음'은 두 팀 통계와 두 팀 선발 11명씩이 다 온 응답이다. 모자란 응답도 원본에 넣고(빠진 것은 incomplete에 표시) 다음 실행에서
   다시 받는다. 마지막으로 받은 뒤 REFETCH_AFTER가 지나야 다시 부르고, REFETCH_LIMIT번 받아도 모자라면 더 부르지 않는다.
   경기별 호출 실패도 시도로 센다(run.failed의 시각): 실패한 경기도 1시간 뒤에 다시 부르고, 받은 것과 합쳐 REFETCH_LIMIT번이면
@@ -17,11 +21,13 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   날짜 조회·받기·실패가 모두 그 폴더들에 있다. fixtureIds·refetch(옛 경기 수동 재수집)일 때만 전체를 읽는다
 
 event:
-    {}                                기본: UTC 어제·오늘 날짜 조회
+    {}                                기본: UTC 어제·오늘 날짜 조회 + 7일 백필
     {"dates": ["2026-11-07"]}          지정 날짜 조회 (무료 플랜은 어제·오늘·내일만)
-    {"fixtureIds": [1557465]}          날짜 조회 없이 경기 ID로 바로 (밀린 경기 재수집)
-    {"limit": 10}                      이번 실행의 최대 호출 수 (날짜 조회 포함, 기본 DEFAULT_LIMIT)
-    {"refetch": true}                  저장소에 있는 경기도 다시 받는다 (다 왔거나 다시 받기 상한에 닿은 경기 포함)
+    {"fixtureIds": [1557465]}          날짜 조회·백필 없이 경기 ID로 바로 (밀린 경기 재수집)
+    {"limit": 10}                      이번 실행의 최대 호출 수 (날짜 조회·백필 포함, 기본 DEFAULT_LIMIT)
+    {"refetch": true}                  저장소에 있는 경기도 다시 받는다 (다 왔거나 다시 받기 상한에 닿은 경기 포함). 백필 없음
+    {"backfillDays": 7}                백필 기간(일), 0이면 백필 안 함 (기본·최대 7)
+    {"estimateLimit": 10}              번호 추정 호출 상한 (기본 10, 0..30)
 """
 
 import logging
@@ -29,6 +35,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+from collect_match_stats import backfill
 from common import api_football as af
 from common import config, http, storage
 from common.deadline import Deadline
@@ -41,8 +48,10 @@ MAX_LIMIT = 90  # 하루 100회 중 수동 확인·공식 라인업 몫을 남�
 REFETCH_LIMIT = 3
 REFETCH_AFTER = timedelta(hours=1)
 # 저장된 원본을 읽는 기간: 백필 7일 + 1일('내일' 날짜 조회는 경기 전날 폴더에 저장된다)
-BACKFILL_DAYS = 7
+BACKFILL_DAYS = backfill.DEFAULT_DAYS
 STORED_DAYS_BACK = BACKFILL_DAYS + 1
+# 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨졌거나 시간이 모자람)
+FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime"})
 
 log = logging.getLogger(__name__)
 
@@ -69,10 +78,29 @@ def parse_event(event, today):
     return list(dict.fromkeys(dates)), [], limit
 
 
+def _bounded(event, name, default, low, high):
+    value = event.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError(f"{name} must be an integer {low}..{high}")
+    return value
+
+
+def parse_backfill(event):
+    """(백필 기간 일수, 번호 추정 호출 상한)."""
+    event = event or {}
+    return (_bounded(event, "backfillDays", backfill.DEFAULT_DAYS, 0, backfill.DEFAULT_DAYS),
+            _bounded(event, "estimateLimit", backfill.DEFAULT_ESTIMATE_LIMIT, 0, backfill.MAX_ESTIMATE_LIMIT))
+
+
 def summarize(fixture):
     return {"id": fixture["fixture"]["id"], "status": fixture["fixture"]["status"]["short"],
             "kickoff": fixture["fixture"]["date"], "home": fixture["teams"]["home"]["id"],
             "away": fixture["teams"]["away"]["id"]}
+
+
+def stored_dates(today):
+    """기본 실행이 읽는 날짜 폴더: 오늘부터 STORED_DAYS_BACK일 전까지."""
+    return [today - timedelta(days=n) for n in range(STORED_DAYS_BACK + 1)]
 
 
 def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.sleep, store=None, now=None, clock=None):
@@ -81,100 +109,241 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
         clock = (lambda: now) if now is not None else (lambda: datetime.now(timezone.utc))
     now = now or clock()
     dates, wanted, limit = parse_event(event, now.date())
+    days, estimate_limit = parse_backfill(event)
     refetch = bool((event or {}).get("refetch"))
     headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.SOURCE, now)]):
-        return _collect(dates, wanted, refetch, af.Caller(fetch, sleep, headers, limit, Deadline(context)), store,
-                        now, clock)
+        caller = af.Caller(fetch, sleep, headers, limit, Deadline(context))
+        return _Run(caller, store, now, clock).collect(dates, wanted, refetch, days, estimate_limit)
 
 
-def stored_dates(today):
-    """기본 실행이 읽는 날짜 폴더: 오늘부터 STORED_DAYS_BACK일 전까지."""
-    return [today - timedelta(days=n) for n in range(STORED_DAYS_BACK + 1)]
+class _Run:
+    """한 번 실행의 상태: 받은 응답, 실패, 건너뜀, 백필 기록."""
 
+    def __init__(self, caller, store, now, clock):
+        self.caller, self.store, self.now, self.clock = caller, store, now, clock
+        self.skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
+                        "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
+                        "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [],
+                        "dateQueryAfterStop": [], "estimateOther": [], "estimateMismatch": [], "estimateBroken": []}
+        self.date_queries, self.failed_dates = {}, []
+        self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
+        self.estimates = {}
+        self.known = None
 
-def _collect(dates, wanted, refetch, caller, store, now, clock):
-    # fixtureIds(옛 경기일 수 있음)·refetch는 드문 수동 실행이라 전체를 읽는다
-    manual = bool(wanted) or refetch
-    records = af.stored_fixtures(store, dates=None if manual else stored_dates(now.date()))
+    def collect(self, dates, wanted, refetch, days, estimate_limit):
+        # fixtureIds(옛 경기일 수 있음)·refetch는 드문 수동 실행이라 전체를 읽고 백필하지 않는다
+        manual = bool(wanted) or refetch
+        window = None if manual else stored_dates(self.now.date())
+        bundles = af.load_bundles(self.store, af.SOURCE, window)
+        records = af.records_of(bundles)
+        self.query_dates(dates, wanted)
+        info, waiting = None, {}
+        if days > 0 and not manual:
+            info, waiting = self.plan_backfill(days, window, bundles, records, wanted)
+        self.fetch_wanted(wanted, records, refetch)
+        if waiting:
+            self.estimate(waiting, info, estimate_limit)
+        return self.finish(info)
 
-    skipped = {"alreadyStored": [], "incompleteWaiting": [], "incompleteGaveUp": [], "notFinished": [],
-               "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
-               "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [], "dateQueryAfterStop": []}
-    date_queries, failed_dates = {}, []
-    for d in dates:
-        if caller.budget() <= 0:
-            # 남은 호출이 없어 조회하지 못한 날짜도 결과에 남긴다 (collect_lineups와 같은 이름)
-            skipped[caller.date_skip_reason()].append(d)
-            continue
-        what = f"date {d}"
-        # 날짜 조회가 실패해도(API errors·HTTP·시간 초과·형식) 그 날짜만 실패로 남기고 다음 날짜로 간다
-        try:
-            body = caller.get(f"/fixtures?date={d}", what)
-            with af.response_shape(what):
-                epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
-        except af.CALL_ERRORS as e:
-            failed_dates.append(af.date_failure(d, e))
-            continue
-        date_queries[d] = epl
-        wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
-
-    fixtures, fetched_at, incomplete, failed = {}, {}, {}, []
-    for fixture_id in wanted:
-        record = records.get(fixture_id)
-        if record is not None and not refetch:
-            if record.complete:
-                skipped["alreadyStored"].append(fixture_id)
+    def query_dates(self, dates, wanted):
+        for d in dates:
+            if self.caller.budget() <= 0:
+                # 남은 호출이 없어 조회하지 못한 날짜도 결과에 남긴다 (collect_lineups와 같은 이름)
+                self.skipped[self.caller.date_skip_reason()].append(d)
                 continue
-            if record.attempts >= REFETCH_LIMIT:
-                skipped["incompleteGaveUp"].append(fixture_id)
+            what = f"date {d}"
+            # 날짜 조회가 실패해도(API errors·HTTP·시간 초과·형식) 그 날짜만 실패로 남기고 다음 날짜로 간다
+            try:
+                body = self.caller.get(f"/fixtures?date={d}", what)
+                with af.response_shape(what):
+                    epl = [summarize(f) for f in body["response"] if f["league"]["id"] == af.EPL_LEAGUE_ID]
+            except af.CALL_ERRORS as e:
+                self.failed_dates.append(af.date_failure(d, e))
                 continue
-            if now - record.last_at < REFETCH_AFTER:
-                skipped["incompleteWaiting"].append(fixture_id)
-                continue
-        if caller.budget() <= 0:
-            skipped[caller.skip_reason()].append(fixture_id)
-            continue
+            self.date_queries[d] = epl
+            wanted.extend(f["id"] for f in epl if f["status"] in af.FINISHED and f["id"] not in wanted)
+
+    def fetch(self, fixture_id, inspect):
+        """경기 ID 조회 1회. inspect(경기 또는 None)로 응답을 읽는다(모양이 다르면 그 경기만 실패).
+        (응답, 경기, 받은 시각, inspect 결과) 또는 실패면 None (failed에 남긴다)."""
         what = f"fixture {fixture_id}"
         # 이 경기 호출이 실패해도(API errors·HTTP·시간 초과·형식) 그 경기만 실패로 남기고 다음 경기로 간다
         try:
-            body = caller.get(f"/fixtures?id={fixture_id}", what)
-            at = clock()  # 실행 시작이 아니라 이 경기를 받은 시각 (다시 받기 1시간 간격의 기준)
+            body = self.caller.get(f"/fixtures?id={fixture_id}", what)
+            at = self.clock()  # 실행 시작이 아니라 이 경기를 받은 시각 (다시 받기 1시간 간격의 기준)
             with af.response_shape(what):
                 fixture = af.fixture_of(body)
-                finished = fixture is not None and af.is_finished(fixture)
-                missing = af.missing_parts(fixture) if finished else []
+                outcome = inspect(fixture)
         except af.CALL_ERRORS as e:
             # 다시 받기 횟수·간격에 쓰도록 실패한 시각을 남긴다. 이 실패로 실행이 멈췄으면(stopped) 그 경기 시도로 세지 않는다
-            failed.append(af.failure(fixture_id, e, clock(), stopped_run=caller.stopped is not None))
-            continue
-        if fixture is None:
-            skipped["notFound"].append(fixture_id)
-        elif not finished:
-            skipped["notFinished"].append(fixture_id)
-        else:
-            fixtures[str(fixture_id)] = body
-            fetched_at[str(fixture_id)] = at.isoformat()
-            if missing:
-                incomplete[str(fixture_id)] = missing
+            self.failed.append(af.failure(fixture_id, e, self.clock(), stopped_run=self.caller.stopped is not None))
+            return None
+        return body, fixture, at, outcome
 
-    status = af.run_status(failed + failed_dates, caller.stopped, skipped)
-    key = None
-    # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게)
-    if fixtures or status == "failed":
-        key = storage.save_raw(store, af.SOURCE, {
-            "fixtures": fixtures, "fetchedAt": fetched_at, "incomplete": incomplete, "dateQueries": date_queries,
-            "run": af.run_info(COLLECTOR, status, caller, failed, failed_dates, skipped)}, now)
-    result = {"collector": COLLECTOR, "status": status, "key": key,
-              "calls": caller.calls, "quota": caller.quota, "saved": sorted(int(i) for i in fixtures),
-              "incomplete": {int(k): v for k, v in incomplete.items()}, "failed": failed, "failedDates": failed_dates,
-              "stoppedBy": caller.stopped, "skipped": {k: v for k, v in skipped.items() if v},
-              "dateQueries": date_queries}
-    log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", caller.calls, result["saved"],
-             result["skipped"], caller.quota)
-    if result["status"] == "failed":
-        log.error("collect-match-stats failed for %s, dates %s (stopped by %s, over time %s); saved what was "
-                  "fetched to %s", failed, failed_dates, caller.stopped, skipped["overTime"] + skipped["dateQueryOverTime"], key)
-    return result
+    def keep(self, fixture_id, body, fixture, at):
+        self.fixtures[str(fixture_id)] = body
+        self.fetched_at[str(fixture_id)] = at.isoformat()
+        missing = af.missing_parts(fixture)
+        if missing:
+            self.incomplete[str(fixture_id)] = missing
+
+    def fetch_wanted(self, wanted, records, refetch):
+        for fixture_id in wanted:
+            record = records.get(fixture_id)
+            if record is not None and not refetch:
+                if record.complete:
+                    self.skipped["alreadyStored"].append(fixture_id)
+                    continue
+                if record.attempts >= REFETCH_LIMIT:
+                    self.skipped["incompleteGaveUp"].append(fixture_id)
+                    continue
+                if self.now - record.last_at < REFETCH_AFTER:
+                    self.skipped["incompleteWaiting"].append(fixture_id)
+                    continue
+            if self.caller.budget() <= 0:
+                self.skipped[self.caller.skip_reason()].append(fixture_id)
+                continue
+            got = self.fetch(fixture_id, lambda f: f is not None and af.is_finished(f))
+            if got is None:
+                continue
+            body, fixture, at, finished = got
+            if fixture is None:
+                self.skipped["notFound"].append(fixture_id)
+            elif not finished:
+                self.skipped["notFinished"].append(fixture_id)
+            else:
+                self.keep(fixture_id, body, fixture, at)
+
+    def plan_backfill(self, days, window, bundles, records, wanted):
+        """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다. (백필 기록, ID를 모르는 경기 {라운드: [Target]})."""
+        info = {"days": days, "footballDataKey": None, "footballDataAgeHours": None, "targets": 0, "stored": [],
+                "fetching": [], "estimateCalls": 0, "found": [], "missing": [], "problems": []}
+        fd_key, payload = backfill.latest_football_data(self.store, window)
+        if fd_key is None:
+            # football-data를 기간 안에 한 번도 받지 않았다: 놓친 경기를 알 수 없다(실패는 아니다)
+            info["skipped"] = "noFootballData"
+            log.warning("collect-match-stats backfill skipped: no %s %d raw in the last %d days",
+                        backfill.FOOTBALL_DATA_SOURCE, backfill.SEASON, STORED_DAYS_BACK)
+            return info, {}
+        age = self.now - storage.key_time(fd_key)
+        info["footballDataKey"], info["footballDataAgeHours"] = fd_key, round(age.total_seconds() / 3600, 1)
+        if age > backfill.STALE_AFTER:
+            log.warning("collect-match-stats backfill uses %s, %.1f hours old; run collect_football_data first",
+                        fd_key, info["footballDataAgeHours"])
+        try:
+            found, unknown = backfill.targets(payload, self.now, days)
+        except backfill.BackfillError as e:
+            info["problems"].append({"reason": "badFootballData", "error": str(e)[:af.MAX_ERROR_LENGTH]})
+            return info, {}
+        info["problems"].extend({"reason": "unknownTeam", "match": m} for m in unknown)
+        info["targets"] = len(found)
+        lineup_bundles = af.load_bundles(self.store, af.LINEUPS_SOURCE, window)
+        self.known = backfill.known_fixtures([b for _, b in bundles + lineup_bundles])
+        with_id, waiting = backfill.split(found, self.known)
+        for _, fixture_id in with_id:
+            record = records.get(fixture_id)
+            if record is not None and record.complete:
+                info["stored"].append(fixture_id)
+            elif fixture_id not in wanted:
+                wanted.append(fixture_id)
+                info["fetching"].append(fixture_id)
+        outside = backfill.outside_blocks(self.known)
+        if outside:
+            info["outsideBlocks"] = outside
+            log.warning("collect-match-stats: stored fixtures %s are outside their round's ID block", outside)
+        if outside and waiting:
+            # 번호 규칙이 깨졌다: 추정하지 않는다 (ID를 아는 경기 백필은 그대로)
+            info["problems"].append({"reason": "estimateDisabled", "fixtures": outside})
+            for targets in waiting.values():
+                info["missing"].extend(t.describe("estimateDisabled") for t in targets)
+            return info, {}
+        return info, waiting
+
+    def estimate(self, waiting, info, limit):
+        """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터."""
+        stop = None  # 남은 라운드 전부를 멈춘 이유
+        for round_ in sorted(waiting):
+            pending, probe_failed = list(waiting[round_]), False
+            for fixture_id in backfill.candidates(round_, self.known):
+                if not pending or stop:
+                    break
+                if info["estimateCalls"] >= limit:
+                    stop = "estimateOverLimit"
+                    break
+                if self.caller.budget() <= 0:
+                    stop = self.caller.skip_reason()
+                    break
+                info["estimateCalls"] += 1
+                got = self.fetch(fixture_id, lambda f, r=round_, p=tuple(pending): None if f is None else (
+                    backfill.check(f, r, p), backfill.estimate_summary(f)))
+                if got is None:
+                    probe_failed = True
+                    continue
+                body, fixture, at, outcome = got
+                if outcome is None:
+                    self.skipped["notFound"].append(fixture_id)
+                    continue
+                (result, target), summary = outcome
+                if result == "broken":
+                    # 리그·시즌·라운드가 다르다: 번호 규칙이 깨졌으므로 저장하지 않고 남은 추정을 모두 멈춘다
+                    self.skipped["estimateBroken"].append(fixture_id)
+                    info["problems"].append({"reason": "estimateBroken", "fixture": fixture_id})
+                    stop = "estimateBroken"
+                    break
+                self.estimates[str(fixture_id)] = summary  # 다음 실행이 같은 ID를 다시 부르지 않게
+                if result == "other":
+                    self.skipped["estimateOther"].append(fixture_id)
+                    continue
+                pending.remove(target)
+                if result == "mismatch":
+                    self.skipped["estimateMismatch"].append(fixture_id)
+                    info["problems"].append({"reason": "estimateMismatch", "fixture": fixture_id,
+                                             "match": target.match_id})
+                    info["missing"].append(target.describe("estimateMismatch"))
+                elif result == "notFinished":
+                    self.skipped["notFinished"].append(fixture_id)
+                    info["found"].append(fixture_id)
+                else:
+                    self.keep(fixture_id, body, fixture, at)
+                    info["found"].append(fixture_id)
+            if pending:
+                # 블록을 다 봤는데 못 찾음: 호출 실패가 있었으면 다음 실행이 다시 보고, 없었으면 번호 규칙 밖이다
+                reason = stop or ("probeFailed" if probe_failed else "notInBlock")
+                info["missing"].extend(t.describe(reason) for t in pending)
+
+    def finish(self, info):
+        status = af.run_status(self.failed + self.failed_dates, self.caller.stopped, self.skipped)
+        if info is not None and (info["problems"] or any(m["reason"] in FAILING_MISSING for m in info["missing"])):
+            status = "failed"
+        skipped = {k: v for k, v in self.skipped.items() if v}
+        key = None
+        # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게).
+        # 추정으로 알게 된 경기(estimates)만 있어도 남긴다 (다음 실행이 같은 ID를 다시 부르지 않게)
+        if self.fixtures or self.estimates or status == "failed":
+            payload = {"fixtures": self.fixtures, "fetchedAt": self.fetched_at, "incomplete": self.incomplete,
+                       "dateQueries": self.date_queries,
+                       "run": af.run_info(COLLECTOR, status, self.caller, self.failed, self.failed_dates,
+                                          self.skipped)}
+            if self.estimates:
+                payload["estimates"] = self.estimates
+            if info is not None:
+                payload["backfill"] = info
+            key = storage.save_raw(self.store, af.SOURCE, payload, self.now)
+        result = {"collector": COLLECTOR, "status": status, "key": key,
+                  "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),
+                  "incomplete": {int(k): v for k, v in self.incomplete.items()}, "failed": self.failed,
+                  "failedDates": self.failed_dates, "stoppedBy": self.caller.stopped, "skipped": skipped,
+                  "dateQueries": self.date_queries, "backfill": info}
+        log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", self.caller.calls,
+                 result["saved"], skipped, self.caller.quota)
+        if info is not None and (info["missing"] or info["problems"]):
+            log.warning("collect-match-stats backfill: missing %s, problems %s", info["missing"], info["problems"])
+        if status == "failed":
+            log.error("collect-match-stats failed for %s, dates %s (stopped by %s, over time %s, backfill problems "
+                      "%s); saved what was fetched to %s", self.failed, self.failed_dates, self.caller.stopped,
+                      self.skipped["overTime"] + self.skipped["dateQueryOverTime"],
+                      info["problems"] if info else None, key)
+        return result

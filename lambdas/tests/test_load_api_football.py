@@ -370,6 +370,32 @@ def test_run_only_bundle_of_a_failed_collector_is_a_failed_run(seeded, store, co
     assert details["collectorRun"]["skipped"] == {"afterStop": 3}
 
 
+BACKFILL_INFO = {"days": 7, "footballDataKey": "raw/football-data-matches/2026-11-09/0000.json",
+                 "footballDataAgeHours": 1.0, "targets": 1, "stored": [], "fetching": [], "estimateCalls": 1,
+                 "found": [], "missing": [], "problems": []}
+ESTIMATE = {"1557477": {"id": 1557477, "status": "FT", "kickoff": "2026-11-21T15:00:00+00:00", "home": 50,
+                        "away": 49, "round": 12}}
+
+
+def test_bundle_with_backfill_estimates_loads_as_before(seeded, store, connect, query):
+    # 7일 백필이 더한 estimates·backfill 필드는 적재가 읽지 않는다
+    payload = bundle()
+    payload.update(run=collector_run("success", skipped={"estimateOther": [1557477]}), estimates=ESTIMATE,
+                   backfill=BACKFILL_INFO)
+    result = load(store, connect, payload)
+    assert (result["status"], result["upserted"]) == ("success", 2)
+
+
+def test_estimates_only_bundle_is_a_successful_empty_load(seeded, store, connect, query):
+    # 추정으로 다른 경기만 알게 된 실행도 다음 실행을 위해 묶음을 남긴다(fixtures 비어 있음)
+    payload = {"fixtures": {}, "fetchedAt": {}, "incomplete": {}, "dateQueries": {},
+               "run": collector_run("success", skipped={"estimateOther": [1557477]}), "estimates": ESTIMATE,
+               "backfill": BACKFILL_INFO}
+    result = load(store, connect, payload)
+    assert (result["status"], result["upserted"]) == ("success", 0)
+    assert last_run_row(query)[1] == "success"
+
+
 def test_mapping_warnings_stay_in_details_but_missing_data_makes_it_partial(seeded, store, connect, query):
     # 공식 선발: Saka가 스쿼드에 없고(unmapped), Ødegaard는 다른 API 선수와 이어져 있다(conflict) → 매핑 품질만 → success
     by_name = {p["web_name"]: p["player_id"] for p in seeded["players"]}

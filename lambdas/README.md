@@ -12,12 +12,12 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단) |
+| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID, backend seed와 같은 값) |
 | `collect_football_data/` | football-data.org 시즌 전체 경기·순위 |
 | `collect_fpl/` | FPL bootstrap-static(선수·부상·팀·라운드), fixtures |
 | `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
-| `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-match-stats |
+| `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
 | `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 60분 안의 경기만, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
 | `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
@@ -147,10 +147,20 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_match_stats
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
 ```
 
-`collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
+`collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 7일 안의 경기는 아래 7일 백필이 받고, 더 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
 
 - **다 온 경기만 '받음'**: 두 팀 통계와 두 팀 선발 11명씩이 다 와야 받은 것으로 친다. 모자란 응답도 원본에 넣고 `incomplete`에 빠진 것(`statistics`·`lineups`)을 적는다. 마지막으로 받은 지 1시간이 지나면 다시 받고(그 전에는 `incompleteWaiting`), 처음 포함 3번 받아도 모자라면 더 부르지 않는다(`incompleteGaveUp`). 경기별 호출이 실패한 경기(원본 `run.failed`)도 같은 규칙이다: 실패한 시각부터 1시간 뒤에 다시 부르고, 받은 것과 실패를 합쳐 3번이면 멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패(`stoppedRun`)는 그 경기 탓이 아니라 세지 않는다. 다시 받게 하려면 `--set refetch=true`. 다 왔는지는 저장된 응답으로 다시 계산하므로 예전 원본에도 같은 규칙이 적용된다.
 - **읽는 원본 범위**: 기본 실행은 UTC 오늘부터 8일 전까지의 날짜 폴더(`raw/api-football-fixtures/{날짜}/`)만 읽는다. S3 전체 목록과 원본 전부를 매번 읽지 않기 위해서다. 7일 안의 경기는 날짜 조회·받기·실패가 모두 이 폴더들에 있다('내일' 날짜 조회는 경기 전날 폴더라 7 + 1일). `fixtureIds`·`refetch`(옛 경기 수동 재수집)일 때만 전체를 읽는다. 받은 경기 목록 파일을 따로 두지 않는 것은 매번 덮어쓰는 객체가 원본 덮어쓰기 금지 규칙과 맞지 않고, 원본과 목록이 어긋날 수 있어서다.
+- **7일 백필** (`backfill.py`, 기본으로 켜짐): 며칠 돌리지 못해도 놓친 경기를 채운다. 수집 함수는 DB에 닿지 않으므로 저장소만 본다.
+  - 놓친 경기: 기간 폴더 안의 가장 최근 **2026 시즌** `football-data-matches` 원본(지난 시즌 원본은 건너뜀)에서 킥오프가 `[지금 - 7일, 지금 - 150분]`이고 연기·취소·중단·몰수가 아닌 경기. football-data 원본이 오래돼 아직 `TIMED`로 남은 경기도 넣는다. 원본이 24시간보다 오래되면 경고만 남기므로(`footballDataAgeHours`) 세션 시작 때는 `collect_football_data`를 먼저 돌린다. 8일 안에 football-data 원본이 없으면 백필을 건너뛴다(`backfill.skipped: noFootballData`, 실패 아님).
+  - 팀은 `common/teams.py`(football-data ID → API-Football ID)로 맞춘다. seed(`backend/.../seed/teams.csv`)와 같은지 테스트가 확인한다. 대응이 없는 팀이 나오면(시즌이 바뀌어 승격팀) `unknownTeam`으로 실패한다 → 두 곳을 함께 고친다.
+  - 경기 ID 찾는 순서: ① 저장된 API-Football 원본(같은 기간 폴더의 `api-football-fixtures`·`api-football-lineups`: 받은 응답, 날짜 조회 요약, 최신 상태, 백필 기록 `estimates`) ② 번호 추정. 26/27 경기 ID는 1557367부터 라운드 순서로 10개씩 빈 번호 없이 이어져 있다(11-11 관찰, 1~10라운드 = 1557367~1557466, **보장 아님**). 라운드 r의 블록 `[1557367 + 10(r-1), +9]`에서 아직 정체를 모르는 ID를 오래된 라운드부터 오름차순으로 부른다.
+  - 추정 ID 응답 확인: league 39, season 2026, 라운드 `Regular Season - r`, 두 팀이 그 라운드의 놓친 경기, 킥오프가 football-data와 24시간 안, 끝난 상태. 다 맞아야 저장한다. 그 라운드의 다른 경기면(`estimateOther`) 응답은 저장하지 않고 요약만 묶음의 `estimates`에 남겨 다음 실행이 다시 부르지 않는다. 아직 끝나지 않았으면 요약만 남기고 다음 실행이 그 ID로 부른다.
+  - 번호 규칙이 깨진 것으로 보는 경우(실행 `failed`): 응답의 리그·시즌·라운드가 다름(`estimateBroken`, 남은 추정을 멈춤), 저장된 경기가 자기 라운드 블록 밖(`estimateDisabled`, 추정하지 않음. ID를 아는 경기 백필은 그대로), 블록을 다 봤는데 없음(`notInBlock`), 두 팀은 맞는데 킥오프가 24시간 밖(`estimateMismatch`). 이때는 경기 ID를 직접 찾아 `--set fixtureIds=[...]`로 받는다.
+  - 상한: 확인 안 된 ID를 부르는 호출은 `estimateLimit`(기본 10 = 한 라운드 블록, 0..30)까지만 한다. 넘으면 `estimateOverLimit`(실패 아님, 다음 실행이 이어 본다). 전체 `limit`·남은 하루 호출 수·남은 시간 규칙이 그 위에 걸린다. 호출 순서는 날짜 조회 → 날짜 조회로 찾은 경기 → 백필(ID를 아는 경기) → 번호 추정.
+  - 결과와 묶음의 `backfill`: `targets`(놓친 경기 후보 수), `stored`(이미 다 받은 경기), `fetching`(ID를 알아 부른 경기), `estimateCalls`, `found`(추정으로 찾은 경기), `missing`(못 찾은 경기와 이유), `problems`(실패 이유).
+  - 끄기: `--set backfillDays=0`. `fixtureIds`·`refetch` 실행에는 백필이 없다. 기간은 `--set backfillDays=3`처럼 줄일 수 있다(최대 7).
+  - 세션을 며칠 만에 켰으면 한 번에 다 받도록 `--set limit=40`으로 돌린다(기본 15회면 두 라운드 20경기를 두 번에 나눠 받는다).
 
 `collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
 
