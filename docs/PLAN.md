@@ -204,6 +204,8 @@ Nov 1, 2026 · @Won
 
 **경기 후**: API-Football 실제 라인업을 kind = actual로 저장하고(3-3a, FPL 선발 기록과 대조), 예상과 겹치는 인원을 적중 수(예: 10/11)로 표시한다. API 원본이 없는 경기는 실제 라인업이 비므로, 필요하면 FPL 선발 기록으로 대신 채우는 방법을 검토한다.
 
+**선수 매핑 저장 규칙 (11-10)**: API 선수는 저장된 짝 → 그 경기·팀 FPL 선발(공식 선발은 그 팀 현재 스쿠드) 안에서 이름·포지션으로 찾는다. 확실한 짝(전체 이름 일치, 또는 성 + 이름 첫 글자 + 호환 포지션)만 players.apifootball\_id에 저장하고, 약한 짝은 그 라인업에만 쓴다. 못 찾은 자리는 선수 id가 null이고 API 이름이 남는다(화면에 어떻게 보여줄지는 4단계). 피치 배치는 FPL position이 아니라 line·grid 기준(윙백은 FPL DEF여도 line MID)
+
 **화면 규칙**
 
 - 공식·실제 선발은 API-Football의 선수 위치(grid, 예: 4:2 = 4번째 줄 2번째 자리)로 배치해 4-2-3-1처럼 5줄 포메이션도 그대로 그린다(3-3b). 예상 선발은 위치 정보가 없어 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할, 미드필더가 5명 이상이면 두 줄(예: 2 + 3)
@@ -278,11 +280,11 @@ Nov 1, 2026 · @Won
 | collect-football-data | 하루 1회 + 경기일 수시 + 세션 시작 시 수동 | 시즌 전체 경기 1회 + 순위 1회 → S3 (3-1 구축). 득점 순위는 받지 않음(선수 순위는 FPL). 지난 시즌(2025/26)도 무료로 조회돼 최근 맞대결용으로 경기만 적재 | VPC 밖 |
 | collect-fpl | 하루 1회 | `bootstrap-static/`(선수·부상·팀), `fixtures/` → S3 (3-2 구축). fixtures는 팀 쌍으로 matches.fpl\_fixture\_id에 연결 | VPC 밖 |
 | collect-fpl-history | 하루 1회 + 경기 종료 후 1회 (서랍에 경기 직후 스탯 표시) | 경기별 선수 기록(출전 시간·선발 여부·득점·도움·xG) → S3. 라운드당 1회 호출인 `event/{라운드}/live/`로 받는다(11-05 확인: 경기별 선발 여부가 있어 개막전부터 백필 가능). 자책골(own\_goals)도 저장하고, 소속 팀은 경기 당시 기준. live는 라운드 합계라, 한 라운드에 두 경기를 뛴 선수와 이적 선수만 `element-summary/{id}/`로 경기별 기록과 당시 소속을 보충한다. 끝난 경기만 저장하고 출전 0분 기록은 저장하지 않는다(3-2 구축) | VPC 밖 |
-| collect-football-data-uk | 하루 1회 + 세션 시작 시 수동 | football-data.co.uk 이번 시즌 CSV(E0.csv) → S3. 결과·배당·경기별 xG(HxG·AxG). 이번 시즌 xG를 개막전부터 채우는 유일한 무료 소스(11-07). 팀 이름은 teams.fduk\_name(V5)으로 매핑, 스코어는 덮어쓰지 않고 xG만 넣는다(3-2 구축). 사이트 반영이 하루 이틀 늦다. ClubElo 수집은 만들지 않는다 | VPC 밖 |
-| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기. 지난 경기도 경기 ID 조회로 받을 수 있어 세션이 꺼져 있던 날의 경기는 다음 세션에서 받는다(11-08 확인). 날짜 조회는 UTC 기준 어제·오늘·내일만 됨 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 ID 조회(\`/fixtures?id=\`) 1회로 경기 정보·통계·라인업을 함께 받아 S3(11-08 확인, 경기당 1회). \`season=\` 조회와 여러 ID 한 번에(\`ids=\`) 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 호출 수 기록. 이미 받은 경기는 건너뛰고, 끊긴 경기는 경기 ID를 직접 지정해 받는다(3-3a 구축, 수동 저장 원본은 가져오기 도구로 변환) | VPC 밖 |
-| collect-lineups | 킥오프 60분 전부터 10분마다, 공식 선발이 오면 중단 (경기당 최대 6회, 잠정: 11-21 실측 후 확정). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). 저장된 짝(players.apifootball\_id) → 그 팀 현재 스쿼드에서 이름·포지션으로 매핑(FPL은 등번호 없음). 경기 목록은 저장해 둔 날짜 조회를 재사용해 호출을 아낀다(3-3b) | VPC 밖 |
+| collect-football-data-uk | 하루 1회 + 세션 시작 시 수동 | football-data.co.uk 이번 시즌 CSV(E0.csv) → S3. 결과·배당·경기별 xG(HxG·AxG). 이번 시즌 xG를 개막전부터 채우는 유일한 무료 소스(11-07). 팀 이름은 teams.fduk\_name(V5)으로 매핑, 스코어는 덮어쓰지 않고 xG만 넣는다(3-2 구축). 사이트 반영이 하루 이틀 늦다. 주소는 www 없는 football-data.co.uk(www 주소는 302로 넘겨서, 리디렉션을 따라가지 않는 수집 코드에 맞춰 11-10 변경). ClubElo 수집은 만들지 않는다 | VPC 밖 |
+| collect-match-stats | 경기 종료 후 1회 + 세션 시작 시 밀린 경기(자동 7일 백필은 리뷰 반영 ③에서 만든다. 그때까지는 경기 다음 날 안에 실행). 지난 경기도 경기 ID 조회로 받을 수 있어 세션이 꺼져 있던 날의 경기는 다음 세션에서 받는다(11-08 확인). 날짜 조회는 UTC 기준 어제·오늘·내일만 됨 | API-Football 날짜 조회(UTC)로 EPL 경기 ID 확인 → 경기 ID 조회(\`/fixtures?id=\`) 1회로 경기 정보·통계·라인업을 함께 받아 S3(11-08 확인, 경기당 1회). \`season=\` 조회와 여러 ID 한 번에(\`ids=\`) 조회는 무료 플랜에서 막히므로 쓰지 않음. 하루 100회 안에서 응답 헤더의 남은 호출 수(quota)를 기록하고 남은 만큼만 호출. 이미 받은 경기는 건너뛰고, 끊긴 경기는 경기 ID를 직접 지정해 받는다(3-3a 구축, 수동 저장 원본은 가져오기 도구로 변환). 두 팀 통계와 두 팀 선발 11명이 다 와야 '받음'으로 치고, 모자라면 1시간 뒤 다시 받는다(3번까지, 리뷰 반영 ①) | VPC 밖 |
+| collect-lineups | 킥오프 60분 전부터 10분마다, 공식 선발이 오면 중단 (경기당 최대 6회, 잠정: 11-21 실측 후 확정). 세션이 꺼져 있으면 실행되지 않으므로 그 경기는 예상 → 실제 2단계(6-1절) | API-Football 경기 ID로 공식 선발 → lineups(kind = official). 저장된 짝(players.apifootball\_id) → 그 팀 현재 스쿼드에서 이름·포지션으로 매핑(FPL은 등번호 없음). 경기 목록은 저장해 둔 날짜 조회를 6시간 재사용하고 창에 걸린 날짜만 조회한다. 연기·시간 변경은 fixtureUpdates로 알리고, 한 번에 최대 12경기(3-3b) | VPC 밖 |
 | collect-news | 1\~2시간 | RSS → 새 기사만 → Gemini 한국어 제목·요약 → S3 | VPC 밖 |
-| load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert(선수·경기별 기록·xG·경기 통계·실제/공식 선발과 API-Football↔FPL 선수 매핑), 실행 기록 `collection_runs`, Elo 기준선 `elo-baseline-v1` 예측 upsert(킥오프 전 경기만, 계산 방식은 모델 기획서 0단계) | VPC 안 |
+| load-to-rds | 수집 함수가 끝난 뒤 호출(또는 S3 업로드 이벤트) | S3 원본 파싱 → RDS upsert(선수·경기별 기록·xG·경기 통계·실제/공식 선발과 API-Football↔FPL 선수 매핑, 확실한 짝만 저장), 실행 기록 `collection_runs`, Elo 기준선 `elo-baseline-v1` 예측 upsert(킥오프 전 경기만, 계산 방식은 모델 기획서 0단계) | VPC 안 |
 | predict-batch (팀원 담당) | 하루 1회 + 적재 직후 + 공식 선발 발표 후 1회(킥오프 전) | 예정 경기 피처 계산 → 확률 → `predictions` upsert | VPC 안 |
 | predict-lineup | 하루 1회 + 적재 직후 | 6-1절 규칙으로 예정 경기 예상 선발 계산 → `lineups`(predicted) upsert | VPC 안 |
 
@@ -292,12 +294,22 @@ Nov 1, 2026 · @Won
 - upsert 기준 키: 경기 = football-data.org match\_id, 선수 = FPL id, 순위 = (season, team\_id), Elo = (team\_id, date)
 - 파싱에 실패하면 RDS를 건드리지 않아 마지막 성공 데이터가 그대로 화면에 남는다(파일 전체를 파싱한 뒤 한 트랜잭션으로 upsert). 수집 함수는 VPC 밖이라 DB에 접근하지 않으므로, 실행 결과는 load-to-rds가 수집 함수 이름(예: collect-football-data)으로 `collection_runs`에 기록한다
 - football-data.org는 분당 10회 제한이 있으므로 한 번에 대회 단위 목록 조회(시즌 전체 경기 1회 호출)를 우선하고, 단건 반복 호출을 피한다
-- 모든 Lambda는 LabRole을 쓰고 제한 시간은 15초 이상(외부 호출은 30초 권장)으로 둔다. Learner Lab의 Lambda 동시 실행은 최대 10개다
-- API 키는 VPC 밖 Lambda가 Secrets Manager에서 읽는다. VPC 안 Lambda는 NAT 없이는 Secrets Manager에 닿지 않으므로 RDS 접속 정보를 환경변수로 받는다(코드·깃에는 넣지 않는다)
+- 모든 Lambda는 LabRole을 쓰고 제한 시간은 45초보다 길게 둔다(수집 함수는 남은 시간이 '호출 간격 + HTTP 대기 30초 + 저장 여유 15초'보다 적으면 멈추고 받은 것을 저장한다. 필요한 시간 ≈ 호출 수 × (간격 + 응답 시간) + 45초). Learner Lab의 Lambda 동시 실행은 최대 10개다
+- API 키는 지금 환경변수로 읽는다. Secrets Manager로 바꿀지는 8단계에서 Learner Lab 사용 가능 여부를 확인하고 정한다(바꾸면 common/config.py 수정). VPC 안 Lambda는 NAT 없이는 Secrets Manager에 닿지 않으므로 RDS 접속 정보를 환경변수로 받는다(코드·깃에는 넣지 않는다)
+
+**리뷰 반영으로 더한 규칙 (11-09\~11-10)**
+
+- 수집 함수는 실패해도 예외 대신 `status: failed`를 돌려준다. 경기별 실패는 그 경기만 기록하고 계속하며, 하루 한도·키 오류·HTTP 401·403·429면 남은 호출을 멈춘다. 받은 원본은 저장한다(Lambda 재시도로 호출이 반복되지 않게). 로컬 실행(run\_local)은 failed면 종료 코드 1
+- 원본 묶음 맨 위 `run` 필드에 실행 결과(status, calls, quota, failed, failedDates, stoppedBy, skipped)를 남겨 load-to-rds가 읽는다
+- 호출 전에 `reservations/{source}/{날짜}/{HHmm}.lock` 자리 파일을 잡아 같은 분 중복 실행을 막고, 끝나면 지운다
+- 외부 요청은 리디렉션을 따라가지 않는다(API 키가 다른 주소로 가지 않게). 주소가 바뀌면 오류로 멈추고 URL 상수를 고친다
+- 같은 경기의 원본이 여러 개면 받은 시각(fetchedAt)이 같거나 새로울 때만 덮고, 빈 통계·11명이 아닌 선발은 쓰지 않는다(기존 값 유지)
+- 값이 이상한 행은 그 행만 이유와 함께 건너뛰고, 형식이 깨졌거나 전부 건너뛰면 파일 전체를 실패로 둔다
+- `collection_runs.status`는 success / partial / failed. partial = 데이터는 넣었지만 수집 실패가 섞였거나 예상 밖 건너뛰기·데이터가 빠진 경고가 있음. 매핑 품질 경고(못 찾은 선수 등)는 details에만 남긴다. 적재는 시작할 때 V7 이상이 적용됐는지 확인한다
 
 ## 10. DB 설계 초안
 
-RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)에 이어 V4(matches.home\_xg·away\_xg·xg\_source, player\_match\_stats.own\_goals, 3-1)·V5(teams.fduk\_name, 3-2)·V6(players.apifootball\_id, 3-3a)까지 적용했다. 라인업의 선수 위치(grid)는 jsonb라 마이그레이션 없이 3-3b에서 더한다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
+RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다. 엔진은 PostgreSQL로 확정했다(11-02). 시각은 전부 timestamptz(UTC)로 저장하고, 수집 Lambda의 upsert는 ON CONFLICT (키) DO UPDATE로 쓴다. Lambda(Python) 드라이버는 순수 파이썬인 pg8000을 써서 별도 레이어 빌드를 피한다. 마이그레이션은 V1(12개 테이블)·V2(팀 20개)·V3(news\_articles.source, collection\_runs.status NOT NULL)에 이어 V4(matches.home\_xg·away\_xg·xg\_source, player\_match\_stats.own\_goals, 3-1)·V5(teams.fduk\_name, 3-2)·V6(players.apifootball\_id, 3-3a)·V7(collection\_runs 상태 partial과 details, lineups.fetched\_at, 리뷰 반영 ②)까지 적용했다. 라인업의 선수 위치(grid)는 jsonb라 마이그레이션 없이 3-3b에서 더한다. 적용한 마이그레이션 파일은 고치지 않고 항상 새 번호로 추가한다.
 
 | 테이블 | 기본 키 | 주요 컬럼 | 단계 |
 | --- | --- | --- | --- |
@@ -429,10 +441,11 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | team\_id | integer | PK, FK teams | 팀 |
 | kind | varchar(10) | PK, check in (predicted, official, actual) | 예상(경기 전) / 공식(발표 후) / 실제(경기 후) |
 | formation | varchar(10) |  | 예상은 null(포메이션 이름을 붙이지 않음, 6-1절), 공식·실제는 API-Football 포메이션 (예: 4-3-3) |
-| players | jsonb | not null | `[{player_id, line, order, badge`, grid}\] line = GKP·DEF·MID·FWD 줄(공식·실제는 API-Football pos 기준), order = 줄 안 왼쪽→오른쪽, badge = 경고 배지 (예: doubtful), grid = API-Football 위치(예: 4:2, 예상은 null, 3-3b). 백엔드는 모르는 키를 무시 |
+| players | jsonb | not null | `[{player_id, line, order, badge`, grid}\] line = GKP·DEF·MID·FWD 줄(공식·실제는 API-Football pos 기준), order = 줄 안 왼쪽→오른쪽, badge = 경고 배지 (예: doubtful), grid = API-Football 위치(예: 4:2, 예상은 null, 3-3b). apifootball\_id·apifootball\_name·mapped\_by(saved·strong·weak·leftover) = API 선수와 매핑 흔적(리뷰 반영 ②, API 응답에는 아직 내보내지 않음). 백엔드는 모르는 키를 무시 |
 | method | varchar(20) | not null | `rule-v1` (예상) / `api-football` (공식·실제) |
-| hit\_count | smallint |  | official·actual 행에만: 예상 선발 중 공식·실제 선발에 든 수 (0\~11) |
+| hit\_count | smallint |  | official·actual 행에만: 예상 선발 중 공식·실제 선발에 든 수 (0\~11). 다시 적재해도 지우지 않는다(선수 목록이 바뀔 때 되돌릴지는 5단계에서) |
 | created\_at | timestamptz | not null default now() | 최초 생성 |
+| fetched\_at | timestamptz |  | 원본을 받은 시각(V7). 같거나 더 새 원본만 덮어쓴다. V7 전 행은 null(다음 적재가 덮음) |
 
 **predictions** — 경기 전 확률 (모델 기획서 6절과 같은 형식, 팀원 최종본에 맞춰 수정)
 
@@ -463,9 +476,10 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | source | varchar(30) | not null | Lambda 이름 (예: collect-fpl) |
 | started\_at | timestamptz | not null | 시작 |
 | finished\_at | timestamptz |  | 종료 (실패·진행 중이면 null 가능) |
-| status | varchar(10) | check in (running, success, failed) | 결과 |
+| status | varchar(10) | check in (running, success, partial, failed) (V7) | 결과 |
 | item\_count | integer |  | 처리 건수 |
 | error | text |  | 실패 메시지 (API 키 등 비밀값은 남기지 않음) |
+| details | jsonb |  | 원본 키(key), 건너뛴 이유(skippedBy), 경고(warnings), 수집 실행 요약(collectorRun) (V7). 화면의 lastStatus는 원본 종류별 마지막 실행 중 가장 나쁜 상태 |
 
 인덱스: `(source, finished_at desc)`.
 
@@ -525,7 +539,7 @@ Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 �
 | GET | `/api/teams` | 팀 목록 | MVP |
 | GET | `/api/teams/{id}` | 팀 상세: 시즌 주요 선발 배치, 스쿼드, 부상자, 남은 경기 | MVP |
 | GET | `/api/players/{id}` | 선수 페이지: 시즌 스탯, 상태, 남은 일정, 경기별 기록 | MVP |
-| GET | `/api/meta/freshness` | 소스별 마지막 수집 성공 시각 | MVP |
+| GET | `/api/meta/freshness` | 소스별 마지막 정상 확인 시각(lastSuccessAt), 마지막 실행 상태(lastStatus: 원본 종류별 마지막 실행 중 가장 나쁜 상태), 마지막 실행 시각(lastRunAt) (리뷰 반영 ②) | MVP |
 | GET | `/actuator/health` | ALB 헬스 체크 | MVP |
 | GET | `/api/players?sort=goals` | 선수 순위 (순위 페이지 탭, sort=goals · assists · points(득점+도움), 같은 기록은 공동 순위 1·1·3) | MVP |
 | GET | `/api/news?team=` | 뉴스 목록 | MVP |
@@ -621,6 +635,11 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-10 | 외부 요청은 리디렉션을 따라가지 않고, 주소가 바뀌면 URL 상수를 고친다. football-data.co.uk는 www 없는 주소로 바꿈. 요청 방식을 바꾸면 모든 외부 주소를 실제로 한 번씩 확인 | API 키가 다른 주소로 새는 것을 막고 주소 변경을 조용히 넘기지 않음. 가짜 서버 테스트만 통과하고 실제 football-data.co.uk 수집이 멈춘 것을 11-21 전에 찾음 |
+| 11-10 | 선수 짝(players.apifootball\_id)은 강한 일치만 저장: 여러 단어 전체 이름 일치, 또는 성 + 이름 첫 글자 + 호환 포지션. 한 단어 이름은 포지션이 정확히 같을 때만. 약한 짝은 그 라인업에만 쓴다. 로컬 DB 재적재 결과 저장 361명, 저장 안 되는 선수 8명 | 틀린 짝이 한 번 저장되면 모든 경기로 퍼지고 진짜 선수를 못 찾게 됨(Henderson·Hall 사례). 저장하지 않는 선수도 그 경기에서는 제자리를 찾음 |
+| 11-10 | V7: collection\_runs에 partial 상태와 details, lineups.fetched\_at. 매핑 품질 경고는 상태에 넣지 않고, 같거나 새 원본만 덮어쓰며, 빈 통계·11명이 아닌 선발은 쓰지 않는다 | 실패를 성공처럼 기록하지 않되, 경고가 너무 잦아 의미가 없어지지 않게. 다시 받은 원본이 늦게 적재돼도 좋은 값을 덮지 않게 |
+| 11-09 | 3단계 리뷰 반영은 시간보다 리스크를 줄이는 쪽: 로컬에서 만들고 테스트로 확인할 수 있으면 지금, AWS 설정만 8단계(체크리스트는 17절) | 8단계가 시험 기간과 가까워 일을 몰지 않으려고. 미루는 항목은 체크리스트로 잊지 않게 |
+| 11-09 | 수집 함수는 실패해도 예외 대신 status failed를 돌려주고 받은 원본은 저장한다. 남은 호출 수 기록, 같은 분 중복 실행 막기, Lambda 남은 시간 확인 | 한 경기 오류로 다른 경기의 공식 선발까지 잃지 않게, Lambda 재시도로 호출이 3배가 되지 않게, 시간 초과로 받은 것을 모두 잃지 않게 |
 | 11-09 | 4단계부터 설계 선택이 많은 단계(4·5·8)는 docs/intent/의 단계별 intent(누가 쓰나·무엇·완성 기준·반드시 지킬 제약) + Claude Code plan 모드로 계획을 먼저 받고 검토 후 실행. docs/intent/mvp-scope.md는 삭제하고 범위·우선순위는 이 문서 2절만 기준. agent-skills는 단계에 맞는 것만 골라 쓰고 CLAUDE.md가 우선 | 코드 속 제약을 시작 전에 잡고(3-3a grid 500 사례), 영훈이 코드가 생기기 전에 계획을 읽으며 백엔드를 배움. 같은 내용의 요약 사본은 금방 낡음 |
 | 11-09 | 실제 선발은 API-Football 라인업(포메이션·위치)으로 만들고 FPL 선발과 대조. 선수 매핑은 그 경기 FPL 선발 11명 안에서 찾고 players.apifootball\_id(V6)에 저장. 라인업 jsonb에 grid를 더하고 백엔드는 모르는 키를 무시. 공식 선발 시간 창은 60분 전부터 10분마다(잠정). 공식 라인업 크롤링은 하지 않음. CSV 팀 이름은 teams.fduk\_name(V5) | FPL에는 포메이션·위치가 없고 4줄 구분으로는 4-2-3-1을 못 그림. 후보를 11명으로 좁히면 매핑이 거의 틀리지 않음(매핑률 100%). 모르는 키 하나로 /lineups가 500이 됐던 구조를 고침. 구단 발표가 약 1시간 전. PL 약관은 재배포·DB 생성 금지, X는 스크래핑 금지 |
 | 11-09 | 3단계를 3-1(뼈대·football-data.org·V4)·3-2(FPL·football-data.co.uk)·3-3(API-Football)으로 나눔. 수집 함수는 DB에 접근하지 않고 collection\_runs는 load-to-rds가 수집 함수 이름으로 기록. football-data.org는 시즌 전체 1회 호출, 득점 순위 제외. 2025/26 경기는 최근 맞대결용으로만 적재(순위는 넣지 않음). 경기 일정 화면은 이번 시즌만 | 수집 Lambda는 VPC 밖이라 RDS에 닿지 않음. 시즌 전체 1회가 호출 제한에 유리하고 멱등. 강등팀이 빠진 17팀 순위표는 오해 소지. 지난 시즌 화면은 MVP 범위 밖 |
@@ -700,9 +719,11 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 - [x] football-data.org 무료 플랜에서 맞대결(head2head) 조회 가능 여부 → 11-03: 조회는 무료, 집계가 0이라 직접 계산
 - [ ] API-Football 공식 선발(`/fixtures/lineups?fixture=1557453`) 무료 조회는 확인(11-02), 남은 것: 킥오프 몇 분 전에 올라오는지 실측(3-3b 실측 도구, A매치 기간 다른 리그 경기와 11-21 EPL 첫 경기)
 
+* [ ] 7일 백필에 쓸 API-Football 경기 ID를 어디서 얻을지(날짜 조회는 UTC 어제·오늘·내일만, season=2026 조회는 무료 플랜에서 막힘): 다른 조회 방법을 1회 호출로 먼저 확인(리뷰 반영 ③)
+
 ## 17. Claude Code 개발 진행 가이드
 
-이 기획서를 Markdown으로 내보내 리포지토리의 `docs/PLAN.md`에 두고, Claude Code에는 매 단계 '이 문서의 몇 절을 기준으로'라고 지정해 한 단계씩 맡긴다. 사본은 날짜가 지날 수 있으므로 문서 우선순위는 프롬프트 > docs/api/conventions.md > docs/PLAN.md이고, 다르면 위를 따르고 보고에 적게 한다(리포 루트 CLAUDE.md에 명시). 기획서를 고치면 다음 단계 시작 전에 사본을 다시 내보낸다.
+이 기획서를 Markdown으로 내보내 리포지토리의 `docs/PLAN.md`에 두고, Claude Code에는 매 단계 '이 문서의 몇 절을 기준으로'라고 지정해 한 단계씩 맡긴다. 사본은 날짜가 지날 수 있으므로 문서 우선순위는 프롬프트 > 그 단계의 docs/intent/stage-\*.md(있으면) > docs/api/conventions.md > docs/PLAN.md이고, 다르면 위를 따르고 보고에 적게 한다(리포 루트 CLAUDE.md에 명시). 기획서를 고치면 다음 단계 시작 전에 사본을 다시 내보낸다.
 
 **작업 원칙**
 
@@ -716,8 +737,11 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 - 단계가 끝날 때마다 백엔드 구축 보고서(현재 구축 상태만, 과정은 쓰지 않음)를 갱신한다
 - 팀원이 프론트엔드에 합류하기 전에 11절 API의 응답 JSON 예시를 확정한다. 팀원은 그 예시(가짜 데이터)로 화면을 먼저 만들고, 나중에 실제 API로 바꾼다
 - 설계 선택이 많은 단계(4·5·8)는 docs/intent/stage-N-\*.md에 누가 쓰나·무엇을 만드나·완성 기준·반드시 지킬 제약을 짧게 쓰고, Claude Code plan 모드로 계획을 먼저 받아 검토한 뒤 실행한다. 단계가 끝나면 intent에 '완료'를 표시하고, 바뀐 결정은 이 문서에 반영한다
-- agent-skills는 단계에 맞는 것만 골라 쓴다(3단계 끝 review·doubt-driven-development, 4·5단계 frontend-ui-engineering·browser-testing-with-devtools·webperf, 8단계 security-and-hardening·observability-and-instrumentation, 스케일링 performance-optimization). push·배포를 권하는 스킬은 쓰지 않고, CLAUDE.md의 반드시 규칙이 스킬보다 우선
+- agent-skills는 단계에 맞는 것만 골라 쓴다(3단계 끝과 반영 묶음마다 code-review-and-quality, 큰 변경이면 doubt-driven-development도, 4·5단계 frontend-ui-engineering·browser-testing-with-devtools·webperf, 8단계 security-and-hardening·observability-and-instrumentation, 스케일링 performance-optimization). push·배포를 권하는 스킬은 쓰지 않고, CLAUDE.md의 반드시 규칙이 스킬보다 우선
 - 다른 문서에 이 문서 내용을 요약한 사본을 두지 않는다(범위·우선순위는 2절만 기준)
+
+* 리뷰는 Claude Code 새 대화에서 '고치지 말고 목록만' 받고, 문제를 지금 / 다음 묶음 / 해당 단계 / 하지 않음으로 나눈 뒤 반영한다. 로컬에서 만들고 테스트로 확인할 수 있는 것은 지금 고치고, AWS 설정만 8단계로 미룬다(11-09, 시간보다 리스크 줄이기 우선)
+* 외부 요청 방식(리디렉션, TLS 등)을 바꾸면 모든 외부 주소를 실제로 한 번씩 호출해 확인한다(11-10, 가짜 서버 테스트만 통과하고 football-data.co.uk가 멈춘 일)
 
 **리포지토리 구조 (제안)**
 
@@ -738,7 +762,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 0 | 리포 세팅, `docs/PLAN.md`, `.env.example`, `.gitignore` | 빈 프로젝트들이 로컬에서 실행됨, .gitignore에 .env·data/ 포함 |
 | 1 | 소스별 응답 샘플 저장, 20개 팀 ID 매핑, FPL 필드 확인(starts·live 갱신·등번호), ClubElo 확인(11-03 결과: Fixtures 중단, 점수 API 502 → docs/source-check.md) | `samples/`에 JSON·CSV, `teams` 시드 데이터, 확인 결과 기록 |
 | 2 | 2-1 로컬 PostgreSQL·Flyway·팀 시드 → 2-2a 목록 조회 API 7개 → 2-2b 경기 중심 API 6개·시즌 주요 선발·공동 순위 (완료) | 11절 MVP API가 시드 데이터로 응답 |
-| 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk·V5 (완료) → 3-3a API-Football 경기 통계·실제 라인업·선수 매핑·V6 (완료) → 3-3b 공식 라인업·grid (진행 중). 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
+| 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk·V5 (완료) → 3-3a API-Football 경기 통계·실제 라인업·선수 매핑·V6 (완료) → 3-3b 공식 라인업·grid (완료) → 3단계 리뷰 반영 ① 수집·② 적재·V7 (완료, 11-10) → ③ 클라우드 대비(TLS 설정·7일 백필·시간 제한 분리·S3 테스트, intent + plan 모드, 남음). 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
 | 4 | docs/intent/stage-4-frontend.md + plan 모드로 계획 검토 후, React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
 | 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발 Lambda(6-1절) | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
 | 6 | Elo 기준선 예측 연결 (3단계 직후 우선 진행, 코드는 영훈) (모델 기획서 0단계를 서비스가 먼저 연결) | 예정 경기에 확률 표시, 종료 경기에 적중 배지·모델 성적 표시 |
@@ -747,6 +771,21 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 8 | AWS 배포(intent + plan 모드): EC2 + RDS → Lambda + EventBridge + S3 → ALB + Auto Scaling | ALB 주소로 전체 시연 가능 |
 | 9 | 팀원 모델로 교체 (predict-batch 배포) | 예정 경기에 팀원 모델 확률 표시. 이후 확장은 2절 번호 순서대로 |
 | 10 | (확장 1, MVP 완료 후) 키워드 검색: 팀·선수 별칭 데이터 + /api/search + 상단 검색창 | "맨유", "Salah", "부상" 검색 시 결과 표시 |
+
+**8단계에서 반드시 할 것 (3단계 리뷰에서 넘어온 AWS 설정)**: 8단계 intent의 '반드시 지킬 제약'과 완성 기준에 그대로 넣는다. 코드로 고칠 것은 리뷰 반영 ①②③에서 끝내고, 여기에는 설정만 남긴다
+
+- [ ] 키 관리 결정: Learner Lab에서 Secrets Manager를 쓸 수 있는지(LabRole 권한) 확인. 쓰면 common/config.py를 바꾸고, 아니면 환경변수 그대로(유일하게 코드가 바뀔 수 있는 항목)
+- [ ] VPC 안 load-to-rds가 S3를 읽을 S3 게이트웨이 엔드포인트
+- [ ] 적재 Lambda 동시 실행 1개(동시 적재 때 선수 짝 UNIQUE 충돌·잠금 대기 방지)
+- [ ] Lambda 비동기 재시도 0회(저장소 실패는 아직 예외라, 재시도하면 API 호출이 반복됨)
+- [ ] 실행 순서 묶기: 예약 실행 주기와 날짜 조회 비용을 함께 정하고, fpl-history 적재 뒤 그날 API-Football 원본을 다시 적재(먼저 적재돼 빈 선수를 채움)
+- [ ] RDS 실제 TLS 접속 확인 + RDS CA 파일을 zip에 포함(TLS 설정 코드는 ③)
+- [ ] Python 3.12 런타임에서 테스트(로컬은 3.13)
+- [ ] Lambda 환경변수 STORAGE=s3, 제한 시간 45초 초과(기본 3초면 한 번도 호출하지 않고 overTime)
+- [ ] V7 이상을 적용한 뒤 적재 Lambda 배포(적재가 시작할 때 확인하고 멈춤)
+- [ ] CloudWatch: 수집 결과 status failed 로그 필터와 Lambda Errors 알람(collection\_runs에 남지 않는 수집 실패를 보완)
+- [ ] S3 reservations/ 자리 파일 수명 주기 규칙과 삭제 권한 확인
+- [ ] 새 app.jar는 RDS가 준비된 뒤 EC2에 재배포
 
 **프롬프트 틀**
 
