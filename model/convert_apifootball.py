@@ -1,0 +1,213 @@
+"""
+API-Football 시즌 데이터 → 538과 같은 열의 경기 CSV
+--------------------------------------------------------------------------
+입력 (data/apifootball/, collect_xg.py가 만든 구조. API는 부르지 않는다)
+  fixtures_{시즌}.json        : /fixtures 응답의 response 목록 (경기 일정·스코어·팀 ID)
+  stats/{시즌}/{경기ID}.json  : /fixtures/statistics 응답의 response 목록 (팀 2개, expected_goals 포함)
+  season2025/                 : 25/26은 다른 스크립트로 받아 형식이 다르다 → 형식 확인 뒤 read_season2025 작성
+출력
+  data/model/apifootball_matches.csv : date, season, team1(홈), team2(원정), xg1, xg2, score1, score2
+
+규칙
+  - EPL(league 39)의 끝난 경기만. season = 시작 연도 (23/24 = 2023)
+  - 날짜는 UTC → Europe/London 날짜 (538이 현지 날짜를 쓴다)
+  - 홈·원정 xG는 statistics 목록 순서가 아니라 팀 ID로 짝짓는다
+  - stats 파일이 없거나 expected_goals가 비어 있으면 NaN으로 두고 개수를 출력한다 (값을 채우지 않는다)
+  - 팀 이름은 TEAM_MAP으로 538 표기로 바꾼다. 사전에 없는 이름이 나오면 그 목록과 함께 멈춘다
+
+사용법 (리포 루트에서)
+  model\\.venv\\Scripts\\python.exe model\\convert_apifootball.py
+"""
+import json
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+API_DIR = os.path.join(ROOT, "data", "apifootball")
+OUT_FILE = os.path.join(ROOT, "data", "model", "apifootball_matches.csv")
+
+EPL_LEAGUE_ID = 39
+FINISHED = {"FT", "AET", "PEN"}          # 끝난 경기 상태 (EPL 정규 리그는 사실상 FT)
+LOCAL_TZ = "Europe/London"
+FULL_SEASON_GAMES = 380
+STRICT_380 = {2023, 2025}                 # 경기 수 380을 assert하는 시즌 (나머지는 출력만)
+
+# 시즌별 입력. kind="fixtures_stats" = collect_xg.py 구조, "season2025" = 별도 형식
+SEASONS = {
+    2023: {"kind": "fixtures_stats",
+           "fixtures": os.path.join(API_DIR, "fixtures_2023.json"),
+           "stats": os.path.join(API_DIR, "stats", "2023")},
+    2024: {"kind": "fixtures_stats",
+           "fixtures": os.path.join(API_DIR, "fixtures_2024.json"),
+           "stats": os.path.join(API_DIR, "stats", "2024")},
+    2025: {"kind": "season2025",
+           "dir": os.path.join(API_DIR, "season2025")},
+}
+
+# API-Football 팀 이름 → 538 팀 이름. Elo·stint가 팀 이름으로 이어지므로 538과 같은 표기여야 한다
+# 538에 없는 팀(Luton, Ipswich)은 새 이름을 붙인다. 파일에서 확인한 이름만 넣는다
+TEAM_MAP = {
+    "Arsenal": "Arsenal",
+    "Aston Villa": "Aston Villa",
+    "Bournemouth": "AFC Bournemouth",
+    "Brentford": "Brentford",
+    "Brighton": "Brighton and Hove Albion",
+    "Burnley": "Burnley",
+    "Chelsea": "Chelsea",
+    "Crystal Palace": "Crystal Palace",
+    "Everton": "Everton",
+    "Fulham": "Fulham",
+    "Ipswich": "Ipswich Town",
+    "Leicester": "Leicester City",
+    "Liverpool": "Liverpool",
+    "Luton": "Luton Town",
+    "Manchester City": "Manchester City",
+    "Manchester United": "Manchester United",
+    "Newcastle": "Newcastle",
+    "Nottingham Forest": "Nottingham Forest",
+    "Sheffield Utd": "Sheffield United",
+    "Southampton": "Southampton",
+    "Tottenham": "Tottenham Hotspur",
+    "West Ham": "West Ham United",
+    "Wolves": "Wolverhampton",
+}
+
+
+class DataError(Exception):
+    """검사 실패 — 조용히 넘어가지 않고 멈춘다"""
+
+
+def _load_json(path):
+    with open(path, encoding="utf-8") as fp:
+        return json.load(fp)
+
+
+def _response(body):
+    """collect_xg.py는 response 목록만 저장한다. 원본 응답(dict) 형태도 받아 준다"""
+    return body["response"] if isinstance(body, dict) else body
+
+
+def _xg_by_team(stats_path):
+    """stats 파일 → {팀 ID: xG(float) 또는 NaN}. 파일이 없으면 None"""
+    if not os.path.exists(stats_path):
+        return None
+    out = {}
+    for t in _response(_load_json(stats_path)):
+        vals = [s["value"] for s in t["statistics"] if s["type"] == "expected_goals"]
+        out[t["team"]["id"]] = float(vals[0]) if vals and vals[0] is not None else np.nan
+    return out
+
+
+def read_fixtures_stats(season, cfg):
+    """collect_xg.py 구조 (fixtures_{시즌}.json + stats/{시즌}/{경기ID}.json) 읽기"""
+    fixtures = _response(_load_json(cfg["fixtures"]))
+    rows, missing_file, missing_xg = [], 0, 0
+    for f in fixtures:
+        if f["league"]["id"] != EPL_LEAGUE_ID or f["fixture"]["status"]["short"] not in FINISHED:
+            continue
+        if f["league"]["season"] != season:
+            raise DataError(f"{cfg['fixtures']}: league.season={f['league']['season']} (기대 {season})")
+        home, away = f["teams"]["home"], f["teams"]["away"]
+        xg = _xg_by_team(os.path.join(cfg["stats"], f"{f['fixture']['id']}.json"))
+        if xg is None:
+            missing_file += 1
+            xg1 = xg2 = np.nan
+        else:
+            if set(xg) != {home["id"], away["id"]}:
+                raise DataError(f"경기 {f['fixture']['id']}: stats 팀 ID {sorted(xg)} ≠ 홈·원정 {home['id']}, {away['id']}")
+            xg1, xg2 = xg[home["id"]], xg[away["id"]]          # 목록 순서가 아니라 팀 ID로 짝짓기
+            if np.isnan(xg1) or np.isnan(xg2):
+                missing_xg += 1
+        rows.append({
+            "fixture_id": f["fixture"]["id"],
+            "date": pd.Timestamp(f["fixture"]["date"]).tz_convert(LOCAL_TZ).tz_localize(None).normalize(),
+            "season": season,
+            "home_id": home["id"], "home_name": home["name"],
+            "away_id": away["id"], "away_name": away["name"],
+            "xg1": xg1, "xg2": xg2,
+            "score1": f["goals"]["home"], "score2": f["goals"]["away"],
+        })
+
+    # stats 폴더에 이 시즌 fixtures에 없는 경기 파일이 있으면 알려 준다 (다른 시즌 파일이 섞인 경우 등)
+    if os.path.isdir(cfg["stats"]):
+        known = {r["fixture_id"] for r in rows}
+        stray = [f for f in os.listdir(cfg["stats"]) if f.endswith(".json") and int(f[:-5]) not in known]
+        if stray:
+            print(f"  [주의] stats/{season}에 이 시즌 경기가 아닌 파일 {len(stray)}개 (쓰지 않음): {stray[:5]}")
+    print(f"  {season}: 경기 {len(rows)} | stats 파일 없음 {missing_file} | 파일은 있으나 xG 비어 있음 {missing_xg}")
+    return pd.DataFrame(rows)
+
+
+def read_season2025(season, cfg):
+    """25/26은 다른 스크립트로 받아 형식이 다르다. 파일을 열어 형식을 확인한 뒤 작성한다 (추측으로 필드 이름을 정하지 않음)"""
+    raise NotImplementedError(f"{cfg['dir']}: 25/26 형식 확인 전이라 읽기 함수가 아직 없다")
+
+
+READERS = {"fixtures_stats": read_fixtures_stats, "season2025": read_season2025}
+
+
+def _source_exists(cfg):
+    return os.path.exists(cfg["fixtures"]) if cfg["kind"] == "fixtures_stats" else os.path.isdir(cfg["dir"])
+
+
+def map_teams(df):
+    """API 이름 → 538 이름. 사전에 없는 이름, ID·이름이 1:1이 아닌 경우 멈춤"""
+    pairs = pd.concat([df[["home_id", "home_name"]].set_axis(["id", "name"], axis=1),
+                       df[["away_id", "away_name"]].set_axis(["id", "name"], axis=1)]).drop_duplicates()
+    unknown = sorted(set(pairs.name) - set(TEAM_MAP))
+    if unknown:
+        raise DataError(f"TEAM_MAP에 없는 팀 이름 {len(unknown)}개: {unknown} → 538 표기를 확인해 사전에 추가")
+    multi_name = pairs.groupby("id").name.nunique()
+    multi_id = pairs.groupby("name").id.nunique()
+    if (multi_name > 1).any() or (multi_id > 1).any():
+        raise DataError(f"팀 ID·이름이 1:1이 아님: ID {multi_name[multi_name > 1].index.tolist()}, "
+                        f"이름 {multi_id[multi_id > 1].index.tolist()}")
+    df = df.copy()
+    df["team1"] = df.home_name.map(TEAM_MAP)
+    df["team2"] = df.away_name.map(TEAM_MAP)
+    return df
+
+
+def check_seasons(df):
+    """시즌마다 팀 20개, 경기 수 출력 (STRICT_380 시즌은 380 assert), 경기 중복 없음"""
+    for season, g in df.groupby("season"):
+        teams = set(g.team1) | set(g.team2)
+        print(f"  {season}: 팀 {len(teams)}개, 경기 {len(g)}개")
+        if len(teams) != 20:
+            raise DataError(f"{season}: 팀 {len(teams)}개 (기대 20): {sorted(teams)}")
+        if season in STRICT_380 and len(g) != FULL_SEASON_GAMES:
+            raise DataError(f"{season}: 경기 {len(g)}개 (기대 {FULL_SEASON_GAMES})")
+    dup = df.duplicated(["date", "team1", "team2"], keep=False)
+    if dup.any():
+        raise DataError(f"(date, team1, team2) 중복 {dup.sum()}행")
+
+
+def convert():
+    print("[API-Football 변환]")
+    parts = []
+    for season, cfg in SEASONS.items():
+        if not _source_exists(cfg):
+            print(f"  {season}: 입력 없음 → 건너뜀 ({cfg.get('fixtures') or cfg.get('dir')})")
+            continue
+        parts.append(READERS[cfg["kind"]](season, cfg))
+    if not parts:
+        raise DataError(f"{API_DIR}에 변환할 시즌이 없다")
+    df = map_teams(pd.concat(parts, ignore_index=True))
+    check_seasons(df)
+    print(f"  xG NaN 경기 수 (시즌별): {df[df.xg1.isna() | df.xg2.isna()].groupby('season').size().to_dict()}")
+    out = df[["date", "season", "team1", "team2", "xg1", "xg2", "score1", "score2"]].sort_values(["date", "team1"])
+    os.makedirs(os.path.dirname(OUT_FILE), exist_ok=True)
+    out.to_csv(OUT_FILE, index=False, date_format="%Y-%m-%d")
+    print(f"[저장] {os.path.relpath(OUT_FILE, ROOT)} {out.shape}")
+    return out
+
+
+if __name__ == "__main__":
+    try:
+        convert()
+    except DataError as e:
+        sys.exit(f"[멈춤] {e}")
