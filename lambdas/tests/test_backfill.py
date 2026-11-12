@@ -399,6 +399,8 @@ def test_unfinished_estimated_match_is_not_saved_but_remembered(key, tmp_path):
     result = run(api, store)
     assert result["saved"] == [] and result["status"] == "success"
     assert result["skipped"] == {"notFinished": [R12[0]]}
+    info = result["backfill"]  # ID는 찾았지만(found) 저장된 응답은 없다(missing)
+    assert info["found"] == [R12[0]] and [m["reason"] for m in info["missing"]] == ["notFinished"]
     bundle = storage.load_raw(store, result["key"])
     assert bundle["fixtures"] == {} and bundle["estimates"][str(R12[0])]["status"] == "NS"
     # 다음 실행은 알려진 ID로 부른다 (추정 아님)
@@ -678,6 +680,17 @@ def test_stored_fixture_outside_its_block_turns_estimating_off(key, tmp_path):
     assert paths(api) == DATE_QUERIES and result["status"] == "failed"
     assert result["backfill"]["problems"] == [{"reason": "estimateDisabled", "fixtures": [1557400]}]
     assert result["backfill"]["missing"][0]["reason"] == "estimateDisabled"
+
+
+def test_fixture_fetched_in_this_run_outside_its_block_turns_estimating_off(key, tmp_path):
+    # 이번 실행의 날짜 조회로 받은 경기가 자기 라운드 블록 밖이면 이번 실행부터 추정하지 않는다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, MCI, CHE, kickoff=SUN))
+    api = FakeApi(by_date={"2026-11-22": envelope(date_row(1557400, MCI, CHE, SUN))},
+                  by_id={1557400: envelope(api_fixture(1557400, MCI, CHE, kickoff=SUN))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + ["/fixtures?id=1557400"] and result["saved"] == [1557400]
+    assert result["backfill"]["problems"] == [{"reason": "estimateDisabled", "fixtures": [1557400]}]
 
 
 def test_outside_block_with_nothing_to_estimate_only_warns(key, tmp_path, caplog):
