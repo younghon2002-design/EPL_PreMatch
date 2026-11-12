@@ -72,6 +72,7 @@ TEAM_MAP = {
     "Everton": "Everton",
     "Fulham": "Fulham",
     "Ipswich": "Ipswich Town",
+    "Leeds": "Leeds United",
     "Leicester": "Leicester City",
     "Liverpool": "Liverpool",
     "Luton": "Luton Town",
@@ -81,6 +82,7 @@ TEAM_MAP = {
     "Nottingham Forest": "Nottingham Forest",
     "Sheffield Utd": "Sheffield United",
     "Southampton": "Southampton",
+    "Sunderland": "Sunderland",
     "Tottenham": "Tottenham Hotspur",
     "West Ham": "West Ham United",
     "Wolves": "Wolverhampton",
@@ -112,17 +114,19 @@ def _xg_by_team(stats_path):
     return out
 
 
-def read_fixtures_stats(season, cfg):
-    """collect_xg.py 구조 (fixtures_{시즌}.json + stats/{시즌}/{경기ID}.json) 읽기"""
-    fixtures = _response(_load_json(cfg["fixtures"]))
+def _rows(season, pairs, where):
+    """
+    (경기 정보, 그 경기 stats 파일 경로) 목록 → 경기 행. 23/24·24/25와 25/26이 같은 규칙을 쓴다
+    경기 정보와 통계는 경기 ID로 합치고, 홈·원정 xG는 팀 ID로 짝짓는다
+    """
     rows, missing_file, missing_xg = [], 0, 0
-    for f in fixtures:
+    for f, stats_path in pairs:
         if f["league"]["id"] != EPL_LEAGUE_ID or f["fixture"]["status"]["short"] not in FINISHED:
             continue
         if f["league"]["season"] != season:
-            raise DataError(f"{cfg['fixtures']}: league.season={f['league']['season']} (기대 {season})")
+            raise DataError(f"{where}: 경기 {f['fixture']['id']} league.season={f['league']['season']} (기대 {season})")
         home, away = f["teams"]["home"], f["teams"]["away"]
-        xg = _xg_by_team(os.path.join(cfg["stats"], f"{f['fixture']['id']}.json"))
+        xg = _xg_by_team(stats_path)
         if xg is None:
             missing_file += 1
             xg1 = xg2 = np.nan
@@ -141,20 +145,40 @@ def read_fixtures_stats(season, cfg):
             "xg1": xg1, "xg2": xg2,
             "score1": f["goals"]["home"], "score2": f["goals"]["away"],
         })
-
-    # stats 폴더에 이 시즌 fixtures에 없는 경기 파일이 있으면 알려 준다 (다른 시즌 파일이 섞인 경우 등)
-    if os.path.isdir(cfg["stats"]):
-        known = {r["fixture_id"] for r in rows}
-        stray = [f for f in os.listdir(cfg["stats"]) if f.endswith(".json") and int(f[:-5]) not in known]
-        if stray:
-            print(f"  [주의] stats/{season}에 이 시즌 경기가 아닌 파일 {len(stray)}개 (쓰지 않음): {stray[:5]}")
+    if len({r["fixture_id"] for r in rows}) != len(rows):
+        raise DataError(f"{where}: 같은 경기 ID가 두 번 나옴")
     print(f"  {season}: 경기 {len(rows)} | stats 파일 없음 {missing_file} | 파일은 있으나 xG 비어 있음 {missing_xg}")
     return pd.DataFrame(rows)
 
 
+def read_fixtures_stats(season, cfg):
+    """collect_xg.py 구조 (fixtures_{시즌}.json + stats/{시즌}/{경기ID}.json) 읽기"""
+    fixtures = _response(_load_json(cfg["fixtures"]))
+    pairs = [(f, os.path.join(cfg["stats"], f"{f['fixture']['id']}.json")) for f in fixtures]
+    df = _rows(season, pairs, cfg["fixtures"])
+    # stats 폴더에 이 시즌 fixtures에 없는 경기 파일이 있으면 알려 준다 (다른 시즌 파일이 섞인 경우 등)
+    if os.path.isdir(cfg["stats"]):
+        known = set(df.fixture_id)
+        stray = [f for f in os.listdir(cfg["stats"]) if f.endswith(".json") and int(f[:-5]) not in known]
+        if stray:
+            print(f"  [주의] stats/{season}에 이 시즌 경기가 아닌 파일 {len(stray)}개 (쓰지 않음): {stray[:5]}")
+    return df
+
+
 def read_season2025(season, cfg):
-    """25/26은 다른 스크립트로 받아 형식이 다르다. 파일을 열어 형식을 확인한 뒤 작성한다 (추측으로 필드 이름을 정하지 않음)"""
-    raise NotImplementedError(f"{cfg['dir']}: 25/26 형식 확인 전이라 읽기 함수가 아직 없다")
+    """
+    25/26 구조 읽기 (11-12 파일로 확인): season2025/{UTC 날짜}/fixtures.json (그날 경기 목록, response 배열)
+    + 같은 폴더 stats_{경기ID}.json (/fixtures/statistics response 배열, 팀 2개). lineups_{경기ID}.json은 쓰지 않는다.
+    backfill_meta/ 폴더는 경기 ID 조회 원본이라 건너뛴다 (날짜 폴더와 같은 380경기)
+    """
+    pairs = []
+    for day in sorted(os.listdir(cfg["dir"])):
+        fx_path = os.path.join(cfg["dir"], day, "fixtures.json")
+        if day == "backfill_meta" or not os.path.exists(fx_path):
+            continue
+        for f in _response(_load_json(fx_path)):
+            pairs.append((f, os.path.join(cfg["dir"], day, f"stats_{f['fixture']['id']}.json")))
+    return _rows(season, pairs, cfg["dir"])
 
 
 READERS = {"fixtures_stats": read_fixtures_stats, "season2025": read_season2025}
