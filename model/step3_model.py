@@ -196,11 +196,6 @@ def design(feats, side):
     }, index=feats.index)[FEATURES]
 
 
-def count_dummy(feats):
-    """xg_source가 'dummy'인 경기 수 (convert_apifootball.py의 더미 xG)"""
-    return int((feats.get("xg_source", pd.Series(dtype=str)) == "dummy").sum())
-
-
 def count_clipped(feats):
     """LOG_FLOOR 아래라 design에서 잘리는 att·dfn 값 개수 (홈·원정 4개 열 합)"""
     return int((feats[["h_att", "a_att", "h_dfn", "a_dfn"]] < LOG_FLOOR).sum().sum())
@@ -315,7 +310,7 @@ def diagnose_xg(df, seasons=(2022, 2023, 2024)):
     """출처별 시즌 평균 xG (팀·경기당). 538 → API-Football 이음매에서 수준이 튀는지 본다"""
     print("\n[① 진단] 출처별 시즌 평균 xG (팀·경기당)")
     for s in seasons:
-        g = df[(df.season == s) & df.xg1.notna() & df.xg2.notna() & (df.xg_source != "dummy")]   # 진짜 xG만
+        g = df[(df.season == s) & df.xg1.notna() & df.xg2.notna()]
         src = ",".join(sorted(g.source.unique())) if len(g) else "-"
         mean = (g.xg1.sum() + g.xg2.sum()) / (2 * len(g)) if len(g) else float("nan")
         goals = (g.score1.sum() + g.score2.sum()) / (2 * len(g)) if len(g) else float("nan")
@@ -352,8 +347,6 @@ def train_service_model(df):
     tr = feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()]
     print(f"\n[④ 서비스 모델] LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: {count_clipped(tr)}개")
     model = GoalModel().fit(tr)
-    if count_dummy(feats):
-        print(f"  (더미 xG {count_dummy(feats)}경기 포함 — stats를 채운 뒤 다시 만들 것)")
     with open(MODEL_FILE, "w", encoding="utf-8") as fp:
         json.dump(model.export(), fp, indent=2)
     hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
@@ -414,9 +407,6 @@ def predict_fixtures(history, model, fixtures):
 if __name__ == "__main__":
     history = load_matches()
     print("[데이터] 시즌별 경기 수:", history.groupby("season").size().to_dict())
-    if count_dummy(history):
-        print("[데이터] 더미 xG 경기 (시즌별):",
-              history[history.xg_source == "dummy"].groupby("season").size().to_dict(), "→ 점수는 임시값")
 
     # 검사: 새 구간 팀 = Elo 초기화 팀 = 직전 시즌에 없던 팀 (② 범위까지만 계산해 2025는 보지 않음)
     _, stints = assemble(history[history.season <= SELECT["test"]], SELECT["train_end"])

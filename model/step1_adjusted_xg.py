@@ -17,7 +17,6 @@ import pandas as pd
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "model")
 DATA_PATH = os.path.join(DATA_DIR, "EPL_xG_538_2016-2023.xlsx")     # 538: 2016~2022 시즌
 API_PATH = os.path.join(DATA_DIR, "apifootball_matches.csv")       # API-Football: 2023~ (convert_apifootball.py가 만든다)
-DUMMY_PATH = os.path.join(DATA_DIR, "apifootball_dummy_matches.csv")   # 그중 더미 xG 경기 목록 (없으면 더미 없음)
 SHEET = "EPL 경기"
 RECENT_N = 0              # [주A] 최근 N경기 특별 대우. 0 = 순수 EWMA (검증 결과 가장 좋아 기본값으로 사용)
 RECENT_BOOST = 2.0        # [주B] RECENT_N > 0일 때 최근 경기 가중치 (예: RECENT_N=5, BOOST=2 → 최근 5경기 2배)
@@ -45,10 +44,6 @@ def load_matches(path=DATA_PATH, api_path=API_PATH):
     api["source"] = "apifootball"
     df["xg_source"] = "538"
     api["xg_source"] = np.where(api.xg1.notna() & api.xg2.notna(), "api", "missing")
-    if os.path.exists(DUMMY_PATH):                   # 더미 xG 경기 목록 (convert_apifootball.py가 만든다)
-        dm = pd.read_csv(DUMMY_PATH, parse_dates=["date"])
-        key = ["date", "team1", "team2"]
-        api.loc[api.set_index(key).index.isin(dm.set_index(key).index), "xg_source"] = "dummy"
     overlap = sorted(set(df.season) & set(api.season))
     if overlap:
         raise ValueError(f"538과 API-Football에 같은 시즌이 있음: {overlap}")

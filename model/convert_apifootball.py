@@ -29,14 +29,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 API_DIR = os.path.join(ROOT, "data", "apifootball")
 OUT_FILE = os.path.join(ROOT, "data", "model", "apifootball_matches.csv")
-DUMMY_FILE = os.path.join(ROOT, "data", "model", "apifootball_dummy_matches.csv")   # 더미 xG 경기 목록
 
 # [더미 xG] stats 파일이 없는(또는 xG가 빈) 경기를 임시값으로 채울지.
 #   방법: 받아 둔 진짜 API xG와 그 경기 실제 득점의 관계(xG = a + b × 득점)를 회귀로 구해 채운다.
 #   덮어쓰기: 변환할 때마다 stats 파일이 있는 경기는 진짜 xG를 쓰므로, 나중에 파일을 추가하고
 #            이 스크립트를 다시 돌리면 그 경기는 자동으로 진짜 값으로 바뀐다.
-#   표시: 메인 CSV는 538과 같은 8개 열만 둔다. 어느 경기가 더미인지는 DUMMY_FILE 하나에만 기록하고,
-#         더미가 0개가 되면 그 파일은 지운다
+#   표시: 출력 CSV는 538과 같은 8개 열만 두고, 더미 여부는 따로 기록하지 않는다
 #   누수: 그 경기 득점으로 그 경기 xG를 만들지만, 피처는 경기 '전' 기록만 쓰므로 그 경기 예측에는 들어가지 않는다
 FILL_DUMMY_XG = True
 DUMMY_MIN_REAL_MATCHES = 30   # 회귀에 쓸 진짜 xG 경기가 이보다 적으면 더미를 만들지 않고 멈춘다
@@ -199,7 +197,7 @@ def check_seasons(df):
 
 
 def fill_dummy_xg(df):
-    """진짜 xG가 없는 경기를 '진짜 xG ~ 실제 득점' 회귀식으로 채운다. xg_source로 진짜/더미를 구분"""
+    """진짜 xG가 없는 경기를 '진짜 xG ~ 실제 득점' 회귀식으로 채운다"""
     df = df.copy()
     real = df[df.xg_source == "api"]
     if len(real) < DUMMY_MIN_REAL_MATCHES:
@@ -207,13 +205,10 @@ def fill_dummy_xg(df):
     goals = np.concatenate([real.score1, real.score2]).astype(float)   # 팀·경기 단위 (홈·원정 모두)
     xg = np.concatenate([real.xg1, real.xg2]).astype(float)
     b, a = np.polyfit(goals, xg, 1)
-    r2 = np.corrcoef(goals, xg)[0, 1] ** 2
     miss = df.xg_source != "api"
     for g, x in [("score1", "xg1"), ("score2", "xg2")]:
         df.loc[miss, x] = np.maximum(a + b * df.loc[miss, g].astype(float), DUMMY_XG_FLOOR)
     df.loc[miss, "xg_source"] = "dummy"
-    print(f"  [더미 xG] 진짜 {len(real)}경기로 회귀: xG = {a:.3f} + {b:.3f} × 득점 (R² {r2:.2f}) "
-          f"→ {int(miss.sum())}경기 채움 {df[miss].groupby('season').size().to_dict()}")
     return df
 
 
@@ -230,7 +225,6 @@ def convert():
     df = map_teams(pd.concat(parts, ignore_index=True))
     check_seasons(df)
     df["xg_source"] = np.where(df.xg1.notna() & df.xg2.notna(), "api", "missing")
-    print(f"  진짜 xG 없는 경기 수 (시즌별): {df[df.xg_source != 'api'].groupby('season').size().to_dict()}")
     if FILL_DUMMY_XG and (df.xg_source != "api").any():
         df = fill_dummy_xg(df)
     df = df.sort_values(["date", "team1"])
@@ -238,13 +232,6 @@ def convert():
     os.makedirs(os.path.dirname(OUT_FILE), exist_ok=True)
     out.to_csv(OUT_FILE, index=False, date_format="%Y-%m-%d")
     print(f"[저장] {os.path.relpath(OUT_FILE, ROOT)} {out.shape}")
-    dummy = df[df.xg_source == "dummy"][["date", "season", "team1", "team2"]]
-    if len(dummy):
-        dummy.to_csv(DUMMY_FILE, index=False, date_format="%Y-%m-%d")
-        print(f"[저장] {os.path.relpath(DUMMY_FILE, ROOT)} (더미 {len(dummy)}경기)")
-    elif os.path.exists(DUMMY_FILE):
-        os.remove(DUMMY_FILE)
-        print(f"[삭제] {os.path.relpath(DUMMY_FILE, ROOT)} (더미 0경기)")
     return df
 
 
