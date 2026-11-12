@@ -164,6 +164,8 @@ class _Run:
         if days > 0 and not manual:
             info, waiting = self.plan_backfill(days, window, bundles, records, wanted)
         self.fetch_wanted(wanted, records, refetch)
+        if self.known is not None:
+            waiting = self.check_blocks(info, waiting)
         if waiting:
             self.estimate(waiting, info, estimate_limit, records)
         return self.finish(info)
@@ -263,6 +265,11 @@ class _Run:
             elif fixture_id not in wanted:
                 wanted.append(fixture_id)
                 info["fetching"].append(fixture_id)
+        return info, waiting
+
+    def check_blocks(self, info, waiting):
+        """번호 추정 전에 저장된 경기가 자기 라운드 블록 안에 있는지 본다. 밖에 있으면 추정하지 않는다.
+        (추정할 ID를 모르는 경기 {라운드: [Target]}, 추정하지 않으면 {})."""
         outside = backfill.outside_blocks(self.known)
         if outside:
             info["outsideBlocks"] = outside
@@ -272,8 +279,8 @@ class _Run:
             info["problems"].append({"reason": "estimateDisabled", "fixtures": outside})
             for targets in waiting.values():
                 info["missing"].extend(t.describe("estimateDisabled") for t in targets)
-            return info, {}
-        return info, waiting
+            return {}
+        return waiting
 
     def estimate(self, waiting, info, limit, records):
         """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터.
@@ -340,6 +347,17 @@ class _Run:
                                   else "probeWaiting" if waited else "notInBlock")
                 info["missing"].extend(t.describe(reason) for t in pending)
 
+    def payload(self, status=None, info=None):
+        """이번 실행의 원본 묶음 (모양은 common/api_football.py 맨 위). 저장할 때와 시도 기록을 다시 셀 때 같이 쓴다."""
+        payload = {"fixtures": self.fixtures, "fetchedAt": self.fetched_at, "incomplete": self.incomplete,
+                   "dateQueries": self.date_queries,
+                   "run": af.run_info(COLLECTOR, status, self.caller, self.failed, self.failed_dates, self.skipped)}
+        if self.estimates:
+            payload["estimates"] = self.estimates
+        if info is not None:
+            payload["backfill"] = info
+        return payload
+
     def finish(self, info):
         status = af.run_status(self.failed + self.failed_dates, self.caller.stopped, self.skipped)
         if info is not None and (info["problems"] or any(m["reason"] in FAILING_MISSING for m in info["missing"])):
@@ -349,15 +367,7 @@ class _Run:
         # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게).
         # 추정으로 알게 된 경기(estimates)만 있어도 남긴다 (다음 실행이 같은 ID를 다시 부르지 않게)
         if self.fixtures or self.estimates or status == "failed":
-            payload = {"fixtures": self.fixtures, "fetchedAt": self.fetched_at, "incomplete": self.incomplete,
-                       "dateQueries": self.date_queries,
-                       "run": af.run_info(COLLECTOR, status, self.caller, self.failed, self.failed_dates,
-                                          self.skipped)}
-            if self.estimates:
-                payload["estimates"] = self.estimates
-            if info is not None:
-                payload["backfill"] = info
-            key = storage.save_raw(self.store, af.SOURCE, payload, self.now)
+            key = storage.save_raw(self.store, af.SOURCE, self.payload(status, info), self.now)
         result = {"collector": COLLECTOR, "status": status, "key": key,
                   "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),
                   "incomplete": {int(k): v for k, v in self.incomplete.items()}, "failed": self.failed,

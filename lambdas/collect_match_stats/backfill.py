@@ -68,6 +68,23 @@ class Known:
         if round_ is not None:
             self.rounds[fixture_id] = int(round_)
 
+    def add_bundle(self, bundle):
+        """API-Football 묶음 하나(api-football-fixtures·api-football-lineups, 또는 이번 실행의 묶음)에서 아는 경기를 더한다.
+        예전 묶음의 모양이 달라도 그 항목만 건너뛴다(아는 경기가 줄 뿐, 틀린 경기를 저장하지는 않는다)."""
+        for envelope in (bundle.get("fixtures") or {}).values():
+            try:
+                fixture = af.fixture_of(envelope)
+                if fixture is not None and is_this_season_epl(fixture):
+                    s = af.summary(fixture)
+                    self.add(s["id"], s["home"], s["away"], round_of(fixture))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        for s in _summaries(bundle):
+            try:
+                self.add(s["id"], s["home"], s["away"], s.get("round"))
+            except (KeyError, TypeError, ValueError):
+                continue
+
 
 def round_name(round_):
     return f"Regular Season - {round_}"
@@ -137,23 +154,10 @@ def _summaries(bundle):
 
 
 def known_fixtures(bundles):
-    """저장된 API-Football 묶음들(api-football-fixtures·api-football-lineups)에서 아는 경기.
-    예전 묶음의 모양이 달라도 그 항목만 건너뛴다(아는 경기가 줄 뿐, 틀린 경기를 저장하지는 않는다)."""
+    """저장된 API-Football 묶음들(api-football-fixtures·api-football-lineups)에서 아는 경기."""
     known = Known()
     for bundle in bundles:
-        for envelope in (bundle.get("fixtures") or {}).values():
-            try:
-                fixture = af.fixture_of(envelope)
-                if fixture is not None and is_this_season_epl(fixture):
-                    s = af.summary(fixture)
-                    known.add(s["id"], s["home"], s["away"], round_of(fixture))
-            except (KeyError, TypeError, ValueError, AttributeError):
-                continue
-        for s in _summaries(bundle):
-            try:
-                known.add(s["id"], s["home"], s["away"], s.get("round"))
-            except (KeyError, TypeError, ValueError):
-                continue
+        known.add_bundle(bundle)
     return known
 
 

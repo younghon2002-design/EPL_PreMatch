@@ -261,11 +261,27 @@ def missing_parts(fixture):
         return ["statistics", "lineups"]
 
 
+# 시도 결과 종류 (StoredFixture.results)
+SAVED = "saved"      # 응답을 받아 저장했다 (모자란 응답 포함)
+FAILED = "failed"    # 호출이 실패했다 (run.failed, 실행을 멈춘 실패는 빼고)
+
+
 @dataclass(frozen=True)
 class StoredFixture:
     complete: bool       # 다 온 응답이 하나라도 저장돼 있다
     attempts: int        # 시도 횟수: 저장된 응답(모자란 응답 포함) + 경기별 호출 실패(run.failed, 실행을 멈춘 실패는 빼고)
     last_at: datetime    # 마지막으로 시도한 시각 (받은 시각 또는 실패한 시각)
+    saved: bool = False  # 저장된 응답(모자란 응답 포함)이 하나라도 있다
+    results: frozenset = frozenset()  # 시도 결과 종류들 (SAVED, FAILED, ...)
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """묶음에 남은 시도 한 건."""
+    fixture_id: int
+    result: str
+    complete: bool
+    at: datetime
 
 
 def _time_or(value, default):
@@ -278,12 +294,12 @@ def _time_or(value, default):
 
 
 def _attempts_in(bundle, saved_at):
-    """묶음 하나의 시도: (경기 ID, 다 왔는가, 시각)."""
+    """묶음 하나의 시도 (Attempt)."""
     fetched = bundle.get("fetchedAt") or {}
     for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
         fixture = fixture_of(envelope)
-        yield int(fixture_id), fixture is not None and not missing_parts(fixture), _time_or(fetched.get(fixture_id),
-                                                                                            saved_at)
+        yield Attempt(int(fixture_id), SAVED, fixture is not None and not missing_parts(fixture),
+                      _time_or(fetched.get(fixture_id), saved_at))
     for failed in (bundle.get("run") or {}).get("failed") or []:
         if not isinstance(failed, dict) or failed.get("stoppedRun"):
             continue
@@ -291,7 +307,7 @@ def _attempts_in(bundle, saved_at):
             fixture_id = int(failed["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        yield fixture_id, False, _time_or(failed.get("at"), saved_at)
+        yield Attempt(fixture_id, FAILED, False, _time_or(failed.get("at"), saved_at))
 
 
 def stored_fixtures(store, source=SOURCE, dates=None):
@@ -310,11 +326,14 @@ def records_of(keyed_bundles):
     """load_bundles 결과 → {경기 ID: StoredFixture}."""
     records = {}
     for key, bundle in keyed_bundles:
-        for fixture_id, complete, at in _attempts_in(bundle, storage.key_time(key)):
-            before = records.get(fixture_id)
-            if before is not None:
-                complete, at = complete or before.complete, max(at, before.last_at)
-            records[fixture_id] = StoredFixture(complete, (before.attempts if before else 0) + 1, at)
+        for a in _attempts_in(bundle, storage.key_time(key)):
+            before = records.get(a.fixture_id)
+            if before is None:
+                records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}))
+            else:
+                records[a.fixture_id] = StoredFixture(before.complete or a.complete, before.attempts + 1,
+                                                      max(a.at, before.last_at), before.saved or a.result == SAVED,
+                                                      before.results | {a.result})
     return records
 
 

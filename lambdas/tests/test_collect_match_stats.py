@@ -413,7 +413,8 @@ def test_attempts_from_old_and_new_bundles_are_counted_together(key, tmp_path):
         {"id": 1, "error": "token", "at": "2026-11-08T21:30:00+00:00", "stoppedRun": True},
         {"error": "no id"}]}}, old + timedelta(hours=1, minutes=1))
     records = af.stored_fixtures(store)
-    assert records == {1: af.StoredFixture(False, 2, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc))}
+    assert records == {1: af.StoredFixture(False, 2, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc), saved=True,
+                                           results=frozenset({af.SAVED, af.FAILED}))}
 
 
 def test_last_attempt_is_the_latest_time_even_if_an_older_bundle_has_it(key, tmp_path):
