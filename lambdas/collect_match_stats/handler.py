@@ -165,6 +165,9 @@ class _Run:
             info, waiting = self.plan_backfill(days, window, bundles, records, wanted)
         self.fetch_wanted(wanted, records, refetch)
         if self.known is not None:
+            # 이번 실행에서 받은 경기와 시도(받기·실패)도 더한다: 같은 실행에서 같은 ID를 두 번 부르지 않는다
+            self.known.add_bundle({"fixtures": self.fixtures})
+            records = self.records_now(bundles)
             waiting = self.check_blocks(info, waiting)
         if waiting:
             self.estimate(waiting, info, estimate_limit, records)
@@ -256,7 +259,9 @@ class _Run:
         info["problems"].extend({"reason": "unknownTeam", "match": m} for m in unknown)
         info["targets"] = len(found)
         lineup_bundles = af.load_bundles(self.store, af.LINEUPS_SOURCE, window)
-        self.known = backfill.known_fixtures([b for _, b in bundles + lineup_bundles])
+        # 저장된 두 원본 + 이번 실행의 날짜 조회 (이번에 찾은 경기는 'ID를 아는 경기'라 추정하지 않는다)
+        self.known = backfill.known_fixtures([b for _, b in bundles + lineup_bundles] +
+                                             [{"dateQueries": self.date_queries}])
         with_id, waiting = backfill.split(found, self.known)
         for _, fixture_id in with_id:
             record = records.get(fixture_id)
@@ -346,6 +351,10 @@ class _Run:
                 reason = stop or ("probeGaveUp" if gave_up else "probeFailed" if probe_failed
                                   else "probeWaiting" if waited else "notInBlock")
                 info["missing"].extend(t.describe(reason) for t in pending)
+
+    def records_now(self, bundles):
+        """저장된 묶음과 이번 실행에서 지금까지 한 시도를 합친 경기별 시도 상태."""
+        return af.records_of(bundles + [(storage.raw_key(af.SOURCE, self.now), self.payload())])
 
     def payload(self, status=None, info=None):
         """이번 실행의 원본 묶음 (모양은 common/api_football.py 맨 위). 저장할 때와 시도 기록을 다시 셀 때 같이 쓴다."""

@@ -134,6 +134,65 @@ def test_already_complete_match_is_not_called(key, tmp_path):
     assert result["backfill"]["stored"] == [1557480] and result["key"] is None
 
 
+# 이번 실행의 날짜 조회·받기 결과도 백필이 안다
+
+SAT18 = datetime(2026, 11, 21, 18, 0, tzinfo=timezone.utc)
+SUN = SAT + timedelta(days=1)
+
+
+def date_row(fid, home, away, kickoff=SAT, status="FT"):
+    """날짜 조회 응답의 경기 하나 (라인업·통계 없음)."""
+    return {"fixture": {"id": fid, "date": kickoff.isoformat(), "status": {"short": status}},
+            "league": {"id": 39, "season": 2026, "round": "Regular Season - 12"},
+            "teams": {"home": {"id": home[1]}, "away": {"id": away[1]}}}
+
+
+def test_match_day_run_calls_only_the_date_queries_and_the_finished_matches(key, tmp_path):
+    # 토 18:00 '경기 종료 후 1회', 그 라운드 원본이 아직 없다. 15:00 세 경기는 이번 날짜 조회가 찾으므로 추정하지 않는다
+    # (리뷰 재현: 추정 10회를 더 불러 15회, 이미 받은 세 경기를 다시 불렀다)
+    store = storage.LocalStorage(tmp_path)
+    sat = [(R12[7], ARS, COV), (R12[8], MCI, CHE), (R12[9], LIV, TOT)]
+    save_fd(store, *[fd_match(100 + i, h, a) for i, (_, h, a) in enumerate(sat)],
+            fd_match(200, COV, ARS, kickoff=SAT + timedelta(hours=2, minutes=30), status="IN_PLAY"),
+            at=SAT18 - timedelta(minutes=30))
+    api = FakeApi(by_date={"2026-11-21": envelope(*[date_row(fid, h, a) for fid, h, a in sat])},
+                  by_id={fid: envelope(api_fixture(fid, h, a)) for fid, h, a in sat})
+    result = run(api, store, now=SAT18)
+    assert paths(api) == ["/fixtures?date=2026-11-20", "/fixtures?date=2026-11-21"] + [
+        f"/fixtures?id={fid}" for fid, _, _ in sat]
+    assert result["calls"] == 5 and result["backfill"]["estimateCalls"] == 0
+    assert result["saved"] == [R12[7], R12[8], R12[9]] and result["status"] == "success"
+
+
+def test_match_found_by_this_runs_date_query_is_not_estimated_again(key, tmp_path):
+    # 며칠 만의 실행: 일요일 경기는 이번 날짜 조회가 찾고, 토요일 경기만 추정한다 (리뷰 재현: 일요일 ID를 두 번 불렀다)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, MCI, CHE, kickoff=SUN))
+    api = FakeApi(by_date={"2026-11-22": envelope(date_row(R12[0], MCI, CHE, SUN))},
+                  by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE, kickoff=SUN)),
+                         R12[1]: envelope(api_fixture(R12[1], ARS, COV))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}", f"/fixtures?id={R12[1]}"]
+    assert result["saved"] == [R12[0], R12[1]] and result["backfill"]["estimateCalls"] == 1
+
+
+def test_failed_call_for_a_date_query_match_is_not_repeated_in_the_same_run(key, tmp_path):
+    # 날짜 조회로 찾은 경기가 HTTP 500: 같은 실행에서 다시 부르지 않고 시도 1번으로 센다
+    # (리뷰 재현: 추정이 바로 다시 불러 시도 2번 → 다음 실행에서 한 번 더 실패하면 3번으로 포기)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560701, MCI, CHE, kickoff=SUN))
+    by_date = {"2026-11-22": envelope(date_row(R12[0], MCI, CHE, SUN))}
+    api = FakeApi(by_date=by_date, by_id={R12[0]: server_error(R12[0])})
+    result = run(api, store)
+    assert calls_to(api, R12[0]) == 1 and [f["id"] for f in result["failed"]] == [R12[0]]
+    assert result["backfill"]["estimateCalls"] == 0
+    again = FakeApi(by_date=by_date, by_id={R12[0]: server_error(R12[0])})
+    run(again, store, now=NOW + timedelta(hours=1, minutes=1))
+    later = FakeApi(by_date=by_date, by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE, kickoff=SUN))})
+    result = run(later, store, now=NOW + timedelta(hours=2, minutes=2))
+    assert calls_to(later, R12[0]) == 1 and result["saved"] == [R12[0]]  # 세 번째 시도로 받는다
+
+
 # 번호 추정
 
 def test_estimate_finds_the_match_in_its_round_block(key, tmp_path):
