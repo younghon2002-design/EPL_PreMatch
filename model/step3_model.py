@@ -27,8 +27,7 @@ from scipy.stats import poisson
 from sklearn.linear_model import PoissonRegressor
 from sklearn.preprocessing import StandardScaler
 
-from step1_adjusted_xg import (load_matches, finalize_matches, build_features, check_stints,
-                               apply_absences, DATA_DIR)
+from step1_adjusted_xg import load_matches, finalize_matches, build_features, check_stints, DATA_DIR
 
 # ─────────────────────────────────────────────
 # 설정값
@@ -39,7 +38,8 @@ ELO_START = 1500           # 데이터 시작 시즌 팀의 출발 Elo
 ELO_PROMOTED = 1450        # [주2] 승격팀 출발 Elo (리그 평균보다 약하게)
 NO_CROWD = ("2020-06-17", "2021-05-18")   # 무관중 기간 (끝 날짜는 미포함)
 MAX_GOALS = 10             # 스코어 확률표 크기 (0~10골)
-LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로)
+LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로). 잘린 개수는 단계마다 출력
+ABSENCE_ALPHA = 0.5        # [주8] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값). 결장 보정 상수는 이것 하나
 ODDS_MARGIN = 0.05         # [주3] 배당률 마진 5%
 DIAG = dict(train_end=2022, test=2023)        # ① 진단 (538만 학습 → API 첫 시즌 채점)
 SELECT = dict(train_end=2023, test=2024)      # ② 설정 고르기 — 설정 비교는 여기서만
@@ -135,6 +135,11 @@ def design(feats, side):
         "elo_diff": sign * feats.d_elo,                # 득점하는 팀 기준 Elo 우위
         "no_crowd": feats.no_crowd,
     }, index=feats.index)[FEATURES]
+
+
+def count_clipped(feats):
+    """LOG_FLOOR 아래라 design에서 잘리는 att·dfn 값 개수 (홈·원정 4개 열 합)"""
+    return int((feats[["h_att", "a_att", "h_dfn", "a_dfn"]] < LOG_FLOOR).sum().sum())
 
 
 # ═════════════════════════════════════════════
@@ -238,6 +243,7 @@ def run_stage(df, train_end, test, label):
     else:
         print("  538 참고    (이 시즌은 538 확률 없음)")
     print(f"  학습 구간 xG 결측 {int(tr.xg1.isna().sum())}경기 / 채점 시즌 xG 결측 {int(te.xg1.isna().sum())}경기")
+    print(f"  LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: 학습 {count_clipped(tr)}개 / 채점 {count_clipped(te)}개")
     return {"log_loss": ll, "rps": rps}
 
 
@@ -266,7 +272,9 @@ def train_service_model(df):
         print(f"\n[④ 서비스 모델] {SERVICE_TRAIN_END} 시즌 데이터 없음 → 학습·저장 생략 (기존 model.json은 그대로)")
         return None
     feats, _ = assemble(df, SERVICE_TRAIN_END)
-    model = GoalModel().fit(feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()])
+    tr = feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()]
+    print(f"\n[④ 서비스 모델] LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: {count_clipped(tr)}개")
+    model = GoalModel().fit(tr)
     with open(MODEL_FILE, "w", encoding="utf-8") as fp:
         json.dump(model.export(), fp, indent=2)
     hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
@@ -278,7 +286,27 @@ def train_service_model(df):
 # ═════════════════════════════════════════════
 # ⑤ 결장 보정 + 예정 경기 예측
 # ═════════════════════════════════════════════
-# 결장 보정 계산은 step1_adjusted_xg.apply_absences (ABSENCE_ALPHA) 하나로 관리 [주8]
+ABSENCE_COLS = ["h_att_share", "h_dfn_share", "a_att_share", "a_dfn_share"]
+
+
+def apply_absences(feats, alpha=ABSENCE_ALPHA):
+    """
+    결장 보정 (예측 직전에만, 학습에는 쓰지 않음). step2(보관용)도 이 함수를 import해서 쓴다 [주8]
+    feats의 선택 열 (0~1, 없거나 비어 있으면 0 = 결장 없음):
+      h_att_share / a_att_share : 결장 선수들이 팀 공격(xG+xA)에서 차지하던 비중
+      h_dfn_share / a_dfn_share : 결장 선수들이 팀 수비에서 차지하던 비중
+    공격력은 (1 − alpha × 비중)만큼 줄이고, 실점(dfn)은 (1 + alpha × 비중)만큼 늘린다.
+    d_att·d_dfn도 다시 계산해 돌려준다.
+    """
+    feats = feats.copy()
+    for p in ["h", "a"]:
+        att = pd.Series(feats.get(f"{p}_att_share", 0), index=feats.index).fillna(0)
+        dfn = pd.Series(feats.get(f"{p}_dfn_share", 0), index=feats.index).fillna(0)
+        feats[f"{p}_att"] = feats[f"{p}_att"] * (1 - alpha * att)   # 공격력 감소
+        feats[f"{p}_dfn"] = feats[f"{p}_dfn"] * (1 + alpha * dfn)   # 실점 증가(수비력 약화)
+    feats["d_att"] = feats.h_att - feats.a_att
+    feats["d_dfn"] = feats.h_dfn - feats.a_dfn
+    return feats
 
 
 def predict_fixtures(history, model, fixtures):
@@ -296,6 +324,7 @@ def predict_fixtures(history, model, fixtures):
     up = feats[feats.is_fixture.fillna(False).astype(bool)].copy()
     up["no_crowd"] = 0                                   # 서비스 예측은 항상 관중 있음
     up = apply_absences(up)
+    print(f"[예측] LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: {count_clipped(up)}개")
     lh, la = model.expected_goals(up)
     res = summarize(lh, la)
     res.insert(0, "away", up.team2.values); res.insert(0, "home", up.team1.values)

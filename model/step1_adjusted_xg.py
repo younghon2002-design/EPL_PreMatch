@@ -26,8 +26,6 @@ NEW_STINT_GAP_DAYS = 200  # [주3] 같은 팀 경기 간격이 200일 넘으면 
 PROMOTED_PER_SEASON = 3   # EPL은 시즌마다 3팀 승격·3팀 강등 (check_stints의 이름 표기 검사)
 TRAIN_END_SEASON = 2021   # [주4] build_features의 train_end 기본값 (보관용 step2·이 파일의 예시 실행용).
                           #       step3는 단계마다 학습 끝 시즌을 직접 넘긴다
-ABSENCE_ALPHA = 0.5       # [주F] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값). step2·step3 공통
-
 
 # ─────────────────────────────────────────────
 # ① 데이터 불러오기
@@ -220,31 +218,6 @@ def build_features(df, train_end=TRAIN_END_SEASON, **kw):
     out["d_att"] = out.h_att - out.a_att   # 로지스틱 회귀용 차이 feature
     out["d_dfn"] = out.h_dfn - out.a_dfn
     return out.sort_values("match_id").reset_index(drop=True), rows
-
-
-# ─────────────────────────────────────────────
-# ⑥-2 결장 보정 (step2 실험·step3 예측 공통) [주F]
-# ─────────────────────────────────────────────
-ABSENCE_COLS = ["h_att_share", "h_dfn_share", "a_att_share", "a_dfn_share"]
-
-
-def apply_absences(feats, alpha=ABSENCE_ALPHA):
-    """
-    feats의 선택 열 (0~1, 없거나 비어 있으면 0 = 결장 없음):
-      h_att_share / a_att_share : 결장 선수들이 팀 공격(xG+xA)에서 차지하던 비중
-      h_dfn_share / a_dfn_share : 결장 선수들이 팀 수비에서 차지하던 비중
-    공격력은 (1 − alpha × 비중)만큼 줄이고, 실점(dfn)은 (1 + alpha × 비중)만큼 늘린다.
-    d_att·d_dfn도 다시 계산해 돌려준다.
-    """
-    feats = feats.copy()
-    for p in ["h", "a"]:
-        att = pd.Series(feats.get(f"{p}_att_share", 0), index=feats.index).fillna(0)
-        dfn = pd.Series(feats.get(f"{p}_dfn_share", 0), index=feats.index).fillna(0)
-        feats[f"{p}_att"] = feats[f"{p}_att"] * (1 - alpha * att)   # 공격력 감소
-        feats[f"{p}_dfn"] = feats[f"{p}_dfn"] * (1 + alpha * dfn)   # 실점 증가(수비력 약화)
-    feats["d_att"] = feats.h_att - feats.a_att
-    feats["d_dfn"] = feats.h_dfn - feats.a_dfn
-    return feats
 
 
 # ─────────────────────────────────────────────
