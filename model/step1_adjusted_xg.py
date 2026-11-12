@@ -15,23 +15,44 @@ import pandas as pd
 # ─────────────────────────────────────────────
 # 입력·출력 파일은 리포 루트의 data/model/ 에 둔다 (data/ 는 커밋하지 않음)
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "model")
-DATA_PATH = os.path.join(DATA_DIR, "EPL_xG_538_2016-2023.xlsx")
+DATA_PATH = os.path.join(DATA_DIR, "EPL_xG_538_2016-2023.xlsx")     # 538: 2016~2022 시즌
+API_PATH = os.path.join(DATA_DIR, "apifootball_matches.csv")       # API-Football: 2023~ (convert_apifootball.py가 만든다)
 SHEET = "EPL 경기"
 RECENT_N = 0              # [주A] 최근 N경기 특별 대우. 0 = 순수 EWMA (검증 결과 가장 좋아 기본값으로 사용)
 RECENT_BOOST = 2.0        # [주B] RECENT_N > 0일 때 최근 경기 가중치 (예: RECENT_N=5, BOOST=2 → 최근 5경기 2배)
 HALFLIFE = 10             # [주1] 반감기: 10경기 지날 때마다 가중치 절반 (RECENT_N > 0이면 최근 N경기 다음부터 적용)
 PRIOR_WEIGHT = 4          # [주2] 사전값(prior)을 "경기 4개 분량"의 무게로 취급
 NEW_STINT_GAP_DAYS = 200  # [주3] 같은 팀 경기 간격이 200일 넘으면 강등 후 재승격으로 봄
-TRAIN_END_SEASON = 2021   # [주4] 기준값·사전값은 이 시즌까지의 데이터로만 계산
+PROMOTED_PER_SEASON = 3   # EPL은 시즌마다 3팀 승격·3팀 강등 (check_stints의 이름 표기 검사)
+TRAIN_END_SEASON = 2021   # [주4] build_features의 train_end 기본값 (보관용 step2·이 파일의 예시 실행용).
+                          #       step3는 단계마다 학습 끝 시즌을 직접 넘긴다
 ABSENCE_ALPHA = 0.5       # [주F] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값). step2·step3 공통
 
 
 # ─────────────────────────────────────────────
 # ① 데이터 불러오기
 # ─────────────────────────────────────────────
-def load_matches(path=DATA_PATH):
+def load_matches(path=DATA_PATH, api_path=API_PATH):
+    """
+    538 엑셀(2016~2022) 뒤에 API-Football 변환 CSV(2023~)를 이어 붙인다.
+    학습에 쓰지 않는 시즌도 과거 기록으로는 꼭 이어 붙여야 한다. 빠지면 마지막 경기와의 공백이
+    200일을 넘어 모든 팀이 새 구간(승격팀 사전값)이 되고, Elo도 모두 초기화된다.
+    """
     df = pd.read_excel(path, sheet_name=SHEET)
-    return finalize_matches(df)
+    df["source"] = "538"
+    if not os.path.exists(api_path):
+        raise FileNotFoundError(f"{api_path} 없음 → model/convert_apifootball.py를 먼저 실행")
+    api = pd.read_csv(api_path, parse_dates=["date"])
+    api["source"] = "apifootball"
+    overlap = sorted(set(df.season) & set(api.season))
+    if overlap:
+        raise ValueError(f"538과 API-Football에 같은 시즌이 있음: {overlap}")
+    both = pd.concat([df, api], ignore_index=True)
+    both["date"] = pd.to_datetime(both["date"])
+    dup = both.duplicated(["date", "team1", "team2"], keep=False)
+    if dup.any():
+        raise ValueError(f"(date, team1, team2) 중복 {dup.sum()}행:\n{both.loc[dup, ['date', 'team1', 'team2', 'source']]}")
+    return finalize_matches(both)
 
 
 def finalize_matches(df):
@@ -71,6 +92,35 @@ def add_stints(rows):
     start = rows.groupby(["team", "stint"])["season"].transform("min")
     rows["promoted"] = start > rows["season"].min()              # [주6]
     return rows
+
+
+def check_stints(rows):
+    """
+    시즌마다 '그 시즌에 새 구간을 시작한 팀' = '직전 시즌에 없던 팀' (데이터로 계산)인지 검사.
+    팀 이름 표기가 시즌 사이에 달라지거나 시즌이 빠지면 여기서 어긋난다. 어긋나면 멈춘다.
+    반환: {시즌: 새 구간 팀 목록} (데이터 첫 시즌 제외)
+    """
+    teams = rows.groupby("season").team.agg(set)
+    seasons = sorted(teams.index)
+    out = {}
+    for prev, s in zip(seasons, seasons[1:]):
+        started = set(rows.loc[(rows.season == s) & rows.new_stint, "team"])
+        expected = teams[s] - teams[prev]
+        if started != expected:
+            raise AssertionError(f"{s}: 새 구간 팀 {sorted(started)} ≠ 직전 시즌에 없던 팀 {sorted(expected)}")
+        # 이름 표기가 바뀐 팀은 '직전 시즌에 없던 팀'으로도 보여 위 검사를 통과한다 → 승격·강등 수로 한 번 더 잡는다
+        gone = teams[prev] - teams[s]
+        if (s in fixed_seasons(rows)) and (len(expected) != PROMOTED_PER_SEASON or len(gone) != PROMOTED_PER_SEASON):
+            raise AssertionError(f"{s}: 새로 온 팀 {sorted(expected)}, 빠진 팀 {sorted(gone)} — "
+                                 f"각각 {PROMOTED_PER_SEASON}팀이어야 함 (팀 이름 표기가 바뀌었는지 확인)")
+        out[s] = sorted(started)
+    return out
+
+
+def fixed_seasons(rows):
+    """380경기가 다 들어 있는 시즌 (예측용으로 예정 경기 일부만 붙인 시즌은 승격·강등 수 검사에서 뺀다)"""
+    n = rows.groupby("season").size()          # 팀 관점 행 = 경기 수 × 2
+    return set(n[n >= 2 * 380].index)
 
 
 # ─────────────────────────────────────────────
@@ -117,8 +167,8 @@ def apply_by_stint(rows, col, prior_col, **kw):
 # ─────────────────────────────────────────────
 # ⑤ 기준값·사전값 (학습 시즌 데이터로만)
 # ─────────────────────────────────────────────
-def make_priors(rows, cols):
-    train = rows[rows.season <= TRAIN_END_SEASON]
+def make_priors(rows, cols, train_end):
+    train = rows[rows.season <= train_end]     # 학습 끝 시즌까지만 → 채점 시즌 정보가 섞이지 않음
     league_avg = train["xgf"].mean()     # 리그 평균 xG = 보정의 기준값(BASE)
     first_season = train[train.promoted & (train.season == train.groupby(["team", "stint"])["season"].transform("min"))]
     promo = {c: first_season[c].mean() for c in cols}   # 승격팀이 승격 첫 시즌에 보인 평균
@@ -133,11 +183,15 @@ def set_prior(rows, col, league_avg, promo):
 # ─────────────────────────────────────────────
 # ⑥ 전체 파이프라인
 # ─────────────────────────────────────────────
-def build_features(df, **kw):   # kw: recent_n, boost, halflife 를 바꿔 실험할 때 사용
+def build_features(df, train_end=TRAIN_END_SEASON, **kw):
+    """
+    train_end : 기준값·사전값을 계산할 마지막 시즌 (그 단계의 학습 끝 시즌)
+    kw        : recent_n, boost, halflife 를 바꿔 실험할 때 사용
+    """
     rows = add_stints(to_team_rows(df))
 
     # (a) 원본 xG의 경기 전 평균 — 상대 보정에 쓸 '상대의 평소 수준'
-    base, promo = make_priors(rows, ["xgf", "xga"])
+    base, promo = make_priors(rows, ["xgf", "xga"], train_end)
     for c in ["xgf", "xga"]:
         set_prior(rows, c, base, promo)
         rows[f"pre_{c}"] = apply_by_stint(rows, c, f"prior_{c}", **kw)
@@ -153,7 +207,7 @@ def build_features(df, **kw):   # kw: recent_n, boost, halflife 를 바꿔 실�
 
     # (d) 보정값의 경기 전 평균 = 최종 feature
     rows = rows.sort_values(["team", "date"]).reset_index(drop=True)
-    _, promo_adj = make_priors(rows, ["adj_xgf", "adj_xga"])
+    _, promo_adj = make_priors(rows, ["adj_xgf", "adj_xga"], train_end)
     for c, name in [("adj_xgf", "att"), ("adj_xga", "dfn")]:
         set_prior(rows, c, base, promo_adj)
         rows[name] = apply_by_stint(rows, c, f"prior_{c}", **kw)
@@ -212,21 +266,22 @@ def leakage_test(df, match_id):
 # ─────────────────────────────────────────────
 # ⑧ 가중 방식 비교 [주E]  (scikit-learn 필요)
 # ─────────────────────────────────────────────
+COMPARE_TRAIN_END, COMPARE_TEST = 2023, 2024   # 설정 비교는 ② 분할(≤2023 학습 → 2024 채점)에서만 한다
+
+
 def compare_weighting(df, settings):
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
     from sklearn.pipeline import make_pipeline
     from sklearn.metrics import log_loss
+    df = df[df.season <= COMPARE_TEST]                 # 채점 시즌 뒤(25/26 등)는 넣지 않는다
     for name, kw in settings.items():
-        f, _ = build_features(df, **kw)
-        f = f.dropna(subset=["xg1"])
-        probs, ys = [], []
-        for vs in [2019, 2020, 2021, 2022]:                      # walk-forward: 직전 시즌까지 학습 → 다음 시즌 평가
-            tr, te = f[f.season < vs], f[f.season == vs]
-            m = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
-            m.fit(tr[["d_att", "d_dfn"]], tr.result)
-            probs.append(m.predict_proba(te[["d_att", "d_dfn"]])); ys.append(te.result.values)
-        print(f"{name:28s} log loss = {log_loss(np.concatenate(ys), np.vstack(probs)):.4f}")
+        f, _ = build_features(df, train_end=COMPARE_TRAIN_END, **kw)
+        f = f.dropna(subset=["result"])
+        tr, te = f[f.season <= COMPARE_TRAIN_END], f[f.season == COMPARE_TEST]
+        m = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
+        m.fit(tr[["d_att", "d_dfn"]], tr.result)
+        print(f"{name:28s} log loss = {log_loss(te.result, m.predict_proba(te[['d_att', 'd_dfn']]), labels=[0, 1, 2]):.4f}")
 
 
 if __name__ == "__main__":

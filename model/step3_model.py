@@ -9,8 +9,15 @@
 보류: 무관중 여부 (USE_NO_CROWD로 켤 수 있음, 검증에서 오히려 약간 악화)
       팀별 홈 이점, 휴식일, 동기부여 → step2_all_features.py에 코드만 유지
 
-사용법
-  python step3_model.py                → 검증 + 최종 학습 + model.json 저장 + fixtures.csv 예측
+학습·채점 분할 (시즌 = 시작 연도, 점수는 log loss + RPS)
+  ① 진단        : ≤2022(538만) 학습 → 2023 채점. 출처별 시즌 평균 xG도 출력
+  ② 설정 고르기 : ≤2023 학습 → 2024 채점. 설정 비교는 여기서만 한다
+  ③ 최종 시험   : ≤2024 학습 → 2025 채점. 봉인 (RUN_FINAL_TEST = False면 실행 안 함)
+  ④ 서비스 모델 : ≤2025 학습 → model.json (채점 없음)
+  기준값·사전값은 단계마다 그 학습 끝 시즌까지로만 계산한다 (build_features의 train_end)
+
+사용법 (먼저 convert_apifootball.py로 data/model/apifootball_matches.csv를 만든다)
+  python step3_model.py                → ①·② 채점 + ④ model.json 저장 + fixtures.csv 예측
 """
 import os
 import json
@@ -20,7 +27,8 @@ from scipy.stats import poisson
 from sklearn.linear_model import PoissonRegressor
 from sklearn.preprocessing import StandardScaler
 
-from step1_adjusted_xg import load_matches, finalize_matches, build_features, apply_absences, DATA_DIR
+from step1_adjusted_xg import (load_matches, finalize_matches, build_features, check_stints,
+                               apply_absences, DATA_DIR)
 
 # ─────────────────────────────────────────────
 # 설정값
@@ -33,7 +41,12 @@ NO_CROWD = ("2020-06-17", "2021-05-18")   # 무관중 기간 (끝 날짜는 미�
 MAX_GOALS = 10             # 스코어 확률표 크기 (0~10골)
 LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로)
 ODDS_MARGIN = 0.05         # [주3] 배당률 마진 5%
-EVAL_SEASONS = [2019, 2020, 2021, 2022]
+DIAG = dict(train_end=2022, test=2023)        # ① 진단 (538만 학습 → API 첫 시즌 채점)
+SELECT = dict(train_end=2023, test=2024)      # ② 설정 고르기 — 설정 비교는 여기서만
+FINAL = dict(train_end=2024, test=2025)       # ③ 최종 시험 — 봉인
+SERVICE_TRAIN_END = 2025                      # ④ 서비스 모델 학습 끝 시즌
+SEALED_SEASON = 2025                          # ③ 전까지 점수를 계산·출력하지 않는 시즌
+RUN_FINAL_TEST = False                        # [주12] 후보를 ②에서 하나로 정한 뒤에만 True로 바꿔 한 번 실행
 FIXTURES_FILE = os.path.join(DATA_DIR, "fixtures.csv")
 MODEL_FILE = os.path.join(DATA_DIR, "model.json")
 
@@ -51,15 +64,18 @@ def add_elo(feats):
     feats = feats.sort_values("match_id").copy()
     first_season = feats.season.min()
     elo, last_season = {}, {}
-    h_elo, a_elo = [], []
+    h_elo, a_elo, h_new, a_new = [], [], [], []
     for r in feats.itertuples():
+        reset = {}
         for t in (r.team1, r.team2):
             # 처음 보는 팀 또는 1시즌 이상 쉬다 돌아온 팀(승격) → 출발값으로 초기화 [주2]
-            if t not in elo or r.season - last_season[t] > 1:
+            reset[t] = t not in elo or r.season - last_season[t] > 1
+            if reset[t]:
                 elo[t] = ELO_START if r.season == first_season else ELO_PROMOTED
             last_season[t] = r.season
         a, b = elo[r.team1], elo[r.team2]
         h_elo.append(a); a_elo.append(b)                          # 경기 전 값 기록 (누수 방지)
+        h_new.append(reset[r.team1]); a_new.append(reset[r.team2])   # 검사용: 이 경기에서 초기화됐나
         if np.isnan(r.score1) or np.isnan(r.score2):
             continue                                               # 아직 안 치른 경기
         expected = 1 / (1 + 10 ** ((b - a - ELO_HOME) / 400))     # 홈팀 예상 승률
@@ -70,18 +86,38 @@ def add_elo(feats):
         elo[r.team1] = a + change
         elo[r.team2] = b - change
     feats["h_elo"], feats["a_elo"] = h_elo, a_elo
+    feats["h_elo_new"], feats["a_elo_new"] = h_new, a_new
     feats["d_elo"] = feats.h_elo - feats.a_elo
     return feats
+
+
+def check_elo_resets(feats):
+    """Elo가 초기화된 팀 = 직전 시즌에 없던 팀인지 시즌마다 검사 (데이터 첫 시즌 제외). 어긋나면 멈춘다"""
+    teams = {s: set(g.team1) | set(g.team2) for s, g in feats.groupby("season")}
+    seasons = sorted(teams)
+    out = {}
+    for prev, s in zip(seasons, seasons[1:]):
+        g = feats[feats.season == s]
+        reset = set(g.loc[g.h_elo_new, "team1"]) | set(g.loc[g.a_elo_new, "team2"])
+        expected = teams[s] - teams[prev]
+        if reset != expected:
+            raise AssertionError(f"{s}: Elo 초기화 팀 {sorted(reset)} ≠ 직전 시즌에 없던 팀 {sorted(expected)}")
+        out[s] = sorted(reset)
+    return out
 
 
 # ═════════════════════════════════════════════
 # feature 조립
 # ═════════════════════════════════════════════
-def assemble(df):
-    feats, _ = build_features(df)                     # ① 상대 보정 xG (h_att, h_dfn, a_att, a_dfn)
-    feats = add_elo(feats)                            # ② Elo
+def assemble(df, train_end):
+    """train_end = 이 단계의 학습 끝 시즌 (기준값·사전값을 그 시즌까지로만 계산)"""
+    feats, rows = build_features(df, train_end=train_end)   # ① 상대 보정 xG (h_att, h_dfn, a_att, a_dfn)
+    stints = check_stints(rows)                             # 새 구간 팀 = 직전 시즌에 없던 팀
+    feats = add_elo(feats)                                  # ② Elo
+    if check_elo_resets(feats) != stints:                   # Elo 초기화 팀도 같은 집합
+        raise AssertionError("새 구간 팀과 Elo 초기화 팀이 다름")
     feats["no_crowd"] = feats.date.between(*NO_CROWD, inclusive="left").astype(int)   # 보류 feature (USE_NO_CROWD)
-    return feats
+    return feats, stints
 
 
 def design(feats, side):
@@ -104,11 +140,19 @@ def design(feats, side):
 # ═════════════════════════════════════════════
 # 모델: 포아송 회귀 2개 (홈 득점, 원정 득점)
 # ═════════════════════════════════════════════
+def assert_no_nan(X, where):
+    """학습·예측 직전 피처에 NaN이 있으면 멈춘다"""
+    bad = X.isna().sum()
+    if bad.any():
+        raise AssertionError(f"{where}: 피처 NaN {bad[bad > 0].to_dict()}")
+
+
 class GoalModel:
     def fit(self, feats):
         self.parts = {}
         for side, target in [("h", "score1"), ("a", "score2")]:
             X = design(feats, side)
+            assert_no_nan(X, f"학습({side})")
             sc = StandardScaler().fit(X)                                # [주5] 표준화
             m = PoissonRegressor(alpha=1e-4, max_iter=1000).fit(sc.transform(X), feats[target])
             self.parts[side] = (sc, m)
@@ -119,7 +163,9 @@ class GoalModel:
         out = []
         for side in ["h", "a"]:
             sc, m = self.parts[side]
-            out.append(m.predict(sc.transform(design(feats, side))))
+            X = design(feats, side)
+            assert_no_nan(X, f"예측({side})")
+            out.append(m.predict(sc.transform(X)))
         return out
 
     def export(self):
@@ -160,26 +206,73 @@ def summarize(lh, la):
 
 
 # ═════════════════════════════════════════════
-# 검증: walk-forward
+# 학습·채점: 단계별 walk-forward
 # ═════════════════════════════════════════════
-def evaluate(feats):
-    data = feats.dropna(subset=["xg1", "result"])
-    P, Y = [], []
-    for vs in EVAL_SEASONS:
-        tr, te = data[data.season < vs], data[data.season == vs]
-        lh, la = GoalModel().fit(tr).expected_goals(te)
-        s = summarize(lh, la)
-        P.append(s[["p_home", "p_draw", "p_away"]].values); Y.append(te.result.values.astype(int))
-    P, Y = np.vstack(P), np.concatenate(Y)
+def scores(P, Y):
+    """log loss, RPS (둘 다 낮을수록 좋음). P: (n, 3) 홈승·무·원정승 확률, Y: 0/1/2"""
     onehot = np.eye(3)[Y]
     logloss = -np.mean(np.log(P[np.arange(len(Y)), Y]))
     rps = np.mean(((np.cumsum(P, 1) - np.cumsum(onehot, 1))[:, :2] ** 2).sum(1) / 2)   # [주7]
-    acc = np.mean(P.argmax(1) == Y)
-    b = data[data.season.isin(EVAL_SEASONS)][["prob1", "probtie", "prob2"]].values
-    b = b / b.sum(1, keepdims=True)
-    print(f"[검증] {EVAL_SEASONS[0]}~{EVAL_SEASONS[-1]}시즌, {len(Y)}경기")
-    print(f"  우리 모델  log loss {logloss:.4f}  RPS {rps:.4f}  정확도 {acc:.3f}")
-    print(f"  538 참고   log loss {-np.mean(np.log(b[np.arange(len(Y)), Y])):.4f}")
+    return logloss, rps
+
+
+def run_stage(df, train_end, test, label):
+    """≤train_end 학습 → test 시즌 채점. 채점 시즌 뒤 시즌은 넣지 않는다"""
+    if test >= SEALED_SEASON and not RUN_FINAL_TEST:
+        raise RuntimeError(f"{test} 시즌은 봉인 (RUN_FINAL_TEST = False)")
+    feats, _ = assemble(df[df.season <= test], train_end)
+    tr = feats[(feats.season <= train_end) & feats.result.notna()]
+    te = feats[(feats.season == test) & feats.result.notna()]
+    s = summarize(*GoalModel().fit(tr).expected_goals(te))
+    P, Y = s[["p_home", "p_draw", "p_away"]].values, te.result.values.astype(int)
+    ll, rps = scores(P, Y)
+    rate = tr.result.value_counts(normalize=True).reindex([0, 1, 2]).values   # 기준선: 학습 구간 결과 비율
+    ll_b, rps_b = scores(np.tile(rate, (len(Y), 1)), Y)
+    print(f"\n[{label}] ≤{train_end} 학습({len(tr)}경기) → {test} 채점({len(te)}경기)")
+    print(f"  우리 모델   log loss {ll:.4f}  RPS {rps:.4f}")
+    print(f"  리그 비율   log loss {ll_b:.4f}  RPS {rps_b:.4f}  (참고 기준선)")
+    b = te[["prob1", "probtie", "prob2"]] if "prob1" in te else None
+    if b is not None and b.notna().all().all():          # 538 확률은 그 열이 있는 시즌에서만 비교
+        b = b.values / b.values.sum(1, keepdims=True)
+        print(f"  538 참고    log loss {scores(b, Y)[0]:.4f}")
+    else:
+        print("  538 참고    (이 시즌은 538 확률 없음)")
+    print(f"  학습 구간 xG 결측 {int(tr.xg1.isna().sum())}경기 / 채점 시즌 xG 결측 {int(te.xg1.isna().sum())}경기")
+    return {"log_loss": ll, "rps": rps}
+
+
+def diagnose_xg(df, seasons=(2022, 2023, 2024)):
+    """출처별 시즌 평균 xG (팀·경기당). 538 → API-Football 이음매에서 수준이 튀는지 본다"""
+    print("\n[① 진단] 출처별 시즌 평균 xG (팀·경기당)")
+    for s in seasons:
+        g = df[(df.season == s) & df.xg1.notna() & df.xg2.notna()]
+        src = ",".join(sorted(g.source.unique())) if len(g) else "-"
+        mean = (g.xg1.sum() + g.xg2.sum()) / (2 * len(g)) if len(g) else float("nan")
+        goals = (g.score1.sum() + g.score2.sum()) / (2 * len(g)) if len(g) else float("nan")
+        print(f"  {s} ({src:11s}) xG 있는 경기 {len(g):3d} | 평균 xG {mean:.3f} | 같은 경기 평균 득점 {goals:.3f}")
+
+
+def run_final_test(df):
+    """③ 최종 시험 (≤2024 학습 → 2025 채점). RUN_FINAL_TEST = True일 때만 실행된다"""
+    if not RUN_FINAL_TEST:
+        print("\n[③ 최종 시험] 봉인 상태 (RUN_FINAL_TEST = False) → 실행 안 함")
+        return None
+    return run_stage(df, FINAL["train_end"], FINAL["test"], "③ 최종 시험")
+
+
+def train_service_model(df):
+    """④ ≤2025 전체로 학습해 model.json 저장. 채점·지표 출력 없음"""
+    if SERVICE_TRAIN_END not in set(df.season):
+        print(f"\n[④ 서비스 모델] {SERVICE_TRAIN_END} 시즌 데이터 없음 → 학습·저장 생략 (기존 model.json은 그대로)")
+        return None
+    feats, _ = assemble(df, SERVICE_TRAIN_END)
+    model = GoalModel().fit(feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()])
+    with open(MODEL_FILE, "w", encoding="utf-8") as fp:
+        json.dump(model.export(), fp, indent=2)
+    hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
+    print(f"\n[④ 서비스 모델] ≤{SERVICE_TRAIN_END} 학습, 평균 조건 예상 득점 홈 {np.exp(hs):.2f} vs 원정 {np.exp(as_):.2f}")
+    print(f"[저장] {os.path.basename(MODEL_FILE)}")
+    return model
 
 
 # ═════════════════════════════════════════════
@@ -199,7 +292,7 @@ def predict_fixtures(history, model, fixtures):
     for c in ["xg1", "xg2", "score1", "score2"]:
         fx[c] = np.nan
     allm = pd.concat([history.drop(columns=["match_id", "result"]), fx], ignore_index=True)
-    feats = assemble(finalize_matches(allm))
+    feats, _ = assemble(finalize_matches(allm), SERVICE_TRAIN_END)
     up = feats[feats.is_fixture.fillna(False).astype(bool)].copy()
     up["no_crowd"] = 0                                   # 서비스 예측은 항상 관중 있음
     up = apply_absences(up)
@@ -212,21 +305,22 @@ def predict_fixtures(history, model, fixtures):
 
 if __name__ == "__main__":
     history = load_matches()
-    feats = assemble(history)
+    print("[데이터] 시즌별 경기 수:", history.groupby("season").size().to_dict())
 
-    evaluate(feats)
+    # 검사: 새 구간 팀 = Elo 초기화 팀 = 직전 시즌에 없던 팀 (② 범위까지만 계산해 2025는 보지 않음)
+    _, stints = assemble(history[history.season <= SELECT["test"]], SELECT["train_end"])
+    print("[검사] 시즌별 새 구간 팀 (= Elo 초기화 팀):")
+    for s, t in stints.items():
+        print(f"  {s}: {t}")
 
-    # 최종 모델: 전체 기간으로 학습
-    train = feats.dropna(subset=["xg1", "result"])
-    model = GoalModel().fit(train)
-    with open(MODEL_FILE, "w", encoding="utf-8") as fp:
-        json.dump(model.export(), fp, indent=2)
-    hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
-    print(f"\n[홈 이점] 평균 조건에서 홈 예상 득점 {np.exp(hs):.2f} vs 원정 {np.exp(as_):.2f}")
-    print(f"[저장] {os.path.basename(MODEL_FILE)}")
+    diagnose_xg(history)
+    run_stage(history, DIAG["train_end"], DIAG["test"], "① 진단")
+    run_stage(history, SELECT["train_end"], SELECT["test"], "② 설정 고르기")
+    run_final_test(history)
+    model = train_service_model(history)
 
-    # 예정 경기 예측 (fixtures.csv가 있을 때)
-    if os.path.exists(FIXTURES_FILE):
+    # 예정 경기 예측 (서비스 모델이 있고 fixtures.csv가 있을 때)
+    if model is not None and os.path.exists(FIXTURES_FILE):
         fixtures = pd.read_csv(FIXTURES_FILE)
         out = predict_fixtures(history, model, fixtures)
         pd.set_option("display.width", 200)
