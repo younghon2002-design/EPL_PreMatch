@@ -8,8 +8,9 @@ import os
 import numpy as np
 import pandas as pd
 
+import step1_adjusted_xg as step1
 from step1_adjusted_xg import (load_matches, build_features, apply_by_stint,
-                               TRAIN_END_SEASON, DATA_DIR)
+                               TRAIN_END_SEASON, DATA_DIR, ABSENCE_ALPHA, ABSENCE_COLS)
 
 # ─────────────────────────────────────────────
 # 설정값
@@ -19,7 +20,7 @@ NO_CROWD_START = "2020-06-17"   # [주3] 코로나 무관중 기간
 NO_CROWD_END = "2021-05-18"
 REST_CLIP = (3, 14)             # 휴식일은 3~14일로 자름 (시즌 첫 경기의 수십 일 공백 등 제거)
 ABSENCE_FILE = os.path.join(DATA_DIR, "absences.csv")   # [주4] 결장 정보 파일 (없으면 결장 보정 생략)
-ABSENCE_ALPHA = 0.5             # [주5] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값)
+# [주5] 결장 보정 비율 ABSENCE_ALPHA와 계산식은 step1_adjusted_xg.apply_absences 하나로 관리
 EXTRA_FILE = os.path.join(DATA_DIR, "extra_features.csv")  # [주6] 날씨·심판 등 외부 feature 파일 (없으면 생략)
 
 
@@ -65,20 +66,18 @@ def apply_absences(feats, path=ABSENCE_FILE, alpha=ABSENCE_ALPHA):
       2540,     home, 0.25,      0.00     ← 홈팀 공격 xG+xA의 25%를 담당하던 선수 결장
     att_share : 결장 선수들이 팀 공격 기여(xG+xA)에서 차지하던 비중 (0~1)
     dfn_share : 결장 선수들이 수비에서 차지하던 비중 (예: 주전 CB 출전시간 비중 × 추정 기여)
+    이 파일을 h_/a_ 비중 열로 바꾼 뒤 step1의 공통 apply_absences로 계산한다.
     """
     if not os.path.exists(path):
         print("[결장] absences.csv 없음 → 보정 생략")
         return feats
     ab = pd.read_csv(path)
-    for side, p in [("home", "h"), ("away", "a")]:
-        s = ab[ab.side == side].set_index("match_id")
-        idx = feats.match_id.isin(s.index)
-        share_att = feats.loc[idx, "match_id"].map(s.att_share).fillna(0)
-        share_dfn = feats.loc[idx, "match_id"].map(s.dfn_share).fillna(0)
-        feats.loc[idx, f"{p}_att"] *= (1 - alpha * share_att)   # 공격력 감소
-        feats.loc[idx, f"{p}_dfn"] *= (1 + alpha * share_dfn)   # 실점 증가(수비력 약화)
-    feats["d_att"] = feats.h_att - feats.a_att                    # 차이 feature 다시 계산
-    feats["d_dfn"] = feats.h_dfn - feats.a_dfn
+    wide = ab.assign(p=ab.side.map({"home": "h", "away": "a"})).pivot_table(
+        index="match_id", columns="p", values=["att_share", "dfn_share"], aggfunc="sum")
+    wide.columns = [f"{p}_{v}" for v, p in wide.columns]           # 예: ("att_share", "h") → h_att_share
+    feats = feats.merge(wide.reset_index(), on="match_id", how="left")
+    feats = step1.apply_absences(feats, alpha=alpha)
+    feats = feats.drop(columns=[c for c in ABSENCE_COLS if c in feats.columns])
     print(f"[결장] {len(ab)}건 반영 (alpha={alpha})")
     return feats
 

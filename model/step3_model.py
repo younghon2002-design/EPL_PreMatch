@@ -20,7 +20,7 @@ from scipy.stats import poisson
 from sklearn.linear_model import PoissonRegressor
 from sklearn.preprocessing import StandardScaler
 
-from step1_adjusted_xg import load_matches, finalize_matches, build_features, DATA_DIR
+from step1_adjusted_xg import load_matches, finalize_matches, build_features, apply_absences, DATA_DIR
 
 # ─────────────────────────────────────────────
 # 설정값
@@ -185,24 +185,13 @@ def evaluate(feats):
 # ═════════════════════════════════════════════
 # ⑤ 결장 보정 + 예정 경기 예측
 # ═════════════════════════════════════════════
-def apply_absences(f, alpha=0.5):
-    """
-    fixtures.csv의 선택 열 (0~1, 없으면 0):
-      h_att_share / a_att_share : 결장 선수들이 팀 공격(xG+xA)에서 차지하던 비중
-      h_dfn_share / a_dfn_share : 결장 선수들이 팀 수비에서 차지하던 비중
-    alpha = 빠진 몫 중 대체 선수가 메우지 못하는 비율 (가정값) [주8]
-    """
-    for p in ["h", "a"]:
-        att = f.get(f"{p}_att_share", 0)
-        dfn = f.get(f"{p}_dfn_share", 0)
-        f[f"{p}_att"] = f[f"{p}_att"] * (1 - alpha * pd.Series(att, index=f.index).fillna(0))
-        f[f"{p}_dfn"] = f[f"{p}_dfn"] * (1 + alpha * pd.Series(dfn, index=f.index).fillna(0))
-    return f
+# 결장 보정 계산은 step1_adjusted_xg.apply_absences (ABSENCE_ALPHA) 하나로 관리 [주8]
 
 
 def predict_fixtures(history, model, fixtures):
     """
-    fixtures: date, season, team1(홈), team2(원정) [+ 결장 비중 열]
+    fixtures: date, season, team1(홈), team2(원정)
+              [+ 결장 비중 열 h_att_share, h_dfn_share, a_att_share, a_dfn_share (0~1, 선택)]
     지난 경기 기록 뒤에 예정 경기를 붙여 같은 코드로 '경기 전' feature를 계산 [주9]
     """
     fx = fixtures.copy()
