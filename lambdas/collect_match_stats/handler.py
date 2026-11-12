@@ -152,6 +152,7 @@ class _Run:
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates = {}
         self.known = None
+        self.called = set()  # 이번 실행에서 부른 경기 ID
 
     def collect(self, dates, wanted, refetch, days, estimate_limit):
         # fixtureIds(옛 경기일 수 있음)·refetch는 드문 수동 실행이라 전체를 읽고 백필하지 않는다
@@ -160,14 +161,15 @@ class _Run:
         bundles = af.load_bundles(self.store, af.SOURCE, window)
         records = af.records_of(bundles)
         self.query_dates(dates, wanted)
-        info, waiting = None, {}
+        info, with_id, waiting = None, [], {}
         if days > 0 and not manual:
-            info, waiting = self.plan_backfill(days, window, bundles, records, wanted)
+            info, with_id, waiting = self.plan_backfill(days, window, bundles, records, wanted)
         self.fetch_wanted(wanted, records, refetch)
         if self.known is not None:
             # 이번 실행에서 받은 경기와 시도(받기·실패)도 더한다: 같은 실행에서 같은 ID를 두 번 부르지 않는다
             self.known.add_bundle({"fixtures": self.fixtures})
             records = self.records_now(bundles)
+            self.report_known(info, with_id, records)
             waiting = self.check_blocks(info, waiting)
         if waiting:
             self.estimate(waiting, info, estimate_limit, records)
@@ -195,6 +197,7 @@ class _Run:
         """경기 ID 조회 1회. inspect(경기 또는 None)로 응답을 읽는다(모양이 다르면 그 경기만 실패).
         (응답, 경기, 받은 시각, inspect 결과) 또는 실패면 None (failed에 남긴다)."""
         what = f"fixture {fixture_id}"
+        self.called.add(fixture_id)
         # 이 경기 호출이 실패해도(API errors·HTTP·시간 초과·형식) 그 경기만 실패로 남기고 다음 경기로 간다
         try:
             body = self.caller.get(f"/fixtures?id={fixture_id}", what)
@@ -236,7 +239,8 @@ class _Run:
                 self.keep(fixture_id, body, fixture, at)
 
     def plan_backfill(self, days, window, bundles, records, wanted):
-        """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다. (백필 기록, ID를 모르는 경기 {라운드: [Target]})."""
+        """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다.
+        (백필 기록, ID를 아는 경기 [(Target, 경기 ID)], ID를 모르는 경기 {라운드: [Target]})."""
         info = {"days": days, "footballDataKey": None, "footballDataAgeHours": None, "targets": 0, "stored": [],
                 "fetching": [], "estimateCalls": 0, "found": [], "missing": [], "problems": []}
         fd_key, payload = backfill.latest_football_data(self.store, window)
@@ -245,7 +249,7 @@ class _Run:
             info["skipped"] = "noFootballData"
             log.warning("collect-match-stats backfill skipped: no %s %d raw in the last %d days",
                         backfill.FOOTBALL_DATA_SOURCE, backfill.SEASON, STORED_DAYS_BACK)
-            return info, {}
+            return info, [], {}
         age = self.now - storage.key_time(fd_key)
         info["footballDataKey"], info["footballDataAgeHours"] = fd_key, round(age.total_seconds() / 3600, 1)
         if age > backfill.STALE_AFTER:
@@ -255,7 +259,7 @@ class _Run:
             found, unknown = backfill.targets(payload, self.now, days)
         except backfill.BackfillError as e:
             info["problems"].append({"reason": "badFootballData", "error": str(e)[:af.MAX_ERROR_LENGTH]})
-            return info, {}
+            return info, [], {}
         info["problems"].extend({"reason": "unknownTeam", "match": m} for m in unknown)
         info["targets"] = len(found)
         lineup_bundles = af.load_bundles(self.store, af.LINEUPS_SOURCE, window)
@@ -269,8 +273,32 @@ class _Run:
                 info["stored"].append(fixture_id)
             elif fixture_id not in wanted:
                 wanted.append(fixture_id)
+        return info, with_id, waiting
+
+    def report_known(self, info, with_id, records):
+        """ID를 아는 백필 대상: 이번 실행에서 실제로 부른 경기(fetching)와, 저장된 응답이 하나도 없는 대상의 이유(missing).
+        records는 이번 실행의 시도를 포함한다."""
+        for target, fixture_id in with_id:
+            if fixture_id in self.called:
                 info["fetching"].append(fixture_id)
-        return info, waiting
+            record = records.get(fixture_id)
+            if record is not None and record.saved:
+                continue  # 저장된 응답이 있다 (모자라면 다시 받기 규칙을 따른다)
+            info["missing"].append(target.describe(self.known_reason(fixture_id, record)))
+
+    def known_reason(self, fixture_id, record):
+        """ID를 아는 대상에 저장된 응답이 없는 이유."""
+        state = retry_state(record, self.now)
+        if state == "gaveUp":
+            return "fetchGaveUp"
+        if fixture_id in self.called:
+            if any(f["id"] == fixture_id for f in self.failed):
+                return "fetchFailed"
+            return "notFound" if fixture_id in self.skipped["notFound"] else "notFinished"
+        if state == "waiting":
+            return "fetchWaiting"
+        return next((r for r in ("afterStop", "overLimit", "overQuota", "overTime") if fixture_id in self.skipped[r]),
+                    "notCalled")
 
     def check_blocks(self, info, waiting):
         """번호 추정 전에 저장된 경기가 자기 라운드 블록 안에 있는지 본다. 밖에 있으면 추정하지 않는다.
@@ -340,8 +368,10 @@ class _Run:
                                              "match": target.match_id})
                     info["missing"].append(target.describe("estimateMismatch"))
                 elif result == "notFinished":
+                    # ID는 찾았지만 저장할 응답은 없다 (다음 실행이 그 ID로 부른다)
                     self.skipped["notFinished"].append(fixture_id)
                     info["found"].append(fixture_id)
+                    info["missing"].append(target.describe("notFinished"))
                 else:
                     self.keep(fixture_id, body, fixture, at)
                     info["found"].append(fixture_id)

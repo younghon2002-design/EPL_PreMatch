@@ -174,6 +174,8 @@ def test_match_found_by_this_runs_date_query_is_not_estimated_again(key, tmp_pat
     result = run(api, store)
     assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}", f"/fixtures?id={R12[1]}"]
     assert result["saved"] == [R12[0], R12[1]] and result["backfill"]["estimateCalls"] == 1
+    info = result["backfill"]
+    assert (info["fetching"], info["found"], info["missing"]) == ([R12[0]], [R12[1]], [])
 
 
 def test_failed_call_for_a_date_query_match_is_not_repeated_in_the_same_run(key, tmp_path):
@@ -191,6 +193,47 @@ def test_failed_call_for_a_date_query_match_is_not_repeated_in_the_same_run(key,
     later = FakeApi(by_date=by_date, by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE, kickoff=SUN))})
     result = run(later, store, now=NOW + timedelta(hours=2, minutes=2))
     assert calls_to(later, R12[0]) == 1 and result["saved"] == [R12[0]]  # 세 번째 시도로 받는다
+
+
+# 백필 보고 값: fetching = 실제로 부른 경기, found = 추정으로 찾은 경기, missing = 저장된 응답이 없는 대상
+
+def test_match_saved_from_this_runs_date_query_is_not_reported_missing(key, tmp_path):
+    # 리뷰 재현: 날짜 조회로 받은 경기가 추정 상한(estimateLimit)에 걸린 것으로 missing에 함께 나왔다
+    store = storage.LocalStorage(tmp_path)
+    today = NOW - timedelta(hours=4)
+    save_fd(store, fd_match(560700, ARS, COV, kickoff=today))
+    api = FakeApi(by_date={"2026-11-23": envelope(date_row(R12[9], ARS, COV, today))},
+                  by_id={R12[9]: envelope(api_fixture(R12[9], ARS, COV, kickoff=today))})
+    result = run(api, store, {"estimateLimit": 0})
+    assert result["saved"] == [R12[9]] and result["backfill"]["missing"] == []
+
+
+def test_fetching_lists_only_ids_called_in_this_run(key, tmp_path):
+    # 모자란 응답을 받은 지 1시간이 안 된 경기는 부르지 않는다: fetching에도, missing에도 없다(응답은 있다)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    partial = api_fixture(R12[0], ARS, COV)
+    partial["statistics"] = []
+    storage.save_raw(store, af.SOURCE, {"fixtures": {str(R12[0]): envelope(partial)},
+                                        "fetchedAt": {str(R12[0]): (NOW - timedelta(minutes=10)).isoformat()}},
+                     NOW - timedelta(minutes=10))
+    api = FakeApi()
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES and result["skipped"] == {"incompleteWaiting": [R12[0]]}
+    assert result["backfill"]["fetching"] == [] and result["backfill"]["missing"] == []
+
+
+def test_known_id_without_a_stored_response_is_missing_with_the_reason(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560701, MCI, CHE, kickoff=SUN))
+    by_date = {"2026-11-22": envelope(date_row(R12[0], MCI, CHE, SUN))}
+    first = run(FakeApi(by_date=by_date, by_id={R12[0]: server_error(R12[0])}), store)
+    assert first["backfill"]["fetching"] == [R12[0]]
+    assert [m["reason"] for m in first["backfill"]["missing"]] == ["fetchFailed"]
+    soon = FakeApi(by_date=by_date)
+    second = run(soon, store, now=NOW + timedelta(minutes=30))
+    assert calls_to(soon, R12[0]) == 0 and second["backfill"]["fetching"] == []
+    assert [m["reason"] for m in second["backfill"]["missing"]] == ["fetchWaiting"]
 
 
 # 번호 추정
