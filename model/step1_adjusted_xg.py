@@ -42,6 +42,9 @@ def load_matches(path=DATA_PATH, api_path=API_PATH):
         raise FileNotFoundError(f"{api_path} 없음 → model/convert_apifootball.py를 먼저 실행")
     api = pd.read_csv(api_path, parse_dates=["date"])
     api["source"] = "apifootball"
+    df["xg_source"] = "538"
+    if "xg_source" not in api:                       # 더미 기능 전 CSV: xG가 있으면 진짜로 본다
+        api["xg_source"] = np.where(api.xg1.notna() & api.xg2.notna(), "api", "missing")
     overlap = sorted(set(df.season) & set(api.season))
     if overlap:
         raise ValueError(f"538과 API-Football에 같은 시즌이 있음: {overlap}")

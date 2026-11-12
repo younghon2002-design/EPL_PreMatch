@@ -30,6 +30,16 @@ ROOT = os.path.dirname(HERE)
 API_DIR = os.path.join(ROOT, "data", "apifootball")
 OUT_FILE = os.path.join(ROOT, "data", "model", "apifootball_matches.csv")
 
+# [더미 xG] stats 파일이 없는(또는 xG가 빈) 경기를 임시값으로 채울지.
+#   방법: 받아 둔 진짜 API xG와 그 경기 실제 득점의 관계(xG = a + b × 득점)를 회귀로 구해 채운다.
+#   덮어쓰기: 변환할 때마다 stats 파일이 있는 경기는 진짜 xG를 쓰므로, 나중에 파일을 추가하고
+#            이 스크립트를 다시 돌리면 그 경기는 자동으로 진짜 값으로 바뀐다.
+#   표시: xg_source 열 = "api"(진짜) / "dummy"(임시). step3는 더미 경기 수를 출력하고 model.json에도 남긴다
+#   누수: 그 경기 득점으로 그 경기 xG를 만들지만, 피처는 경기 '전' 기록만 쓰므로 그 경기 예측에는 들어가지 않는다
+FILL_DUMMY_XG = True
+DUMMY_MIN_REAL_MATCHES = 30   # 회귀에 쓸 진짜 xG 경기가 이보다 적으면 더미를 만들지 않고 멈춘다
+DUMMY_XG_FLOOR = 0.05         # 0골 경기 등에서 xG가 0 이하로 나오지 않게
+
 EPL_LEAGUE_ID = 39
 FINISHED = {"FT", "AET", "PEN"}          # 끝난 경기 상태 (EPL 정규 리그는 사실상 FT)
 LOCAL_TZ = "Europe/London"
@@ -186,6 +196,25 @@ def check_seasons(df):
         raise DataError(f"(date, team1, team2) 중복 {dup.sum()}행")
 
 
+def fill_dummy_xg(df):
+    """진짜 xG가 없는 경기를 '진짜 xG ~ 실제 득점' 회귀식으로 채운다. xg_source로 진짜/더미를 구분"""
+    df = df.copy()
+    real = df[df.xg_source == "api"]
+    if len(real) < DUMMY_MIN_REAL_MATCHES:
+        raise DataError(f"진짜 xG 경기 {len(real)}개 < {DUMMY_MIN_REAL_MATCHES} → 더미 회귀식을 만들 수 없음")
+    goals = np.concatenate([real.score1, real.score2]).astype(float)   # 팀·경기 단위 (홈·원정 모두)
+    xg = np.concatenate([real.xg1, real.xg2]).astype(float)
+    b, a = np.polyfit(goals, xg, 1)
+    r2 = np.corrcoef(goals, xg)[0, 1] ** 2
+    miss = df.xg_source != "api"
+    for g, x in [("score1", "xg1"), ("score2", "xg2")]:
+        df.loc[miss, x] = np.maximum(a + b * df.loc[miss, g].astype(float), DUMMY_XG_FLOOR)
+    df.loc[miss, "xg_source"] = "dummy"
+    print(f"  [더미 xG] 진짜 {len(real)}경기로 회귀: xG = {a:.3f} + {b:.3f} × 득점 (R² {r2:.2f}) "
+          f"→ {int(miss.sum())}경기 채움 {df[miss].groupby('season').size().to_dict()}")
+    return df
+
+
 def convert():
     print("[API-Football 변환]")
     parts = []
@@ -198,8 +227,12 @@ def convert():
         raise DataError(f"{API_DIR}에 변환할 시즌이 없다")
     df = map_teams(pd.concat(parts, ignore_index=True))
     check_seasons(df)
-    print(f"  xG NaN 경기 수 (시즌별): {df[df.xg1.isna() | df.xg2.isna()].groupby('season').size().to_dict()}")
-    out = df[["date", "season", "team1", "team2", "xg1", "xg2", "score1", "score2"]].sort_values(["date", "team1"])
+    df["xg_source"] = np.where(df.xg1.notna() & df.xg2.notna(), "api", "missing")
+    print(f"  진짜 xG 없는 경기 수 (시즌별): {df[df.xg_source != 'api'].groupby('season').size().to_dict()}")
+    if FILL_DUMMY_XG and (df.xg_source != "api").any():
+        df = fill_dummy_xg(df)
+    out = df[["date", "season", "team1", "team2", "xg1", "xg2", "score1", "score2", "xg_source"]]
+    out = out.sort_values(["date", "team1"])
     os.makedirs(os.path.dirname(OUT_FILE), exist_ok=True)
     out.to_csv(OUT_FILE, index=False, date_format="%Y-%m-%d")
     print(f"[저장] {os.path.relpath(OUT_FILE, ROOT)} {out.shape}")
