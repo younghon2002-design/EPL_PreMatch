@@ -11,7 +11,9 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   '받음'은 두 팀 통계와 두 팀 선발 11명씩이 다 온 응답이다. 모자란 응답도 원본에 넣고(빠진 것은 incomplete에 표시) 다음 실행에서
   다시 받는다. 마지막으로 받은 뒤 REFETCH_AFTER가 지나야 다시 부르고, REFETCH_LIMIT번 받아도 모자라면 더 부르지 않는다.
   경기별 호출 실패도 시도로 센다(run.failed의 시각): 실패한 경기도 1시간 뒤에 다시 부르고, 받은 것과 합쳐 REFETCH_LIMIT번이면
-  멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패는 그 경기 탓이 아니라 세지 않는다
+  멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패는 그 경기 탓이 아니라 세지 않는다.
+  받았지만 저장하지 않은 응답(빈 응답, 끝나지 않은 경기, 번호 규칙이 깨진 추정 응답)도 묶음의 unsaved에 남겨 시도로 센다.
+  그래서 같은 ID는 한 실행에 한 번, 읽는 기간 안에서 최대 REFETCH_LIMIT번 불린다(refetch=true면 이 규칙을 보지 않는다)
   다 왔는지는 저장된 응답 내용으로 다시 계산하므로 표시가 없는 예전 원본에도 같은 규칙이 적용된다
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
@@ -150,7 +152,7 @@ class _Run:
                         "estimateWaiting": [], "estimateGaveUp": []}
         self.date_queries, self.failed_dates = {}, []
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
-        self.estimates = {}
+        self.estimates, self.unsaved = {}, []
         self.known = None
         self.called = set()  # 이번 실행에서 부른 경기 ID
 
@@ -211,6 +213,10 @@ class _Run:
             return None
         return body, fixture, at, outcome
 
+    def unsave(self, fixture_id, result, at, summary=None):
+        """받았지만 저장하지 않은 응답을 시도로 남긴다 (묶음의 unsaved)."""
+        self.unsaved.append(af.unsaved_entry(fixture_id, result, at, summary))
+
     def keep(self, fixture_id, body, fixture, at):
         self.fixtures[str(fixture_id)] = body
         self.fetched_at[str(fixture_id)] = at.isoformat()
@@ -227,14 +233,17 @@ class _Run:
             if self.caller.budget() <= 0:
                 self.skipped[self.caller.skip_reason()].append(fixture_id)
                 continue
-            got = self.fetch(fixture_id, lambda f: f is not None and af.is_finished(f))
+            got = self.fetch(fixture_id, lambda f: None if f is None else (af.is_finished(f), af.summary(f)))
             if got is None:
                 continue
-            body, fixture, at, finished = got
+            body, fixture, at, outcome = got
+            # 빈 응답·끝나지 않은 응답도 시도로 남긴다 (실행마다 같은 ID를 다시 부르지 않게, 1시간·3번)
             if fixture is None:
                 self.skipped["notFound"].append(fixture_id)
-            elif not finished:
+                self.unsave(fixture_id, af.NOT_FOUND, at)
+            elif not outcome[0]:
                 self.skipped["notFinished"].append(fixture_id)
+                self.unsave(fixture_id, af.NOT_FINISHED, at, outcome[1])
             else:
                 self.keep(fixture_id, body, fixture, at)
 
@@ -317,15 +326,22 @@ class _Run:
 
     def estimate(self, waiting, info, limit, records):
         """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터.
-        호출이 실패했던 ID도 다시 받기 규칙(retry_state)을 따른다: 마지막 실패 뒤 1시간이 지나야 다시 부르고, 3번 실패하면
-        더 부르지 않는다. 기다리거나 포기한 ID는 부르지 않고 추정 호출 수에도 세지 않은 채 다음 후보로 간다."""
+        추정 ID도 다시 받기 규칙(retry_state)을 따른다: 호출 실패·빈 응답·번호 규칙이 깨진 응답도 시도로 세어, 마지막 시도
+        뒤 1시간이 지나야 다시 부르고, 3번이면 더 부르지 않는다. 기다리거나 포기한 ID는 부르지 않고 추정 호출 수에도
+        세지 않은 채 다음 후보로 간다. 단 번호 규칙이 깨졌던 ID를 아직 다시 볼 수 없으면 그 자리에서 추정을 멈춘다."""
         stop = None  # 남은 라운드 전부를 멈춘 이유
         for round_ in sorted(waiting):
             pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, False
             for fixture_id in backfill.candidates(round_, self.known):
                 if not pending or stop:
                     break
-                state = retry_state(records.get(fixture_id), self.now)
+                record = records.get(fixture_id)
+                state = retry_state(record, self.now)
+                if state is not None and af.ESTIMATE_BROKEN in record.results:
+                    # 리그·시즌·라운드가 달랐던 ID(번호 규칙이 깨짐)를 아직 다시 볼 수 없다: 부르지 않고 이번에도 멈춘다
+                    info["problems"].append({"reason": "estimateBroken", "fixture": fixture_id, "seenBefore": True})
+                    stop = "estimateBroken"
+                    break
                 if state == "waiting":
                     self.skipped["estimateWaiting"].append(fixture_id)
                     waited = True
@@ -349,11 +365,14 @@ class _Run:
                 body, fixture, at, outcome = got
                 if outcome is None:
                     self.skipped["notFound"].append(fixture_id)
+                    self.unsave(fixture_id, af.NOT_FOUND, at)
                     continue
                 (result, target), summary = outcome
                 if result == "broken":
-                    # 리그·시즌·라운드가 다르다: 번호 규칙이 깨졌으므로 저장하지 않고 남은 추정을 모두 멈춘다
+                    # 리그·시즌·라운드가 다르다: 번호 규칙이 깨졌으므로 저장하지 않고 남은 추정을 모두 멈춘다.
+                    # 시도로 남겨 다음 실행이 1시간 안에 다시 부르지 않게 한다(그동안은 부르지 않고 멈춘다)
                     self.skipped["estimateBroken"].append(fixture_id)
+                    self.unsave(fixture_id, af.ESTIMATE_BROKEN, at, summary)
                     info["problems"].append({"reason": "estimateBroken", "fixture": fixture_id})
                     stop = "estimateBroken"
                     break
@@ -368,8 +387,9 @@ class _Run:
                                              "match": target.match_id})
                     info["missing"].append(target.describe("estimateMismatch"))
                 elif result == "notFinished":
-                    # ID는 찾았지만 저장할 응답은 없다 (다음 실행이 그 ID로 부른다)
+                    # ID는 찾았지만 저장할 응답은 없다 (다음 실행이 그 ID로 부른다, 1시간 뒤)
                     self.skipped["notFinished"].append(fixture_id)
+                    self.unsave(fixture_id, af.NOT_FINISHED, at, summary)
                     info["found"].append(fixture_id)
                     info["missing"].append(target.describe("notFinished"))
                 else:
@@ -393,6 +413,8 @@ class _Run:
                    "run": af.run_info(COLLECTOR, status, self.caller, self.failed, self.failed_dates, self.skipped)}
         if self.estimates:
             payload["estimates"] = self.estimates
+        if self.unsaved:
+            payload["unsaved"] = self.unsaved
         if info is not None:
             payload["backfill"] = info
         return payload
@@ -404,8 +426,9 @@ class _Run:
         skipped = {k: v for k, v in self.skipped.items() if v}
         key = None
         # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게).
-        # 추정으로 알게 된 경기(estimates)만 있어도 남긴다 (다음 실행이 같은 ID를 다시 부르지 않게)
-        if self.fixtures or self.estimates or status == "failed":
+        # 추정으로 알게 된 경기(estimates)나 저장하지 않은 응답의 시도(unsaved)만 있어도 남긴다
+        # (다음 실행이 같은 ID를 다시 부르지 않게)
+        if self.fixtures or self.estimates or self.unsaved or status == "failed":
             key = storage.save_raw(self.store, af.SOURCE, self.payload(status, info), self.now)
         result = {"collector": COLLECTOR, "status": status, "key": key,
                   "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),

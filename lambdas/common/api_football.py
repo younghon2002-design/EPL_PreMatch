@@ -10,6 +10,10 @@
      "fetchedAt": {"<경기 ID>": ISO 시각},                                       그 경기를 받은 시각
      "incomplete": {"<경기 ID>": ["statistics" | "lineups"]},                    (수집 함수만, 모자란 응답)
      "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, kickoff, home, away}]}, (수집 함수만, 찾는 데 쓴 요약)
+     "unsaved": [{"id", "result", "at", 경기 요약}],                              (수집 함수만, 있을 때만)
+                받았지만 저장하지 않은 응답: result = notFinished | notFound | estimateBroken | estimateMismatch.
+                받기·호출 실패와 함께 다시 받기 시도(1시간·3번)로 센다
+     "estimates": {"<경기 ID>": 요약 + round}, "backfill": {...}                  (수집 함수만, 7일 백필의 기록)
      "run": {...},                                                               (수집 함수만, 아래)
      "importedFrom": "..."}                                                      (수동 원본 가져오기만)
 
@@ -264,12 +268,24 @@ def missing_parts(fixture):
 # 시도 결과 종류 (StoredFixture.results)
 SAVED = "saved"      # 응답을 받아 저장했다 (모자란 응답 포함)
 FAILED = "failed"    # 호출이 실패했다 (run.failed, 실행을 멈춘 실패는 빼고)
+# 응답은 받았지만 저장하지 않은 시도 (묶음의 unsaved). 이것도 다시 받기 규칙(1시간·3번)에 센다
+NOT_FINISHED = "notFinished"            # 아직 끝나지 않은 경기
+NOT_FOUND = "notFound"                  # 빈 응답 (그 ID의 경기가 없음)
+ESTIMATE_BROKEN = "estimateBroken"      # 추정 ID의 리그·시즌·라운드가 다름 (번호 규칙이 깨짐)
+ESTIMATE_MISMATCH = "estimateMismatch"  # 추정 ID의 두 팀은 맞는데 킥오프가 football-data와 다름
+UNSAVED_RESULTS = frozenset({NOT_FINISHED, NOT_FOUND, ESTIMATE_BROKEN, ESTIMATE_MISMATCH})
+
+
+def unsaved_entry(fixture_id, result, at, summary=None):
+    """묶음의 unsaved 항목: 받았지만 저장하지 않은 응답 (경기 요약이 있으면 함께)."""
+    return {**(summary or {}), "id": fixture_id, "result": result, "at": at.isoformat()}
 
 
 @dataclass(frozen=True)
 class StoredFixture:
     complete: bool       # 다 온 응답이 하나라도 저장돼 있다
     attempts: int        # 시도 횟수: 저장된 응답(모자란 응답 포함) + 경기별 호출 실패(run.failed, 실행을 멈춘 실패는 빼고)
+                         # + 받았지만 저장하지 않은 응답(unsaved)
     last_at: datetime    # 마지막으로 시도한 시각 (받은 시각 또는 실패한 시각)
     saved: bool = False  # 저장된 응답(모자란 응답 포함)이 하나라도 있다
     results: frozenset = frozenset()  # 시도 결과 종류들 (SAVED, FAILED, ...)
@@ -308,6 +324,14 @@ def _attempts_in(bundle, saved_at):
         except (KeyError, TypeError, ValueError):
             continue
         yield Attempt(fixture_id, FAILED, False, _time_or(failed.get("at"), saved_at))
+    for entry in bundle.get("unsaved") or []:
+        if not isinstance(entry, dict) or entry.get("result") not in UNSAVED_RESULTS:
+            continue
+        try:
+            fixture_id = int(entry["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        yield Attempt(fixture_id, entry["result"], False, _time_or(entry.get("at"), saved_at))
 
 
 def stored_fixtures(store, source=SOURCE, dates=None):

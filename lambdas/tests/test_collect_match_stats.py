@@ -393,6 +393,21 @@ def test_failed_fixture_waits_an_hour_and_stops_after_three_attempts(key, tmp_pa
     assert calls == [] and result["skipped"] == {"incompleteGaveUp": [1]}
 
 
+def test_unfinished_and_empty_responses_count_as_attempts(key, tmp_path):
+    # 끝나지 않은 경기·빈 응답도 원본의 unsaved에 남겨 1시간·3번 규칙으로 센다 (refetch=true면 보지 않는다)
+    store = storage.LocalStorage(tmp_path)
+    api = FakeApi(by_id={7: envelope(fixture(7, "2H"))})  # 8은 빈 응답
+    result, _ = run(api, store, {"fixtureIds": [7, 8]})
+    bundle = storage.load_raw(store, result["key"])
+    assert [(u["id"], u["result"]) for u in bundle["unsaved"]] == [(7, "notFinished"), (8, "notFound")]
+    assert bundle["unsaved"][0]["status"] == "2H" and result["status"] == "success"
+    ids_called(api)
+    result, _ = run(api, store, {"fixtureIds": [7, 8]}, now=NOW + timedelta(minutes=30))
+    assert ids_called(api) == [] and result["skipped"] == {"incompleteWaiting": [7, 8]}
+    run(api, store, {"fixtureIds": [7, 8], "refetch": True}, now=NOW + timedelta(minutes=31))
+    assert ids_called(api) == ["/fixtures?id=7", "/fixtures?id=8"]
+
+
 def test_failure_that_stopped_the_run_is_not_counted_against_the_fixture(key, tmp_path):
     store = storage.LocalStorage(tmp_path)
     api = FakeApi(by_id={1: envelope(errors={"requests": "limit reached"})})

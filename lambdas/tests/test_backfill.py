@@ -473,6 +473,76 @@ def test_waiting_probe_is_skipped_and_the_next_candidate_is_called_without_count
     assert result["skipped"] == {"estimateWaiting": [R12[0]]} and result["status"] == "success"
 
 
+# 받았지만 저장하지 않은 응답(빈 응답·끝나지 않음·번호 규칙이 깨짐)도 시도로 센다: 같은 ID는 최대 3번
+
+def hourly_calls(store, make_api, fid, hours=24, start=NOW):
+    """매시간 실행해 그 ID를 부른 횟수와 마지막 결과."""
+    total, result = 0, None
+    for hour in range(hours):
+        api = make_api()
+        result = run(api, store, now=start + timedelta(hours=hour))
+        total += calls_to(api, fid)
+    return total, result
+
+
+def stored_date_query(store, fid=R12[0], home=ARS, away=COV, kickoff=SAT):
+    """collect_lineups가 저장한 날짜 조회 (그 경기의 ID를 안다)."""
+    storage.save_raw(store, af.LINEUPS_SOURCE, {"dateQueries": {kickoff.date().isoformat(): [
+        {"id": fid, "status": "NS", "kickoff": kickoff.isoformat(), "home": home[1], "away": away[1]}]}},
+                     kickoff - timedelta(hours=2))
+
+
+def test_broken_estimate_id_is_called_at_most_three_times_and_keeps_estimating_off(key, tmp_path):
+    # 리뷰 재현: estimateBroken 응답을 기억하지 않아 실행마다 같은 ID를 불렀다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    broken = envelope(api_fixture(R12[0], ARS, COV, round_=13))
+    first = run(FakeApi(by_id={R12[0]: broken}), store)
+    assert storage.load_raw(store, first["key"])["unsaved"][0]["result"] == af.ESTIMATE_BROKEN
+    soon = FakeApi(by_id={R12[0]: broken})
+    result = run(soon, store, now=NOW + timedelta(minutes=30))
+    assert paths(soon) == DATE_QUERIES and result["status"] == "failed"  # 1시간 전: 부르지 않고 이번에도 멈춘다
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateBroken"]
+    total, result = hourly_calls(store, lambda: FakeApi(by_id={R12[0]: broken}), R12[0], start=NOW + timedelta(hours=1))
+    assert total == 2 and result["status"] == "failed"  # 처음 1번 + 2번 = 3번, 다른 후보는 부르지 않는다
+
+
+def test_empty_estimate_response_is_called_at_most_three_times(key, tmp_path):
+    # 리뷰 재현: 빈 응답(notFound) 추정 ID를 실행마다 다시 불렀다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    total, result = hourly_calls(store, lambda: FakeApi(by_id=others(R12, 1)), R12[0])
+    assert total == 3 and result["backfill"]["missing"][0]["reason"] == "probeGaveUp"
+
+
+def test_postponed_match_with_a_known_id_is_called_at_most_three_times(key, tmp_path):
+    # football-data 원본이 오래돼 TIMED로 남은 연기 경기(API-Football PST). 리뷰 재현: 6시간마다 8번 실행에 8번 불렀다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV, status="TIMED"), at=NOW - timedelta(days=3))
+    stored_date_query(store)
+    pst = envelope(api_fixture(R12[0], ARS, COV, status="PST"))
+    total = 0
+    for hour in range(0, 48, 6):
+        api = FakeApi(by_id={R12[0]: pst})
+        run(api, store, now=NOW + timedelta(hours=hour))
+        total += calls_to(api, R12[0])
+    assert total == 3
+
+
+def test_run_with_only_an_unfinished_response_saves_the_attempt(key, tmp_path):
+    # 끝나지 않은 응답만 받은 실행도 묶음(unsaved)을 남긴다. 남기지 않으면 다음 실행이 같은 ID를 바로 다시 부른다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV, status="TIMED"), at=NOW - timedelta(days=1))
+    stored_date_query(store)
+    pst = envelope(api_fixture(R12[0], ARS, COV, status="PST"))
+    first = run(FakeApi(by_id={R12[0]: pst}), store)
+    bundle = storage.load_raw(store, first["key"])
+    assert bundle["fixtures"] == {} and [(u["id"], u["result"]) for u in bundle["unsaved"]] == [(R12[0], "notFinished")]
+    soon = FakeApi(by_id={R12[0]: pst})
+    run(soon, store, now=NOW + timedelta(minutes=30))
+    assert calls_to(soon, R12[0]) == 0
+
+
 def test_whole_block_without_the_match_is_a_failure(key, tmp_path):
     store = storage.LocalStorage(tmp_path)
     save_fd(store, fd_match(560700, ARS, COV))
