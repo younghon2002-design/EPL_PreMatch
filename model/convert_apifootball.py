@@ -29,12 +29,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 API_DIR = os.path.join(ROOT, "data", "apifootball")
 OUT_FILE = os.path.join(ROOT, "data", "model", "apifootball_matches.csv")
+DUMMY_FILE = os.path.join(ROOT, "data", "model", "apifootball_dummy_matches.csv")   # 더미 xG 경기 목록
 
 # [더미 xG] stats 파일이 없는(또는 xG가 빈) 경기를 임시값으로 채울지.
 #   방법: 받아 둔 진짜 API xG와 그 경기 실제 득점의 관계(xG = a + b × 득점)를 회귀로 구해 채운다.
 #   덮어쓰기: 변환할 때마다 stats 파일이 있는 경기는 진짜 xG를 쓰므로, 나중에 파일을 추가하고
 #            이 스크립트를 다시 돌리면 그 경기는 자동으로 진짜 값으로 바뀐다.
-#   표시: xg_source 열 = "api"(진짜) / "dummy"(임시). step3는 더미 경기 수를 출력하고 model.json에도 남긴다
+#   표시: 메인 CSV는 538과 같은 8개 열만 둔다. 어느 경기가 더미인지는 DUMMY_FILE 하나에만 기록하고,
+#         더미가 0개가 되면 그 파일은 지운다
 #   누수: 그 경기 득점으로 그 경기 xG를 만들지만, 피처는 경기 '전' 기록만 쓰므로 그 경기 예측에는 들어가지 않는다
 FILL_DUMMY_XG = True
 DUMMY_MIN_REAL_MATCHES = 30   # 회귀에 쓸 진짜 xG 경기가 이보다 적으면 더미를 만들지 않고 멈춘다
@@ -231,12 +233,19 @@ def convert():
     print(f"  진짜 xG 없는 경기 수 (시즌별): {df[df.xg_source != 'api'].groupby('season').size().to_dict()}")
     if FILL_DUMMY_XG and (df.xg_source != "api").any():
         df = fill_dummy_xg(df)
-    out = df[["date", "season", "team1", "team2", "xg1", "xg2", "score1", "score2", "xg_source"]]
-    out = out.sort_values(["date", "team1"])
+    df = df.sort_values(["date", "team1"])
+    out = df[["date", "season", "team1", "team2", "xg1", "xg2", "score1", "score2"]]
     os.makedirs(os.path.dirname(OUT_FILE), exist_ok=True)
     out.to_csv(OUT_FILE, index=False, date_format="%Y-%m-%d")
     print(f"[저장] {os.path.relpath(OUT_FILE, ROOT)} {out.shape}")
-    return out
+    dummy = df[df.xg_source == "dummy"][["date", "season", "team1", "team2"]]
+    if len(dummy):
+        dummy.to_csv(DUMMY_FILE, index=False, date_format="%Y-%m-%d")
+        print(f"[저장] {os.path.relpath(DUMMY_FILE, ROOT)} (더미 {len(dummy)}경기)")
+    elif os.path.exists(DUMMY_FILE):
+        os.remove(DUMMY_FILE)
+        print(f"[삭제] {os.path.relpath(DUMMY_FILE, ROOT)} (더미 0경기)")
+    return df
 
 
 if __name__ == "__main__":

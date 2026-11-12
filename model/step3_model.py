@@ -307,9 +307,6 @@ def run_stage(df, train_end, test, label, elo_warmup=None):
     else:
         print("  538 참고    (이 시즌은 538 확률 없음)")
     print(f"  학습 구간 xG 결측 {int(tr.xg1.isna().sum())}경기 / 채점 시즌 xG 결측 {int(te.xg1.isna().sum())}경기")
-    n_dummy_tr, n_dummy_te = count_dummy(tr), count_dummy(te)
-    if n_dummy_tr or n_dummy_te:
-        print(f"  ⚠ 더미 xG 포함: 학습 {n_dummy_tr}경기 / 채점 {n_dummy_te}경기 → 이 점수는 임시값 (설정 비교 근거로 쓰지 말 것)")
     print(f"  LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: 학습 {count_clipped(tr)}개 / 채점 {count_clipped(te)}개")
     return {"log_loss": ll, "rps": rps}
 
@@ -355,12 +352,10 @@ def train_service_model(df):
     tr = feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()]
     print(f"\n[④ 서비스 모델] LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: {count_clipped(tr)}개")
     model = GoalModel().fit(tr)
-    js = model.export()
-    js["xg_dummy_matches"] = count_dummy(feats)          # 0이 아니면 더미 xG가 섞인 임시 모델 (서비스 배포 전 확인)
-    if js["xg_dummy_matches"]:
-        print(f"  ⚠ 더미 xG {js['xg_dummy_matches']}경기가 포함된 임시 모델 — stats를 채운 뒤 다시 만들 것")
+    if count_dummy(feats):
+        print(f"  (더미 xG {count_dummy(feats)}경기 포함 — stats를 채운 뒤 다시 만들 것)")
     with open(MODEL_FILE, "w", encoding="utf-8") as fp:
-        json.dump(js, fp, indent=2)
+        json.dump(model.export(), fp, indent=2)
     hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
     print(f"\n[④ 서비스 모델] ≤{SERVICE_TRAIN_END} 학습, 평균 조건 예상 득점 홈 {np.exp(hs):.2f} vs 원정 {np.exp(as_):.2f}")
     print(f"[저장] {os.path.basename(MODEL_FILE)}")
@@ -419,6 +414,9 @@ def predict_fixtures(history, model, fixtures):
 if __name__ == "__main__":
     history = load_matches()
     print("[데이터] 시즌별 경기 수:", history.groupby("season").size().to_dict())
+    if count_dummy(history):
+        print("[데이터] 더미 xG 경기 (시즌별):",
+              history[history.xg_source == "dummy"].groupby("season").size().to_dict(), "→ 점수는 임시값")
 
     # 검사: 새 구간 팀 = Elo 초기화 팀 = 직전 시즌에 없던 팀 (② 범위까지만 계산해 2025는 보지 않음)
     _, stints = assemble(history[history.season <= SELECT["test"]], SELECT["train_end"])
