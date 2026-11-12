@@ -19,7 +19,7 @@ DATA_PATH = os.path.join(DATA_DIR, "EPL_xG_538_2016-2023.xlsx")
 SHEET = "EPL 경기"
 RECENT_N = 0              # [주A] 최근 N경기 특별 대우. 0 = 순수 EWMA (검증 결과 가장 좋아 기본값으로 사용)
 RECENT_BOOST = 2.0        # [주B] RECENT_N > 0일 때 최근 경기 가중치 (예: RECENT_N=5, BOOST=2 → 최근 5경기 2배)
-HALFLIFE = 10             # [주1] 6번째 경기부터 적용하는 반감기: 10경기 지날 때마다 절반
+HALFLIFE = 10             # [주1] 반감기: 10경기 지날 때마다 가중치 절반 (RECENT_N > 0이면 최근 N경기 다음부터 적용)
 PRIOR_WEIGHT = 4          # [주2] 사전값(prior)을 "경기 4개 분량"의 무게로 취급
 NEW_STINT_GAP_DAYS = 200  # [주3] 같은 팀 경기 간격이 200일 넘으면 강등 후 재승격으로 봄
 TRAIN_END_SEASON = 2021   # [주4] 기준값·사전값은 이 시즌까지의 데이터로만 계산
@@ -65,7 +65,7 @@ def to_team_rows(df):
 # ─────────────────────────────────────────────
 def add_stints(rows):
     gap = rows.groupby("team")["date"].diff().dt.days          # 직전 경기와의 간격(일)
-    rows["new_stint"] = gap.isna() | (gap > NEW_STINT_GAP_DAYS)  # 첫 경기 또는 1년 넘게 공백
+    rows["new_stint"] = gap.isna() | (gap > NEW_STINT_GAP_DAYS)  # 첫 경기 또는 NEW_STINT_GAP_DAYS(200일) 넘게 공백
     rows["stint"] = rows.groupby("team")["new_stint"].cumsum()   # 팀별 구간 번호 1, 2, …
     start = rows.groupby(["team", "stint"])["season"].transform("min")
     rows["promoted"] = start > rows["season"].min()              # [주6]
@@ -79,8 +79,10 @@ def match_weight(age, recent_n=RECENT_N, boost=RECENT_BOOST, halflife=HALFLIFE):
     """
     age : 몇 경기 전인지 (0 = 직전 경기)
     반환: 그 경기의 가중치
-      - age 0~4  (최근 5경기)  → boost (기본 2)
-      - age 5 이상             → 1에서 출발해 반감기마다 절반 (5경기 전=1, 15경기 전=0.5 …)
+      - 기본값(recent_n=0, 순수 EWMA) → 직전 경기=1, 10경기 전=0.5, 20경기 전=0.25 …
+      - recent_n > 0 일 때 (예: recent_n=5, boost=2)
+          age 0~4  (최근 5경기) → boost
+          age 5 이상            → 1에서 출발해 반감기마다 절반 (5경기 전=1, 15경기 전=0.5 …)
     """
     age = np.asarray(age, dtype=float)
     return np.where(age < recent_n, boost, 0.5 ** ((age - recent_n) / halflife))  # [주C]
@@ -217,11 +219,11 @@ if __name__ == "__main__":
     out.to_csv(os.path.join(DATA_DIR, "features_step1.csv"), index=False)
     print("저장 완료: features_step1.csv", out.shape)
 
-    # 가중 방식 비교 (시간이 좀 걸림, 필요할 때만 실행하려면 RUN_COMPARE = False)
+    # 가중 방식 비교 (시간이 좀 걸려 기본은 끔. 실행하려면 RUN_COMPARE = True)
     RUN_COMPARE = False
     if RUN_COMPARE:
         compare_weighting(df, {
-            "최근5 ×2 + 반감기10 (현재 설정)": dict(recent_n=5, boost=2.0, halflife=10),
-            "최근5 ×3 + 반감기10":             dict(recent_n=5, boost=3.0, halflife=10),
-            "순수 EWMA 반감기10 (비교용)":      dict(recent_n=0, boost=1.0, halflife=10),
+            "순수 EWMA 반감기10 (현재 설정)": dict(recent_n=0, boost=1.0, halflife=10),
+            "최근5 ×2 + 반감기10":           dict(recent_n=5, boost=2.0, halflife=10),
+            "최근5 ×3 + 반감기10":           dict(recent_n=5, boost=3.0, halflife=10),
         })
