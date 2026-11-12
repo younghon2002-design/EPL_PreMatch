@@ -29,6 +29,8 @@ FINISH_AFTER = timedelta(minutes=150)
 KICKOFF_TOLERANCE = timedelta(hours=24)
 # football-data 원본이 이보다 오래되면 경고만 남긴다(놓친 경기 판단이 늦을 수 있다)
 STALE_AFTER = timedelta(hours=24)
+# 백필 창 끝까지 이만큼이 안 남은 대상을 이번 실행에서 받지 못하면 실패로 드러낸다(다음 실행 때는 창 밖일 수 있다)
+EXPIRES_WITHIN = timedelta(hours=24)
 # 놓친 경기로 볼 football-data 상태. POSTPONED·CANCELLED·SUSPENDED·AWARDED는 통계가 없거나 다른 날 열린다
 TARGET_STATUSES = frozenset({"FINISHED", "SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "EXTRA_TIME", "PENALTY_SHOOTOUT"})
 
@@ -187,6 +189,12 @@ def split(found, known):
         else:
             missing.setdefault(t.round, []).append(t)
     return with_id, missing
+
+
+def round_order(waiting):
+    """추정할 라운드 순서: 그 라운드 대상 중 가장 이른 킥오프 순 (창 끝에 가까운 경기부터).
+    라운드 번호 순이면 이번 주에 열린 연기 경기(옛 라운드)가 추정 상한을 먼저 쓴다."""
+    return sorted(waiting, key=lambda r: (min(t.kickoff for t in waiting[r]), r))
 
 
 def candidates(round_, known):

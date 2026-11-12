@@ -391,6 +391,35 @@ def others(round_ids, start=0):
     return {fid: envelope(api_fixture(fid, *pairs[i])) for i, fid in enumerate(round_ids[start:])}
 
 
+def test_rounds_are_estimated_from_the_oldest_kickoff_not_the_round_number(key, tmp_path):
+    # 리뷰 재현: 이번 주에 열린 5라운드 연기 경기가 추정 상한 10회를 먼저 써서, 6일 23시간 전 11라운드 경기를 영영 놓쳤다
+    store = storage.LocalStorage(tmp_path)
+    edge, yesterday = NOW - timedelta(days=6, hours=23), NOW - timedelta(days=1)
+    save_fd(store, fd_match(1, ARS, COV, kickoff=yesterday, matchday=5), fd_match(2, LIV, TOT, kickoff=edge, matchday=11))
+    r5, r11 = list(backfill.block(5)), list(backfill.block(11))
+    pairs = [(MCI, CHE), (CHE, MCI), (LIV, MCI), (MCI, LIV), (CHE, TOT), (TOT, CHE), (MCI, TOT), (TOT, MCI), (CHE, LIV)]
+    by_id = {fid: envelope(api_fixture(fid, *pairs[i], kickoff=yesterday, round_=5)) for i, fid in enumerate(r5[:9])}
+    by_id[r5[9]] = envelope(api_fixture(r5[9], ARS, COV, kickoff=yesterday, round_=5))
+    by_id[r11[0]] = envelope(api_fixture(r11[0], LIV, TOT, kickoff=edge, round_=11))
+    api = FakeApi(by_id=by_id)
+    result = run(api, store)
+    # 11라운드(더 이른 킥오프)부터: 1회로 찾고, 남은 9회로 5라운드 블록을 본다
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={fid}" for fid in [r11[0]] + r5[:9]]
+    assert result["saved"] == [r11[0]]
+    assert [(m["match"], m["reason"]) for m in result["backfill"]["missing"]] == [(1, "estimateOverLimit")]
+    assert result["status"] == "success"  # 5라운드 경기는 창 끝이 멀다: 다음 실행이 이어 본다
+
+
+@pytest.mark.parametrize(("age", "status"), [(timedelta(days=6, hours=1), "failed"), (timedelta(days=5), "success")])
+def test_target_about_to_leave_the_window_fails_the_run_if_not_received(key, tmp_path, age, status):
+    # 창 끝까지 24시간이 안 남은 대상은 다음 실행 때 창 밖이다: 상한으로 못 받아도 실패로 드러낸다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV, kickoff=NOW - age))
+    result = run(FakeApi(), store, {"estimateLimit": 0})
+    assert result["backfill"]["missing"][0]["reason"] == "estimateOverLimit" and result["status"] == status
+    assert [p["reason"] for p in result["backfill"]["problems"]] == (["expiresSoon"] if status == "failed" else [])
+
+
 def test_estimate_limit_caps_unconfirmed_calls(key, tmp_path):
     store = storage.LocalStorage(tmp_path)
     save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, COV, ARS))

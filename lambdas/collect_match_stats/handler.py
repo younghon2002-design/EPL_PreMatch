@@ -194,6 +194,8 @@ class _Run:
             waiting = self.check_blocks(info, waiting)
         if waiting:
             self.estimate(waiting, info, estimate_limit, records)
+        if self.known is not None:
+            self.check_expiring(info, days)
         return self.finish(info)
 
     def query_dates(self, dates, wanted):
@@ -345,12 +347,12 @@ class _Run:
         return waiting
 
     def estimate(self, waiting, info, limit, records):
-        """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 오래된 라운드부터.
+        """번호 추정: 라운드 블록에서 정체를 모르는 ID를 오름차순으로 불러 확인한다. 킥오프가 가장 이른 대상의 라운드부터.
         추정 ID도 다시 받기 규칙(retry_state)을 따른다: 호출 실패·빈 응답·번호 규칙이 깨진 응답도 시도로 세어, 마지막 시도
         뒤 1시간이 지나야 다시 부르고, 3번이면 더 부르지 않는다. 기다리거나 포기한 ID는 부르지 않고 추정 호출 수에도
         세지 않은 채 다음 후보로 간다. 단 번호 규칙이 깨졌던 ID를 아직 다시 볼 수 없으면 그 자리에서 추정을 멈춘다."""
         stop = None  # 남은 라운드 전부를 멈춘 이유
-        for round_ in sorted(waiting):
+        for round_ in backfill.round_order(waiting):
             pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, []
             first = self.mismatched_first(pending, info, records)
             for fixture_id in first + backfill.candidates(round_, self.known):
@@ -429,6 +431,14 @@ class _Run:
                 # probeGaveUp의 ID는 추정 후보일 뿐이다: 수동으로 받기 전에 그 경기인지 확인한다(README)
                 info["missing"].extend(missing_entry(t, reason, gave_up if reason == "probeGaveUp" else ())
                                        for t in pending)
+
+    def check_expiring(self, info, days):
+        """백필 창 끝까지 24시간이 안 남은 대상을 이번 실행에서 받지 못했으면(이유와 관계없이) 실패로 드러낸다.
+        estimateOverLimit·overLimit처럼 '다음 실행이 이어 받는' 이유여도 다음 실행 때는 창 밖이라 조용히 빠지기 때문이다."""
+        edge = self.now - timedelta(days=days) + backfill.EXPIRES_WITHIN
+        for m in info["missing"]:
+            if datetime.fromisoformat(m["kickoff"]) < edge:
+                info["problems"].append({"reason": "expiresSoon", "match": m["match"], "missing": m["reason"]})
 
     def mismatched_first(self, pending, info, records):
         """두 팀은 맞고 킥오프만 달랐던 추정 ID가 있는 대상: 블록을 다시 훑지 않고 그 ID만 본다.
