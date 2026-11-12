@@ -56,10 +56,13 @@ class Target:
 
 @dataclass
 class Known:
-    """저장된 원본에서 아는 경기: (홈, 원정) → 경기 ID, 정체를 아는 경기 ID, 경기 ID → 라운드(EPL 2026만)."""
+    """저장된 원본에서 아는 경기: (홈, 원정) → 경기 ID, 정체를 아는 경기 ID, 경기 ID → 라운드(EPL 2026만).
+    mismatched: 두 팀은 맞는데 킥오프가 football-data와 달랐던 추정 ID (홈, 원정) → 경기 ID. by_pair와 달리 '아는 경기'로
+    받지 않고(확인 없이 저장하지 않게) 그 두 팀 대상의 추정에서 그 ID만 다시 확인한다"""
     by_pair: dict = field(default_factory=dict)
     ids: set = field(default_factory=set)
     rounds: dict = field(default_factory=dict)
+    mismatched: dict = field(default_factory=dict)
 
     def add(self, fixture_id, home, away, round_=None):
         fixture_id = int(fixture_id)
@@ -83,6 +86,14 @@ class Known:
             try:
                 self.add(s["id"], s["home"], s["away"], s.get("round"))
             except (KeyError, TypeError, ValueError):
+                continue
+        for entry in bundle.get("unsaved") or []:
+            try:
+                if entry.get("result") == af.ESTIMATE_MISMATCH:
+                    fixture_id, pair = int(entry["id"]), (int(entry["home"]), int(entry["away"]))
+                    self.mismatched[pair] = fixture_id  # 오래된 묶음부터 더하므로 나중 것이 이긴다
+                    self.ids.add(fixture_id)
+            except (KeyError, TypeError, ValueError, AttributeError):
                 continue
 
 

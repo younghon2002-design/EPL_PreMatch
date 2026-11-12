@@ -299,6 +299,41 @@ def test_same_pair_but_kickoff_far_from_football_data_is_not_saved(key, tmp_path
     assert result["skipped"] == {"estimateMismatch": [R12[0]]}
     assert result["backfill"]["problems"] == [{"reason": "estimateMismatch", "fixture": R12[0], "match": 560700}]
     assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]  # 짝은 시즌에 하나라 더 찾지 않는다
+    assert "estimates" not in storage.load_raw(store, result["key"])  # 확인을 통과하지 못한 응답은 '아는 경기'가 아니다
+
+
+def test_mismatched_id_is_not_saved_without_the_check_and_is_checked_again_after_an_hour(key, tmp_path):
+    # 리뷰 재현: 불일치 요약이 estimates에 남아 10분 뒤 실행이 확인 없이 저장했다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    moved = SAT - timedelta(days=3)
+    response = envelope(api_fixture(R12[0], ARS, COV, kickoff=moved))
+    first = run(FakeApi(by_id={R12[0]: response}), store)
+    assert first["status"] == "failed"
+    assert storage.load_raw(store, first["key"])["unsaved"][0]["result"] == af.ESTIMATE_MISMATCH
+    soon = FakeApi(by_id={R12[0]: response, **others(R12, 1)})
+    result = run(soon, store, now=NOW + timedelta(minutes=10))
+    assert paths(soon) == DATE_QUERIES and result["saved"] == [] and result["status"] == "success"
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateMismatchWaiting"]
+    # 1시간 뒤 그 ID만 같은 확인으로 다시 본다. football-data를 새로 받아 킥오프가 맞으면 저장한다
+    save_fd(store, fd_match(560700, ARS, COV, kickoff=moved), at=NOW + timedelta(hours=1))
+    later = FakeApi(by_id={R12[0]: response, **others(R12, 1)})
+    result = run(later, store, now=NOW + timedelta(hours=1, minutes=5))
+    assert paths(later) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]
+    assert result["saved"] == [R12[0]] and result["status"] == "success"
+
+
+def test_mismatch_three_times_is_a_failure(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    response = envelope(api_fixture(R12[0], ARS, COV, kickoff=SAT - timedelta(days=3)))
+    for n in range(3):
+        result = run(FakeApi(by_id={R12[0]: response}), store, now=NOW + timedelta(hours=n, minutes=n))
+        assert result["status"] == "failed" and result["skipped"]["estimateMismatch"] == [R12[0]]
+    last = FakeApi(by_id={R12[0]: response})
+    result = run(last, store, now=NOW + timedelta(hours=3, minutes=3))
+    assert calls_to(last, R12[0]) == 0 and result["status"] == "failed"
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateMismatchGaveUp"]
 
 
 def test_kickoff_within_a_day_is_the_same_match(key, tmp_path):

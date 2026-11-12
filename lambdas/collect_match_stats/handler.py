@@ -12,7 +12,7 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   다시 받는다. 마지막으로 받은 뒤 REFETCH_AFTER가 지나야 다시 부르고, REFETCH_LIMIT번 받아도 모자라면 더 부르지 않는다.
   경기별 호출 실패도 시도로 센다(run.failed의 시각): 실패한 경기도 1시간 뒤에 다시 부르고, 받은 것과 합쳐 REFETCH_LIMIT번이면
   멈춘다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패는 그 경기 탓이 아니라 세지 않는다.
-  받았지만 저장하지 않은 응답(빈 응답, 끝나지 않은 경기, 번호 규칙이 깨진 추정 응답)도 묶음의 unsaved에 남겨 시도로 센다.
+  받았지만 저장하지 않은 응답(빈 응답, 끝나지 않은 경기, 확인을 통과하지 못한 추정 응답)도 묶음의 unsaved에 남겨 시도로 센다.
   그래서 같은 ID는 한 실행에 한 번, 읽는 기간 안에서 최대 REFETCH_LIMIT번 불린다(refetch=true면 이 규칙을 보지 않는다)
   다 왔는지는 저장된 응답 내용으로 다시 계산하므로 표시가 없는 예전 원본에도 같은 규칙이 적용된다
   경기별 호출이 실패하면(API errors·HTTP 오류·시간 초과·형식) 그 경기만 failed에 남기고 다음 경기로 간다. 하루 한도·키 오류처럼
@@ -54,7 +54,8 @@ BACKFILL_DAYS = backfill.DEFAULT_DAYS
 STORED_DAYS_BACK = BACKFILL_DAYS + 1
 # 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨졌거나 시간이 모자람)
 # probeGaveUp: 그 ID를 3번 불러도 실패해 더 부르지 않는다 → 경기 ID를 직접 찾아 fixtureIds로 받는다
-FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp"})
+FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp",
+                             "estimateMismatchGaveUp"})
 
 log = logging.getLogger(__name__)
 
@@ -332,7 +333,8 @@ class _Run:
         stop = None  # 남은 라운드 전부를 멈춘 이유
         for round_ in sorted(waiting):
             pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, False
-            for fixture_id in backfill.candidates(round_, self.known):
+            first = self.mismatched_first(pending, info, records)
+            for fixture_id in first + backfill.candidates(round_, self.known):
                 if not pending or stop:
                     break
                 record = records.get(fixture_id)
@@ -368,6 +370,16 @@ class _Run:
                     self.unsave(fixture_id, af.NOT_FOUND, at)
                     continue
                 (result, target), summary = outcome
+                if result == "mismatch":
+                    # 두 팀은 맞는데 킥오프가 24시간 밖: 확인을 통과하지 못했으므로 estimates('아는 경기')에 넣지 않는다.
+                    # 시도로만 남겨 1시간 뒤 같은 확인을 다시 하고, 3번이면 포기한다(estimateMismatchGaveUp)
+                    pending.remove(target)
+                    self.skipped["estimateMismatch"].append(fixture_id)
+                    self.unsave(fixture_id, af.ESTIMATE_MISMATCH, at, summary)
+                    info["problems"].append({"reason": "estimateMismatch", "fixture": fixture_id,
+                                             "match": target.match_id})
+                    info["missing"].append(target.describe("estimateMismatch"))
+                    continue
                 if result == "broken":
                     # 리그·시즌·라운드가 다르다: 번호 규칙이 깨졌으므로 저장하지 않고 남은 추정을 모두 멈춘다.
                     # 시도로 남겨 다음 실행이 1시간 안에 다시 부르지 않게 한다(그동안은 부르지 않고 멈춘다)
@@ -381,12 +393,7 @@ class _Run:
                     self.skipped["estimateOther"].append(fixture_id)
                     continue
                 pending.remove(target)
-                if result == "mismatch":
-                    self.skipped["estimateMismatch"].append(fixture_id)
-                    info["problems"].append({"reason": "estimateMismatch", "fixture": fixture_id,
-                                             "match": target.match_id})
-                    info["missing"].append(target.describe("estimateMismatch"))
-                elif result == "notFinished":
+                if result == "notFinished":
                     # ID는 찾았지만 저장할 응답은 없다 (다음 실행이 그 ID로 부른다, 1시간 뒤)
                     self.skipped["notFinished"].append(fixture_id)
                     self.unsave(fixture_id, af.NOT_FINISHED, at, summary)
@@ -401,6 +408,25 @@ class _Run:
                 reason = stop or ("probeGaveUp" if gave_up else "probeFailed" if probe_failed
                                   else "probeWaiting" if waited else "notInBlock")
                 info["missing"].extend(t.describe(reason) for t in pending)
+
+    def mismatched_first(self, pending, info, records):
+        """두 팀은 맞고 킥오프만 달랐던 추정 ID가 있는 대상: 블록을 다시 훑지 않고 그 ID만 본다.
+        다시 부를 수 있으면 먼저 부를 ID 목록에 넣고, 1시간 전이면 estimateMismatchWaiting, 3번이면 estimateMismatchGaveUp으로
+        missing에 넣고 pending에서 뺀다."""
+        first = []
+        for target in list(pending):
+            fixture_id = self.known.mismatched.get(target.pair)
+            if fixture_id is None:
+                continue
+            state = retry_state(records.get(fixture_id), self.now)
+            if state not in ("waiting", "gaveUp"):
+                first.append(fixture_id)
+                continue
+            pending.remove(target)
+            self.skipped["estimateWaiting" if state == "waiting" else "estimateGaveUp"].append(fixture_id)
+            info["missing"].append(target.describe(
+                "estimateMismatchWaiting" if state == "waiting" else "estimateMismatchGaveUp"))
+        return first
 
     def records_now(self, bundles):
         """저장된 묶음과 이번 실행에서 지금까지 한 시도를 합친 경기별 시도 상태."""
