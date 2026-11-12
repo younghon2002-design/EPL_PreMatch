@@ -236,6 +236,30 @@ def test_known_id_without_a_stored_response_is_missing_with_the_reason(key, tmp_
     assert [m["reason"] for m in second["backfill"]["missing"]] == ["fetchWaiting"]
 
 
+RECOVER = f"--set fixtureIds=[{R12[0]}] --set refetch=true"
+
+
+def test_known_id_given_up_without_a_response_fails_and_says_how_to_recover(key, tmp_path):
+    # 리뷰 재현: 저장된 응답 없이 3번 실패해 포기한 경기가 다음 실행부터 success(incompleteGaveUp)로 조용히 빠졌다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560701, MCI, CHE, kickoff=SUN))
+    by_date = {"2026-11-22": envelope(date_row(R12[0], MCI, CHE, SUN))}
+    for n in range(3):
+        run(FakeApi(by_date=by_date, by_id={R12[0]: server_error(R12[0])}), store,
+            now=NOW + timedelta(hours=n, minutes=n))
+    after = FakeApi(by_date=by_date)
+    result = run(after, store, now=NOW + timedelta(hours=3, minutes=3))
+    missing = result["backfill"]["missing"]
+    assert calls_to(after, R12[0]) == 0 and result["status"] == "failed" and result["failed"] == []
+    assert [(m["reason"], m["fixtures"], m["recover"]) for m in missing] == [("fetchGaveUp", [R12[0]], RECOVER)]
+    # 복구: fixtureIds만으로는 포기한 ID를 부르지 않고, refetch=true를 함께 주면 부른다
+    manual = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE, kickoff=SUN))})
+    result = run(manual, store, {"fixtureIds": [R12[0]]}, now=NOW + timedelta(hours=3, minutes=4))
+    assert calls_to(manual, R12[0]) == 0 and result["skipped"] == {"incompleteGaveUp": [R12[0]]}
+    result = run(manual, store, {"fixtureIds": [R12[0]], "refetch": True}, now=NOW + timedelta(hours=3, minutes=5))
+    assert calls_to(manual, R12[0]) == 1 and result["saved"] == [R12[0]]
+
+
 # 번호 추정
 
 def test_estimate_finds_the_match_in_its_round_block(key, tmp_path):
@@ -333,7 +357,8 @@ def test_mismatch_three_times_is_a_failure(key, tmp_path):
     last = FakeApi(by_id={R12[0]: response})
     result = run(last, store, now=NOW + timedelta(hours=3, minutes=3))
     assert calls_to(last, R12[0]) == 0 and result["status"] == "failed"
-    assert [m["reason"] for m in result["backfill"]["missing"]] == ["estimateMismatchGaveUp"]
+    assert [(m["reason"], m["recover"]) for m in result["backfill"]["missing"]] == [("estimateMismatchGaveUp",
+                                                                                      RECOVER)]
 
 
 def test_kickoff_within_a_day_is_the_same_match(key, tmp_path):
@@ -471,6 +496,7 @@ def test_failed_probe_stops_after_three_attempts(key, tmp_path):
     assert calls_to(last, R12[0]) == 0
     assert result["skipped"] == {"estimateGaveUp": [R12[0]]}
     assert result["backfill"]["missing"][0]["reason"] == "probeGaveUp" and result["status"] == "failed"
+    assert result["backfill"]["missing"][0]["recover"] == RECOVER
 
 
 def test_failure_that_stopped_the_run_is_not_counted_for_a_probe(key, tmp_path):
@@ -559,9 +585,12 @@ def test_postponed_match_with_a_known_id_is_called_at_most_three_times(key, tmp_
     total = 0
     for hour in range(0, 48, 6):
         api = FakeApi(by_id={R12[0]: pst})
-        run(api, store, now=NOW + timedelta(hours=hour))
+        result = run(api, store, now=NOW + timedelta(hours=hour))
         total += calls_to(api, R12[0])
     assert total == 3
+    # 3번 모두 끝나지 않음: 저장된 응답 없이 포기한 것이라 실패로 드러낸다 (football-data를 새로 받으면 연기 경기는 빠진다)
+    assert result["status"] == "failed"
+    assert [(m["reason"], m["recover"]) for m in result["backfill"]["missing"]] == [("fetchGaveUp", RECOVER)]
 
 
 def test_run_with_only_an_unfinished_response_saves_the_attempt(key, tmp_path):

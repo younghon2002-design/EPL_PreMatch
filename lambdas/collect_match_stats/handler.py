@@ -55,7 +55,25 @@ STORED_DAYS_BACK = BACKFILL_DAYS + 1
 # 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨졌거나 시간이 모자람)
 # probeGaveUp: 그 ID를 3번 불러도 실패해 더 부르지 않는다 → 경기 ID를 직접 찾아 fixtureIds로 받는다
 FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp",
-                             "estimateMismatchGaveUp"})
+                             "estimateMismatchGaveUp", "fetchGaveUp"})
+# 3번 시도해 포기한 경기 (실행 failed). 결과의 missing 항목에 그 ID와 수동 복구 명령(recover)을 남긴다.
+# 수동 fixtureIds에도 다시 받기 규칙이 걸려 포기한 ID는 refetch=true를 함께 줘야 부른다
+GAVE_UP = frozenset({"fetchGaveUp", "probeGaveUp", "estimateMismatchGaveUp"})
+
+
+def recover_command(fixture_ids):
+    """포기한 경기를 수동으로 받는 run_local 인자 (README와 같은 문장)."""
+    return f"--set fixtureIds=[{','.join(str(i) for i in fixture_ids)}] --set refetch=true"
+
+
+def missing_entry(target, reason, fixture_ids=()):
+    """backfill.missing 항목. 포기한 경기면 그 ID(fixtures)와 복구 명령(recover)을 함께 남긴다."""
+    entry = target.describe(reason)
+    if fixture_ids:
+        entry["fixtures"] = list(fixture_ids)
+        if reason in GAVE_UP:
+            entry["recover"] = recover_command(fixture_ids)
+    return entry
 
 log = logging.getLogger(__name__)
 
@@ -293,8 +311,9 @@ class _Run:
                 info["fetching"].append(fixture_id)
             record = records.get(fixture_id)
             if record is not None and record.saved:
-                continue  # 저장된 응답이 있다 (모자라면 다시 받기 규칙을 따른다)
-            info["missing"].append(target.describe(self.known_reason(fixture_id, record)))
+                continue  # 저장된 응답이 있다 (모자라면 다시 받기 규칙을 따른다, 3번이면 incompleteGaveUp으로 success)
+            # 저장된 응답 없이 3번 시도했으면 fetchGaveUp(실행 failed, probeGaveUp과 같다)
+            info["missing"].append(missing_entry(target, self.known_reason(fixture_id, record), [fixture_id]))
 
     def known_reason(self, fixture_id, record):
         """ID를 아는 대상에 저장된 응답이 없는 이유."""
@@ -332,7 +351,7 @@ class _Run:
         세지 않은 채 다음 후보로 간다. 단 번호 규칙이 깨졌던 ID를 아직 다시 볼 수 없으면 그 자리에서 추정을 멈춘다."""
         stop = None  # 남은 라운드 전부를 멈춘 이유
         for round_ in sorted(waiting):
-            pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, False
+            pending, probe_failed, waited, gave_up = list(waiting[round_]), False, False, []
             first = self.mismatched_first(pending, info, records)
             for fixture_id in first + backfill.candidates(round_, self.known):
                 if not pending or stop:
@@ -350,7 +369,7 @@ class _Run:
                     continue
                 if state == "gaveUp":
                     self.skipped["estimateGaveUp"].append(fixture_id)
-                    gave_up = True
+                    gave_up.append(fixture_id)
                     continue
                 if info["estimateCalls"] >= limit:
                     stop = "estimateOverLimit"
@@ -407,7 +426,9 @@ class _Run:
                 # probeFailed, 1시간을 기다리는 ID가 있으면 probeWaiting(다음 실행이 이어 본다), 아니면 번호 규칙 밖이다
                 reason = stop or ("probeGaveUp" if gave_up else "probeFailed" if probe_failed
                                   else "probeWaiting" if waited else "notInBlock")
-                info["missing"].extend(t.describe(reason) for t in pending)
+                # probeGaveUp의 ID는 추정 후보일 뿐이다: 수동으로 받기 전에 그 경기인지 확인한다(README)
+                info["missing"].extend(missing_entry(t, reason, gave_up if reason == "probeGaveUp" else ())
+                                       for t in pending)
 
     def mismatched_first(self, pending, info, records):
         """두 팀은 맞고 킥오프만 달랐던 추정 ID가 있는 대상: 블록을 다시 훑지 않고 그 ID만 본다.
@@ -424,8 +445,8 @@ class _Run:
                 continue
             pending.remove(target)
             self.skipped["estimateWaiting" if state == "waiting" else "estimateGaveUp"].append(fixture_id)
-            info["missing"].append(target.describe(
-                "estimateMismatchWaiting" if state == "waiting" else "estimateMismatchGaveUp"))
+            info["missing"].append(missing_entry(
+                target, "estimateMismatchWaiting" if state == "waiting" else "estimateMismatchGaveUp", [fixture_id]))
         return first
 
     def records_now(self, bundles):
@@ -465,6 +486,10 @@ class _Run:
                  result["saved"], skipped, self.caller.quota)
         if info is not None and (info["missing"] or info["problems"]):
             log.warning("collect-match-stats backfill: missing %s, problems %s", info["missing"], info["problems"])
+            for m in info["missing"]:
+                if "recover" in m:
+                    log.warning("collect-match-stats gave up on match %s (%s); after checking the fixture ID, run "
+                                "collect_match_stats %s", m["match"], m["reason"], m["recover"])
         if status == "failed":
             log.error("collect-match-stats failed for %s, dates %s (stopped by %s, over time %s, backfill problems "
                       "%s); saved what was fetched to %s", self.failed, self.failed_dates, self.caller.stopped,
