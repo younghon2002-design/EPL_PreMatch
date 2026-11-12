@@ -195,6 +195,30 @@ def test_failed_call_for_a_date_query_match_is_not_repeated_in_the_same_run(key,
     assert calls_to(later, R12[0]) == 1 and result["saved"] == [R12[0]]  # 세 번째 시도로 받는다
 
 
+# 받은 것이 없어도 새 경기 ID가 있는 날짜 조회는 남긴다
+
+def test_date_query_with_new_ids_is_saved_even_if_nothing_was_fetched(key, tmp_path):
+    # 리뷰 재현: 토요일 오전 실행은 받은 것이 없어 날짜 조회를 버렸고, 이틀 뒤 백필이 그 경기를 추정해야 했다
+    store = storage.LocalStorage(tmp_path)
+    morning = SAT - timedelta(hours=5)
+    save_fd(store, fd_match(560700, ARS, COV, status="TIMED"), at=morning - timedelta(hours=1))
+    by_date = {"2026-11-21": envelope(date_row(R12[0], ARS, COV, status="NS"))}
+    first = run(FakeApi(by_date=by_date), store, now=morning)
+    assert first["key"] is not None and first["saved"] == [] and first["status"] == "success"
+    assert storage.load_raw(store, first["key"])["dateQueries"]["2026-11-21"][0]["id"] == R12[0]
+    assert run(FakeApi(by_date=by_date), store, now=morning + timedelta(hours=1))["key"] is None  # 새 ID 없음
+    later = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(later, store)
+    assert paths(later) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"] and result["backfill"]["estimateCalls"] == 0
+
+
+def test_date_query_is_not_kept_without_backfill(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    by_date = {"2026-11-21": envelope(date_row(R12[0], ARS, COV, status="NS"))}
+    result = run(FakeApi(by_date=by_date), store, {"backfillDays": 0}, now=SAT - timedelta(hours=5))
+    assert result["key"] is None
+
+
 # 백필 보고 값: fetching = 실제로 부른 경기, found = 추정으로 찾은 경기, missing = 저장된 응답이 없는 대상
 
 def test_match_saved_from_this_runs_date_query_is_not_reported_missing(key, tmp_path):

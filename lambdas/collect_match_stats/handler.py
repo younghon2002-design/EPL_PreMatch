@@ -173,6 +173,7 @@ class _Run:
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates, self.unsaved = {}, []
         self.known = None
+        self.stored_ids = None  # 백필 실행이면 저장된 두 원본에서 정체를 아는 경기 ID (날짜 조회만 남길지 정할 때)
         self.called = set()  # 이번 실행에서 부른 경기 ID
 
     def collect(self, dates, wanted, refetch, days, estimate_limit):
@@ -181,10 +182,18 @@ class _Run:
         window = None if manual else stored_dates(self.now.date())
         bundles = af.load_bundles(self.store, af.SOURCE, window)
         records = af.records_of(bundles)
+        backfilling = days > 0 and not manual
+        if backfilling:
+            # 저장된 두 원본(기간 폴더)에서 아는 경기. 이번 실행의 날짜 조회에 새 ID가 있는지도 이것으로 본다
+            lineup_bundles = af.load_bundles(self.store, af.LINEUPS_SOURCE, window)
+            known = backfill.known_fixtures([b for _, b in bundles + lineup_bundles])
+            self.stored_ids = frozenset(known.ids)
         self.query_dates(dates, wanted)
         info, with_id, waiting = None, [], {}
-        if days > 0 and not manual:
-            info, with_id, waiting = self.plan_backfill(days, window, bundles, records, wanted)
+        if backfilling:
+            # 이번 실행의 날짜 조회도 더한다 (이번에 찾은 경기는 'ID를 아는 경기'라 추정하지 않는다)
+            known.add_bundle({"dateQueries": self.date_queries})
+            info, with_id, waiting = self.plan_backfill(days, window, records, wanted, known)
         self.fetch_wanted(wanted, records, refetch)
         if self.known is not None:
             # 이번 실행에서 받은 경기와 시도(받기·실패)도 더한다: 같은 실행에서 같은 ID를 두 번 부르지 않는다
@@ -268,8 +277,8 @@ class _Run:
             else:
                 self.keep(fixture_id, body, fixture, at)
 
-    def plan_backfill(self, days, window, bundles, records, wanted):
-        """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다.
+    def plan_backfill(self, days, window, records, wanted, known):
+        """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다. known은 저장된 두 원본 + 이번 실행의 날짜 조회.
         (백필 기록, ID를 아는 경기 [(Target, 경기 ID)], ID를 모르는 경기 {라운드: [Target]})."""
         info = {"days": days, "footballDataKey": None, "footballDataAgeHours": None, "targets": 0, "stored": [],
                 "fetching": [], "estimateCalls": 0, "found": [], "missing": [], "problems": []}
@@ -292,10 +301,7 @@ class _Run:
             return info, [], {}
         info["problems"].extend({"reason": "unknownTeam", "match": m} for m in unknown)
         info["targets"] = len(found)
-        lineup_bundles = af.load_bundles(self.store, af.LINEUPS_SOURCE, window)
-        # 저장된 두 원본 + 이번 실행의 날짜 조회 (이번에 찾은 경기는 'ID를 아는 경기'라 추정하지 않는다)
-        self.known = backfill.known_fixtures([b for _, b in bundles + lineup_bundles] +
-                                             [{"dateQueries": self.date_queries}])
+        self.known = known
         with_id, waiting = backfill.split(found, self.known)
         for _, fixture_id in with_id:
             record = records.get(fixture_id)
@@ -476,6 +482,12 @@ class _Run:
             payload["backfill"] = info
         return payload
 
+    def new_date_query_ids(self):
+        """이번 실행의 날짜 조회에서 저장된 두 원본(기간 폴더)에 없던 경기 ID. 백필하지 않는 실행이면 빈 집합."""
+        if self.stored_ids is None:
+            return set()
+        return {s["id"] for rows in self.date_queries.values() for s in rows} - self.stored_ids
+
     def finish(self, info):
         status = af.run_status(self.failed + self.failed_dates, self.caller.stopped, self.skipped)
         if info is not None and (info["problems"] or any(m["reason"] in FAILING_MISSING for m in info["missing"])):
@@ -484,8 +496,9 @@ class _Run:
         key = None
         # 실패한 실행은 받은 것이 없어도 run을 남긴다 (적재 쪽이 실패를 기록할 수 있게).
         # 추정으로 알게 된 경기(estimates)나 저장하지 않은 응답의 시도(unsaved)만 있어도 남긴다
-        # (다음 실행이 같은 ID를 다시 부르지 않게)
-        if self.fixtures or self.estimates or self.unsaved or status == "failed":
+        # (다음 실행이 같은 ID를 다시 부르지 않게). 백필 실행은 날짜 조회에 저장소에 없던 경기 ID가 있어도 남긴다
+        # (며칠 뒤 백필이 그 ID를 안다. load-to-rds는 0행 success로 적재한다)
+        if self.fixtures or self.estimates or self.unsaved or self.new_date_query_ids() or status == "failed":
             key = storage.save_raw(self.store, af.SOURCE, self.payload(status, info), self.now)
         result = {"collector": COLLECTOR, "status": status, "key": key,
                   "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),

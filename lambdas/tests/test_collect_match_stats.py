@@ -110,8 +110,10 @@ def test_fixture_ids_limit_and_unfinished(key, tmp_path):
 
 
 def test_nothing_finished_saves_nothing(key, tmp_path):
+    # 백필이 켜져 있으면 새 경기 ID가 있는 날짜 조회는 남긴다 (test_backfill.py). 여기서는 날짜 조회 경로만 본다
     store = storage.LocalStorage(tmp_path)
-    result, _ = run(FakeApi(by_date={"2026-11-09": envelope(fixture(2, "NS"))}), store, {"dates": ["2026-11-09"]})
+    result, _ = run(FakeApi(by_date={"2026-11-09": envelope(fixture(2, "NS"))}), store,
+                    {"dates": ["2026-11-09"], "backfillDays": 0})
     assert result["key"] is None and storage.keys_of(store, af.SOURCE) == []
 
 
