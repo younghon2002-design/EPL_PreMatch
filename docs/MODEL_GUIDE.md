@@ -1,6 +1,6 @@
 # 예측 모델 개발 설명서
 
-2026-11-12 기준. 모델 코드를 고치거나 새 피처·모델을 시험할 때 따르는 절차다. 지금 모델이 무엇인지는 [MODEL_DEV.md](MODEL_DEV.md), 전체 로드맵은 [MODEL_PLAN.md](MODEL_PLAN.md) 3절을 본다.
+2026-11-12 기준. 모델 코드를 고치거나 새 피처·모델을 시험할 때 따르는 절차다. **모델 문서는 이 파일 하나를 기준으로 한다.** [MODEL_DEV.md](MODEL_DEV.md)는 538만 쓰던 시점의 보관본이고, 전체 로드맵은 [MODEL_PLAN.md](MODEL_PLAN.md) 3절을 본다.
 
 **원칙 한 줄: 새 피처나 모델은 같은 평가 틀에서 기준선보다 나아졌고, 그 차이가 우연이 아닐 때만 채택한다. 나아지지 않으면 버리고 이유를 기록한다.**
 
@@ -15,11 +15,34 @@
 
 학습·채점 분할은 3-1의 단계 분할을 공통 기준으로 삼는다. 기준선·부트스트랩·누수 검사(3-2, 3-4, 3-5)는 노트북의 규칙을 그대로 쓴다. 노트북도 3-1 분할로 다시 재야 두 갈래를 같은 시즌에서 비교할 수 있다 (7절).
 
-## 2. 작업 환경
+## 2. 작업 환경과 실행
 
-- 실험: Colab 노트북 또는 로컬 `model/.venv` (설치는 MODEL_DEV.md 참고)
-- 코드: `model/`에 커밋한다. 노트북도 실험이 정리되면 `model/`에 올린다
-- 데이터·결과물: `data/model/`에 둔다. `data/`는 커밋하지 않는다
+| 파일 | 역할 |
+| --- | --- |
+| `model/convert_apifootball.py` | API-Football 시즌(23/24~) → `data/model/apifootball_matches.csv`. 팀 이름 매핑·시즌 검사 |
+| `model/step1_adjusted_xg.py` | 538 + API CSV 불러오기, 상대 보정 xG 피처, 새 구간 검사, 누수 검사 |
+| `model/step2_all_features.py` | 보관용 피처 실험 (홈 이점·일정·동기부여, 모두 탈락) |
+| `model/step3_model.py` | 최종 모델: Elo, 포아송 회귀, 3-1의 단계 분할, 결장 보정, `model.json`, 예정 경기 예측 |
+| `model/collect_xg.py` | API-Football 경기별 통계 수집 (하루 95회 한도) |
+
+입력 데이터 (`data/`, 커밋하지 않음)
+
+- `data/model/EPL_xG_538_2016-2023.xlsx`: 538, 2016-17~2022-23
+- `data/apifootball/fixtures_{시즌}.json` + `stats/{시즌}/{경기ID}.json`: 23/24·24/25 (경기 정보와 통계를 경기 ID로 합침)
+- `data/apifootball/season2025/{날짜}/fixtures.json` + `stats_{경기ID}.json`: 25/26
+
+실행 (Windows, 리포 루트)
+
+```
+py -m venv model\.venv
+model\.venv\Scripts\python.exe -m pip install -r model\requirements.txt
+$env:PYTHONIOENCODING='utf-8'
+model\.venv\Scripts\python.exe model\convert_apifootball.py   # stats 파일이 바뀔 때마다
+cd model; .\.venv\Scripts\python.exe step3_model.py; cd ..
+```
+
+- 코드는 `model/`에 커밋한다. 노트북도 실험이 정리되면 `model/`에 올린다
+- 키·비밀번호는 코드·노트북·커밋에 넣지 않는다
 - 확정 모델: S3 `models/{model_version}/`, 학습 데이터 CSV는 S3 `training/` (MODEL_PLAN 5절)
 - 키·비밀번호는 코드·노트북·커밋에 넣지 않는다
 
