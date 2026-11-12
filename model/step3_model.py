@@ -20,6 +20,7 @@
   python step3_model.py                → ①·② 채점 + ④ model.json 저장 + fixtures.csv 예측
 """
 import os
+import glob
 import json
 import numpy as np
 import pandas as pd
@@ -50,6 +51,23 @@ RUN_FINAL_TEST = False                        # [주12] 후보를 ②에서 하�
 FIXTURES_FILE = os.path.join(DATA_DIR, "fixtures.csv")
 MODEL_FILE = os.path.join(DATA_DIR, "model.json")
 
+# [주13] Elo 사전 계산: 2011-12~2015-16 결과(football-data.co.uk E0.csv)로 Elo를 먼저 돌려
+#        2016 시즌에 모든 팀이 1500에서 출발하지 않게 한다. 결과만 쓰고 xG는 쓰지 않는다.
+#        채택 여부는 ②에서 비교한 뒤 정한다 (compare_elo_warmup)
+ELO_WARMUP = False
+ELO_WARMUP_GLOB = os.path.join(DATA_DIR, "football_data", "E0_*.csv")
+# football-data 표기 → 538 표기. 2016 이후 나오지 않는 팀(Blackburn 등)은 이름을 그대로 둔다
+FD_TEAM_MAP = {
+    "Arsenal": "Arsenal", "Aston Villa": "Aston Villa", "Blackburn": "Blackburn", "Bolton": "Bolton",
+    "Bournemouth": "AFC Bournemouth", "Burnley": "Burnley", "Cardiff": "Cardiff City", "Chelsea": "Chelsea",
+    "Crystal Palace": "Crystal Palace", "Everton": "Everton", "Fulham": "Fulham", "Hull": "Hull City",
+    "Leicester": "Leicester City", "Liverpool": "Liverpool", "Man City": "Manchester City",
+    "Man United": "Manchester United", "Newcastle": "Newcastle", "Norwich": "Norwich City", "QPR": "QPR",
+    "Reading": "Reading", "Southampton": "Southampton", "Stoke": "Stoke City", "Sunderland": "Sunderland",
+    "Swansea": "Swansea City", "Tottenham": "Tottenham Hotspur", "Watford": "Watford",
+    "West Brom": "West Bromwich Albion", "West Ham": "West Ham United", "Wigan": "Wigan", "Wolves": "Wolverhampton",
+}
+
 USE_NO_CROWD = False       # [주10] 무관중 feature 사용 여부
 
 # 각 득점 모델에 들어가는 feature 이름 (h=홈 득점 모델, a=원정 득점 모델)
@@ -59,13 +77,38 @@ FEATURES = ["log_att", "log_opp_dfn", "elo_diff"] + (["no_crowd"] if USE_NO_CROW
 # ═════════════════════════════════════════════
 # ② Elo
 # ═════════════════════════════════════════════
-def add_elo(feats):
-    """경기 '전' Elo를 기록하고, 경기 결과로 갱신. 안 치른 경기는 기록만 하고 갱신 안 함"""
+def load_elo_warmup(path_glob=ELO_WARMUP_GLOB):
+    """football-data E0.csv(2011-12~2015-16) → date, season, team1, team2, score1, score2. 사전에 없는 이름이면 멈춘다"""
+    paths = sorted(glob.glob(path_glob))
+    if not paths:
+        raise FileNotFoundError(f"{path_glob} 없음 (football-data.co.uk mmz4281/<시즌>/E0.csv)")
+    parts = []
+    for p in paths:
+        d = pd.read_csv(p).dropna(subset=["HomeTeam", "FTHG", "FTAG"])
+        d["date"] = pd.to_datetime(d["Date"], dayfirst=True, format="mixed")
+        d["season"] = 2000 + int(os.path.basename(p)[3:5])        # E0_1112.csv → 2011
+        parts.append(d)
+    d = pd.concat(parts, ignore_index=True)
+    unknown = sorted((set(d.HomeTeam) | set(d.AwayTeam)) - set(FD_TEAM_MAP))
+    if unknown:
+        raise ValueError(f"FD_TEAM_MAP에 없는 팀 이름: {unknown}")
+    out = pd.DataFrame({"date": d.date, "season": d.season,
+                        "team1": d.HomeTeam.map(FD_TEAM_MAP), "team2": d.AwayTeam.map(FD_TEAM_MAP),
+                        "score1": d.FTHG.astype(float), "score2": d.FTAG.astype(float)})
+    return out.sort_values(["date", "team1"]).reset_index(drop=True)
+
+
+def add_elo(feats, warmup=None):
+    """
+    경기 '전' Elo를 기록하고, 경기 결과로 갱신. 안 치른 경기는 기록만 하고 갱신 안 함
+    warmup: feats보다 앞선 시즌의 결과 (load_elo_warmup). 주면 그 결과로 Elo를 먼저 돌린 뒤 이어서 계산한다
+    """
     feats = feats.sort_values("match_id").copy()
-    first_season = feats.season.min()
+    first_season = (warmup if warmup is not None else feats).season.min()
     elo, last_season = {}, {}
-    h_elo, a_elo, h_new, a_new = [], [], [], []
-    for r in feats.itertuples():
+
+    def step(r):
+        """한 경기: 초기화 여부 판단 → 경기 전 값 반환 → 결과로 갱신"""
         reset = {}
         for t in (r.team1, r.team2):
             # 처음 보는 팀 또는 1시즌 이상 쉬다 돌아온 팀(승격) → 출발값으로 초기화 [주2]
@@ -74,26 +117,37 @@ def add_elo(feats):
                 elo[t] = ELO_START if r.season == first_season else ELO_PROMOTED
             last_season[t] = r.season
         a, b = elo[r.team1], elo[r.team2]
-        h_elo.append(a); a_elo.append(b)                          # 경기 전 값 기록 (누수 방지)
-        h_new.append(reset[r.team1]); a_new.append(reset[r.team2])   # 검사용: 이 경기에서 초기화됐나
-        if np.isnan(r.score1) or np.isnan(r.score2):
-            continue                                               # 아직 안 치른 경기
-        expected = 1 / (1 + 10 ** ((b - a - ELO_HOME) / 400))     # 홈팀 예상 승률
-        actual = 1.0 if r.score1 > r.score2 else 0.5 if r.score1 == r.score2 else 0.0
-        gd = abs(r.score1 - r.score2)
-        mult = 1 if gd <= 1 else 1.5 if gd == 2 else (11 + gd) / 8  # 큰 점수 차는 더 크게 반영
-        change = ELO_K * mult * (actual - expected)
-        elo[r.team1] = a + change
-        elo[r.team2] = b - change
-    feats["h_elo"], feats["a_elo"] = h_elo, a_elo
-    feats["h_elo_new"], feats["a_elo_new"] = h_new, a_new
+        if not (np.isnan(r.score1) or np.isnan(r.score2)):           # 아직 안 치른 경기는 갱신 안 함
+            expected = 1 / (1 + 10 ** ((b - a - ELO_HOME) / 400))   # 홈팀 예상 승률
+            actual = 1.0 if r.score1 > r.score2 else 0.5 if r.score1 == r.score2 else 0.0
+            gd = abs(r.score1 - r.score2)
+            mult = 1 if gd <= 1 else 1.5 if gd == 2 else (11 + gd) / 8  # 큰 점수 차는 더 크게 반영
+            change = ELO_K * mult * (actual - expected)
+            elo[r.team1] = a + change
+            elo[r.team2] = b - change
+        return a, b, reset[r.team1], reset[r.team2]
+
+    if warmup is not None:
+        if warmup.season.max() >= feats.season.min():
+            raise ValueError("Elo 사전 계산 시즌이 피처 시즌과 겹침")
+        for r in warmup.itertuples():
+            step(r)                                                   # 기록 없이 Elo만 갱신
+    rec = [step(r) for r in feats.itertuples()]                       # 경기 전 값 기록 (누수 방지)
+    feats["h_elo"], feats["a_elo"] = [x[0] for x in rec], [x[1] for x in rec]
+    feats["h_elo_new"], feats["a_elo_new"] = [x[2] for x in rec], [x[3] for x in rec]   # 검사용: 초기화됐나
     feats["d_elo"] = feats.h_elo - feats.a_elo
     return feats
 
 
-def check_elo_resets(feats):
-    """Elo가 초기화된 팀 = 직전 시즌에 없던 팀인지 시즌마다 검사 (데이터 첫 시즌 제외). 어긋나면 멈춘다"""
+def check_elo_resets(feats, warmup=None):
+    """
+    Elo가 초기화된 팀 = 직전 시즌에 없던 팀인지 시즌마다 검사. 어긋나면 멈춘다
+    warmup이 있으면 feats 첫 시즌도 warmup 마지막 시즌과 비교한다
+    """
     teams = {s: set(g.team1) | set(g.team2) for s, g in feats.groupby("season")}
+    if warmup is not None:
+        last = warmup[warmup.season == warmup.season.max()]
+        teams[int(last.season.iloc[0])] = set(last.team1) | set(last.team2)
     seasons = sorted(teams)
     out = {}
     for prev, s in zip(seasons, seasons[1:]):
@@ -109,12 +163,17 @@ def check_elo_resets(feats):
 # ═════════════════════════════════════════════
 # feature 조립
 # ═════════════════════════════════════════════
-def assemble(df, train_end):
-    """train_end = 이 단계의 학습 끝 시즌 (기준값·사전값을 그 시즌까지로만 계산)"""
+def assemble(df, train_end, elo_warmup=None):
+    """
+    train_end  : 이 단계의 학습 끝 시즌 (기준값·사전값을 그 시즌까지로만 계산)
+    elo_warmup : True/False로 Elo 사전 계산 여부 지정. None이면 ELO_WARMUP 설정을 따른다 [주13]
+    """
     feats, rows = build_features(df, train_end=train_end)   # ① 상대 보정 xG (h_att, h_dfn, a_att, a_dfn)
     stints = check_stints(rows)                             # 새 구간 팀 = 직전 시즌에 없던 팀
-    feats = add_elo(feats)                                  # ② Elo
-    if check_elo_resets(feats) != stints:                   # Elo 초기화 팀도 같은 집합
+    warmup = load_elo_warmup() if (ELO_WARMUP if elo_warmup is None else elo_warmup) else None
+    feats = add_elo(feats, warmup)                          # ② Elo
+    resets = check_elo_resets(feats, warmup)
+    if {s: t for s, t in resets.items() if s in stints} != stints:   # Elo 초기화 팀도 같은 집합
         raise AssertionError("새 구간 팀과 Elo 초기화 팀이 다름")
     feats["no_crowd"] = feats.date.between(*NO_CROWD, inclusive="left").astype(int)   # 보류 feature (USE_NO_CROWD)
     return feats, stints
@@ -221,11 +280,11 @@ def scores(P, Y):
     return logloss, rps
 
 
-def run_stage(df, train_end, test, label):
+def run_stage(df, train_end, test, label, elo_warmup=None):
     """≤train_end 학습 → test 시즌 채점. 채점 시즌 뒤 시즌은 넣지 않는다"""
     if test >= SEALED_SEASON and not RUN_FINAL_TEST:
         raise RuntimeError(f"{test} 시즌은 봉인 (RUN_FINAL_TEST = False)")
-    feats, _ = assemble(df[df.season <= test], train_end)
+    feats, _ = assemble(df[df.season <= test], train_end, elo_warmup)
     tr = feats[(feats.season <= train_end) & feats.result.notna()]
     te = feats[(feats.season == test) & feats.result.notna()]
     s = summarize(*GoalModel().fit(tr).expected_goals(te))
@@ -256,6 +315,19 @@ def diagnose_xg(df, seasons=(2022, 2023, 2024)):
         mean = (g.xg1.sum() + g.xg2.sum()) / (2 * len(g)) if len(g) else float("nan")
         goals = (g.score1.sum() + g.score2.sum()) / (2 * len(g)) if len(g) else float("nan")
         print(f"  {s} ({src:11s}) xG 있는 경기 {len(g):3d} | 평균 xG {mean:.3f} | 같은 경기 평균 득점 {goals:.3f}")
+
+
+def compare_elo_warmup(df):
+    """[주13] Elo 사전 계산 끄기/켜기를 ② 분할에서만 비교 (설정 비교는 ②에서만)"""
+    print("\n[Elo 사전 계산 비교] ② ≤2023 학습 → 2024 채점")
+    out = {}
+    for on in (False, True):
+        out[on] = run_stage(df, SELECT["train_end"], SELECT["test"],
+                            f"② Elo 사전 계산 {'켬 (2011~2015 결과)' if on else '끔 (2016부터 1500)'}", elo_warmup=on)
+    d_ll = out[True]["log_loss"] - out[False]["log_loss"]
+    d_rps = out[True]["rps"] - out[False]["rps"]
+    print(f"  차이 (켬 − 끔): log loss {d_ll:+.4f}  RPS {d_rps:+.4f}  (음수면 켠 쪽이 좋음)")
+    return out
 
 
 def run_final_test(df):
@@ -345,6 +417,8 @@ if __name__ == "__main__":
     diagnose_xg(history)
     run_stage(history, DIAG["train_end"], DIAG["test"], "① 진단")
     run_stage(history, SELECT["train_end"], SELECT["test"], "② 설정 고르기")
+    if glob.glob(ELO_WARMUP_GLOB):
+        compare_elo_warmup(history)
     run_final_test(history)
     model = train_service_model(history)
 
