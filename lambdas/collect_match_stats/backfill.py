@@ -2,6 +2,7 @@
 
 놓친 경기 = 기간 폴더 안의 가장 최근 이번 시즌 football-data 경기 원본에서, 킥오프가 [지금 - days, 지금 - 150분]이고
 연기·취소·중단·몰수가 아닌 경기 (FINISHED, 또는 원본이 오래돼 아직 TIMED 등으로 남은 경기).
+그 원본이 없거나(noFootballData) 시즌이 바뀌었으면(seasonChanged) 백필하지 않고 실행을 failed로 둔다.
 경기 ID 찾는 순서:
   1. 저장된 API-Football 원본(기간 폴더): 받은 응답, 날짜 조회 요약(dateQueries), 최신 상태(fixtureUpdates), 백필 기록(estimates)
   2. 번호 추정: 26/27 경기 ID는 1557367부터 라운드 순서로 10개씩 빈 번호 없이 이어져 있다(11-11 관찰, 1~10라운드 =
@@ -10,13 +11,16 @@
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from common import api_football as af
 from common import storage, teams
 
 FOOTBALL_DATA_SOURCE = "football-data-matches"
 SEASON = 2026
+# 이 날이 지나거나 더 새 시즌 football-data 원본이 보이면 백필하지 않고 실패한다(seasonChanged): 시즌이 바뀌면
+# SEASON·SEASON_FIRST_FIXTURE_ID·common/teams.py를 함께 고쳐야 한다. 고치지 않으면 백필이 조용히 꺼지기 때문이다
+SEASON_LAST_DAY = date(2027, 6, 30)
 # 관찰 결과(11-11, 저장된 1~10라운드 100경기): 보장 아님. 확인 조건과 블록 검사가 틀린 저장을 막는다
 SEASON_FIRST_FIXTURE_ID = 1557367
 ROUND_SIZE = 10
@@ -128,13 +132,18 @@ def estimate_summary(fixture):
 
 
 def latest_football_data(store, dates):
-    """기간 폴더 안의 가장 최근 이번 시즌 football-data 경기 원본 (키, 내용). 없으면 (None, None).
-    collect_football_data는 지난 시즌(최근 맞대결용)도 받으므로 시즌을 확인한다."""
+    """기간 폴더 안의 가장 최근 이번 시즌 football-data 경기 원본 (키, 내용, 더 새 시즌). 없으면 키·내용은 None.
+    collect_football_data는 지난 시즌(최근 맞대결용)도 받으므로 시즌을 확인한다. '더 새 시즌'은 그 원본보다 나중에 받은
+    원본 중 SEASON보다 큰 시즌(없으면 None): 있으면 시즌이 바뀐 것이다. 최근 것부터 읽어 이번 시즌 원본에서 멈춘다."""
+    newer = None
     for key in reversed(storage.keys_of(store, FOOTBALL_DATA_SOURCE, dates)):
         payload = storage.load_raw(store, key)
-        if str((payload.get("filters") or {}).get("season")) == str(SEASON):
-            return key, payload
-    return None, None
+        season = str((payload.get("filters") or {}).get("season"))
+        if season == str(SEASON):
+            return key, payload, newer
+        if season.isdigit() and int(season) > SEASON:
+            newer = max(newer or 0, int(season))
+    return None, None, newer
 
 
 def targets(payload, now, days):

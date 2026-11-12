@@ -282,12 +282,22 @@ class _Run:
         (백필 기록, ID를 아는 경기 [(Target, 경기 ID)], ID를 모르는 경기 {라운드: [Target]})."""
         info = {"days": days, "footballDataKey": None, "footballDataAgeHours": None, "targets": 0, "stored": [],
                 "fetching": [], "estimateCalls": 0, "found": [], "missing": [], "problems": []}
-        fd_key, payload = backfill.latest_football_data(self.store, window)
+        fd_key, payload, newer_season = backfill.latest_football_data(self.store, window)
+        if newer_season is not None or self.now.date() > backfill.SEASON_LAST_DAY:
+            # 시즌이 바뀌었다: SEASON·첫 경기 ID·팀 대응을 고치기 전에는 놓친 경기를 바르게 찾을 수 없다(조용히 꺼지지 않게 실패)
+            info["skipped"] = "seasonChanged"
+            info["problems"].append({"reason": "seasonChanged", "season": backfill.SEASON, "newerSeason": newer_season,
+                                     "lastDay": backfill.SEASON_LAST_DAY.isoformat()})
+            log.error("collect-match-stats backfill: season %d is over (newer football-data season %s, last day %s); "
+                      "update SEASON, SEASON_FIRST_FIXTURE_ID and common/teams.py", backfill.SEASON, newer_season,
+                      backfill.SEASON_LAST_DAY)
+            return info, [], {}
         if fd_key is None:
-            # football-data를 기간 안에 한 번도 받지 않았다: 놓친 경기를 알 수 없다(실패는 아니다)
+            # football-data를 기간 안에 한 번도 받지 않았다: 놓친 경기를 알 수 없다. 백필이 꺼진 채 정상처럼 보이지 않게 실패
             info["skipped"] = "noFootballData"
-            log.warning("collect-match-stats backfill skipped: no %s %d raw in the last %d days",
-                        backfill.FOOTBALL_DATA_SOURCE, backfill.SEASON, STORED_DAYS_BACK)
+            info["problems"].append({"reason": "noFootballData"})
+            log.warning("collect-match-stats backfill skipped: no %s %d raw in the last %d days; run "
+                        "collect_football_data first", backfill.FOOTBALL_DATA_SOURCE, backfill.SEASON, STORED_DAYS_BACK)
             return info, [], {}
         age = self.now - storage.key_time(fd_key)
         info["footballDataKey"], info["footballDataAgeHours"] = fd_key, round(age.total_seconds() / 3600, 1)

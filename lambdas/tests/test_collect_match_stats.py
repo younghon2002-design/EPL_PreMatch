@@ -298,8 +298,9 @@ def test_lambda_time_left_stops_calls_and_saves_what_was_fetched(key, tmp_path):
 
 
 def test_date_queries_skipped_for_lack_of_calls_are_reported(key, tmp_path):
+    # 날짜 조회를 건너뛴 이유만 본다(백필을 켜면 football-data 원본이 없어 failed가 된다, test_backfill.py)
     store = storage.LocalStorage(tmp_path)
-    result, _ = run(FakeApi(), store, {"limit": 1})
+    result, _ = run(FakeApi(), store, {"limit": 1, "backfillDays": 0})
     assert result["skipped"] == {"dateQueryOverLimit": ["2026-11-09"]} and result["status"] == "success"
     result, _ = run(FakeApi(day_remaining=0), store, now=NOW + timedelta(minutes=1))  # 첫 응답: 남은 호출 0
     assert result["skipped"] == {"dateQueryOverQuota": ["2026-11-09"]}

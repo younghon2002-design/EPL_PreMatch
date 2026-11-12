@@ -701,18 +701,43 @@ def test_unknown_team_in_football_data_is_a_failure(key, tmp_path):
 
 # football-data 원본 고르기
 
-def test_no_football_data_skips_backfill_without_failing(key, tmp_path):
+def test_no_football_data_fails_the_backfill(key, tmp_path):
+    # 예전에는 success로 건너뛰어, 며칠 만에 collect_football_data를 먼저 돌리지 않으면 백필이 꺼진 채 정상처럼 보였다
     store = storage.LocalStorage(tmp_path)
     api = FakeApi()
     result = run(api, store)
-    assert paths(api) == DATE_QUERIES and result["status"] == "success"
+    assert paths(api) == DATE_QUERIES and result["status"] == "failed"
     assert result["backfill"]["skipped"] == "noFootballData"
+    assert result["backfill"]["problems"] == [{"reason": "noFootballData"}]
 
 
 def test_football_data_older_than_the_read_window_is_not_used(key, tmp_path):
     store = storage.LocalStorage(tmp_path)
     save_fd(store, fd_match(560700, ARS, COV), at=NOW - timedelta(days=collector.STORED_DAYS_BACK + 1))
-    assert run(FakeApi(), store)["backfill"]["skipped"] == "noFootballData"
+    result = run(FakeApi(), store)
+    assert result["backfill"]["skipped"] == "noFootballData" and result["status"] == "failed"
+
+
+def test_season_is_over_after_its_last_day(key, tmp_path):
+    # SEASON=2026 고정: 시즌이 끝나면 백필이 조용히 꺼지지 않고 실패한다(SEASON·첫 경기 ID·팀 대응을 고친다)
+    store = storage.LocalStorage(tmp_path)
+    after = datetime.combine(backfill.SEASON_LAST_DAY + timedelta(days=1), datetime.min.time(), timezone.utc)
+    save_fd(store, at=after - timedelta(hours=1))
+    result = run(FakeApi(), store, now=after + timedelta(hours=12))
+    assert result["status"] == "failed" and result["backfill"]["skipped"] == "seasonChanged"
+    assert result["backfill"]["problems"][0]["reason"] == "seasonChanged"
+    on_last_day = run(FakeApi(), storage.LocalStorage(tmp_path / "ok"),
+                      now=after - timedelta(hours=1))
+    assert on_last_day["backfill"]["skipped"] == "noFootballData"  # 마지막 날까지는 시즌 안이다
+
+
+def test_newer_season_football_data_means_the_season_changed(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), at=NOW - timedelta(hours=3))
+    save_fd(store, at=NOW - timedelta(hours=1), season=2027)  # 2026 뒤에 받은 새 시즌 원본
+    result = run(FakeApi(), store)
+    assert result["status"] == "failed" and result["backfill"]["skipped"] == "seasonChanged"
+    assert result["backfill"]["problems"][0]["newerSeason"] == 2027
 
 
 def test_latest_this_season_football_data_is_used(key, tmp_path):
