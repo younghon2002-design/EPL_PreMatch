@@ -31,6 +31,7 @@ ELO_START = 1500           # 데이터 시작 시즌 팀의 출발 Elo
 ELO_PROMOTED = 1450        # [주2] 승격팀 출발 Elo (리그 평균보다 약하게)
 NO_CROWD = ("2020-06-17", "2021-05-18")   # 무관중 기간 (끝 날짜는 미포함)
 MAX_GOALS = 10             # 스코어 확률표 크기 (0~10골)
+LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로)
 ODDS_MARGIN = 0.05         # [주3] 배당률 마진 5%
 EVAL_SEASONS = [2019, 2020, 2021, 2022]
 FIXTURES_FILE = os.path.join(DATA_DIR, "fixtures.csv")
@@ -88,11 +89,13 @@ def design(feats, side):
     side='h' : 홈팀 득점 모델 입력 (홈 공격력 vs 원정 수비력)
     side='a' : 원정팀 득점 모델 입력 (원정 공격력 vs 홈 수비력)
     log를 쓰는 이유 [주4]
+    att·dfn은 상대 보정 평균이라 이론상 0 이하가 될 수 있어 LOG_FLOOR로 하한을 둔다 [주11]
+    (2016~2023 데이터의 최솟값은 약 0.6이라 현재 결과에는 영향 없음)
     """
     att, opp_dfn, sign = ("h_att", "a_dfn", 1) if side == "h" else ("a_att", "h_dfn", -1)
     return pd.DataFrame({
-        "log_att": np.log(feats[att]),
-        "log_opp_dfn": np.log(feats[opp_dfn]),
+        "log_att": np.log(feats[att].clip(lower=LOG_FLOOR)),
+        "log_opp_dfn": np.log(feats[opp_dfn].clip(lower=LOG_FLOOR)),
         "elo_diff": sign * feats.d_elo,                # 득점하는 팀 기준 Elo 우위
         "no_crowd": feats.no_crowd,
     }, index=feats.index)[FEATURES]
