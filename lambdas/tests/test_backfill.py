@@ -15,7 +15,7 @@ from collect_match_stats import backfill
 from collect_match_stats import handler as collector
 from common import api_football as af
 from common import http, storage, teams
-from conftest import LAMBDAS_DIR
+from conftest import LAMBDAS_DIR, LambdaContext
 from test_collect_match_stats import REAL_LINEUPS, FakeApi, envelope, quota_headers
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
@@ -689,6 +689,46 @@ def test_outside_block_with_nothing_to_estimate_only_warns(key, tmp_path, caplog
         result = run(FakeApi(), store)
     assert result["status"] == "success" and result["backfill"]["outsideBlocks"] == [1557400]
     assert "outside their round's ID block" in caplog.text
+
+
+@pytest.mark.parametrize("change", [{"league": 140}, {"season": 2025}])
+def test_stored_fixture_of_another_league_or_season_does_not_turn_estimating_off(key, tmp_path, change):
+    # 다른 리그·지난 시즌 경기도 'Regular Season - N'을 쓴다: 번호 규칙 검사(블록 밖)에 넣으면 추정을 잘못 끈다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"999999": envelope(api_fixture(999999, MCI, CHE, **change))}},
+                     NOW - timedelta(days=2))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(api, store)
+    assert "outsideBlocks" not in result["backfill"] and result["saved"] == [R12[0]]
+
+
+# 이미 있는 동작을 고정 (리뷰 변형 실험에서 테스트가 잡지 못한 조건)
+
+def test_known_id_with_only_an_incomplete_response_is_fetched_again_after_an_hour(key, tmp_path):
+    # 모자란 응답은 '이미 받음'(stored)이 아니다: 1시간이 지나면 다시 부른다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    partial = api_fixture(R12[0], ARS, COV)
+    partial["statistics"] = []
+    storage.save_raw(store, af.SOURCE, {"fixtures": {str(R12[0]): envelope(partial)},
+                                        "fetchedAt": {str(R12[0]): (NOW - timedelta(hours=2)).isoformat()}},
+                     NOW - timedelta(hours=2))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], ARS, COV))})
+    result = run(api, store)
+    assert calls_to(api, R12[0]) == 1 and result["saved"] == [R12[0]] and result["incomplete"] == {}
+    assert result["backfill"]["stored"] == [] and result["backfill"]["fetching"] == [R12[0]]
+
+
+def test_running_out_of_lambda_time_while_estimating_fails_the_run(key, tmp_path):
+    # 호출마다 40초: 150초 → 날짜 조회 2번(45·51.5초 필요) → 추정 1번 → 남은 30초로는 못 부른다(overTime, 실패)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    context = LambdaContext(150)
+    api = FakeApi(by_id=others(R12))
+    result = collector.handler({}, context, fetch=context.timed(api, 40), sleep=lambda s: None, store=store, now=NOW)
+    assert result["backfill"]["estimateCalls"] == 1 and result["status"] == "failed"
+    assert [m["reason"] for m in result["backfill"]["missing"]] == ["overTime"]
 
 
 def test_unknown_team_in_football_data_is_a_failure(key, tmp_path):
