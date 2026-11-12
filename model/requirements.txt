@@ -1,0 +1,6 @@
+# 모델 학습·검증용 (model/step1~3). 설치: py -m venv model\.venv → model\.venv\Scripts\python.exe -m pip install -r model\requirements.txt
+numpy==2.5.4
+pandas==3.1.1
+scipy==1.18.1
+scikit-learn==1.9.1
+openpyxl==3.1.5
