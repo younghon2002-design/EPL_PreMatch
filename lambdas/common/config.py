@@ -43,7 +43,8 @@ def bounded_int(name, default, low, high):
     if value is None:
         return default
     text = value.strip()
-    if not text.isdigit() or not low <= int(text) <= high:
+    # isdigit()만으로는 '²' 같은 숫자 문자도 통과해 int()에서 값이 든 ValueError가 난다
+    if not (text.isascii() and text.isdigit()) or not low <= int(text) <= high:
         raise ConfigError(f"{name} must be an integer {low}..{high}")
     return int(text)
 
@@ -84,11 +85,17 @@ def parse_jdbc_url(url):
     text = url.strip()
     if text.startswith("jdbc:"):
         text = text[len("jdbc:"):]
-    parts = urlsplit(text)
+    shape_error = ConfigError("DB_URL must look like jdbc:postgresql://host:port/database")
+    try:
+        # 포트 형식·범위가 틀리거나 여러 호스트(h1:5432,h2:5433)면 urllib이 값 일부가 든 ValueError를 낸다: 이름만 남긴다
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise shape_error from None
     if parts.scheme != "postgresql" or not parts.hostname:
-        raise ConfigError("DB_URL must look like jdbc:postgresql://host:port/database")
+        raise shape_error
     database = parts.path.lstrip("/") or DEFAULT_DB_NAME
-    return parts.hostname, parts.port or DEFAULT_DB_PORT, database
+    return parts.hostname, port or DEFAULT_DB_PORT, database
 
 
 def db_sslmode():

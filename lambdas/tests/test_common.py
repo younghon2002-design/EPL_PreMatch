@@ -28,6 +28,22 @@ def test_parse_jdbc_url_rejects_other_formats(url):
         config.parse_jdbc_url(url)
 
 
+@pytest.mark.parametrize("url", ["jdbc:postgresql://h:99999/epl", "jdbc:postgresql://h1:5432,h2:5433/epl",
+                                 "jdbc:postgresql://h:pw-SECRET/epl", "jdbc:postgresql://[::1/epl"])
+def test_bad_port_or_host_in_db_url_is_a_config_error_without_the_value(url):
+    # 예전에는 urllib의 ValueError에 값 일부('pw-SECRET', '5432,h2:5433')가 그대로 나왔다
+    with pytest.raises(ConfigError) as raised:
+        config.parse_jdbc_url(url)
+    assert str(raised.value) == "DB_URL must look like jdbc:postgresql://host:port/database"
+
+
+def test_non_ascii_digits_in_a_timeout_are_a_config_error(monkeypatch):
+    monkeypatch.setenv("DB_CONNECT_TIMEOUT_SECONDS", "²")  # isdigit()은 참이지만 int()는 못 읽는다
+    with pytest.raises(ConfigError, match="DB_CONNECT_TIMEOUT_SECONDS") as raised:
+        config.bounded_int("DB_CONNECT_TIMEOUT_SECONDS", *config.DB_CONNECT_TIMEOUT)
+    assert "²" not in str(raised.value)
+
+
 def test_db_settings_hides_password_and_names_missing_setting(monkeypatch):
     monkeypatch.setenv("DB_URL", "")
     monkeypatch.setenv("DB_USER", "u")
