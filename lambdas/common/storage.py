@@ -238,8 +238,8 @@ def reserve(storage, raw_keys):
     held = []
     try:
         for key in raw_keys:
-            if key in storage.keys(key.rsplit("/", 1)[0] + "/"):
-                raise StorageError(f"{key} was already saved this minute; run again in a minute")
+            # 자리를 먼저 잡고 원본을 본다. 반대 순서면 '목록 확인 → (다른 실행이 저장하고 자리를 지움) → 자리 잡기'로
+            # 같은 분의 두 번째 실행이 외부 호출까지 하고 저장에서야 실패한다
             lock = reservation_key(key)
             try:
                 storage.put(lock, b"")
@@ -247,6 +247,8 @@ def reserve(storage, raw_keys):
                 message = f"{key} is being collected by another run this minute; run again in a minute"
                 raise StorageError(message) from None
             held.append(lock)
+            if key in storage.keys(key.rsplit("/", 1)[0] + "/"):
+                raise StorageError(f"{key} was already saved this minute; run again in a minute")
         yield
     finally:
         for lock in held:

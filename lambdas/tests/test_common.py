@@ -227,6 +227,49 @@ def test_reserve_stops_a_second_run_in_the_same_minute_and_cleans_up(tmp_path):
     assert storage.load_raw(st, key) == {"n": 1}
 
 
+class Interleaved(storage.LocalStorage):
+    """다음 저장소 동작(목록 보기·쓰기) 바로 뒤에 다른 실행의 일을 끼워 넣는다 (같은 분 두 실행의 경쟁 흉내)."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.after_next = None
+
+    def _then(self):
+        if self.after_next is not None:
+            step, self.after_next = self.after_next, None
+            step()
+
+    def keys(self, prefix):
+        found = super().keys(prefix)
+        self._then()
+        return found
+
+    def put(self, key, body):
+        try:
+            super().put(key, body)
+        finally:
+            self._then()
+
+
+def test_reserve_takes_the_lock_before_checking_the_raw_file(tmp_path):
+    # 리뷰 재현: 실행 B가 '원본 없음'을 확인한 직후 실행 A가 원본을 저장하고 자리를 지우면, B가 자리를 잡고 외부 호출을 했다
+    st = Interleaved(tmp_path)
+    key = storage.raw_key("src-a", RESERVE_AT)
+    lock = storage.reservation_key(key)
+    st.put(lock, b"")  # 실행 A가 자리를 잡고 받는 중
+
+    def a_finishes():
+        storage.save_raw(st, "src-a", {"by": "A"}, RESERVE_AT)
+        st.delete(lock)
+
+    st.after_next = a_finishes  # B의 첫 저장소 동작 바로 뒤에 A가 끝난다
+    calls = []
+    with pytest.raises(storage.StorageError):
+        with storage.reserve(st, [key]):
+            calls.append("external call")
+    assert calls == [] and storage.load_raw(st, key) == {"by": "A"} and lock_files(tmp_path) == []
+
+
 def test_reserve_releases_on_failure_and_leaves_no_raw(tmp_path):
     st = storage.LocalStorage(tmp_path)
     keys = [storage.raw_key("src-a", RESERVE_AT), storage.raw_key("src-b", RESERVE_AT, "csv")]
