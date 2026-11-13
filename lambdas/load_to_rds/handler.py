@@ -31,6 +31,7 @@ from urllib.parse import unquote_plus
 
 import pg8000.native
 
+from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import api_football, football_data, football_data_uk, fpl
 
@@ -83,25 +84,73 @@ class LoadError(Exception):
     pass
 
 
-def _collector_summary(run):
-    """원본 묶음의 run(common/api_football.py 맨 위) 요약. run이 없거나 모양이 다르면 None."""
+# collection_runs.error에서 수집 실패 이유 부분의 상한 (전체는 runs.MAX_ERROR_LENGTH)
+MAX_COLLECTOR_REASON_LENGTH = 500
+MAX_STOPPED_BY_LENGTH = 120
+
+
+def _reason_counts(entries, wanted=None):
+    """[{reason, ...}] → {이유: 건수}. wanted를 주면 그 이유만."""
+    counts = {}
+    for entry in entries or []:
+        reason = entry.get("reason") if isinstance(entry, dict) else None
+        if isinstance(reason, str) and (wanted is None or reason in wanted):
+            counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
+def _backfill_summary(backfill):
+    """묶음의 7일 백필 기록(collect-match-stats) 요약: 실패 이유(problems)와 실행을 failed로 만든 못 받은 이유(missing)."""
+    if not isinstance(backfill, dict):
+        return None
+    return {"problems": _reason_counts(backfill.get("problems")),
+            "missing": _reason_counts(backfill.get("missing"), af.BACKFILL_FAILING_MISSING)}
+
+
+def _collector_summary(run, backfill=None):
+    """원본 묶음의 run(common/api_football.py 맨 위)과 백필 기록 요약. run이 없거나 모양이 다르면 None."""
     if not isinstance(run, dict):
         return None
-    return {"status": run.get("status"), "calls": run.get("calls"), "failed": len(run.get("failed") or []),
-            "failedDates": len(run.get("failedDates") or []), "stoppedBy": run.get("stoppedBy"),
-            "skipped": {k: len(v) for k, v in (run.get("skipped") or {}).items() if isinstance(v, list)}}
+    summary = {"status": run.get("status"), "calls": run.get("calls"), "failed": len(run.get("failed") or []),
+               "failedDates": len(run.get("failedDates") or []), "stoppedBy": run.get("stoppedBy"),
+               "skipped": {k: len(v) for k, v in (run.get("skipped") or {}).items() if isinstance(v, list)}}
+    backfill_summary = _backfill_summary(backfill)
+    if backfill_summary is not None:
+        summary["backfill"] = backfill_summary
+    return summary
 
 
-def run_status(result, collector_run, expected_skips):
+def collector_failure(collector):
+    """수집 실행을 failed로 만든 이유 한 줄: 실패한 호출, 멈춘 오류, 시간 부족, 백필 문제·포기 이유.
+    이유 이름과 건수, API 오류 문장(stoppedBy, 키는 없음)만 넣고 길이를 자른다. 모든 skipped 건수는 details에만 둔다."""
+    parts = []
+    if collector["failed"]:
+        parts.append(f"failed calls {collector['failed']}")
+    if collector["failedDates"]:
+        parts.append(f"failed dates {collector['failedDates']}")
+    if collector["stoppedBy"]:
+        parts.append(f"stopped by {str(collector['stoppedBy'])[:MAX_STOPPED_BY_LENGTH]}")
+    over_time = {k: v for k, v in collector["skipped"].items() if v and af.is_over_time(k)}
+    if over_time:
+        parts.append(f"over time {over_time}")
+    backfill = collector.get("backfill") or {}
+    if backfill.get("problems"):
+        parts.append(f"backfill problems {backfill['problems']}")
+    if backfill.get("missing"):
+        parts.append(f"backfill missing {backfill['missing']}")
+    text = "collector run failed: " + (", ".join(parts) if parts else "no reason recorded")
+    return text[:MAX_COLLECTOR_REASON_LENGTH]
+
+
+def run_status(result, collector_run, expected_skips, collector_backfill=None):
     """(status, error 요약 또는 None). 모양은 이 모듈 맨 위."""
-    collector = _collector_summary(collector_run)
+    collector = _collector_summary(collector_run, collector_backfill)
     collector_failed = collector is not None and collector["status"] == "failed"
     unexpected = {k: v for k, v in result.skipped_by.items() if v and k not in expected_skips}
     missing = {k: v for k, v in result.warnings.items() if v and k not in MAPPING_WARNINGS}
     problems = []
     if collector_failed:
-        problems.append(f"collector run failed (failed calls {collector['failed']}, failed dates "
-                        f"{collector['failedDates']}, stoppedBy {collector['stoppedBy']}, skipped {collector['skipped']})")
+        problems.append(collector_failure(collector))
     if unexpected:
         problems.append(f"skippedBy {unexpected}")
     if missing:
@@ -168,10 +217,11 @@ def handler(event, context, *, store=None, connect=db.connect):
                             type(finish_error).__name__, finish_error)
             raise
         collector_run = getattr(rows, "collector_run", None)
-        status, error = run_status(result, collector_run, loader.expected_skips)
+        collector_backfill = getattr(rows, "collector_backfill", None)
+        status, error = run_status(result, collector_run, loader.expected_skips, collector_backfill)
         runs.finish(con, run_id, status, result.upserted, error,
                     {"key": key, "skippedBy": result.skipped_by, "warnings": result.warnings,
-                     "collectorRun": _collector_summary(collector_run)})
+                     "collectorRun": _collector_summary(collector_run, collector_backfill)})
         if status != "success":
             log.warning("Load of %s finished %s: %s", key, status, error)
         return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,

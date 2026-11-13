@@ -354,7 +354,7 @@ def test_failed_collector_run_with_some_fixtures_is_partial(seeded, store, conne
     result = load(store, connect, payload)
     assert (result["status"], result["upserted"]) == ("partial", 2)  # 받은 경기는 넣는다
     _, status, count, error, details = last_run_row(query)
-    assert (status, count) == ("partial", 2) and "collector run failed (failed calls 1" in error
+    assert (status, count) == ("partial", 2) and "collector run failed: failed calls 1" in error
     assert details["collectorRun"]["failed"] == 1
 
 
@@ -366,7 +366,8 @@ def test_run_only_bundle_of_a_failed_collector_is_a_failed_run(seeded, store, co
     assert (result["status"], result["upserted"]) == ("failed", 0)
     _, status, count, error, details = last_run_row(query)
     assert (status, count) == ("failed", 0)
-    assert "stoppedBy fixture 1" in error and "'afterStop': 3" in error
+    # error는 failed를 만든 이유만(멈춘 오류), 모든 건너뜀 건수는 details에
+    assert error == "collector run failed: stopped by fixture 1: {'requests': 'limit'}"
     assert details["collectorRun"]["skipped"] == {"afterStop": 3}
 
 
@@ -394,6 +395,38 @@ def test_estimates_only_bundle_is_a_successful_empty_load(seeded, store, connect
     result = load(store, connect, payload)
     assert (result["status"], result["upserted"]) == ("success", 0)
     assert last_run_row(query)[1] == "success"
+
+
+def test_failed_run_records_why_the_collector_failed(seeded, store, connect, query):
+    # 리뷰 재현: 백필 문제만으로 failed가 된 실행은 error가 'failed calls 0 … skipped {}'라 이유를 알 수 없었다
+    backfill = {**BACKFILL_INFO,
+                "problems": [{"reason": "noFootballData"}, {"reason": "expiresSoon", "match": 1, "missing": "x"}],
+                "missing": [{"match": 1, "reason": "fetchGaveUp", "recover": "--set fixtureIds=[1] --set refetch=true"},
+                            {"match": 2, "reason": "estimateOverLimit"}]}  # 실패 이유가 아닌 것은 세지 않는다
+    payload = {"fixtures": {}, "backfill": backfill,
+               "run": collector_run("failed", skipped={"overTime": [5, 6], "alreadyStored": [7]})}
+    result = load(store, connect, payload)
+    assert result["status"] == "failed"
+    _, status, _, error, details = last_run_row(query)
+    assert error == ("collector run failed: over time {'overTime': 2}, backfill problems {'noFootballData': 1, "
+                     "'expiresSoon': 1}, backfill missing {'fetchGaveUp': 1}")
+    assert details["collectorRun"]["backfill"] == {"problems": {"noFootballData": 1, "expiresSoon": 1},
+                                                   "missing": {"fetchGaveUp": 1}}
+
+
+def test_collector_failure_reason_is_short_even_with_many_reasons():
+    run = collector_run("failed", stoppedBy="x" * 5000, failed=[{"id": i, "error": "e"} for i in range(500)],
+                        skipped={f"reason{i}OverTime": [1] for i in range(300)})
+    backfill = {"problems": [{"reason": f"p{i}"} for i in range(300)], "missing": []}
+    summary = loader._collector_summary(run, backfill)
+    text = loader.collector_failure(summary)
+    assert text.startswith("collector run failed: failed calls 500, stopped by " + "x" * 120 + ",")
+    assert len(text) == loader.MAX_COLLECTOR_REASON_LENGTH
+
+
+def test_failed_run_without_a_recorded_reason_says_so():
+    assert loader.collector_failure(loader._collector_summary(collector_run("failed"))) == (
+        "collector run failed: no reason recorded")
 
 
 def test_mapping_warnings_stay_in_details_but_missing_data_makes_it_partial(seeded, store, connect, query):
