@@ -23,6 +23,7 @@
 | `model/step1_adjusted_xg.py` | 538 + API CSV 불러오기, 상대 보정 xG 피처, 새 구간 검사, 누수 검사 |
 | `model/step2_all_features.py` | 보관용 피처 실험 (홈 이점·일정·동기부여, 모두 탈락) |
 | `model/step3_model.py` | 최종 모델: Elo, 포아송 회귀, 3-1의 단계 분할, 결장 보정, `model.json`, 예정 경기 예측 |
+| `model/evaluation.py` | 기준선(리그 비율·Elo K=30·배당), 쌍 부트스트랩, 누수 검사 (3-2·3-4·3-5). 배당은 `data/model/football_data/odds/E0_{시즌}.csv` |
 | `model/collect_xg.py` | API-Football 경기별 통계 수집 (하루 95회 한도) |
 
 입력 데이터 (`data/`, 커밋하지 않음)
