@@ -50,11 +50,20 @@ def get_response(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
     except urllib.error.HTTPError as e:
         if 300 <= e.code < 400:
             raise HttpError(url, e.code, f"redirect to {e.headers.get('Location')} (not followed)") from None
-        raise HttpError(url, e.code, e.read().decode("utf-8", "replace")) from None
+        raise HttpError(url, e.code, _error_body(e)) from None
     except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
         # IncompleteRead·BadStatusLine은 OSError가 아니라 따로 잡는다 (빠뜨리면 수집 함수의 경기별 실패 처리를 지나친다)
         reason = getattr(e, "reason", e)
         raise NetworkError(f"GET {url} failed: {type(reason).__name__}: {reason}") from None
+
+
+def _error_body(error):
+    """HTTP 오류 응답의 본문. 읽다가 끊기거나 시간이 지나면(IncompleteRead·시간 초과) 그 사실만 남긴다.
+    예외로 두면 FetchError가 아니어서 수집 함수의 경기별 실패 처리를 지나치고, 상태 코드(401·403·429 멈춤 판단)도 잃는다."""
+    try:
+        return error.read().decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException) as e:
+        return f"(body unreadable: {type(e).__name__})"
 
 
 def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):

@@ -35,6 +35,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "100")
             self.end_headers()
             self.wfile.write(b'{"partial"')
+        elif self.path == "/cut-error":
+            # 오류 응답(429)의 본문이 중간에 끊긴다 → 본문을 읽을 때 IncompleteRead
+            self.send_response(429)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"errors"')
         elif self.path == "/garbage":
             # 상태 줄이 HTTP 형식이 아니다 → BadStatusLine
             self.wfile.write(b"NOT-HTTP\r\n\r\n")
@@ -95,6 +101,14 @@ def test_broken_responses_are_network_errors(server, path):
     # http.client.HTTPException(IncompleteRead·BadStatusLine)은 OSError가 아니어서 따로 바꿔야 FetchError가 된다
     with pytest.raises(http.NetworkError) as e:
         http.get_json(server + path, {"x-apisports-key": SECRET})
+    assert SECRET not in str(e.value)
+
+
+def test_error_response_with_a_cut_body_keeps_its_status(server):
+    # 예전에는 오류 본문을 읽다 난 IncompleteRead가 그대로 올라가 FetchError가 아니었다(수집 함수가 예외로 끝남)
+    with pytest.raises(http.HttpError) as e:
+        http.get_json(server + "/cut-error", {"x-apisports-key": SECRET})
+    assert e.value.status == 429 and "body unreadable: IncompleteRead" in str(e.value)
     assert SECRET not in str(e.value)
 
 
