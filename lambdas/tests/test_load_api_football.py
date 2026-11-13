@@ -254,6 +254,21 @@ def test_an_older_bundle_does_not_overwrite_newer_stats_or_lineups(seeded, store
                  m=ARS_COV)[0][0] == datetime.fromisoformat(newer["fetchedAt"][FX_ARS_COV])
 
 
+def test_a_bundle_with_the_same_fetched_at_overwrites_stats_and_lineups(seeded, store, connect, query):
+    # '같거나 새 원본만 덮는다': 받은 시각이 같은 원본(같은 묶음 재적재, 같은 시각에 받은 다른 묶음)은 덮는다.
+    # 리뷰 변형 실험에서 match_stats 조건을 '<'로 바꿔도 테스트가 잡지 못했다
+    load(store, connect, bundle())
+    same = bundle()
+    f = af.fixture_of(same["fixtures"][FX_ARS_COV])
+    f["statistics"][0]["statistics"] = [{"type": "Shots on Goal", "value": 99}]
+    f["lineups"][0]["formation"] = "3-5-2"
+    result = load(store, connect, same, minute=1)
+    assert result["stale"] == {"stats": 0, "lineups": 0} and "olderThanStored" not in result["skippedBy"]
+    home_stats, away_stats = query("SELECT home_stats, away_stats FROM match_stats WHERE match_id = :m", m=ARS_COV)[0]
+    assert [{"type": "Shots on Goal", "value": 99}] in (home_stats, away_stats)
+    assert lineup(query, ARS_COV, 57)[0] == "3-5-2"
+
+
 def test_lineups_without_fetched_at_are_overwritten(seeded, store, connect, query):
     # V7 전에 적재한 행(fetched_at NULL)은 시각을 모르므로 오래된 묶음이라도 덮는다. 통계는 시각이 있어 막힌다
     load(store, connect, bundle())
