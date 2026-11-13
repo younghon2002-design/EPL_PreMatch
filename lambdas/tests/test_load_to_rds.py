@@ -4,6 +4,7 @@ import copy
 import json
 from datetime import datetime, timezone
 
+import pg8000.native
 import pytest
 
 from common import storage
@@ -196,3 +197,20 @@ def test_load_stops_before_writing_without_flyway_history(store, connect, query)
     finally:
         query("ALTER TABLE flyway_schema_history_hidden RENAME TO flyway_schema_history")
     assert runs(query) == [] and query("SELECT count(*) FROM matches")[0][0] == 0
+
+
+class SchemaQueryFails:
+    def __init__(self, code, message):
+        self.error = pg8000.native.DatabaseError({"S": "ERROR", "C": code, "M": message})
+
+    def run(self, sql, **params):
+        raise self.error
+
+
+@pytest.mark.parametrize(("code", "message"), [("42501", "permission denied for table flyway_schema_history"),
+                                               ("57014", "canceling statement due to statement timeout")])
+def test_other_schema_check_errors_are_not_reported_as_missing_migrations(code, message):
+    # 예전에는 권한·시간 초과도 'flyway_schema_history not found: apply the migrations'로 보였다
+    with pytest.raises(loader.LoadError) as raised:
+        loader.check_schema(SchemaQueryFails(code, message))
+    assert str(raised.value) == f"Could not read flyway_schema_history (SQLSTATE {code}): {message}"

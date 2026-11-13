@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 # 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at). 연결하자마자 확인한다
 REQUIRED_SCHEMA_VERSION = 7
 APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
+UNDEFINED_TABLE = "42P01"  # PostgreSQL SQLSTATE: 테이블이 없다
 
 # 정상 동작에서 늘 생기는 건너뛰기 (partial로 만들지 않는다)
 EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notScheduled", "incompleteLineup", "noXg",
@@ -188,7 +189,12 @@ def check_schema(con):
     try:
         versions = con.run("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL")
     except pg8000.native.DatabaseError as e:
-        raise LoadError(f"flyway_schema_history not found: apply the migrations first ({APPLY_MIGRATIONS})") from e
+        detail = e.args[0] if e.args and isinstance(e.args[0], dict) else {}
+        if detail.get("C") == UNDEFINED_TABLE:
+            raise LoadError(f"flyway_schema_history not found: apply the migrations first ({APPLY_MIGRATIONS})") from e
+        # 권한(42501)·시간 초과(57014) 등은 마이그레이션 문제가 아니다: SQLSTATE와 서버 메시지를 그대로 알린다
+        raise LoadError(f"Could not read flyway_schema_history (SQLSTATE {detail.get('C')}): "
+                        f"{detail.get('M', e)}") from e
     applied = max((int(str(v).split(".")[0]) for (v,) in versions), default=0)
     if applied < REQUIRED_SCHEMA_VERSION:
         raise LoadError(f"DB schema is V{applied}, load-to-rds needs V{REQUIRED_SCHEMA_VERSION} or later. "
