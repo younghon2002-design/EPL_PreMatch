@@ -133,6 +133,14 @@ def test_refuses_before_calling_if_this_minute_is_already_saved(key, tmp_path):
     assert api.calls == []
 
 
+@pytest.mark.parametrize("value", ["false", "False", 0, 1, None])
+def test_refetch_must_be_a_boolean(key, tmp_path, value):
+    api = FakeApi()
+    with pytest.raises(ValueError, match="refetch"):
+        run(api, storage.LocalStorage(tmp_path), {"fixtureIds": [1], "refetch": value})
+    assert api.calls == []
+
+
 def test_missing_key_fails_before_any_call(monkeypatch, tmp_path):
     monkeypatch.delenv("APIFOOTBALL_KEY", raising=False)
     api = FakeApi()

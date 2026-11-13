@@ -5,7 +5,7 @@
     python lambdas/run_local.py load_to_rds --event-file event.json
 
 --set KEY=VALUE는 따옴표 없이 event를 만든다(여러 번 쓸 수 있다). 값은 JSON으로 읽히면 그 값(2026, "all" 대신 all도 됨),
-아니면 문자열이다. --event·--event-file과 함께 쓰면 그 위에 덮어쓴다.
+아니면 문자열이다. true·false는 대소문자와 관계없이 불리언이다(True·False처럼 쳐도 문자열 "False"가 참으로 읽히지 않게). --event·--event-file과 함께 쓰면 그 위에 덮어쓴다.
 
 리포 루트 .env를 읽어 환경변수로 넣는다(이미 있는 환경변수는 덮어쓰지 않고, 값은 출력하지 않는다).
 STORAGE를 지정하지 않으면 local(리포 루트 data/raw/...)을 쓴다.
@@ -50,6 +50,10 @@ def parse_set(items):
         name, sep, raw = item.partition("=")
         if not sep or not name:
             raise SystemExit(f"--set needs KEY=VALUE, got {item!r}")
+        if raw.lower() in ("true", "false"):
+            # PowerShell·파이썬식 True·False도 불리언으로 (문자열 "False"는 참이라 refetch 같은 값이 거꾸로 켜진다)
+            event[name] = raw.lower() == "true"
+            continue
         try:
             event[name] = json.loads(raw)
         except json.JSONDecodeError:

@@ -373,6 +373,12 @@ def test_set_builds_event_without_json_quotes():
         run_local.parse_set(["no-equals"])
 
 
+def test_set_reads_true_and_false_in_any_case_as_booleans():
+    # 예전에는 --set refetch=False가 문자열 "False"(참)가 되어 refetch가 켜졌다
+    assert run_local.parse_set(["a=True", "b=False", "c=false", "d=TRUE", "e=Falsey"]) == {
+        "a": True, "b": False, "c": False, "d": True, "e": "Falsey"}
+
+
 # 남은 실행 시간 (common/deadline.py)
 
 def test_deadline_needs_interval_plus_http_wait_plus_save_margin():
