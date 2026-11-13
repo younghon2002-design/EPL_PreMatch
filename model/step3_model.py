@@ -29,6 +29,7 @@ from sklearn.linear_model import PoissonRegressor
 from sklearn.preprocessing import StandardScaler
 
 from step1_adjusted_xg import load_matches, finalize_matches, build_features, check_stints, DATA_DIR
+import evaluation as ev
 
 # ─────────────────────────────────────────────
 # 설정값
@@ -66,6 +67,10 @@ FD_TEAM_MAP = {
     "Reading": "Reading", "Southampton": "Southampton", "Stoke": "Stoke City", "Sunderland": "Sunderland",
     "Swansea": "Swansea City", "Tottenham": "Tottenham Hotspur", "Watford": "Watford",
     "West Brom": "West Bromwich Albion", "West Ham": "West Ham United", "Wigan": "Wigan", "Wolves": "Wolverhampton",
+    # 23/24~ 배당 파일(evaluation.odds_probs)에 나오는 표기
+    "Brentford": "Brentford", "Brighton": "Brighton and Hove Albion", "Ipswich": "Ipswich Town",
+    "Leeds": "Leeds United", "Luton": "Luton Town", "Nott'm Forest": "Nottingham Forest",
+    "Sheffield United": "Sheffield United",
 }
 
 USE_NO_CROWD = False       # [주10] 무관중 feature 사용 여부
@@ -280,8 +285,12 @@ def scores(P, Y):
     return logloss, rps
 
 
-def run_stage(df, train_end, test, label, elo_warmup=None):
-    """≤train_end 학습 → test 시즌 채점. 채점 시즌 뒤 시즌은 넣지 않는다"""
+def run_stage(df, train_end, test, label, elo_warmup=None, with_baselines=True):
+    """
+    ≤train_end 학습 → test 시즌 채점. 채점 시즌 뒤 시즌은 넣지 않는다
+    with_baselines: 기준선(리그 비율·Elo K=30·배당·538)과 부트스트랩·누수 검사까지 출력
+    반환: log_loss, rps, losses(경기별 log loss, 쌍 부트스트랩용)
+    """
     if test >= SEALED_SEASON and not RUN_FINAL_TEST:
         raise RuntimeError(f"{test} 시즌은 봉인 (RUN_FINAL_TEST = False)")
     feats, _ = assemble(df[df.season <= test], train_end, elo_warmup)
@@ -289,21 +298,46 @@ def run_stage(df, train_end, test, label, elo_warmup=None):
     te = feats[(feats.season == test) & feats.result.notna()]
     s = summarize(*GoalModel().fit(tr).expected_goals(te))
     P, Y = s[["p_home", "p_draw", "p_away"]].values, te.result.values.astype(int)
-    ll, rps = scores(P, Y)
-    rate = tr.result.value_counts(normalize=True).reindex([0, 1, 2]).values   # 기준선: 학습 구간 결과 비율
-    ll_b, rps_b = scores(np.tile(rate, (len(Y), 1)), Y)
+    ev.check_probs(P, label)
     print(f"\n[{label}] ≤{train_end} 학습({len(tr)}경기) → {test} 채점({len(te)}경기)")
-    print(f"  우리 모델   log loss {ll:.4f}  RPS {rps:.4f}")
-    print(f"  리그 비율   log loss {ll_b:.4f}  RPS {rps_b:.4f}  (참고 기준선)")
-    b = te[["prob1", "probtie", "prob2"]] if "prob1" in te else None
-    if b is not None and b.notna().all().all():          # 538 확률은 그 열이 있는 시즌에서만 비교
-        b = b.values / b.values.sum(1, keepdims=True)
-        print(f"  538 참고    log loss {scores(b, Y)[0]:.4f}")
-    else:
-        print("  538 참고    (이 시즌은 538 확률 없음)")
+    out = {"log_loss": scores(P, Y)[0], "rps": scores(P, Y)[1], "losses": ev.match_losses(P, Y)}
+    if not with_baselines:
+        print(f"  우리 모델   log loss {out['log_loss']:.4f}  RPS {out['rps']:.4f}")
+        return out
+
+    # 기준선 (MODEL_GUIDE 3-2): 같은 경기에서 나란히
+    base = {"리그 비율": ev.league_rate_probs(tr, len(Y))}
+    hist = df[df.season <= test]
+    base["Elo K=30"] = ev.elo_baseline_probs(hist, load_elo_warmup() if glob.glob(ELO_WARMUP_GLOB) else None,
+                                             train_end, te.match_id.values)
+    odds = ev.odds_probs(te, FD_TEAM_MAP)
+    if odds is not None:
+        base["배당"], margin = odds
+    b538 = te[["prob1", "probtie", "prob2"]] if "prob1" in te else None
+    if b538 is not None and b538.notna().all().all():            # 538 확률은 그 열이 있는 시즌에서만
+        base["538"] = b538.values / b538.values.sum(1, keepdims=True)
+    print(f"  {'우리 모델':10s} log loss {out['log_loss']:.4f}  RPS {out['rps']:.4f}")
+    losses = {}
+    for name, Pb in base.items():
+        ev.check_probs(Pb, name)
+        losses[name] = ev.match_losses(Pb, Y)
+        note = f"  (평균 마진 {margin:.1%})" if name == "배당" else ""
+        print(f"  {name:10s} log loss {losses[name].mean():.4f}  RPS {scores(Pb, Y)[1]:.4f}{note}")
+    if "배당" not in base:
+        print("  배당       (football_data/odds에 이 시즌 파일 없음)")
+
+    # 격차 해소율·누수 검사·쌍 부트스트랩 (3-2, 3-4, 3-5)
+    if "배당" in losses:
+        e, o = losses["Elo K=30"].mean(), losses["배당"].mean()
+        print(f"  격차 해소율 (Elo → 배당 중 우리 모델이 좁힌 비율): {(e - out['log_loss']) / (e - o):.0%}")
+        leak = out["log_loss"] < o - ev.LEAK_MARGIN
+        print(f"  누수 의심: {'예 ⚠ — 배당보다 ' + str(ev.LEAK_MARGIN) + ' 넘게 좋음, 피처를 먼저 확인' if leak else '아니오'}")
+    for name in ("Elo K=30", "배당"):
+        if name in losses:
+            print("  " + ev.format_bootstrap(name, "우리 모델", ev.paired_bootstrap(losses[name], out["losses"])))
     print(f"  학습 구간 xG 결측 {int(tr.xg1.isna().sum())}경기 / 채점 시즌 xG 결측 {int(te.xg1.isna().sum())}경기")
     print(f"  LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: 학습 {count_clipped(tr)}개 / 채점 {count_clipped(te)}개")
-    return {"log_loss": ll, "rps": rps}
+    return out
 
 
 def diagnose_xg(df, seasons=(2022, 2023, 2024)):
@@ -323,10 +357,11 @@ def compare_elo_warmup(df):
     out = {}
     for on in (False, True):
         out[on] = run_stage(df, SELECT["train_end"], SELECT["test"],
-                            f"② Elo 사전 계산 {'켬 (2011~2015 결과)' if on else '끔 (2016부터 1500)'}", elo_warmup=on)
-    d_ll = out[True]["log_loss"] - out[False]["log_loss"]
+                            f"② Elo 사전 계산 {'켬 (2011~2015 결과)' if on else '끔 (2016부터 1500)'}",
+                            elo_warmup=on, with_baselines=False)
     d_rps = out[True]["rps"] - out[False]["rps"]
-    print(f"  차이 (켬 − 끔): log loss {d_ll:+.4f}  RPS {d_rps:+.4f}  (음수면 켠 쪽이 좋음)")
+    print(f"  RPS 차이 (켬 − 끔): {d_rps:+.4f}  (음수면 켠 쪽이 좋음)")
+    print("  " + ev.format_bootstrap("끔", "켬", ev.paired_bootstrap(out[False]["losses"], out[True]["losses"])))
     return out
 
 
