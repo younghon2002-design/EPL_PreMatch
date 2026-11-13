@@ -111,7 +111,7 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 | `FOOTBALL_DATA_TOKEN` | collect_football_data | football-data.org 키 (`X-Auth-Token`). FPL·football-data.co.uk는 키가 없다 |
 | `APIFOOTBALL_KEY` | collect_match_stats, collect_lineups, `tools/measure_lineup_timing.py` | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | load_to_rds | `DB_URL`은 `jdbc:postgresql://host:port/db`, 비우면 `localhost:5432/epl` |
-| `DB_SSLMODE` | load_to_rds | DB 접속 TLS. `disable`(기본, 평문) 또는 `verify-full`(서버 인증서·호스트 이름 확인, TLS 1.2 이상). 다른 값은 오류. `DB_URL`에 `sslmode=`가 있으면 이 값과 같아야 한다(아래 'DB 접속') |
+| `DB_SSLMODE` | load_to_rds | DB 접속 TLS. `disable`(기본, 평문) 또는 `verify-full`(서버 인증서·호스트 이름 확인, TLS 1.2 이상). 다른 값은 오류. `DB_URL`이 TLS를 말하면(`sslmode=`, `ssl=true`) 이 값과 같아야 하고, `verify-full`이면 `DB_URL`에도 `sslmode=verify-full`이 있어야 한다(아래 'DB 접속') |
 | `DB_SSLROOTCERT` | load_to_rds | `verify-full`일 때 CA 묶음 파일 경로. 비우면 시스템 신뢰 저장소. RDS는 `global-bundle.pem`을 zip에 넣고 그 경로를 준다(8단계). `disable`인데 주면 오류 |
 | `DB_CONNECT_TIMEOUT_SECONDS` | load_to_rds | TCP 접속 시간 제한, 기본 10 (1..60) |
 | `DB_STATEMENT_TIMEOUT_SECONDS` | load_to_rds | SQL 한 문장 시간 제한(서버 `statement_timeout`), 기본 60 (1..600) |
@@ -122,7 +122,10 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 **DB 접속 (`common/db.py`)**
 
 - TLS: 로컬 Docker DB는 TLS가 없으므로 기본값(`disable`)으로 평문 접속한다. `verify-full`은 서버가 TLS를 거절하면 평문으로 내려가지 않고 실패한다. 검증 없는 TLS(`require`)는 중간자를 막지 못해 두지 않는다. pg8000 기본값(서버가 되면 검증 없이 TLS)도 쓰지 않는다
-- `DB_URL`과 어긋남: backend(JDBC)용으로 `DB_URL`에 `?sslmode=verify-full`을 넣었는데 `DB_SSLMODE`를 빠뜨리면 lambdas만 평문이 되므로, 둘이 다르면 접속 전에 오류를 낸다(메시지에는 변수 이름만)
+- `DB_URL`과 어긋남: backend(Spring Boot, pgjdbc)와 lambdas가 같은 `DB_URL`을 읽으므로 둘의 TLS가 어긋나지 않게 접속 전에 확인한다(메시지에는 변수 이름만).
+  - `DB_URL`이 TLS 모드를 말하면 `DB_SSLMODE`와 같아야 한다. pgjdbc 규칙대로 `sslmode=` 값, 또는 `sslmode`가 없을 때 `ssl=true`(대소문자 무시)나 값 없는 `ssl`은 verify-full로 본다. 그래서 `?ssl=true`만 넣고 `DB_SSLMODE`를 빠뜨려 lambdas만 평문이 되는 일을 막는다.
+  - `DB_SSLMODE=verify-full`이면 `DB_URL`에도 `sslmode=verify-full`(또는 `ssl=true`)이 있어야 한다. 없으면 backend는 pgjdbc 기본값 prefer(검증 없는 TLS 또는 평문)로 붙기 때문이다. 8단계 RDS의 `DB_URL`은 `jdbc:postgresql://<RDS 주소>:5432/epl?sslmode=verify-full`이고, backend용 CA는 `sslrootcert=`로 따로 준다(backend 설정).
+  - 로컬 기본값(`DB_SSLMODE` 없음, `DB_URL`에 TLS 설정 없음)은 그대로 평문이다.
 - 시간 제한: TCP 접속은 `DB_CONNECT_TIMEOUT_SECONDS`, SQL 한 문장은 서버 `statement_timeout`(`DB_STATEMENT_TIMEOUT_SECONDS`)이 끊는다. 트랜잭션 안에서 30초 동안 문장이 오지 않으면 서버가 세션을 끝낸다(`idle_in_transaction_session_timeout`, `config.IDLE_IN_TRANSACTION_SECONDS`, 환경변수 없음). 적재의 문장 사이 공백은 1초 안팎이라 정상 적재는 끊기지 않고, 적재 Lambda가 트랜잭션 도중 죽으면 30초 안에 잠금이 풀려 다음 적재(비동기 재시도 포함)가 막히지 않는다. 클라이언트 소켓 대기는 `statement_timeout + 10초`(기본 70초)로, 네트워크가 끊겼을 때의 안전장치다
 - 적재가 실패하면 원래 오류를 먼저 로그(`error`)에 남기고 롤백·실패 기록을 시도한다. 끊긴 연결이라 롤백·기록·닫기가 실패해도 경고만 남기고 원래 오류를 던진다.
 - **TLS 핸드셰이크와 인증은 접속 제한 밖이다.** pg8000 공개 API로는 접속 뒤 소켓 대기를 바꿀 수 없어, TCP 접속만 짧게 제한하고 그 뒤는 소켓 대기(기본 70초) 안에서 끝난다. TCP는 붙는데 답이 없는 서버면 10초가 아니라 약 70초 뒤 실패한다(Lambda 제한 시간이 더 짧으면 Lambda 시간 초과)

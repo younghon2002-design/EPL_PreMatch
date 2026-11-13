@@ -62,11 +62,19 @@ class DbSettings:
     idle_in_transaction_timeout: int = IDLE_IN_TRANSACTION_SECONDS  # 테스트만 바꾼다
 
 
-def jdbc_sslmodes(url):
-    """DB_URL 쿼리의 sslmode 값들 (backend JDBC용으로 넣었을 수 있다). 없으면 빈 목록."""
+def jdbc_tls_modes(url):
+    """DB_URL이 backend(pgjdbc)에 시키는 TLS 모드들. pgjdbc SslMode.of와 같은 규칙이다: sslmode가 있으면 그 값들,
+    없고 ssl이 참(대소문자 무시)이거나 값 없이 ssl만 있으면 verify-full. TLS를 말하지 않으면(ssl=false 포함) 빈 목록이고,
+    그때 pgjdbc 기본값은 prefer(검증 없는 TLS 또는 평문)다."""
     if url is None or "?" not in url:
         return []
-    return [v for k, v in parse_qsl(url.split("?", 1)[1], keep_blank_values=True) if k == "sslmode"]
+    params = parse_qsl(url.split("?", 1)[1], keep_blank_values=True)
+    modes = [v for k, v in params if k == "sslmode"]
+    if modes:
+        return modes
+    if any(k == "ssl" and (v == "" or v.lower() == "true") for k, v in params):
+        return [SSLMODE_VERIFY_FULL]
+    return []
 
 
 def parse_jdbc_url(url):
@@ -84,13 +92,20 @@ def parse_jdbc_url(url):
 
 
 def db_sslmode():
-    """DB_SSLMODE (비우면 disable). DB_URL에 sslmode가 있으면 같아야 한다: backend용으로 DB_URL에 verify-full을 넣고
-    DB_SSLMODE를 빠뜨리면 lambdas만 조용히 평문으로 붙는 일을 막는다."""
+    """DB_SSLMODE (비우면 disable). backend와 lambdas가 같은 DB_URL을 읽으므로 둘의 TLS가 어긋나지 않게 본다:
+    - DB_URL이 TLS 모드를 말하면(sslmode=, ssl=true) DB_SSLMODE와 같아야 한다: lambdas만 조용히 평문으로 붙지 않게
+    - DB_SSLMODE가 verify-full이면 DB_URL도 TLS를 말해야 한다: 말하지 않으면 backend(pgjdbc)는 검증 없는 prefer로 붙는다
+    메시지에는 변수 이름만 넣는다."""
     mode = get("DB_SSLMODE", SSLMODE_DISABLE).strip()
     if mode not in SSLMODES:
         raise ConfigError(f"DB_SSLMODE must be one of {', '.join(SSLMODES)}")
-    if any(m != mode for m in jdbc_sslmodes(get("DB_URL"))):
-        raise ConfigError("DB_URL has an sslmode that differs from DB_SSLMODE; set DB_SSLMODE to the same mode")
+    url_modes = jdbc_tls_modes(get("DB_URL"))
+    if any(m != mode for m in url_modes):
+        raise ConfigError("DB_URL asks for a TLS mode (sslmode= or ssl=true) that differs from DB_SSLMODE; "
+                          "set DB_SSLMODE to the same mode")
+    if mode == SSLMODE_VERIFY_FULL and not url_modes:
+        raise ConfigError("DB_SSLMODE is verify-full but DB_URL has no sslmode; add sslmode=verify-full to DB_URL so "
+                          "the backend verifies the server too")
     return mode
 
 

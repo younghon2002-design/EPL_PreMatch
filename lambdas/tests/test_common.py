@@ -58,6 +58,7 @@ def test_db_tls_and_timeouts_default_to_today(db_env):
 
 
 def test_db_settings_read_tls_and_timeouts(db_env):
+    db_env.setenv("DB_URL", "jdbc:postgresql://h:5432/epl?sslmode=verify-full")
     db_env.setenv("DB_SSLMODE", "verify-full")
     db_env.setenv("DB_SSLROOTCERT", "/var/task/certs/global-bundle.pem")
     db_env.setenv("DB_CONNECT_TIMEOUT_SECONDS", "5")
@@ -123,11 +124,45 @@ def test_matching_or_absent_sslmode_in_db_url_is_fine(db_env, url, mode):
     assert config.db_settings().sslmode == mode
 
 
-def test_jdbc_sslmodes():
-    assert config.jdbc_sslmodes("jdbc:postgresql://h/epl?a=1&sslmode=require&sslmode=disable") == ["require",
-                                                                                                    "disable"]
-    assert config.jdbc_sslmodes("jdbc:postgresql://h/epl") == []
-    assert config.jdbc_sslmodes(None) == []
+def test_jdbc_tls_modes_follow_pgjdbc():
+    assert config.jdbc_tls_modes("jdbc:postgresql://h/epl?a=1&sslmode=require&sslmode=disable") == ["require", "disable"]
+    # sslmode가 없으면 ssl=true(대소문자 무시)나 값 없는 ssl은 verify-full이다 (pgjdbc SslMode.of)
+    for query in ("ssl=true", "ssl=TRUE", "ssl", "ssl=", "a=1&ssl"):
+        assert config.jdbc_tls_modes(f"jdbc:postgresql://h/epl?{query}") == ["verify-full"], query
+    assert config.jdbc_tls_modes("jdbc:postgresql://h/epl?ssl=true&sslmode=disable") == ["disable"]  # sslmode가 이긴다
+    assert config.jdbc_tls_modes("jdbc:postgresql://h/epl?ssl=false") == []
+    assert config.jdbc_tls_modes("jdbc:postgresql://h/epl") == []
+    assert config.jdbc_tls_modes(None) == []
+
+
+@pytest.mark.parametrize("query", ["ssl=true", "ssl", "ssl=True"])
+def test_ssl_true_in_db_url_needs_db_sslmode_verify_full(db_env, query):
+    # pgjdbc는 ssl=true를 verify-full로 본다: DB_SSLMODE를 빠뜨리면 lambdas만 평문이 된다
+    db_env.setenv("DB_URL", f"jdbc:postgresql://secret-host.internal:5432/epl?{query}")
+    with pytest.raises(ConfigError) as raised:
+        config.db_settings()
+    assert "DB_SSLMODE" in str(raised.value) and "secret-host" not in str(raised.value)
+    db_env.setenv("DB_SSLMODE", "verify-full")
+    assert config.db_settings().sslmode == "verify-full"
+
+
+@pytest.mark.parametrize("url", [None, "jdbc:postgresql://secret-host.internal:5432/epl",
+                                 "jdbc:postgresql://secret-host.internal:5432/epl?ssl=false",
+                                 "jdbc:postgresql://secret-host.internal:5432/epl?ApplicationName=backend"])
+def test_verify_full_needs_db_url_to_ask_for_tls_too(db_env, url):
+    # backend(pgjdbc)는 DB_URL에 sslmode가 없으면 검증 없는 prefer로 붙는다: lambdas만 검증하는 설정을 막는다
+    if url is not None:
+        db_env.setenv("DB_URL", url)
+    db_env.setenv("DB_SSLMODE", "verify-full")
+    with pytest.raises(ConfigError) as raised:
+        config.db_settings()
+    message = str(raised.value)
+    assert "DB_URL" in message and "DB_SSLMODE" in message and "secret-host" not in message
+
+
+def test_local_default_stays_plain_text(db_env):
+    db_env.setenv("DB_URL", "jdbc:postgresql://localhost:5432/epl")
+    assert config.db_settings().sslmode == "disable"
 
 
 # storage
