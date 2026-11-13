@@ -8,9 +8,12 @@ pg8000 기본값(ssl_context=None)은 서버가 되면 검증 없이 TLS, 안 �
   - 접속: TCP 접속만 DB_CONNECT_TIMEOUT_SECONDS. 소켓을 직접 만들어 pg8000에 넘긴다
   - SQL: 서버 statement_timeout = DB_STATEMENT_TIMEOUT_SECONDS (시작 파라미터로 넘긴다, 문장 하나마다)
   - 소켓 대기: statement_timeout + SOCKET_MARGIN_SECONDS. 서버가 먼저 끊고, 이것은 네트워크가 죽었을 때의 안전장치다
+  - 트랜잭션 안 대기: 서버 idle_in_transaction_session_timeout = config.IDLE_IN_TRANSACTION_SECONDS(30초). 클라이언트가
+    트랜잭션 도중 죽으면 서버가 그 세션을 끝내 잠금을 푼다
   TLS 핸드셰이크와 인증은 TCP 접속 뒤라 접속 제한 밖이고 소켓 대기 시간 안에서 끝난다 (README '시간 제한')
 """
 
+import logging
 import socket
 import ssl
 from contextlib import contextmanager
@@ -19,6 +22,8 @@ from pathlib import Path
 import pg8000.native
 
 from common import config
+
+log = logging.getLogger(__name__)
 
 SOCKET_MARGIN_SECONDS = 10
 
@@ -60,10 +65,20 @@ def connect(settings=None, *, open_sock=open_socket):
     try:
         return pg8000.native.Connection(user=s.user, password=s.password, host=s.host, port=s.port,
                                         database=s.database, ssl_context=context, sock=sock,
-                                        startup_params={"statement_timeout": str(s.statement_timeout * 1000)})
+                                        startup_params={"statement_timeout": str(s.statement_timeout * 1000),
+                                                        "idle_in_transaction_session_timeout":
+                                                            str(s.idle_in_transaction_timeout * 1000)})
     except BaseException:
         sock.close()
         raise
+
+
+def close_quietly(con):
+    """연결을 닫는다. 끊긴 연결이라 닫기도 실패하면 경고만 남긴다(원래 오류나 결과를 가리지 않게)."""
+    try:
+        con.close()
+    except Exception as e:  # noqa: BLE001 - 닫기 실패는 결과를 바꾸지 않는다
+        log.warning("Could not close the DB connection: %s: %s", type(e).__name__, e)
 
 
 @contextmanager
@@ -71,7 +86,15 @@ def transaction(con):
     con.run("START TRANSACTION")
     try:
         yield con
-    except BaseException:
-        con.run("ROLLBACK")
+    except BaseException as error:
+        # 원래 오류를 먼저 남긴다: 연결이 끊겼으면 아래 ROLLBACK도 실패해 원인이 묻히기 쉽다
+        log.error("Transaction failed, rolling back: %s: %s", type(error).__name__, error)
+        try:
+            con.run("ROLLBACK")
+        except Exception as rollback_error:  # noqa: BLE001
+            # 끊긴 연결이면 ROLLBACK도 실패한다. 서버는 연결이 끊기거나 idle_in_transaction 시간이 지나면 스스로 롤백한다.
+            # 이 실패가 원래 오류를 가리지 않게 경고만 남기고 원래 오류를 다시 던진다
+            log.warning("ROLLBACK failed after %s: %s: %s", type(error).__name__, type(rollback_error).__name__,
+                        rollback_error)
         raise
     con.run("COMMIT")

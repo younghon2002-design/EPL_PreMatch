@@ -53,6 +53,7 @@
 | collect-lineups에 새로 얻은 것이 없음 | 원본을 만들지 않아 행 없음(정상) |
 | load-to-rds가 `runs.start` 전에 멈춤(잘못된 event·키, DB 연결 실패, V7 미적용) | 행 없음 |
 | load-to-rds가 적재 중 Lambda 시간 초과·강제 종료 | `running` 행이 끝나지 않고 남음(`lastStatus`·`lastRunAt`에 나오지 않음) |
+| load-to-rds가 적재 중 네트워크 끊김(TCP는 붙어 있는데 응답이 안 옴) | 소켓 대기(`statement_timeout` + 10초) 뒤 원래 오류(시간 초과)로 실패하고 로그에 먼저 남는다. 끊긴 연결로는 실패를 기록할 수 없어 `running` 행이 남는다. 서버 쪽 세션은 트랜잭션 안에서 30초 동안 아무것도 오지 않으면 끝나 잠금이 풀린다 |
 
 8단계에서 함수마다 CloudWatch Lambda `Errors` 알람(수집 6개 + load-to-rds)을 두어 예외로 끝난 실행을 잡는다. 시간 초과도 `Errors`에 잡힌다. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
@@ -122,7 +123,8 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 
 - TLS: 로컬 Docker DB는 TLS가 없으므로 기본값(`disable`)으로 평문 접속한다. `verify-full`은 서버가 TLS를 거절하면 평문으로 내려가지 않고 실패한다. 검증 없는 TLS(`require`)는 중간자를 막지 못해 두지 않는다. pg8000 기본값(서버가 되면 검증 없이 TLS)도 쓰지 않는다
 - `DB_URL`과 어긋남: backend(JDBC)용으로 `DB_URL`에 `?sslmode=verify-full`을 넣었는데 `DB_SSLMODE`를 빠뜨리면 lambdas만 평문이 되므로, 둘이 다르면 접속 전에 오류를 낸다(메시지에는 변수 이름만)
-- 시간 제한: TCP 접속은 `DB_CONNECT_TIMEOUT_SECONDS`, SQL 한 문장은 서버 `statement_timeout`(`DB_STATEMENT_TIMEOUT_SECONDS`)이 끊는다. 클라이언트 소켓 대기는 `statement_timeout + 10초`(기본 70초)로, 네트워크가 끊겼을 때의 안전장치다
+- 시간 제한: TCP 접속은 `DB_CONNECT_TIMEOUT_SECONDS`, SQL 한 문장은 서버 `statement_timeout`(`DB_STATEMENT_TIMEOUT_SECONDS`)이 끊는다. 트랜잭션 안에서 30초 동안 문장이 오지 않으면 서버가 세션을 끝낸다(`idle_in_transaction_session_timeout`, `config.IDLE_IN_TRANSACTION_SECONDS`, 환경변수 없음). 적재의 문장 사이 공백은 1초 안팎이라 정상 적재는 끊기지 않고, 적재 Lambda가 트랜잭션 도중 죽으면 30초 안에 잠금이 풀려 다음 적재(비동기 재시도 포함)가 막히지 않는다. 클라이언트 소켓 대기는 `statement_timeout + 10초`(기본 70초)로, 네트워크가 끊겼을 때의 안전장치다
+- 적재가 실패하면 원래 오류를 먼저 로그(`error`)에 남기고 롤백·실패 기록을 시도한다. 끊긴 연결이라 롤백·기록·닫기가 실패해도 경고만 남기고 원래 오류를 던진다.
 - **TLS 핸드셰이크와 인증은 접속 제한 밖이다.** pg8000 공개 API로는 접속 뒤 소켓 대기를 바꿀 수 없어, TCP 접속만 짧게 제한하고 그 뒤는 소켓 대기(기본 70초) 안에서 끝난다. TCP는 붙는데 답이 없는 서버면 10초가 아니라 약 70초 뒤 실패한다(Lambda 제한 시간이 더 짧으면 Lambda 시간 초과)
 
 ## 로컬 실행

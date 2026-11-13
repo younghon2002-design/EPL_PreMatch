@@ -159,8 +159,13 @@ def handler(event, context, *, store=None, connect=db.connect):
             with db.transaction(con):
                 result = loader.upsert(con, rows)
         except Exception as e:
-            runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}", {"key": key})
-            log.error("Load failed for %s %s: %s", source, key, e)
+            # 원래 오류를 먼저 남긴다: 연결이 끊겼으면 아래 실패 기록도 실패해 원인이 묻히기 쉽다
+            log.error("Load failed for %s %s: %s: %s", source, key, type(e).__name__, e)
+            try:
+                runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}", {"key": key})
+            except Exception as finish_error:  # noqa: BLE001 - 기록 실패가 원래 오류를 가리지 않게
+                log.warning("Could not record run %s as failed (it stays running): %s: %s", run_id,
+                            type(finish_error).__name__, finish_error)
             raise
         collector_run = getattr(rows, "collector_run", None)
         status, error = run_status(result, collector_run, loader.expected_skips)
@@ -172,4 +177,4 @@ def handler(event, context, *, store=None, connect=db.connect):
         return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,
                 **result.summary()}
     finally:
-        con.close()
+        db.close_quietly(con)

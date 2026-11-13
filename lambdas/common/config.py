@@ -16,6 +16,9 @@ SSLMODES = (SSLMODE_DISABLE, SSLMODE_VERIFY_FULL)
 # 시간 제한(초): (기본값, 최소, 최대)
 DB_CONNECT_TIMEOUT = (10, 1, 60)
 DB_STATEMENT_TIMEOUT = (60, 1, 600)
+# 트랜잭션 안에서 아무 문장도 오지 않으면 서버가 세션을 끝내는 시간(초, 환경변수 없음). 적재의 문장 사이 공백은 파이썬 매핑
+# 계산뿐이라 1초 안팎이다. 클라이언트가 죽으면(Lambda 강제 종료·네트워크 끊김) 30초 안에 잠금이 풀려 다음 적재가 막히지 않는다
+IDLE_IN_TRANSACTION_SECONDS = 30
 
 
 class ConfigError(Exception):
@@ -56,6 +59,7 @@ class DbSettings:
     sslrootcert: str | None = None
     connect_timeout: int = DB_CONNECT_TIMEOUT[0]
     statement_timeout: int = DB_STATEMENT_TIMEOUT[0]
+    idle_in_transaction_timeout: int = IDLE_IN_TRANSACTION_SECONDS  # 테스트만 바꾼다
 
 
 def jdbc_sslmodes(url):
