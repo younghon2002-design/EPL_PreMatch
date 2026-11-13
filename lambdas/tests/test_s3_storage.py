@@ -174,6 +174,23 @@ def test_installed_boto3_knows_if_none_match(aws):
     storage.check_conditional_put(aws)
 
 
+def test_s3_client_bounds_waits_and_retries(aws, monkeypatch):
+    # boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸려 Lambda가 저장 전에 끝날 수 있다
+    monkeypatch.setenv("STORAGE", "s3")
+    monkeypatch.setenv("S3_BUCKET", BUCKET)
+    config = storage.from_env().client.meta.config
+    assert (config.connect_timeout, config.read_timeout) == (2, 4)
+    assert config.retries == {"total_max_attempts": 2, "mode": "standard"}
+
+
+def test_saving_the_raw_file_and_releasing_the_lock_fit_in_the_save_margin():
+    # 마지막 외부 호출 뒤 S3 호출 두 번(원본 저장, 자리 표시 삭제)이 저장 여유 안에 든다 (묶음 만들기·로그에 2초 이상 남김)
+    from common.deadline import SAVE_MARGIN_SECONDS
+
+    assert storage.s3_worst_call_seconds() == 2 * (2 + 4) + 1 == 13
+    assert 2 * storage.s3_worst_call_seconds() + 2 <= SAVE_MARGIN_SECONDS
+
+
 def test_from_env_builds_s3_storage_with_boto3(aws, monkeypatch):
     monkeypatch.setenv("STORAGE", "s3")
     monkeypatch.setenv("S3_BUCKET", BUCKET)

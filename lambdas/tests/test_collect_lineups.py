@@ -290,13 +290,13 @@ def test_malformed_fixture_response_fails_only_that_fixture(store):
 
 
 def test_lambda_time_left_skips_the_date_query_and_fixtures(store):
-    context = LambdaContext(44)  # 첫 호출에도 45초(HTTP 30 + 저장 15)가 필요하다
+    context = LambdaContext(59)  # 첫 호출에도 60초(HTTP 30 + 저장 30)가 필요하다
     api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 10))}, ids={1: by_id(1, 10)})
     result = collector.handler({}, context, fetch=api, sleep=lambda s: None, store=store, clock=lambda: NOW)
     assert api.take() == [] and result["skipped"] == {"dateQueryOverTime": ["2026-11-21"]}
     assert result["status"] == "failed"
     assert storage.load_raw(store, result["key"])["run"]["skipped"] == {"dateQueryOverTime": ["2026-11-21"]}
-    result = collector.handler({"fixtureIds": [1, 2]}, LambdaContext(50), fetch=api, sleep=lambda s: None,
+    result = collector.handler({"fixtureIds": [1, 2]}, LambdaContext(65), fetch=api, sleep=lambda s: None,
                                store=store, clock=lambda: NOW + timedelta(minutes=1))
     assert api.take() == ["/fixtures?id=1"] and result["skipped"] == {"overTime": [2]} and result["saved"] == [1]
 

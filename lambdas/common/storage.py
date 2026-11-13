@@ -99,11 +99,28 @@ def check_conditional_put(client):
                                  f"{MIN_BOTOCORE_FOR_IF_NONE_MATCH}); bundle a newer boto3 in the zip")
 
 
-def s3_client():
-    """S3 원본 저장소가 쓰는 boto3 클라이언트."""
-    import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
+# S3 호출 하나의 대기 상한. boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸릴 수 있어
+# Lambda가 받은 원본을 저장하기 전에 시간 초과로 끝날 수 있다(common/deadline.py의 저장 여유를 넘음)
+S3_CONNECT_TIMEOUT = 2   # 같은 리전 S3 연결은 보통 수십 ms
+S3_READ_TIMEOUT = 4      # 요청을 보낸 뒤 응답 대기 (소켓 한 번 대기의 상한이라 큰 본문 업로드 전체를 자르지 않는다)
+S3_MAX_ATTEMPTS = 2      # 표준 재시도로 한 번 더 (S3 일시 오류·연결 오류)
+# 표준 재시도의 첫 재시도 대기 상한: botocore ExponentialBackoff = rand × min(scale × 2^0, 20), scale은 throttling 1·그 밖 0.05.
+# 서버가 x-amz-retry-after 헤더를 주면 5초까지 늘 수 있다(S3 PutObject는 주지 않는 것으로 안다, README)
+S3_MAX_BACKOFF = 1
 
-    return boto3.client("s3")
+
+def s3_worst_call_seconds():
+    """S3 호출 하나의 최악 시간: 시도마다 연결 + 응답 대기, 시도 사이 재시도 대기. 지금 값이면 2 × (2 + 4) + 1 = 13초."""
+    return S3_MAX_ATTEMPTS * (S3_CONNECT_TIMEOUT + S3_READ_TIMEOUT) + (S3_MAX_ATTEMPTS - 1) * S3_MAX_BACKOFF
+
+
+def s3_client():
+    """S3 원본 저장소가 쓰는 boto3 클라이언트 (대기·재시도 상한을 둔다)."""
+    import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
+    from botocore.config import Config
+
+    return boto3.client("s3", config=Config(connect_timeout=S3_CONNECT_TIMEOUT, read_timeout=S3_READ_TIMEOUT,
+                                            retries={"total_max_attempts": S3_MAX_ATTEMPTS, "mode": "standard"}))
 
 
 class S3Storage:

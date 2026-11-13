@@ -192,7 +192,7 @@ def test_uk_bad_season(tmp_path, season):
 # 남은 실행 시간 (common/deadline.py)
 
 def test_collect_fpl_lambda_time_left_skips_fixtures(tmp_path):
-    context = LambdaContext(60)
+    context = LambdaContext(75)  # 첫 호출 60초, 두 번째 61.5초(간격 1.5초)가 필요하다
     api = FakeApi()
     result = fpl_collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None,
                                    store=storage.LocalStorage(tmp_path), now=AT)
@@ -201,9 +201,9 @@ def test_collect_fpl_lambda_time_left_skips_fixtures(tmp_path):
 
 
 def test_history_lambda_time_left_stops_summaries_and_saves_the_rest(tmp_path):
-    # 필요한 시간: 첫 호출 45초, 그 뒤 46.5초(간격 1.5초). 호출마다 10초 → 76·66·56초에서 부르고 46초에서 멈춘다
+    # 필요한 시간: 첫 호출 60초, 그 뒤 61.5초(간격 1.5초). 호출마다 10초 → 91·81·71초에서 부르고 61초에서 멈춘다
     st = seeded_store(tmp_path)
-    context = LambdaContext(76)
+    context = LambdaContext(91)
     api = FakeApi({"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"]})
     result = history.handler({"rounds": [1, 2]}, context, fetch=context.timed(api, 10), sleep=lambda s: None,
                              store=st, now=AT)
@@ -228,6 +228,6 @@ def test_history_lambda_time_left_before_any_round(tmp_path):
 def test_uk_lambda_time_left_does_not_call(tmp_path):
     calls = []
     st = storage.LocalStorage(tmp_path)
-    result = uk.handler({}, LambdaContext(44), fetch=lambda u, h: calls.append(u) or b"x", store=st, now=AT)
+    result = uk.handler({}, LambdaContext(59), fetch=lambda u, h: calls.append(u) or b"x", store=st, now=AT)
     assert calls == [] and result["status"] == "failed" and result["skipped"] == {"overTime": [uk.SOURCE]}
     assert storage.keys_of(st, uk.SOURCE) == []

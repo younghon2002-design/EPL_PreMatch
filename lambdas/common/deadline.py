@@ -4,7 +4,7 @@ Lambda는 제한 시간에 닿으면 그 자리에서 끝나 받은 응답을 �
 '다음 호출 1회의 최악 시간 + 저장 여유'가 남은 시간 안에 드는지 본다.
 
     다음 호출 1회의 최악 시간 = 호출 간격(첫 호출은 0) + HTTP 대기 최대(http.DEFAULT_TIMEOUT_SECONDS, 30초)
-    호출해도 되는 조건       = 남은 시간 >= 위 시간 + SAVE_MARGIN_SECONDS(15초)
+    호출해도 되는 조건       = 남은 시간 >= 위 시간 + SAVE_MARGIN_SECONDS(30초)
 
 모자라면 수집 함수는 남은 호출을 하지 않고(overTime) 받은 것을 저장한다.
 context가 없으면(run_local.py, 테스트) 시간 제한이 없으므로 언제나 허용한다.
@@ -12,9 +12,10 @@ context가 없으면(run_local.py, 테스트) 시간 제한이 없으므로 언�
 
 from common import http
 
-# 마지막 호출 뒤 저장에 쓰는 시간: 묶음 만들기, S3 PutObject 1회(collect_fpl_history는 수 MB, 같은 리전에서 보통 1~2초),
-# boto3 기본 재시도 몇 번, 자리 표시 삭제, 로그. 15초면 PutObject가 두세 번 재시도돼도 든다
-SAVE_MARGIN_SECONDS = 15
+# 마지막 호출 뒤 저장에 쓰는 시간: S3 호출 두 번(원본 PutObject, 자리 표시 DeleteObject)과 묶음 만들기·로그.
+# S3 호출 하나의 최악은 common/storage.s3_worst_call_seconds() = 13초(연결 2·응답 4초 × 2번 시도 + 재시도 대기 1초)라
+# 두 번이 26초, 나머지 몇 초를 더해 30초. tests/test_s3_storage.py가 이 관계를 확인한다
+SAVE_MARGIN_SECONDS = 30
 
 
 class Deadline:
