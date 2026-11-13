@@ -154,8 +154,9 @@ def _parse(payload, reject):
                                    _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups))
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
-    run = bundle.get("run")
-    return Rows(rows, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None)
+    run, backfill = bundle.get("run"), bundle.get("backfill")
+    return Rows(rows, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None,
+                collector_backfill=backfill if isinstance(backfill, dict) else None)
 
 
 def parse_bundle(payload):

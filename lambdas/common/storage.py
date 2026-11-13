@@ -99,14 +99,19 @@ def check_conditional_put(client):
                                  f"{MIN_BOTOCORE_FOR_IF_NONE_MATCH}); bundle a newer boto3 in the zip")
 
 
+def s3_client():
+    """S3 원본 저장소가 쓰는 boto3 클라이언트."""
+    import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
+
+    return boto3.client("s3")
+
+
 class S3Storage:
     """S3 원본 저장소. 가짜 S3(moto) 테스트는 tests/test_s3_storage.py, 실제 버킷 확인은 8단계."""
 
     def __init__(self, bucket, client=None):
         if client is None:
-            import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
-
-            client = boto3.client("s3")
+            client = s3_client()
         check_conditional_put(client)
         self.bucket = bucket
         self.client = client

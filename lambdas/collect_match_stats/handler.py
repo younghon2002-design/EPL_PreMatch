@@ -52,10 +52,8 @@ REFETCH_AFTER = timedelta(hours=1)
 # 저장된 원본을 읽는 기간: 백필 7일 + 1일('내일' 날짜 조회는 경기 전날 폴더에 저장된다)
 BACKFILL_DAYS = backfill.DEFAULT_DAYS
 STORED_DAYS_BACK = BACKFILL_DAYS + 1
-# 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨졌거나 시간이 모자람)
-# probeGaveUp: 그 ID를 3번 불러도 실패해 더 부르지 않는다 → 경기 ID를 직접 찾아 fixtureIds로 받는다
-FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp",
-                             "estimateMismatchGaveUp", "fetchGaveUp"})
+# 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (load-to-rds도 collection_runs 이유에 쓰므로 common에 둔다)
+FAILING_MISSING = af.BACKFILL_FAILING_MISSING
 # 3번 시도해 포기한 경기 (실행 failed). 결과의 missing 항목에 그 ID와 수동 복구 명령(recover)을 남긴다.
 # 수동 fixtureIds에도 다시 받기 규칙이 걸려 포기한 ID는 refetch=true를 함께 줘야 부른다
 GAVE_UP = frozenset({"fetchGaveUp", "probeGaveUp", "estimateMismatchGaveUp"})

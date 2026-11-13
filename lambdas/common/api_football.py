@@ -153,6 +153,12 @@ class Caller:
             raise
 
 
+# collect_match_stats 7일 백필에서 찾지 못한 경기의 이유 중 실행을 failed로 만드는 것 (번호 규칙이 깨짐, 시간 부족, 3번 포기).
+# 묶음의 backfill.missing에 남고, load-to-rds가 collection_runs의 실패 이유를 쓸 때도 이것을 본다
+BACKFILL_FAILING_MISSING = frozenset({"notInBlock", "estimateBroken", "estimateDisabled", "overTime", "probeGaveUp",
+                                      "estimateMismatchGaveUp", "fetchGaveUp"})
+
+
 def is_over_time(reason):
     """skipped의 이유 이름이 시간 부족(overTime, dateQueryOverTime)인가."""
     return reason == "overTime" or reason.endswith("OverTime")
