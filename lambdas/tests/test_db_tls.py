@@ -270,12 +270,29 @@ def test_connect_passes_statement_timeout_to_the_server(pg):
         con.close()
 
 
-def test_refused_tcp_connect_names_the_timeout_setting():
+def test_refused_tcp_connect_says_refused_not_timed_out():
+    # 예전에는 거절도 'within 2s (DB_CONNECT_TIMEOUT_SECONDS)'라 시간 초과처럼 보였다
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]  # 닫으면 아무도 듣지 않는 포트
-    with pytest.raises(pg8000.native.InterfaceError, match="DB_CONNECT_TIMEOUT_SECONDS"):
-        db.connect(DbSettings("127.0.0.1", port, "epl", "u", "p", connect_timeout=2))
+    # Windows는 거절을 알리기까지 2초쯤 걸려 접속 제한을 넉넉히 둔다
+    with pytest.raises(pg8000.native.InterfaceError, match=r"refused \(DB_URL\)"):
+        db.connect(DbSettings("127.0.0.1", port, "epl", "u", "p", connect_timeout=5))
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (TimeoutError("timed out"), r"timed out after 7s per address \(DB_CONNECT_TIMEOUT_SECONDS\)"),
+    (socket.gaierror(11001, "getaddrinfo failed"), r"Can't resolve DB host db\.example \(DB_URL\)"),
+    (ConnectionRefusedError(10061, "refused"), r"refused \(DB_URL\)"),
+    (OSError(10051, "network is unreachable"), r"Can't connect to db\.example:6543: OSError"),
+])
+def test_connect_error_message_matches_what_went_wrong(error, expected):
+    def create_connection(address, timeout):
+        raise error
+
+    s = DbSettings("db.example", 6543, "epl", "u", "p", connect_timeout=7)
+    with pytest.raises(pg8000.native.InterfaceError, match=expected):
+        db.open_socket(s, create_connection)
 
 
 def test_handshake_is_outside_the_connect_timeout_and_ends_at_the_socket_timeout():

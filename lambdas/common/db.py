@@ -47,12 +47,20 @@ def socket_timeout(settings):
 
 def open_socket(settings, create_connection=socket.create_connection):
     """TCP 접속만 connect_timeout으로 제한하고, 붙은 뒤에는 소켓 대기를 statement_timeout + 여유로 바꾼다."""
+    where = f"{settings.host}:{settings.port}"
     try:
         sock = create_connection((settings.host, settings.port), settings.connect_timeout)
-    except OSError as e:
+    except TimeoutError as e:
+        # create_connection은 주소마다 따로 기다린다(이름이 주소 여럿으로 풀리면 그만큼 길어진다). DNS 조회는 제한 밖이다
         raise pg8000.native.InterfaceError(
-            f"Can't connect to {settings.host}:{settings.port} within {settings.connect_timeout}s "
-            f"(DB_CONNECT_TIMEOUT_SECONDS): {type(e).__name__}") from e
+            f"TCP connect to {where} timed out after {settings.connect_timeout}s per address "
+            f"(DB_CONNECT_TIMEOUT_SECONDS)") from e
+    except socket.gaierror as e:
+        raise pg8000.native.InterfaceError(f"Can't resolve DB host {settings.host} (DB_URL): {e.strerror}") from e
+    except ConnectionRefusedError as e:
+        raise pg8000.native.InterfaceError(f"Connection to {where} refused (DB_URL): nothing listens there") from e
+    except OSError as e:
+        raise pg8000.native.InterfaceError(f"Can't connect to {where}: {type(e).__name__}: {e.strerror or e}") from e
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     sock.settimeout(socket_timeout(settings))
     return sock

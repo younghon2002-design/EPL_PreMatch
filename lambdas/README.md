@@ -128,6 +128,7 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
   - 로컬 기본값(`DB_SSLMODE` 없음, `DB_URL`에 TLS 설정 없음)은 그대로 평문이다.
 - 시간 제한: TCP 접속은 `DB_CONNECT_TIMEOUT_SECONDS`, SQL 한 문장은 서버 `statement_timeout`(`DB_STATEMENT_TIMEOUT_SECONDS`)이 끊는다. 트랜잭션 안에서 30초 동안 문장이 오지 않으면 서버가 세션을 끝낸다(`idle_in_transaction_session_timeout`, `config.IDLE_IN_TRANSACTION_SECONDS`, 환경변수 없음). 적재의 문장 사이 공백은 1초 안팎이라 정상 적재는 끊기지 않고, 적재 Lambda가 트랜잭션 도중 죽으면 30초 안에 잠금이 풀려 다음 적재(비동기 재시도 포함)가 막히지 않는다. 클라이언트 소켓 대기는 `statement_timeout + 10초`(기본 70초)로, 네트워크가 끊겼을 때의 안전장치다
 - 적재가 실패하면 원래 오류를 먼저 로그(`error`)에 남기고 롤백·실패 기록을 시도한다. 끊긴 연결이라 롤백·기록·닫기가 실패해도 경고만 남기고 원래 오류를 던진다.
+- 접속 실패 메시지는 원인대로 나뉜다: 시간 초과(`DB_CONNECT_TIMEOUT_SECONDS`), 이름 풀이 실패·거절(`DB_URL`을 확인), 그 밖(오류 종류). 접속 제한은 주소 하나마다다: DB 이름이 주소 여럿으로 풀리면(IPv4·IPv6 등) 주소마다 기다린다. DNS 조회는 제한 밖이다: 표준 라이브러리의 이름 풀이(`getaddrinfo`)에는 시간 제한이 없고, 막으려면 스레드로 감싸거나(시간이 지나도 스레드는 남는다) 새 의존성(dnspython)이 필요해 두지 않았다. OS 설정을 따른다.
 - **TLS 핸드셰이크와 인증은 접속 제한 밖이다.** pg8000 공개 API로는 접속 뒤 소켓 대기를 바꿀 수 없어, TCP 접속만 짧게 제한하고 그 뒤는 소켓 대기(기본 70초) 안에서 끝난다. TCP는 붙는데 답이 없는 서버면 10초가 아니라 약 70초 뒤 실패한다(Lambda 제한 시간이 더 짧으면 Lambda 시간 초과)
 
 ## 로컬 실행
