@@ -29,7 +29,7 @@
 
 **원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다.
 
-**자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 먼저 만들고, 그다음 그 분의 원본이 이미 있는지 본다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다(자리를 먼저 잡으므로, 다른 실행이 막 저장하고 자리를 지운 경우에도 원본이 보여 멈춘다). 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. 지우기가 실패하면(예: 실행 역할에 삭제 권한이 없음) 경고 로그만 남기고 실행 결과는 바꾸지 않는다. Learner Lab은 역할을 만들 수 없고 LabRole만 쓰므로(PLAN 12절) 권한은 정하지 않고 확인만 한다: 8단계에서 LabRole이 그 버킷에 `GetObject`·`PutObject`·`ListBucket`·`DeleteObject`를 할 수 있는지 본다. 권한을 `reservations/*`로 좁힐 수 없으므로 코드가 지우는 것은 `reservations/`의 자리 파일뿐이라는 것으로 원본을 지킨다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
+**자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 먼저 만들고, 그다음 그 분의 원본이 이미 있는지 본다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다(자리를 먼저 잡으므로, 다른 실행이 막 저장하고 자리를 지운 경우에도 원본이 보여 멈춘다). 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. 지우기가 실패하면(예: 실행 역할에 삭제 권한이 없음) 경고 로그만 남기고 실행 결과는 바꾸지 않는다. Learner Lab은 역할을 만들 수 없고 LabRole만 쓰므로(PLAN 12절) 권한은 정하지 않고 확인만 한다: 8단계에서 LabRole이 그 버킷에 `GetObject`·`PutObject`·`ListBucket`·`DeleteObject`를 할 수 있는지 본다. 권한을 `reservations/*`로 좁힐 수 없으므로, 원본을 지우지 않는 것은 코드(지우는 것은 `reservations/`의 자리 파일뿐)가 지킨다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
 
 **collection_runs**: 수집 함수는 DB에 닿지 않으므로 load-to-rds가 쓴다. `source`는 데이터를 만든 수집 함수 이름이라 `/api/meta/freshness`의 '마지막 성공'은 적재까지 끝난 시각이다. 상태(V7):
 
@@ -196,7 +196,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - **실패 기록**: 원본 묶음의 `run`에 이번 실행의 결과(`status`, `calls`, `quota`, `failed`, `failedDates`, `stoppedBy`, `skipped`)를 함께 남긴다(모양은 `common/api_football.py` 맨 위). 받은 것이 없어도 `status`가 `failed`면 `run`만 담은 묶음(`fixtures: {}`)을 저장한다. load-to-rds는 이 `run`을 읽어 `collection_runs`에 남긴다: DB에 넣은 것이 있으면 `partial`, 넣은 것이 없으면(run만 담은 묶음, 받은 경기가 모두 `matchNotFound`·`olderThanStored` 등) `failed`(위 'collection_runs'). `--set source=...`로 '가장 최근 원본'을 적재하면 run만 담은 묶음이 골라질 수 있으니 그때는 `--set key=...`로 고른다.
   - `run_local.py`는 결과의 `status`가 `failed`면 결과를 출력한 뒤 종료 코드 1로 끝난다.
   - 호출 오류(API `errors`, HTTP 오류, 연결·시간 초과, 응답 형식)로는 예외를 던지지 않는다. 그래서 그런 실패로 Lambda 비동기 재시도가 같은 호출을 되풀이하지 않는다. 예외로 끝나는 것은 호출 전 설정 오류(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행)와 저장소 읽기·쓰기 실패, 코드 오류뿐이다. 저장 실패 때는 재시도가 호출을 반복할 수 있으니 8단계에서 비동기 재시도 횟수를 0으로 둘지 정한다.
-- **남은 호출 수**: 응답 헤더(하루 `x-ratelimit-requests-remaining`, 분당 `x-ratelimit-remaining`)를 결과의 `quota`에 남긴다. 남은 하루 호출 수가 `limit`보다 적으면 그만큼만 쓴다(넘친 경기는 `overQuota`).
+- **남은 호출 수**: 응답 헤더(하루 `x-ratelimit-requests-remaining`, 분당 `x-ratelimit-remaining`)를 결과의 `quota`에 남긴다. 남은 하루 호출 수가 `limit`보다 적으면 그만큼만 쓴다(넘친 경기는 `overQuota`). 한계: 헤더가 없는 오류 응답(예: plan 오류) 뒤에는 남은 하루 호출 수가 줄지 않는다(마지막 헤더 값 그대로). 오류 응답이 하루 한도에 세는지는 확인하지 않았다.
 - **수동 확인**: 경기 ID로 바로 확인하려면 `--set fixtureIds=[경기 ID]`를 쓴다(날짜 조회와 창 없이, 시작 전 EPL 경기만 저장). 경기 ID는 결과의 `checked`나 원본의 `dateQueries`에 있다.
 
 **라인업 실측** (API-Football이 킥오프 몇 분 전에 라인업을 주는지, DB에 쓰지 않음). 킥오프 60분 전부터 10분마다 확인하므로, 라인업을 볼 때까지(늦어도 킥오프 직후) 창을 켜 둔다:
