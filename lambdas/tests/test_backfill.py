@@ -734,7 +734,7 @@ def test_known_id_with_only_an_incomplete_response_is_fetched_again_after_an_hou
 
 
 def test_running_out_of_lambda_time_while_estimating_fails_the_run(key, tmp_path):
-    # 호출마다 40초: 165초 → 날짜 조회 2번(60·66.5초 필요) → 추정 1번 → 남은 45초로는 못 부른다(overTime, 실패)
+    # 호출마다 40초: 165초 → 날짜 조회 2번(75·81.5초 필요) → 추정 1번(85초 남음) → 남은 45초로는 못 부른다(overTime, 실패)
     store = storage.LocalStorage(tmp_path)
     save_fd(store, fd_match(560700, ARS, COV))
     context = LambdaContext(165)

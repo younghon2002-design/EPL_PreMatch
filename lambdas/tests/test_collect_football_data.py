@@ -102,7 +102,7 @@ def test_reserves_both_sources_before_calling_and_releases_after_failure(token, 
 
 
 def test_lambda_time_left_skips_the_remaining_source(token, tmp_path):
-    context = LambdaContext(75)  # 첫 호출 60초(HTTP 30 + 저장 30), 두 번째 66.5초가 필요하다
+    context = LambdaContext(80)  # 첫 호출 75초(HTTP 30 + 저장 45), 두 번째 81.5초가 필요하다
     api = FakeApi()
     store = storage.LocalStorage(tmp_path)
     result = collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None, store=store, now=AT)

@@ -307,15 +307,17 @@ collect_fpl.zip            load_to_rds.zip
 
 zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치기). 실제 PyPI 휠로 확인하려면 `BUILD_ZIPS_REAL_PIP=1`을 주고 돌린다.
 
-로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
+**응답을 잃은 재시도의 412·409 (8단계 리뷰 항목)**: boto3 표준 재시도는 연결 오류·5xx 등에서 같은 PUT을 다시 보낸다. 첫 PUT이 저장됐는데 응답만 잃었으면 다시 보낸 PUT은 `IfNoneMatch` 때문에 412를 받는다(AWS 문서: 키가 있으면 412). 그대로 두면 원본은 저장됐는데 실행이 예외로 끝나 거짓 알람이 난다. 그래서 원본(`raw/`) 키에서 412를 받으면 `HeadObject`의 ETag를 보낸 본문의 MD5와 비교해 같으면 저장된 것으로 보고 WARNING을 남긴다. SSE-S3 단일 PUT의 ETag가 본문 MD5라는 데 기대므로 버킷 기본 암호화는 SSE-S3로 둔다(`infra/aws`). 확인하지 못하거나 다르면 지금처럼 `already exists` 오류다. 자리 파일(`reservations/`)은 모두 빈 파일이라 내 것과 다른 실행의 것을 가를 수 없어 412면 지금처럼 '다른 실행'으로 멈춘다(남은 파일은 수명 주기 규칙이 지운다). 409(`ConditionalRequestConflict`)는 API 문서가 '다시 올리라'고 하지만 다시 시도하지 않는다: 원본 키는 자리 잡기로 다른 실행과 겹치지 않고 원본을 지우는 코드도 없어 사실상 나지 않고, 자리 파일의 409는 멈추는 것이 맞다.
 
-제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유 30초`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
+로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·응답을 잃은 재시도·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
+
+제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유 45초`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
 - 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).
-- Lambda 제한 시간은 첫 호출에 필요한 60초보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
-- 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 60초`가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
-- 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 중 S3 최악 시간(26초)을 뺀 몇 초가 그 일부를 덮는다.
-- 저장 여유 30초: 마지막 호출 뒤 S3 호출은 원본 저장(PutObject)과 자리 표시 삭제(DeleteObject) 두 번이다. S3 클라이언트(`common/storage.s3_client`)는 연결 2초·응답 대기 4초·최대 2번 시도(표준 재시도, 재시도 대기 최대 1초)라 한 번에 최악 13초, 두 번에 26초이고 묶음 만들기·로그를 더해 30초 안에 든다. boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸릴 수 있어 상한을 뒀다. VPC 안 load-to-rds에 S3 엔드포인트가 없을 때도 같은 상한 안에 실패한다. 서버가 `x-amz-retry-after` 헤더를 주면 재시도 대기가 5초까지 늘 수 있다(S3 PutObject는 주지 않는 것으로 알고 있다, 확인 안 함). 응답 대기 4초는 소켓 한 번 대기의 상한이라 큰 원본(collect_fpl_history 수 MB) 업로드 전체 시간을 자르지 않는다.
+- Lambda 제한 시간은 첫 호출에 필요한 75초보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
+- 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 75초`가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
+- 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 중 S3 최악 시간(39초)을 뺀 몇 초가 그 일부를 덮는다.
+- 저장 여유 45초(11-16, 30초에서 늘림): 마지막 호출 뒤 S3 호출은 원본 저장(PutObject), 412를 받으면 본문 확인(HeadObject, 아래), 자리 표시 삭제(DeleteObject)로 최대 세 번이다. S3 클라이언트(`common/storage.s3_client`)는 연결 2초·응답 대기 4초·최대 2번 시도(표준 재시도, 재시도 대기 최대 1초)라 한 번에 최악 13초, 세 번에 39초이고 묶음 만들기·로그를 더해 45초 안에 든다. boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸릴 수 있어 상한을 뒀다. VPC 안 load-to-rds에 S3 엔드포인트가 없을 때도 같은 상한 안에 실패한다. 서버가 `x-amz-retry-after` 헤더를 주면 재시도 대기가 5초까지 늘 수 있다(S3 PutObject는 주지 않는 것으로 알고 있다, 확인 안 함). 응답 대기 4초는 소켓 한 번 대기의 상한이라 큰 원본(collect_fpl_history 수 MB) 업로드 전체 시간을 자르지 않는다.
 
 ## 운영 메모
 

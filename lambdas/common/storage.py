@@ -10,6 +10,7 @@ reservations/{source}/{날짜}/{HHmm}.{확장자}.lock 빈 파일이고(원본 �
 지우기가 실패하면 로그만 남기고 실행 결과는 그대로 둔다.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -136,17 +137,34 @@ class S3Storage:
     def put(self, key, body):
         content_type = "text/csv" if key.endswith(".csv") else "application/json"
         # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412(PreconditionFailed)로 거절한다 (덮어쓰지 않음).
-        # 같은 키를 동시에 쓰는 중이면 409(ConditionalRequestConflict)다. 둘 다 덮어쓰지 않은 것이다
+        # 같은 키를 동시에 쓰는 중이면 409(ConditionalRequestConflict)다. 둘 다 덮어쓰지 않은 것이다.
+        # 409는 다시 시도하지 않는다: 원본 키는 reserve()의 자리 잡기로 다른 실행과 겹치지 않고 원본을 지우는 코드도 없어
+        # 원본에서는 사실상 나지 않는다. 자리 파일의 409는 '다른 실행'이라 멈추는 것이 맞다 (README 8단계)
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
                                    IfNoneMatch="*")
         except self.client.exceptions.ClientError as e:
             code = e.response.get("Error", {}).get("Code")
             if code == "PreconditionFailed":
+                if key.startswith("raw/") and self._holds(key, body):
+                    # 첫 PUT은 저장됐는데 응답을 잃고 boto3가 다시 보낸 경우: 내가 쓴 것과 같은 본문이면 저장된 것이다
+                    log.warning("Raw file %s already holds this exact body (an earlier attempt of this put was "
+                                "stored); treating it as saved", key)
+                    return
                 raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
             if code == "ConditionalRequestConflict":
                 raise StorageError(f"Raw file is being written by another run: {key}") from e
             raise
+
+    def _holds(self, key, body):
+        """이미 있는 객체가 이 본문과 같은가. SSE-S3 단일 PUT의 ETag는 본문 MD5다(버킷 기본 암호화 SSE-S3, infra/aws).
+        자리 파일은 빈 파일이라 누가 썼는지 알 수 없으므로 원본(raw/)에만 쓴다. 확인하지 못하면 다르다고 본다."""
+        try:
+            etag = self.client.head_object(Bucket=self.bucket, Key=key).get("ETag", "").strip('"')
+        except self.client.exceptions.ClientError as e:
+            log.warning("Could not check the existing raw file %s: %s", key, e.response.get("Error", {}).get("Code"))
+            return False
+        return etag == hashlib.md5(body, usedforsecurity=False).hexdigest()
 
     def get(self, key):
         try:

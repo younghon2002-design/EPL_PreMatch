@@ -1,4 +1,5 @@
-"""S3 원본 저장소를 가짜 S3(moto)로 확인한다: 저장·읽기, 덮어쓰기 금지(IfNoneMatch 412·409), 자리 파일, 목록 페이지.
+"""S3 원본 저장소를 가짜 S3(moto)로 확인한다: 저장·읽기, 덮어쓰기 금지(IfNoneMatch 412·409), 응답을 잃은 재시도의 412,
+자리 파일, 목록 페이지.
 
 가짜 자격 증명만 넣어 진짜 AWS에 닿지 않는다. 실제 버킷 확인은 8단계.
 """
@@ -77,6 +78,52 @@ def test_put_sends_if_none_match(aws):
     st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
     storage.save_raw(st, "src-a", {"n": 1}, AT)
     assert seen == ["*"]
+
+
+def test_a_retry_that_finds_its_own_body_counts_as_saved(aws, caplog):
+    # 첫 PUT은 저장됐는데 응답을 잃어 boto3가 다시 보냈고, 다시 보낸 PUT이 412를 받은 경우
+    def put_object(**kwargs):
+        aws.put_object(**kwargs)
+        return aws.put_object(**kwargs)
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
+    with caplog.at_level(logging.WARNING):
+        key = storage.save_raw(st, "src-a", {"n": 1}, AT)
+    assert storage.load_raw(st, key) == {"n": 1}
+    assert "already holds this exact body" in caplog.text
+
+
+def test_a_412_with_another_body_is_still_refused(aws):
+    def put_object(**kwargs):
+        aws.put_object(**{**kwargs, "Body": b'{"n": 2}'})
+        return aws.put_object(**kwargs)
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object))
+    with pytest.raises(storage.StorageError, match="already exists"):
+        storage.save_raw(st, "src-a", {"n": 1}, AT)
+
+
+def test_a_412_that_cannot_be_checked_is_refused(aws, caplog):
+    def put_object(**kwargs):
+        aws.put_object(**kwargs)
+        return aws.put_object(**kwargs)
+
+    def head_object(**kwargs):
+        raise error("AccessDenied", "HeadObject")
+
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put_object, head_object=head_object))
+    with caplog.at_level(logging.WARNING), pytest.raises(storage.StorageError, match="already exists"):
+        storage.save_raw(st, "src-a", {"n": 1}, AT)
+    assert "Could not check the existing raw file" in caplog.text
+
+
+def test_a_lock_file_412_still_means_another_run(s3):
+    # 자리 파일은 모두 빈 파일이라 본문이 같아도 다른 실행의 것일 수 있다: 본문 확인을 하지 않는다
+    key = storage.raw_key("src-a", AT)
+    s3.put(storage.reservation_key(key), b"")
+    with pytest.raises(storage.StorageError, match="another run"):
+        with storage.reserve(s3, [key]):
+            pytest.fail("must not get here")
 
 
 def test_concurrent_write_conflict_is_not_an_overwrite(aws):
@@ -184,11 +231,12 @@ def test_s3_client_bounds_waits_and_retries(aws, monkeypatch):
 
 
 def test_saving_the_raw_file_and_releasing_the_lock_fit_in_the_save_margin():
-    # 마지막 외부 호출 뒤 S3 호출 두 번(원본 저장, 자리 표시 삭제)이 저장 여유 안에 든다 (묶음 만들기·로그에 2초 이상 남김)
+    # 마지막 외부 호출 뒤 S3 호출 세 번(원본 저장, 412면 본문 확인, 자리 표시 삭제)이 저장 여유 안에 든다
+    # (묶음 만들기·로그에 2초 이상 남김)
     from common.deadline import SAVE_MARGIN_SECONDS
 
     assert storage.s3_worst_call_seconds() == 2 * (2 + 4) + 1 == 13
-    assert 2 * storage.s3_worst_call_seconds() + 2 <= SAVE_MARGIN_SECONDS
+    assert 3 * storage.s3_worst_call_seconds() + 2 <= SAVE_MARGIN_SECONDS
 
 
 def test_from_env_builds_s3_storage_with_boto3(aws, monkeypatch):

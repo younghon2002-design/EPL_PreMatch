@@ -294,7 +294,7 @@ def test_old_bundle_without_marker_is_judged_by_its_content(key, tmp_path):
 
 
 def test_lambda_time_left_stops_calls_and_saves_what_was_fetched(key, tmp_path):
-    # 호출마다 40초가 걸린다고 보면 135초에서 1번(60초 필요), 95초에서 2번(66.5초 필요), 55초에서는 못 부른다
+    # 호출마다 40초가 걸린다고 보면 135초에서 1번(75초 필요), 95초에서 2번(81.5초 필요), 55초에서는 못 부른다
     store = storage.LocalStorage(tmp_path)
     context = LambdaContext(135)
     api = FakeApi(by_id={i: envelope(fixture(i)) for i in (1, 2, 3, 4)})
@@ -315,7 +315,7 @@ def test_date_queries_skipped_for_lack_of_calls_are_reported(key, tmp_path):
     api = FakeApi(by_date={"2026-11-08": envelope(errors={"token": "Missing application key"})})
     result, _ = run(api, store, now=NOW + timedelta(minutes=2))
     assert result["skipped"] == {"dateQueryAfterStop": ["2026-11-09"]} and len(api.calls) == 1
-    context = LambdaContext(65)
+    context = LambdaContext(80)  # 첫 날짜 조회 75초, 두 번째 81.5초가 필요하다
     result = collector.handler({}, context, fetch=context.timed(FakeApi(), 10), sleep=lambda s: None, store=store,
                                now=NOW + timedelta(minutes=3))
     assert result["skipped"] == {"dateQueryOverTime": ["2026-11-09"]} and result["status"] == "failed"
