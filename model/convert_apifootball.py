@@ -36,7 +36,7 @@ OUT_FILE = os.path.join(ROOT, "data", "model", "apifootball_matches.csv")
 #            이 스크립트를 다시 돌리면 그 경기는 자동으로 진짜 값으로 바뀐다.
 #   표시: 출력 CSV는 538과 같은 8개 열만 두고, 더미 여부는 따로 기록하지 않는다
 #   누수: 그 경기 득점으로 그 경기 xG를 만들지만, 피처는 경기 '전' 기록만 쓰므로 그 경기 예측에는 들어가지 않는다
-FILL_DUMMY_XG = True
+FILL_DUMMY_XG = False
 DUMMY_MIN_REAL_MATCHES = 30   # 회귀에 쓸 진짜 xG 경기가 이보다 적으면 더미를 만들지 않고 멈춘다
 DUMMY_XG_FLOOR = 0.05         # 0골 경기 등에서 xG가 0 이하로 나오지 않게
 
