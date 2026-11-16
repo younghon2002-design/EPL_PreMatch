@@ -1,5 +1,7 @@
-"""설정은 환경변수에서만 읽는다. 값은 로그·예외 메시지에 넣지 않는다 (이름만 넣는다)."""
+"""설정은 환경변수에서 읽는다. API 키(secret)만 환경변수가 없을 때 SECRET_ID의 Secrets Manager 비밀에서 읽는다(8-a).
+값은 로그·예외 메시지에 넣지 않는다 (이름만 넣는다)."""
 
+import json
 import os
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
@@ -37,9 +39,58 @@ def require(name):
     return value
 
 
+# Secrets Manager 호출 하나의 대기 상한 (S3 클라이언트와 같은 값, common/storage.py). 최악 2 × (2 + 4) + 1 = 13초
+SECRET_CONNECT_TIMEOUT = 2
+SECRET_READ_TIMEOUT = 4
+SECRET_MAX_ATTEMPTS = 2
+
+# (SECRET_ID, {이름: 값}). Lambda 컨테이너가 살아 있는 동안 한 번만 읽는다. 실패는 담지 않는다(다음 호출이 다시 읽는다)
+_secret_cache = None
+
+
+def secrets_client():
+    import boto3  # Lambda 런타임에 포함, 로컬은 requirements-dev.txt
+    from botocore.config import Config
+
+    return boto3.client("secretsmanager", config=Config(connect_timeout=SECRET_CONNECT_TIMEOUT,
+                                                       read_timeout=SECRET_READ_TIMEOUT,
+                                                       retries={"total_max_attempts": SECRET_MAX_ATTEMPTS,
+                                                                "mode": "standard"}))
+
+
+def _secret_values(secret_id):
+    global _secret_cache
+    if _secret_cache is not None and _secret_cache[0] == secret_id:
+        return _secret_cache[1]
+    try:
+        response = secrets_client().get_secret_value(SecretId=secret_id)
+    except Exception as e:  # noqa: BLE001 - botocore 오류 종류와 관계없이 이름과 오류 코드만 남긴다
+        code = e.response.get("Error", {}).get("Code") if hasattr(e, "response") else type(e).__name__
+        raise ConfigError(f"Could not read SECRET_ID {secret_id}: {code}") from None
+    try:
+        values = json.loads(response["SecretString"])
+    except (KeyError, TypeError, ValueError):
+        # JSONDecodeError는 본문 전체(.doc)를 들고 있다: 연결하지 않는다
+        values = None
+    if not isinstance(values, dict):
+        raise ConfigError(f"SECRET_ID {secret_id} is not a JSON object of key/value pairs") from None
+    _secret_cache = (secret_id, values)
+    return values
+
+
 def secret(name):
-    """API 키 같은 비밀값. 지금은 require와 같다(환경변수)."""
-    return require(name)
+    """API 키 같은 비밀값: 환경변수가 있으면 그것(로컬 run_local의 .env), 없고 SECRET_ID가 있으면 그 비밀(JSON)의 name.
+    오류에는 설정 이름·비밀 이름·AWS 오류 코드만 넣는다."""
+    value = get(name)
+    if value is not None:
+        return value
+    secret_id = get("SECRET_ID")
+    if secret_id is None:
+        raise ConfigError(f"Missing required setting: {name}")
+    value = _secret_values(secret_id).get(name)
+    if not isinstance(value, str) or value == "":
+        raise ConfigError(f"Missing required setting: {name} (not in SECRET_ID {secret_id})")
+    return value
 
 
 def bounded_int(name, default, low, high):

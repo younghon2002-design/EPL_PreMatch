@@ -5,7 +5,7 @@
 - 폴더 이름은 함수 이름을 snake_case로 쓴다 (예: `lambdas/collect_fpl/`)
 - 언어는 Python이다 (Lambda 런타임 python3.13, 로컬 venv도 3.13)
 - DB 드라이버는 pg8000을 쓴다
-- API 키·DB 비밀번호는 지금은 환경변수에서만 읽는다(로컬은 `run_local.py`가 리포 루트 `.env`를 읽는다). Secrets Manager를 쓸지는 8단계에서 정한다. 코드·커밋에는 넣지 않는다
+- API 키·DB 비밀번호는 환경변수에서 읽는다(로컬은 `run_local.py`가 리포 루트 `.env`를 읽는다). 8-a의 수집 함수는 환경변수에 API 키가 없으면 `SECRET_ID`의 Secrets Manager 비밀에서 읽는다(아래 '환경변수'). VPC 안 load_to_rds의 DB 비밀번호는 환경변수다(인터페이스 엔드포인트 비용, 8-a 계획). 코드·커밋에는 넣지 않는다
 - 외부 API 호출(`common/http.py`)은 리디렉션을 따라가지 않는다. 따라가면 API 키 헤더가 다른 호스트로도 가기 때문이다. 3xx는 `Location`을 담은 오류가 되므로 URL을 고친다(아래 '운영 메모')
 
 ## 구성
@@ -110,6 +110,7 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 | --- | --- | --- |
 | `FOOTBALL_DATA_TOKEN` | collect_football_data | football-data.org 키 (`X-Auth-Token`). FPL·football-data.co.uk는 키가 없다 |
 | `APIFOOTBALL_KEY` | collect_match_stats, collect_lineups, `tools/measure_lineup_timing.py` | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
+| `SECRET_ID` | collect_football_data, collect_match_stats, collect_lineups | 8-a Lambda: 위 두 키를 담은 Secrets Manager 비밀 이름(`epl/api-keys`, JSON 키/값). 환경변수에 키가 있으면 그것이 먼저다(로컬 동작 그대로). 컨테이너마다 한 번 읽어 두고(실패는 담지 않음), 연결 2초·응답 4초·2번 시도로 제한한다. 오류에는 설정 이름·비밀 이름·AWS 오류 코드만 넣는다. botocore는 DEBUG 로그에 응답 본문(비밀값 포함)을 남기므로 Lambda 로그 레벨을 DEBUG로 올리지 않는다 |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | load_to_rds | `DB_URL`은 `jdbc:postgresql://host:port/db`, 비우면 `localhost:5432/epl` |
 | `DB_SSLMODE` | load_to_rds | DB 접속 TLS. `disable`(기본, 평문) 또는 `verify-full`(서버 인증서·호스트 이름 확인, TLS 1.2 이상). 다른 값은 오류. `DB_URL`이 TLS를 말하면(`sslmode=`, `ssl=true`) 이 값과 같아야 하고, `verify-full`이면 `DB_URL`에도 `sslmode=verify-full`이 있어야 한다(아래 'DB 접속') |
 | `DB_SSLROOTCERT` | load_to_rds | `verify-full`일 때 CA 묶음 파일 경로. 비우면 시스템 신뢰 저장소. RDS는 `global-bundle.pem`을 zip에 넣고 그 경로를 준다(8단계). `disable`인데 주면 오류 |
