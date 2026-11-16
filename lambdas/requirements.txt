@@ -1,3 +1,8 @@
-# Lambda 런타임에 함께 넣는 패키지 (Python 3.12). boto3는 Lambda 런타임에 이미 있어 넣지 않는다
-# (boto3 최소 버전: botocore 1.35.2 이상, S3 IfNoneMatch. 런타임 것이 더 오래되면 S3Storage가 시작할 때 멈춘다 → README 8단계)
+# Lambda 런타임(python3.13)에 함께 넣는 패키지. load_to_rds zip에만 들어간다(build_zips.py)
+# pg8000이 쓰는 패키지도 버전을 고정한다: 같은 입력이면 같은 zip이 나오게
+# boto3는 Lambda 런타임 것을 쓴다(botocore 1.35.2 이상이어야 S3 IfNoneMatch. 오래됐으면 build_zips.py --bundle-boto3, README)
 pg8000==1.31.6
+scramp==1.5.0
+asn1crypto==1.5.1
+python-dateutil==2.9.0.post0
+six==1.17.0

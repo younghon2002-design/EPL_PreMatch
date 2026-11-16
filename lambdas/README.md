@@ -3,7 +3,7 @@
 수집·적재·예측 Lambda 함수를 함수별 폴더로 둔다.
 
 - 폴더 이름은 함수 이름을 snake_case로 쓴다 (예: `lambdas/collect_fpl/`)
-- 언어는 Python이다 (Lambda 런타임 Python 3.12)
+- 언어는 Python이다 (Lambda 런타임 python3.13, 로컬 venv도 3.13)
 - DB 드라이버는 pg8000을 쓴다
 - API 키·DB 비밀번호는 지금은 환경변수에서만 읽는다(로컬은 `run_local.py`가 리포 루트 `.env`를 읽는다). Secrets Manager를 쓸지는 8단계에서 정한다. 코드·커밋에는 넣지 않는다
 - 외부 API 호출(`common/http.py`)은 리디렉션을 따라가지 않는다. 따라가면 API 키 헤더가 다른 호스트로도 가기 때문이다. 3xx는 `Location`을 담은 오류가 되므로 URL을 고친다(아래 '운영 메모')
@@ -136,7 +136,7 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 처음 한 번 (리포 루트에서):
 
 ```powershell
-py -3.12 -m venv lambdas\.venv
+py -3.13 -m venv lambdas\.venv
 lambdas\.venv\Scripts\python.exe -m pip install -r lambdas\requirements-dev.txt
 ```
 
@@ -261,22 +261,35 @@ DB 테스트는 Testcontainers로 PostgreSQL 16을 띄우고 `backend/src/main/r
 
 ## 배포용 zip (8단계)
 
-함수마다 zip 하나에 그 함수 폴더, `common/`, 런타임 패키지를 함께 넣는다. 폴더 구조를 그대로 두므로 핸들러는 `<함수폴더>.handler.handler`다(예: `load_to_rds.handler.handler`).
+`build_zips.py`가 함수마다 zip 하나를 `lambdas/build/lambda/`(gitignore)에 만든다. AWS는 부르지 않는다(올리기는 `infra/aws` 스크립트).
+
+```powershell
+cd lambdas
+.venv\Scripts\python.exe build_zips.py                     # 7개 모두
+.venv\Scripts\python.exe build_zips.py --only load_to_rds  # 하나만
+```
 
 ```
-build/load_to_rds/
-  common/            ← lambdas/common 복사
-  load_to_rds/       ← lambdas/load_to_rds 복사
-  pg8000/ ...        ← pip install -r lambdas/requirements.txt -t build/load_to_rds
+collect_fpl.zip            load_to_rds.zip
+  collect_fpl/*.py           load_to_rds/*.py
+  common/*.py                common/*.py
+                             pg8000/ scramp/ asn1crypto/ dateutil/ six.py   ← requirements.txt (Lambda용 휠)
+                             certs/global-bundle.pem                         ← RDS CA (DB_SSLROOTCERT=/var/task/certs/global-bundle.pem)
 ```
 
-boto3는 Lambda 런타임에 있어 넣지 않는다. 런타임은 Python 3.12로 맞춘다.
+- 폴더 구조를 그대로 두므로 핸들러는 `<함수폴더>.handler.handler`다(예: `load_to_rds.handler.handler`)
+- 소스는 `.py`만 넣는다. `tests/`, `tools/`, `run_local.py`, `__pycache__`, `.env*`, 그 밖의 pem은 들어가지 않는다(만들 때 한 번 더 검사한다)
+- 패키지는 `pip install --platform manylinux2014_x86_64 --python-version 3.13 --only-binary=:all:`로 Lambda(python3.13, x86_64)용 휠만 받는다. 수집 함수는 표준 라이브러리와 런타임 boto3만 쓰므로 패키지를 넣지 않는다
+- 같은 입력이면 같은 zip이 나온다(항목 정렬, 시각 1980-01-01, 권한 644). 그래서 `requirements.txt`는 pg8000이 쓰는 패키지까지 버전을 고정한다. `manifest.json`에 zip별 sha256·패키지 버전·커밋과 CA 정보를 남긴다
+- **CA 파일**: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 받아 `infra/certs/global-bundle.pem`에 둔다(`*.pem`은 gitignore라 커밋되지 않는다). 없거나, 인증서로 읽을 수 없거나, 개인 키가 섞였거나, 지금 유효한 인증서가 하나도 없으면 빌드가 멈춘다. 인증서 개수·sha256·가장 이른 만료일을 출력한다
+- 50MB가 넘는 zip은 콘솔·CLI로 바로 올릴 수 없다(CloudFormation은 늘 S3를 거친다). `manifest.json`의 `directUploadOk`
 
-**boto3 버전**: 원본 덮어쓰기 금지는 S3 `PutObject`의 `IfNoneMatch`로 하므로 botocore 1.35.2 이상이 필요하다. `S3Storage`는 시작할 때(외부 호출 전) 이것을 확인하고, 런타임 boto3가 더 오래됐으면 `boto3/botocore is too old for S3 IfNoneMatch` 오류로 멈춘다. 그러면 boto3를 zip에 함께 넣는다(zip이 수십 MB 커진다):
+**boto3 버전**: 원본 덮어쓰기 금지는 S3 `PutObject`의 `IfNoneMatch`로 하므로 botocore 1.35.2 이상이 필요하다. Lambda 문서에는 런타임의 boto3 버전이 나와 있지 않아 배포 뒤 확인한다. boto3 없이 올린 load_to_rds를 `{"source": "__probe__"}`로 실행하면 `S3Storage`가 시작할 때(외부 호출·DB 접속 전) 버전을 확인한다.
 
-```
-pip install "boto3>=1.35.2" -t build/<함수폴더>
-```
+- `Unknown source: '__probe__'` → 런타임 boto3로 충분하다
+- `boto3/botocore is too old for S3 IfNoneMatch` → `build_zips.py --bundle-boto3`로 다시 만든다. 모든 zip에 requirements-dev.txt와 같은 boto3·botocore(1.43.121)를 넣는다(zip이 수십 MB 커진다)
+
+zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치기). 실제 PyPI 휠로 확인하려면 `BUILD_ZIPS_REAL_PIP=1`을 주고 돌린다.
 
 로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
 
