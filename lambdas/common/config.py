@@ -37,6 +37,11 @@ def require(name):
     return value
 
 
+def secret(name):
+    """API 키 같은 비밀값. 지금은 require와 같다(환경변수)."""
+    return require(name)
+
+
 def bounded_int(name, default, low, high):
     """정수 설정. 비면 default, 정수가 아니거나 범위 밖이면 ConfigError (값은 넣지 않는다)."""
     value = get(name)

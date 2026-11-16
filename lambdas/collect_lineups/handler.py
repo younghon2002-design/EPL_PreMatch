@@ -100,7 +100,7 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
     clock = clock or (lambda: datetime.now(timezone.utc))
     now = clock()
     settings = parse_event(event)
-    headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
+    headers = {af.KEY_HEADER: config.secret("APIFOOTBALL_KEY")}
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.LINEUPS_SOURCE, now)]):

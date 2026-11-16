@@ -152,7 +152,7 @@ def handler(event, context, *, fetch=http.get_json_with_headers, sleep=time.slee
     if not isinstance(refetch, bool):
         # 문자열 "false"가 참으로 읽혀 전체 원본을 읽고 다시 받기 규칙을 끄지 않게 (다른 event 값처럼 엄격히)
         raise ValueError("refetch must be true or false")
-    headers = {af.KEY_HEADER: config.require("APIFOOTBALL_KEY")}
+    headers = {af.KEY_HEADER: config.secret("APIFOOTBALL_KEY")}
     store = store or storage.from_env()
     # 하루 100회인 호출을 쓰기 전에 이번 실행의 저장 자리를 잡는다 (같은 분의 두 번째 실행은 여기서 멈춘다)
     with storage.reserve(store, [storage.raw_key(af.SOURCE, now)]):

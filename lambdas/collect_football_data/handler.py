@@ -39,7 +39,7 @@ def parse_season(event):
 
 def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, now=None):
     season = parse_season(event)
-    token = config.require("FOOTBALL_DATA_TOKEN")
+    token = config.secret("FOOTBALL_DATA_TOKEN")
     store = store or storage.from_env()
     saved_at = now or datetime.now(timezone.utc)
     deadline = Deadline(context)
