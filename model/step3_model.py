@@ -436,11 +436,71 @@ def predict_fixtures(history, model, fixtures):
     res = summarize(lh, la)
     res.insert(0, "away", up.team2.values); res.insert(0, "home", up.team1.values)
     res.insert(0, "date", up.date.dt.date.values)
+    for c in ("kickoff_utc", "fixture_id"):              # 백엔드가 경기를 찾을 키 (convert_apifootball.py가 넣는다)
+        if c in up:
+            res.insert(0, c, up[c].values)
+    if "fixture_id" in res:
+        res["fixture_id"] = res["fixture_id"].astype("int64")
     return res
 
 
+STALE_DAYS = 30            # 이번 시즌 마지막 끝난 경기가 예정 경기보다 이만큼 넘게 이전이면 멈춤
+OFFSEASON_DAYS = 120       # 개막 직후(이번 시즌 끝난 경기 0개)에 허용하는 지난 시즌 마지막 경기와의 간격 (여름 휴식 약 90일)
+
+
+def check_fresh(history, fixtures):
+    """
+    이번 시즌 데이터를 안 넣고 예측하는 실수 방지.
+    - 이번 시즌 끝난 경기가 있으면: 그 마지막 경기가 예정 경기보다 STALE_DAYS 넘게 이전이면 멈춤
+    - 아직 없으면(개막 전후): 지난 시즌 마지막 경기와의 간격이 OFFSEASON_DAYS 안일 때만 허용
+      (시즌 중간에 수집이 통째로 빠진 경우는 간격이 커서 멈춘다)
+    """
+    first = pd.to_datetime(fixtures.date).min()
+    season = int(fixtures.season.max())
+    done = history[history.result.notna()]
+    cur = done[done.season == season]
+    if not cur.empty:
+        last = cur.date.max()
+        if first - last > pd.Timedelta(days=STALE_DAYS):
+            raise RuntimeError(f"{season} 마지막 끝난 경기({last.date()})가 예정 경기보다 {STALE_DAYS}일 넘게 이전 "
+                               "→ 이번 시즌 결과·xG를 먼저 수집·변환")
+        return
+    prev = done[done.season < season]
+    if prev.empty or first - prev.date.max() > pd.Timedelta(days=OFFSEASON_DAYS):
+        raise RuntimeError(f"{season} 끝난 경기가 없고 지난 시즌 마지막 경기도 {OFFSEASON_DAYS}일 넘게 이전 "
+                           "→ 이번 시즌 결과·xG를 먼저 수집·변환")
+
+
+def predict_only(history):
+    """
+    매일 배치용: 채점(①②③) 없이 ④ 서비스 모델 → fixtures.csv 예측 → predictions.csv
+    서비스 모델은 ≤SERVICE_TRAIN_END로만 학습하므로 몇 번 돌려도 같다. 바뀌는 것은 26/27 경기가 쌓이며 갱신되는 피처뿐
+    """
+    stale = history[history.result.notna()].date.max()
+    print(f"[데이터] 시즌별 경기 수: {history.groupby('season').size().to_dict()} | 마지막 끝난 경기 {stale.date()}")
+    if not os.path.exists(FIXTURES_FILE):
+        raise FileNotFoundError(f"{FIXTURES_FILE} 없음 → model/convert_apifootball.py를 먼저 실행")
+    fixtures = pd.read_csv(FIXTURES_FILE)
+    if fixtures.empty:
+        print("[예측] 예정 경기 없음 (fixtures.csv가 비어 있음) → predictions.csv 만들지 않음")
+        return None
+    check_fresh(history, fixtures)
+    model = train_service_model(history)
+    out = predict_fixtures(history, model, fixtures)
+    pd.set_option("display.width", 200)
+    print("\n[예정 경기 예측]")
+    print(out.drop(columns=["kickoff_utc"], errors="ignore").round(2).to_string(index=False))
+    out.to_csv(os.path.join(DATA_DIR, "predictions.csv"), index=False)
+    print("[저장] predictions.csv")
+    return out
+
+
 if __name__ == "__main__":
+    import sys
     history = load_matches()
+    if "--predict-only" in sys.argv:                    # 매일 배치: python step3_model.py --predict-only
+        predict_only(history)
+        sys.exit(0)
     print("[데이터] 시즌별 경기 수:", history.groupby("season").size().to_dict())
 
     # 검사: 새 구간 팀 = Elo 초기화 팀 = 직전 시즌에 없던 팀 (② 범위까지만 계산해 2025는 보지 않음)

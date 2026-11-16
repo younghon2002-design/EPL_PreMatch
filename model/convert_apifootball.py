@@ -5,8 +5,11 @@ API-Football 시즌 데이터 → 538과 같은 열의 경기 CSV
   fixtures_{시즌}.json        : /fixtures 응답의 response 목록 (경기 일정·스코어·팀 ID)
   stats/{시즌}/{경기ID}.json  : /fixtures/statistics 응답의 response 목록 (팀 2개, expected_goals 포함)
   season2025/                 : 25/26은 다른 스크립트로 받아 형식이 다르다 → 형식 확인 뒤 read_season2025 작성
+  season2026/{경기ID}.json  : 26/27 (진행 중). /fixtures?id= 응답의 response 목록 (경기 정보·스코어·statistics가 한 파일)
+                              collect_xg.py --seasons 2026 로 매일 갱신 (무료 플랜은 season=2026 조회가 막혀 ID로 받는다)
 출력
-  data/model/apifootball_matches.csv : date, season, team1(홈), team2(원정), xg1, xg2, score1, score2
+  data/model/apifootball_matches.csv : date, season, team1(홈), team2(원정), xg1, xg2, score1, score2 (끝난 경기만)
+  data/model/fixtures.csv            : 26/27의 오늘부터 UPCOMING_DAYS일 안 예정 경기 (step3_model.py --predict-only가 예측)
 
 규칙
   - EPL(league 39)의 끝난 경기만. season = 시작 연도 (23/24 = 2023)
@@ -46,7 +49,7 @@ LOCAL_TZ = "Europe/London"
 FULL_SEASON_GAMES = 380
 STRICT_380 = {2023, 2025}                 # 경기 수 380을 assert하는 시즌 (나머지는 출력만)
 
-# 시즌별 입력. kind="fixtures_stats" = collect_xg.py 구조, "season2025" = 별도 형식
+# 시즌별 입력. kind="fixtures_stats" = collect_xg.py 시즌 조회 구조, "season2025" = 별도 형식, "by_id" = 경기 ID 조회 구조
 SEASONS = {
     2023: {"kind": "fixtures_stats",
            "fixtures": os.path.join(API_DIR, "fixtures_2023.json"),
@@ -56,7 +59,14 @@ SEASONS = {
            "stats": os.path.join(API_DIR, "stats", "2024")},
     2025: {"kind": "season2025",
            "dir": os.path.join(API_DIR, "season2025")},
+    # 26/27: 진행 중인 시즌. collect_xg.py --seasons 2026 이 경기 ID 조회로 받는다
+    2026: {"kind": "by_id",
+           "dir": os.path.join(API_DIR, "season2026")},
 }
+CURRENT_SEASON = 2026                     # 예정 경기(fixtures.csv)를 뽑는 시즌
+UPCOMING = {"NS", "TBD"}                  # 아직 안 치른 경기 상태 (PST 연기·CANC 취소는 빼고 날짜가 다시 잡히면 들어온다)
+UPCOMING_DAYS = 14                        # 오늘부터 며칠 안의 경기만 예측 (먼 경기는 지금 폼으로 예측해도 의미가 적다)
+FIXTURES_OUT = os.path.join(ROOT, "data", "model", "fixtures.csv")
 
 # API-Football 팀 이름 → 538 팀 이름. Elo·stint가 팀 이름으로 이어지므로 538과 같은 표기여야 한다
 # 538에 없는 팀(Luton, Ipswich)은 새 이름을 붙인다. 파일에서 확인한 이름만 넣는다
@@ -68,9 +78,11 @@ TEAM_MAP = {
     "Brighton": "Brighton and Hove Albion",
     "Burnley": "Burnley",
     "Chelsea": "Chelsea",
+    "Coventry": "Coventry City",          # 26/27 승격 (팀원 tests/fixtures/api-football 응답에서 확인한 API 이름)
     "Crystal Palace": "Crystal Palace",
     "Everton": "Everton",
     "Fulham": "Fulham",
+    "Hull City": "Hull City",             # 26/27 승격 (같은 파일에서 확인). 538 16/17 표기도 Hull City
     "Ipswich": "Ipswich Town",
     "Leeds": "Leeds United",
     "Leicester": "Leicester City",
@@ -103,12 +115,16 @@ def _response(body):
     return body["response"] if isinstance(body, dict) else body
 
 
-def _xg_by_team(stats_path):
-    """stats 파일 → {팀 ID: xG(float) 또는 NaN}. 파일이 없으면 None"""
-    if not os.path.exists(stats_path):
+def _xg_by_team(stats):
+    """stats 파일 경로 또는 statistics 목록 → {팀 ID: xG(float) 또는 NaN}. 파일이 없거나 목록이 비면 None"""
+    if isinstance(stats, str):
+        if not os.path.exists(stats):
+            return None
+        stats = _response(_load_json(stats))
+    if not stats:
         return None
     out = {}
-    for t in _response(_load_json(stats_path)):
+    for t in stats:
         vals = [s["value"] for s in t["statistics"] if s["type"] == "expected_goals"]
         out[t["team"]["id"]] = float(vals[0]) if vals and vals[0] is not None else np.nan
     return out
@@ -181,11 +197,31 @@ def read_season2025(season, cfg):
     return _rows(season, pairs, cfg["dir"])
 
 
-READERS = {"fixtures_stats": read_fixtures_stats, "season2025": read_season2025}
+def _by_id_fixtures(cfg):
+    """경기 ID 조회 구조: {dir}/{경기ID}.json 하나에 경기 하나 (statistics 포함)"""
+    out = []
+    for name in sorted(os.listdir(cfg["dir"])):
+        if name.endswith(".json") and name[:-5].isdigit():
+            out.extend(_response(_load_json(os.path.join(cfg["dir"], name))))
+    return out
+
+
+def read_by_id(season, cfg):
+    """26/27~ 구조 읽기. 통계는 같은 파일의 statistics 목록 (끝난 경기인데 비어 있으면 '통계 없음'으로 센다)"""
+    pairs = [(f, f.get("statistics") or None) for f in _by_id_fixtures(cfg)]
+    return _rows(season, pairs, cfg["dir"])
+
+
+READERS = {"fixtures_stats": read_fixtures_stats, "season2025": read_season2025, "by_id": read_by_id}
 
 
 def _source_exists(cfg):
     return os.path.exists(cfg["fixtures"]) if cfg["kind"] == "fixtures_stats" else os.path.isdir(cfg["dir"])
+
+
+def _season_fixtures(cfg):
+    """예정 경기를 뽑을 시즌 경기 목록 (일정 파일 또는 경기 ID 파일들)"""
+    return _response(_load_json(cfg["fixtures"])) if cfg["kind"] == "fixtures_stats" else _by_id_fixtures(cfg)
 
 
 def map_teams(df):
@@ -211,7 +247,9 @@ def check_seasons(df):
     for season, g in df.groupby("season"):
         teams = set(g.team1) | set(g.team2)
         print(f"  {season}: 팀 {len(teams)}개, 경기 {len(g)}개")
-        if len(teams) != 20:
+        # 진행 중인 시즌은 개막 첫날처럼 몇 경기만 끝났을 수 있어 20개 이하만 확인한다
+        bad = len(teams) > 20 if season == CURRENT_SEASON else len(teams) != 20
+        if bad:
             raise DataError(f"{season}: 팀 {len(teams)}개 (기대 20): {sorted(teams)}")
         if season in STRICT_380 and len(g) != FULL_SEASON_GAMES:
             raise DataError(f"{season}: 경기 {len(g)}개 (기대 {FULL_SEASON_GAMES})")
@@ -234,6 +272,46 @@ def fill_dummy_xg(df):
         df.loc[miss, x] = np.maximum(a + b * df.loc[miss, g].astype(float), DUMMY_XG_FLOOR)
     df.loc[miss, "xg_source"] = "dummy"
     return df
+
+
+def write_upcoming(season=CURRENT_SEASON, days=UPCOMING_DAYS, today=None):
+    """
+    진행 중인 시즌의 아직 안 치른 경기 → data/model/fixtures.csv (step3_model.py가 예측한다)
+    열: fixture_id, kickoff_utc, date(런던 날짜), season, team1(홈), team2(원정) + 결장 비중 4열(비움 = 결장 없음)
+    오늘(UTC)부터 days일 안에 킥오프하는 경기만 넣는다. 시즌 입력이 없으면 아무것도 쓰지 않는다
+    """
+    cfg = SEASONS.get(season)
+    if cfg is None or cfg["kind"] == "season2025" or not _source_exists(cfg):
+        print(f"[예정 경기] {season} 일정 입력 없음 → fixtures.csv 만들지 않음")
+        return None
+    now = pd.Timestamp(today, tz="UTC") if today is not None else pd.Timestamp.now(tz="UTC")
+    rows = []
+    for f in _season_fixtures(cfg):
+        if f["league"]["id"] != EPL_LEAGUE_ID or f["fixture"]["status"]["short"] not in UPCOMING:
+            continue
+        kickoff = pd.Timestamp(f["fixture"]["date"]).tz_convert("UTC")
+        if not (now <= kickoff <= now + pd.Timedelta(days=days)):
+            continue
+        rows.append({
+            "fixture_id": f["fixture"]["id"],
+            "kickoff_utc": kickoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "date": kickoff.tz_convert(LOCAL_TZ).tz_localize(None).normalize(),
+            "season": season,
+            "home_id": f["teams"]["home"]["id"], "home_name": f["teams"]["home"]["name"],
+            "away_id": f["teams"]["away"]["id"], "away_name": f["teams"]["away"]["name"],
+        })
+    cols = ["fixture_id", "kickoff_utc", "date", "season", "team1", "team2",
+            "h_att_share", "h_dfn_share", "a_att_share", "a_dfn_share"]
+    if rows:
+        up = map_teams(pd.DataFrame(rows)).sort_values(["kickoff_utc", "team1"])
+        for c in cols[6:]:
+            up[c] = np.nan                      # 결장 정보는 관리자가 채운다 (비우면 보정 없음)
+        up = up[cols]
+    else:
+        up = pd.DataFrame(columns=cols)
+    up.to_csv(FIXTURES_OUT, index=False, date_format="%Y-%m-%d")
+    print(f"[예정 경기] {len(up)}경기 ({now:%Y-%m-%d}부터 {days}일) → {os.path.relpath(FIXTURES_OUT, ROOT)}")
+    return up
 
 
 def convert():
@@ -262,5 +340,6 @@ def convert():
 if __name__ == "__main__":
     try:
         convert()
+        write_upcoming()
     except DataError as e:
         sys.exit(f"[멈춤] {e}")
