@@ -43,6 +43,11 @@ REQUIRED_SCHEMA_VERSION = 7
 APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 UNDEFINED_TABLE = "42P01"  # PostgreSQL SQLSTATE: 테이블이 없다
 
+# 모든 적재가 트랜잭션 처음에 잡는 advisory 잠금 키('EPLL'). 한 번에 하나만 쓴다: Lambda 예약 동시성 1은 Lambda끼리만
+# 막으므로 run_local·psql 같은 Lambda 밖 적재와 겹쳐도 DB가 줄 세운다. 트랜잭션 잠금이라 커밋·롤백·세션 종료
+# (클라이언트가 죽으면 idle_in_transaction 30초)로 풀린다. 기다림은 statement_timeout(기본 60초)까지다
+LOAD_LOCK_ID = 0x45504C4C
+
 # 정상 동작에서 늘 생기는 건너뛰기 (partial로 만들지 않는다)
 EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notScheduled", "incompleteLineup", "noXg",
                             "olderThanStored"})
@@ -209,6 +214,7 @@ def load_key(con, store, source, key):
     try:
         rows = loader.parse(loader.read(store, key))
         with db.transaction(con):
+            con.run("SELECT pg_advisory_xact_lock(:id)", id=LOAD_LOCK_ID)
             result = loader.upsert(con, rows)
     except Exception as e:
         # 원래 오류를 먼저 남긴다: 연결이 끊겼으면 아래 실패 기록도 실패해 원인이 묻히기 쉽다

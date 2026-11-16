@@ -264,6 +264,8 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 - Lambda 남은 시간이 120초보다 적으면 새 원본을 시작하지 않고 남은 수를 `pendingLeft`로 알린다
 - 끝나면 요약 로그 한 줄 `load_batch {...}`(JSON 로그에서는 `loadBatch` 필드)를 남긴다: 적재 예외가 있으면 ERROR(결과 `status` failed), 포기·남은 원본·오래된 `running`이 있으면 WARNING(partial), 아니면 INFO
 
+**적재는 한 번에 하나**: 모든 적재(원본 하나·pending·run_local)는 트랜잭션 처음에 같은 advisory 잠금 `pg_advisory_xact_lock(LOAD_LOCK_ID)`를 잡고 나서 쓴다(`load_to_rds/handler.py`). 8단계 Lambda는 예약 동시성 1이라 Lambda끼리는 겹치지 않고, 이 잠금은 Lambda 밖(run_local·psql)의 적재와 겹칠 때 DB가 줄 세우는 것이다. 트랜잭션 잠금이라 커밋·롤백하면 바로 풀리고, 클라이언트가 트랜잭션 도중 죽으면 서버가 30초(idle_in_transaction) 뒤 세션을 끝내 풀린다. 기다림은 `statement_timeout`(기본 60초)까지이고 넘으면 그 적재가 실패로 남는다(pending이면 시도 1번).
+
 ## 테스트
 
 ```powershell

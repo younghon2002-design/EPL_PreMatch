@@ -39,6 +39,8 @@ class BrokenAfterUpsert:
             return [[1]]
         if sql.startswith("START TRANSACTION"):
             return []
+        if sql.startswith("SELECT pg_advisory_xact_lock"):  # 적재 잠금 (handler.LOAD_LOCK_ID)
+            return [[""]]
         raise OSError("cannot read from timed out object")
 
     def close(self):
@@ -53,7 +55,8 @@ def test_original_error_survives_failed_rollback_record_and_close(monkeypatch, c
     con = BrokenAfterUpsert()
     with caplog.at_level(logging.WARNING), pytest.raises(TimeoutError):
         loader.handler(EVENT, None, store=object(), connect=lambda: con)
-    assert con.sql == ["SELECT", "INSERT", "START", "ROLLBACK", "UPDATE"]  # 롤백과 실패 기록을 시도했다
+    # 잠금을 잡고, 롤백과 실패 기록을 시도했다
+    assert con.sql == ["SELECT", "INSERT", "START", "SELECT", "ROLLBACK", "UPDATE"]
     messages = [(r.levelname, r.getMessage()) for r in caplog.records]
     assert messages[0][0] == "ERROR" and "TimeoutError: timed out" in messages[0][1]  # 원래 오류가 ROLLBACK보다 먼저
     assert any(level == "ERROR" and "Load failed" in m and "TimeoutError" in m for level, m in messages)
