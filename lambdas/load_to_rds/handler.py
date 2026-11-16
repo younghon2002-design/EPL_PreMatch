@@ -201,36 +201,41 @@ def check_schema(con):
                         f"Apply the migrations first ({APPLY_MIGRATIONS}); nothing was written")
 
 
+def load_key(con, store, source, key):
+    """원본 하나를 적재하고 collection_runs에 남긴다(스키마 확인이 끝난 연결). 결과 dict, 실패하면 원래 예외."""
+    loader = LOADERS[source]
+    run_id = runs.start(con, loader.collector)
+    try:
+        rows = loader.parse(loader.read(store, key))
+        with db.transaction(con):
+            result = loader.upsert(con, rows)
+    except Exception as e:
+        # 원래 오류를 먼저 남긴다: 연결이 끊겼으면 아래 실패 기록도 실패해 원인이 묻히기 쉽다
+        log.error("Load failed for %s %s: %s: %s", source, key, type(e).__name__, e)
+        try:
+            runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}", {"key": key})
+        except Exception as finish_error:  # noqa: BLE001 - 기록 실패가 원래 오류를 가리지 않게
+            log.warning("Could not record run %s as failed (it stays running): %s: %s", run_id,
+                        type(finish_error).__name__, finish_error)
+        raise
+    collector_run = getattr(rows, "collector_run", None)
+    collector_backfill = getattr(rows, "collector_backfill", None)
+    status, error = run_status(result, collector_run, loader.expected_skips, collector_backfill)
+    runs.finish(con, run_id, status, result.upserted, error,
+                {"key": key, "skippedBy": result.skipped_by, "warnings": result.warnings,
+                 "collectorRun": _collector_summary(collector_run, collector_backfill)})
+    if status != "success":
+        log.warning("Load of %s finished %s: %s", key, status, error)
+    return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,
+            **result.summary()}
+
+
 def handler(event, context, *, store=None, connect=db.connect):
     store = store or storage.from_env()
     source, key = resolve(event, store)
-    loader = LOADERS[source]
     con = connect()
     try:
         check_schema(con)
-        run_id = runs.start(con, loader.collector)
-        try:
-            rows = loader.parse(loader.read(store, key))
-            with db.transaction(con):
-                result = loader.upsert(con, rows)
-        except Exception as e:
-            # 원래 오류를 먼저 남긴다: 연결이 끊겼으면 아래 실패 기록도 실패해 원인이 묻히기 쉽다
-            log.error("Load failed for %s %s: %s: %s", source, key, type(e).__name__, e)
-            try:
-                runs.finish(con, run_id, "failed", 0, f"{source} {key}: {type(e).__name__}: {e}", {"key": key})
-            except Exception as finish_error:  # noqa: BLE001 - 기록 실패가 원래 오류를 가리지 않게
-                log.warning("Could not record run %s as failed (it stays running): %s: %s", run_id,
-                            type(finish_error).__name__, finish_error)
-            raise
-        collector_run = getattr(rows, "collector_run", None)
-        collector_backfill = getattr(rows, "collector_backfill", None)
-        status, error = run_status(result, collector_run, loader.expected_skips, collector_backfill)
-        runs.finish(con, run_id, status, result.upserted, error,
-                    {"key": key, "skippedBy": result.skipped_by, "warnings": result.warnings,
-                     "collectorRun": _collector_summary(collector_run, collector_backfill)})
-        if status != "success":
-            log.warning("Load of %s finished %s: %s", key, status, error)
-        return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,
-                **result.summary()}
+        return load_key(con, store, source, key)
     finally:
         db.close_quietly(con)
