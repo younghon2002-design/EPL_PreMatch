@@ -9,7 +9,8 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
 
-event (둘 중 하나):
+event (넷 중 하나):
+    {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
@@ -33,7 +34,7 @@ import pg8000.native
 
 from common import api_football as af
 from common import db, runs, storage
-from load_to_rds import api_football, football_data, football_data_uk, fpl
+from load_to_rds import api_football, football_data, football_data_uk, fpl, pending
 
 log = logging.getLogger(__name__)
 
@@ -204,7 +205,7 @@ def check_schema(con):
 def load_key(con, store, source, key):
     """원본 하나를 적재하고 collection_runs에 남긴다(스키마 확인이 끝난 연결). 결과 dict, 실패하면 원래 예외."""
     loader = LOADERS[source]
-    run_id = runs.start(con, loader.collector)
+    run_id = runs.start(con, loader.collector, {"key": key})
     try:
         rows = loader.parse(loader.read(store, key))
         with db.transaction(con):
@@ -230,8 +231,26 @@ def load_key(con, store, source, key):
             **result.summary()}
 
 
-def handler(event, context, *, store=None, connect=db.connect):
+def handle_pending(event, context, store, connect, now=None):
+    try:
+        days, entry_point = pending.parse_event(event)
+    except pending.PendingEventError as e:
+        raise LoadError(str(e)) from None
+    con = connect()
+    try:
+        check_schema(con)
+        return pending.run(con, store, lambda source, key: load_key(con, store, source, key), days, entry_point,
+                           context, now)
+    finally:
+        db.close_quietly(con)
+
+
+def handler(event, context, *, store=None, connect=db.connect, now=None):
     store = store or storage.from_env()
+    if isinstance(event, dict) and "mode" in event:
+        if event["mode"] != "pending":
+            raise LoadError(f"Unknown mode: {event['mode']!r} (known: pending)")
+        return handle_pending(event, context, store, connect, now)
     source, key = resolve(event, store)
     con = connect()
     try:

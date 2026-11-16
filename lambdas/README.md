@@ -248,7 +248,21 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=a
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열. `true`·`false`는 대소문자와 관계없이 불리언이라 `--set refetch=False`도 거짓이다). `collect_match_stats`의 `refetch`는 불리언만 받는다(문자열 `"false"`는 오류). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
-load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`) 중 하나다.
+load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래) 중 하나다.
+
+**밀린 원본 적재 (`pending` 모드, 8단계 예약 실행·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pending --set days=8
+```
+
+- 원본마다 `collection_runs.details.key`로 상태를 본다. 적재가 시작할 때 `{key}`를 먼저 넣고, 끝까지 돈 적재만 `details.skippedBy`를 남긴다. 그것이 '완료'다(success·partial, 수집 실패 묶음이라 넣은 것이 없는 failed 포함)
+- 스냅숏 source(`football-data-*`, `fpl-bootstrap`, `fpl-fixtures`, `football-data-uk-e0`, 매번 전체를 받는다)는 마지막 완료보다 새 원본 가운데 가장 최근 하나만, 증분 source(`fpl-history`, `api-football-*`)는 완료되지 않은 원본을 모두 시각 순으로 적재한다
+- **fpl-history 뒤 다시 적재**: 마지막 완료에 `warnings.noFplStarters`가 있던 `api-football-fixtures` 원본은 그 뒤에 `fpl-history` 적재가 끝났으면 다시 적재한다. PLAN 9절 '그날 API 원본 다시 적재'를 실제로 FPL 선발이 비었던 묶음으로 좁힌 것이다
+- 적재 예외로 끝난 실패와 15분 넘게 `running`인 행(시간 초과·강제 종료)은 시도로 센다. 마지막 완료 뒤 3번이면 포기하고(`gaveUp`, `gaveUpKeys`) `--set source=... --set key=...`로 직접 적재한다. 15분 안의 `running`은 다른 적재가 하는 중이라 건너뛴다
+- 원본 하나가 실패해도 다음 원본으로 넘어간다. 연결이 끊기면(`InterfaceError`) 멈추고 다음 실행이 이어 받는다
+- Lambda 남은 시간이 120초보다 적으면 새 원본을 시작하지 않고 남은 수를 `pendingLeft`로 알린다
+- 끝나면 요약 로그 한 줄 `load_batch {...}`(JSON 로그에서는 `loadBatch` 필드)를 남긴다: 적재 예외가 있으면 ERROR(결과 `status` failed), 포기·남은 원본·오래된 `running`이 있으면 WARNING(partial), 아니면 INFO
 
 ## 테스트
 
