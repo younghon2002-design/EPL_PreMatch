@@ -1,0 +1,167 @@
+# 8-a 운영 런북 (Learner Lab)
+
+수집 6개 + 적재 1개 Lambda, S3, RDS, 백엔드 EC2를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다.
+
+| 스크립트 | 하는 일 |
+| --- | --- |
+| `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
+| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 7개, 예약 실행, 알람 |
+| `infra/aws/session-start.ps1` | 세션 시작 (2절) |
+| `infra/aws/session-end.ps1` | 세션 종료 (3절) |
+
+## 0. 준비물
+
+- AWS CLI v2 (`aws --version`). 자격 증명은 세션마다 바뀐다: Learner Lab → AWS Details → AWS CLI의 내용을 `~/.aws/credentials`의 `[default]`에 붙여 넣는다
+- 리포 루트의 `.env.aws`: `infra/aws/env-aws.example`을 복사해 채운다(`.env.*`라 gitignore). 비밀번호 두 개와 EC2 인스턴스 ID
+- RDS CA 파일: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 `infra/certs/global-bundle.pem`에 받는다(`*.pem`이라 gitignore)
+- `lambdas\.venv` (lambdas/README '로컬 실행')
+- 스크립트 실행이 막히면 그 창에서만 푼다: `Set-ExecutionPolicy -Scope Process Bypass`
+
+Lambda를 직접 부를 때는 공통 함수를 쓴다(값을 파일로 넘겨 PowerShell 5.1의 따옴표 문제를 피한다).
+
+```powershell
+. .\infra\aws\common.ps1
+(Invoke-Fn epl-load-to-rds '{"source": "fpl-history"}').Body
+```
+
+## 1. 처음 한 번
+
+1. **확인 명령** (11-16 완료): CloudFormation 사용 가능, Lambda 동시 실행 1000(설계는 이용 규칙 10개 안), LabRole 권한(Secrets Manager·S3·Logs·ENI allowed), 기본 VPC·S3 프리픽스 리스트, PostgreSQL 16.15
+2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY` → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+3. **base 스택**: `.\infra\aws\deploy-base.ps1` (RDS 10~20분). 확인: 버킷 퍼블릭 차단 4개 켜짐, RDS `PubliclyAccessible` false, 파라미터 그룹 `rds.force_ssl` 1
+4. **백엔드를 RDS로**: `infra/ec2-deploy.md` 'RDS로 옮기기' ①~④ (Flyway V1~V7, verify-full, 평문 거절 확인)
+5. **적재용 DB 사용자**: 같은 문서 ⑤ (`infra/sql/loader-role.sql`, `\password epl_loader`)
+6. **app 스택**: `.\infra\aws\deploy-app.ps1`. 적재 예약 실행은 꺼진 채로 만들어진다
+7. **boto3 확인** (외부 호출·DB 접속 0): `(Invoke-Fn epl-load-to-rds '{"source": "__probe__"}').Body`
+   - `Unknown source: '__probe__'` → 그대로 둔다
+   - `boto3/botocore is too old for S3 IfNoneMatch` → `.\infra\aws\deploy-app.ps1 -BundleBoto3`
+8. **로그 레벨 확인**: CloudWatch Logs `/aws/lambda/epl-collect-fpl`에서 첫 실행 뒤 `Saved` INFO 줄이 보이는지, `level` 값이 `ERROR`·`WARN`인지 본다. INFO가 없으면 보고한다(코드에서 레벨을 맞춘다)
+9. **초기 적재**: 로컬 원본을 올린다. API-Football 과거 묶음은 로컬에만 있어 다시 받으면 호출이 수백 회 든다. 먼저 `--dryrun`으로 목록만 본다.
+
+```powershell
+aws s3 sync data/raw s3://<BucketName>/raw --exclude "*" --include "*.json" --include "*.csv" --dryrun
+aws s3 sync data/raw s3://<BucketName>/raw --exclude "*" --include "*.json" --include "*.csv" --only-show-errors
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "days": 60, "entryPoint": "manual"}').Body
+```
+
+`pendingLeft`가 0이 될 때까지 마지막 줄을 되풀이한다. 그다음 2절 세션 시작으로 예약 실행을 켠다.
+
+## 2. 세션 시작
+
+```powershell
+.\infra\aws\session-start.ps1              # 하루 안에 다시 켰을 때
+.\infra\aws\session-start.ps1 -Backfill    # 며칠 만에 켰을 때 (collect_match_stats limit 40, 7일 백필 추정 30)
+.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -HistoryRounds 11,12   # 경기일, 놓친 라운드가 있을 때
+```
+
+순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → 적재 예약 실행 켜기 → freshness·알람 확인.
+
+- **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
+- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회)을 남긴다
+- 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
+- 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
+
+## 3. 세션 종료
+
+```powershell
+.\infra\aws\session-end.ps1
+```
+
+적재 예약 실행 끄기 → RDS 중지 → 세션용 22·8080 규칙 지우기 → EC2 중지. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측).
+
+## 4. RDS 7일 자동 재시작 대비
+
+RDS는 중지해도 7일 뒤 스스로 켜진다(켜진 동안 과금, 세션이 꺼져 있으면 아무도 끄지 않는다).
+
+- 6일 안에 세션을 한 번 열어 2·3절을 하면 7일이 다시 시작된다. 중지한 날짜를 8절 메모에 적는다
+- 5일 넘게 쉬면(시험 기간 등) 스냅숏을 남기고 지운다. 같은 이름으로 복원하면 엔드포인트가 같아 Lambda·EC2 설정을 바꾸지 않아도 된다
+
+```powershell
+aws rds modify-db-instance --db-instance-identifier epl-prematch-db --no-deletion-protection --apply-immediately
+aws rds delete-db-instance --db-instance-identifier epl-prematch-db --final-db-snapshot-identifier epl-prematch-db-YYYYMMDD
+# 다시 쓸 때 (콘솔 RDS → 스냅숏 → 복원도 같다). 서브넷 그룹·보안 그룹·파라미터 그룹은 epl-base 스택 리소스 이름으로
+aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-prematch-db --db-snapshot-identifier epl-prematch-db-YYYYMMDD --db-instance-class db.t3.micro --db-subnet-group-name <DbSubnetGroup> --vpc-security-group-ids <RdsSecurityGroupId> --db-parameter-group-name <DbParameterGroup> --no-publicly-accessible --deletion-protection
+```
+
+스택 밖에서 지우고 복원했으므로 그 뒤 `deploy-base.ps1`을 다시 돌리기 전에 스택과 실제 상태가 다르다는 점을 기억한다(드리프트). 8-a 안에서는 지우지 않는 것이 기본이다.
+
+## 5. 알람이 울렸을 때
+
+| 알람 | 뜻 | 먼저 볼 것 |
+| --- | --- | --- |
+| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR) | Logs Insights 저장 쿼리 `epl/errors` |
+| `epl-lambda-errors` | Lambda가 예외·시간 초과로 끝남(계정 전체) | 같은 쿼리, 함수별 `Errors` 지표 |
+
+**먼저 볼 것 순서**
+
+1. `epl/errors` 쿼리로 어느 함수의 어떤 문장인지 본다. 적재는 `epl/load-batches`의 `failed`·`gaveUp`·`pendingLeft`
+2. API-Football 남은 호출: `epl/api-football-quota` (`quota`의 `dayRemaining`)
+3. DB 쪽(EC2 psql, `infra/ec2-deploy.md` ④의 접속):
+
+```sql
+-- 최근 실행
+SELECT run_id, source, status, started_at, item_count, left(error, 200), details->>'key' AS key
+FROM collection_runs ORDER BY run_id DESC LIMIT 20;
+-- 15분 넘게 running으로 남은 행 (시간 초과·강제 종료)
+SELECT run_id, source, started_at, details->>'key' AS key
+FROM collection_runs WHERE status = 'running' AND started_at < now() - interval '15 minutes';
+```
+
+**자주 있는 경우**
+
+- **적재가 포기한 원본**(`gaveUpKeys`): 원인(오류 문장)을 고친 뒤 하나씩 적재한다: `Invoke-Fn epl-load-to-rds '{"source": "<source>", "key": "<key>"}'`
+- **오래된 running 행**: 그 key를 위처럼 다시 적재하면 새 행이 생긴다. 남은 running 행은 지우지 않고 둔다(freshness는 끝난 행만 본다)
+- **API-Football 수집이 포기한 경기**(`fetchGaveUp` 등): lambdas/README '포기한 경기'의 복구 명령을 `Invoke-Fn epl-collect-match-stats '{"fixtureIds": [ID], "refetch": true}'`로
+- **키 설정 오류**(`Missing required setting`·비밀 읽기 실패): 7절
+- **적재 예약 실행이 RDS 중지 중에 돎**: 세션 종료 때 `session-end.ps1`을 빠뜨렸다. 적재 규칙을 끈다: `aws events disable-rule --name epl-load-to-rds`
+
+## 6. 실패 연습 (API-Football 호출 0회)
+
+8-a 완성 기준 '일부러 실패시킨 실행 1회가 알람과 collection_runs에 드러남'. 연습마다 알람이 `ALARM`이 됐다가 5분 뒤 `OK`로 돌아오는지 본다.
+
+1. **예외 → `epl-lambda-errors`**: `Invoke-Fn epl-collect-football-data '{"season": "abc"}'` (호출 전에 event 오류로 끝난다)
+2. **수집 실패 → collection_runs와 `epl-failed-runs`**: collect_fpl_history의 제한 시간을 잠시 80초로 줄이고 전 라운드를 받게 한다. 첫 호출 몇 번 뒤 시간이 모자라 멈추고(`overTime`) 받은 것만 저장한 원본이 `run.status` failed가 된다
+
+```powershell
+aws lambda update-function-configuration --function-name epl-collect-fpl-history --timeout 80
+(Invoke-Fn epl-collect-fpl-history '{"rounds": "all"}').Body.status      # failed
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "days": 1}').Body        # collectorFailed 1 또는 partial
+aws lambda update-function-configuration --function-name epl-collect-fpl-history --timeout 600
+```
+
+collection_runs의 `collect-fpl-history` 행이 `partial`(받은 라운드는 넣음) 또는 `failed`이고 `error`에 `over time`이 있어야 한다. 마지막 줄로 제한 시간을 꼭 되돌린다(다음 `deploy-app.ps1`도 600으로 되돌린다).
+
+## 7. API 키를 환경변수로 돌아가기
+
+LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였지만 실제 실행에서 막힐 수 있다. 수집 함수 로그에 `Could not read SECRET_ID` 같은 ConfigError가 나오면:
+
+```powershell
+.\infra\aws\deploy-app.ps1 -ApiKeySource env
+```
+
+리포 루트 `.env`의 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`를 NoEcho 파라미터로 넘겨 환경변수로 넣는다. `aws lambda update-function-configuration --environment`는 쓰지 않는다(키가 셸 기록에 남고 다른 변수를 통째로 덮어쓴다). 이때는 Lambda 콘솔 구성 화면에 키가 보이므로 그 화면을 캡처하지 않는다. 돌아오려면 `-ApiKeySource secrets`로 다시 배포한다.
+
+## 8. 크레딧 기록
+
+출발점: 11-16 Learner Lab 화면 기준 **$0.4**. 화면 반영이 8~12시간 늦으므로 **다음 세션을 시작할 때** 앞 세션까지의 값으로 판정한다.
+
+- 8-a 사용액 = 화면 누적 − 0.4
+- 예상 = 0.15 × 세션 수 + 0.13 × 경과 일수 (세션 4시간 ≈ $0.15: RDS t3.micro 0.072 + EC2 t3.micro 0.042 + 공인 IPv4 0.02 + 나머지. 하루 고정비 ≈ $0.13: RDS gp3 20GB 0.077 + EBS 0.021 + 비밀 0.013 + 알람·지표 0.017. 경과 일수는 `epl-base`를 배포한 날부터)
+- 차이 = 사용액 − 예상
+
+| 판정 | 조건 | 할 일 |
+| --- | --- | --- |
+| 정상 | 사용액 ≤ 예상 × 1.5 | 기록 |
+| 기록만 | 사용액 > 예상 × 1.5 이지만 차이 < $0.3 | 기록하고 메모에 '초과(소액)' |
+| 멈춤 | 사용액 > 예상 × 1.5 이고 차이 ≥ $0.3 | `session-end.ps1`로 멈추고 원인 확인(콘솔 Billing의 서비스별 금액, 5절) |
+
+8-a 전체 목표는 $5 이하(제안값).
+
+| 날짜 | 세션 시작–끝 | 화면 누적 | 8-a 사용액 | 세션 수 | 경과 일수 | 예상 | 차이 | 비율 | 판정 | 메모 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 11-16 | – | $0.4 | $0.0 | 0 | 0 | $0.00 | – | – | 출발점 | 0번 확인(CloudShell) |
+
+## 9. 다시 만들기·전부 지우기
+
+- 다시 만들기: 1절 3~9를 그대로 한다. 버킷은 `Retain`이라 스택을 지워도 남고, 같은 이름으로 다시 만들려면 먼저 버킷을 비우고 지워야 한다
+- 전부 지우기(8-a를 접을 때): `aws cloudformation delete-stack --stack-name epl-app` → RDS 삭제 방지 끄기(4절 첫 줄) → `aws cloudformation delete-stack --stack-name epl-base`(RDS는 `Snapshot` 정책이라 최종 스냅숏이 남는다) → 남은 스냅숏·버킷·`epl/api-keys` 비밀은 필요 없으면 콘솔에서 지운다(지우기 전에 무엇을 지우는지 한 번 더 본다)
