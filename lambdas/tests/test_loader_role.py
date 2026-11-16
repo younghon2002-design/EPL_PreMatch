@@ -1,0 +1,76 @@
+"""infra/sql/loader-role.sql: epl_loader는 적재에 필요한 권한만 갖는다 (8-a, 최소 권한).
+
+Testcontainers PostgreSQL 16에 마이그레이션 소유자(test)로 파일을 두 번 실행하고(다시 실행해도 되는지),
+epl_loader로 접속해 적재는 되고 지우기·테이블 만들기는 거절되는지 본다. 비밀번호는 테스트용 값만 쓴다.
+"""
+
+import pg8000.native
+import pytest
+
+from common import storage
+from conftest import LAMBDAS_DIR, fixture_json
+from load_to_rds import handler as loader
+
+SQL_FILE = LAMBDAS_DIR.parent / "infra" / "sql" / "loader-role.sql"
+TEST_PASSWORD = "loader-test-only-password"
+INSUFFICIENT_PRIVILEGE = "42501"
+
+
+def statements(text):
+    """세미콜론으로 나누되 $$ 안과 -- 주석은 건너뛴다 (psql -f와 같은 문장 단위)."""
+    out, current, in_dollar = [], [], False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not in_dollar and stripped.startswith("--"):
+            continue
+        if stripped.count("$$") % 2 == 1:
+            in_dollar = not in_dollar
+        current.append(line)
+        if not in_dollar and stripped.endswith(";"):
+            out.append("\n".join(current).strip().rstrip(";"))
+            current = []
+    return [s for s in out if s]
+
+
+@pytest.fixture
+def loader_connect(pg, connect):
+    admin = connect()
+    try:
+        for _ in range(2):  # 다시 실행해도 된다
+            for statement in statements(SQL_FILE.read_text(encoding="utf-8")):
+                admin.run(statement)
+        admin.run(f"ALTER ROLE epl_loader PASSWORD '{TEST_PASSWORD}'")
+    finally:
+        admin.close()
+
+    def factory():
+        return pg8000.native.Connection(**{**pg, "user": "epl_loader", "password": TEST_PASSWORD})
+
+    return factory
+
+
+def sqlstate(error):
+    return error.args[0].get("C") if error.args and isinstance(error.args[0], dict) else None
+
+
+def test_the_loader_role_can_load(store, loader_connect, query):
+    key = storage.save_raw(store, "football-data-matches", fixture_json("matches_2026.json"))
+    result = loader.handler({"source": "football-data-matches", "key": key}, None, store=store, connect=loader_connect)
+    assert result["status"] == "success" and query("SELECT count(*) FROM matches")[0][0] == 6
+
+
+@pytest.mark.parametrize("sql", ["DELETE FROM matches", "TRUNCATE collection_runs", "CREATE TABLE stolen (x int)",
+                                 "DROP TABLE standings", "ALTER TABLE matches ADD COLUMN x int"])
+def test_the_loader_role_cannot_delete_or_change_the_schema(loader_connect, sql):
+    con = loader_connect()
+    try:
+        with pytest.raises(pg8000.native.DatabaseError) as raised:
+            con.run(sql)
+    finally:
+        con.close()
+    assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE or "must be owner" in str(raised.value)
+
+
+def test_the_sql_file_holds_no_password():
+    text = SQL_FILE.read_text(encoding="utf-8").lower()
+    assert "password '" not in text and "password=" not in text
