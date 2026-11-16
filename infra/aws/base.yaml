@@ -1,0 +1,223 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  EPL PreMatch 8-a base (stack epl-base): raw S3 bucket, S3 gateway endpoint, security groups, RDS PostgreSQL 16.
+  Long-lived. No IAM resources (Learner Lab: LabRole only). Deployed by infra/aws/deploy-base.ps1.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Default VPC
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two or more default-VPC subnets in different AZs (RDS subnet group, load_to_rds)
+  RouteTableIds:
+    Type: CommaDelimitedList
+    Description: Route tables that get the S3 gateway endpoint (the default VPC main route table)
+  S3PrefixListId:
+    Type: String
+    AllowedPattern: "^pl-[0-9a-f]+$"
+    Description: com.amazonaws.us-east-1.s3 prefix list (load_to_rds egress 443 through the gateway endpoint)
+  BackendSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group of the existing backend EC2 (gets 5432 to RDS)
+  DbEngineVersion:
+    Type: String
+    Default: "16.15"
+  DbInstanceClass:
+    Type: String
+    Default: db.t3.micro
+  DbMasterUsername:
+    Type: String
+    Default: eplmaster
+    AllowedPattern: "^[a-z][a-z0-9_]{2,30}$"
+  DbMasterPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    MaxLength: 64
+    AllowedPattern: "^[A-Za-z0-9!#%^*()_+=-]+$"
+    Description: From .env.aws RDS_MASTER_PASSWORD (never printed)
+
+Resources:
+  # 원본 버킷. 퍼블릭 차단, 소유자 강제, SSE-S3(단일 PUT의 ETag = 본문 MD5: common/storage.py의 412 확인이 기댄다)
+  RawBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "epl-prematch-${AWS::AccountId}-use1"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: reservations-1d
+            Status: Enabled
+            Prefix: reservations/
+            ExpirationInDays: 1
+          - Id: artifacts-30d
+            Status: Enabled
+            Prefix: artifacts/
+            ExpirationInDays: 30
+          - Id: abort-multipart-1d
+            Status: Enabled
+            Prefix: ""
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  RawBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref RawBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt RawBucket.Arn
+              - !Sub "${RawBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # 무료. 정책은 전체 허용(기본): 같은 라우팅 테이블의 EC2 dnf 저장소도 S3라 버킷 하나로 좁히면 패키지 설치가 깨진다
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref VpcId
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      RouteTableIds: !Ref RouteTableIds
+
+  LoaderSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: epl load_to_rds (no inbound; 443 to S3 prefix list, 5432 to RDS)
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - Description: S3 through the gateway endpoint
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationPrefixListId: !Ref S3PrefixListId
+      Tags:
+        - Key: Name
+          Value: epl-loader
+
+  LoaderToRds:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref LoaderSecurityGroup
+      Description: PostgreSQL
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: !Ref RdsSecurityGroup
+
+  RdsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: epl RDS (5432 from load_to_rds and the backend EC2 only)
+      VpcId: !Ref VpcId
+      # 기본 '전체 허용' 아웃바운드를 지운다 (RDS는 응답만 보낸다)
+      SecurityGroupEgress:
+        - Description: no outbound
+          IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+      Tags:
+        - Key: Name
+          Value: epl-rds
+
+  RdsFromLoader:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref RdsSecurityGroup
+      Description: load_to_rds
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref LoaderSecurityGroup
+
+  RdsFromBackend:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref RdsSecurityGroup
+      Description: backend EC2
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref BackendSecurityGroupId
+
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: epl default VPC subnets
+      SubnetIds: !Ref SubnetIds
+
+  # TLS 없는 접속을 거절한다. PG15 이상 기본값도 1이지만 기본값에 기대지 않는다
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Family: postgres16
+      Description: epl postgres16 (force TLS)
+      Parameters:
+        rds.force_ssl: "1"
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      # 고정 이름: 스냅숏에서 같은 이름으로 복원하면 엔드포인트가 같다 (runbook)
+      DBInstanceIdentifier: epl-prematch-db
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      AutoMinorVersionUpgrade: false
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: epl
+      MasterUsername: !Ref DbMasterUsername
+      MasterUserPassword: !Ref DbMasterPassword
+      VPCSecurityGroups:
+        - !Ref RdsSecurityGroup
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      DBParameterGroupName: !Ref DbParameterGroup
+      CACertificateIdentifier: rds-ca-rsa2048-g1
+      BackupRetentionPeriod: 1
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      MonitoringInterval: 0
+      EnablePerformanceInsights: false
+      Tags:
+        - Key: Name
+          Value: epl-prematch-db
+
+Outputs:
+  BucketName:
+    Value: !Ref RawBucket
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  DbPort:
+    Value: !GetAtt Database.Endpoint.Port
+  LoaderSecurityGroupId:
+    Value: !Ref LoaderSecurityGroup
+  RdsSecurityGroupId:
+    Value: !Ref RdsSecurityGroup
+  SubnetIds:
+    Value: !Join [",", !Ref SubnetIds]

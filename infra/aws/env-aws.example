@@ -1,0 +1,11 @@
+# Copy to the repo root as .env.aws (gitignored by .env.*) and fill in. Never commit the real file.
+# Passwords: 16-64 characters of A-Z a-z 0-9 ! # % ^ * ( ) _ + = - (RDS does not allow / @ " or spaces)
+
+# RDS master user (Flyway owner, backend). Used by deploy-base.ps1 and the EC2 env file.
+RDS_MASTER_PASSWORD=
+# epl_loader (load_to_rds, DML only). Set the same value with \password in psql (infra/sql/loader-role.sql).
+RDS_LOADER_PASSWORD=
+# Existing backend EC2 (its security group gets 5432 to RDS; session-start opens 22/8080 to this PC only)
+BACKEND_INSTANCE_ID=
+# Optional: alarm mails (confirm the SNS subscription mail once)
+ALARM_EMAIL=

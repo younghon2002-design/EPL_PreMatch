@@ -1,0 +1,363 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  EPL PreMatch 8-a app (stack epl-app): 6 collectors + load_to_rds, log groups, async settings, schedules,
+  ERROR metric filters and 2 alarms. No IAM resources (LabRole). Deployed by infra/aws/deploy-app.ps1.
+
+Parameters:
+  LabRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:role/LabRole$"
+  BucketName:
+    Type: String
+    Description: epl-base output BucketName (raw files and artifacts/)
+  CodeKeyCollectFootballData: {Type: String}
+  CodeKeyCollectFpl: {Type: String}
+  CodeKeyCollectFootballDataUk: {Type: String}
+  CodeKeyCollectFplHistory: {Type: String}
+  CodeKeyCollectMatchStats: {Type: String}
+  CodeKeyCollectLineups: {Type: String}
+  CodeKeyLoadToRds: {Type: String}
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+  LoaderSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  DbEndpoint:
+    Type: String
+  DbUser:
+    Type: String
+    Default: epl_loader
+  DbPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: From .env.aws RDS_LOADER_PASSWORD (never printed)
+  ApiKeySource:
+    Type: String
+    AllowedValues: [secrets, env]
+    Default: secrets
+    Description: secrets = collectors read SECRET_ID from Secrets Manager; env = fallback (runbook)
+  SecretId:
+    Type: String
+    Default: epl/api-keys
+  FootballDataToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Only with ApiKeySource=env
+  ApiFootballKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Only with ApiKeySource=env
+  CollectorScheduleState:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Default: ENABLED
+  LoaderScheduleState:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Default: DISABLED
+    Description: session-start.ps1 enables it after RDS is up; session-end.ps1 disables it
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional; an SNS email subscription must be confirmed from the mail
+
+Conditions:
+  UseSecrets: !Equals [!Ref ApiKeySource, secrets]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  # ---------- log groups (14 days) ----------
+  LogCollectFootballData: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-football-data, RetentionInDays: 14}}
+  LogCollectFpl: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-fpl, RetentionInDays: 14}}
+  LogCollectFootballDataUk: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-football-data-uk, RetentionInDays: 14}}
+  LogCollectFplHistory: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-fpl-history, RetentionInDays: 14}}
+  LogCollectMatchStats: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-match-stats, RetentionInDays: 14}}
+  LogCollectLineups: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-lineups, RetentionInDays: 14}}
+  LogLoadToRds: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-load-to-rds, RetentionInDays: 14}}
+
+  # ---------- functions ----------
+  # 제한 시간 계산: 첫 호출에 75초(HTTP 30 + 저장 여유 45), 그 뒤 호출마다 간격 + 응답 시간 (8-a 계획 2절)
+  CollectFootballData:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-football-data
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_football_data.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectFootballData}
+      MemorySize: 256
+      Timeout: 120
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectFootballData}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          SECRET_ID: !If [UseSecrets, !Ref SecretId, !Ref "AWS::NoValue"]
+          FOOTBALL_DATA_TOKEN: !If [UseSecrets, !Ref "AWS::NoValue", !Ref FootballDataToken]
+
+  CollectFpl:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-fpl
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_fpl.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectFpl}
+      MemorySize: 256
+      Timeout: 120
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectFpl}
+      Environment:
+        Variables: {STORAGE: s3, S3_BUCKET: !Ref BucketName}
+
+  CollectFootballDataUk:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-football-data-uk
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_football_data_uk.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectFootballDataUk}
+      MemorySize: 256
+      Timeout: 120
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectFootballDataUk}
+      Environment:
+        Variables: {STORAGE: s3, S3_BUCKET: !Ref BucketName}
+
+  CollectFplHistory:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-fpl-history
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_fpl_history.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectFplHistory}
+      MemorySize: 512
+      Timeout: 600
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectFplHistory}
+      Environment:
+        Variables: {STORAGE: s3, S3_BUCKET: !Ref BucketName}
+
+  CollectMatchStats:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-match-stats
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_match_stats.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectMatchStats}
+      MemorySize: 256
+      Timeout: 420
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectMatchStats}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          SECRET_ID: !If [UseSecrets, !Ref SecretId, !Ref "AWS::NoValue"]
+          APIFOOTBALL_KEY: !If [UseSecrets, !Ref "AWS::NoValue", !Ref ApiFootballKey]
+
+  CollectLineups:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-lineups
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_lineups.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectLineups}
+      MemorySize: 256
+      Timeout: 180
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectLineups}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          SECRET_ID: !If [UseSecrets, !Ref SecretId, !Ref "AWS::NoValue"]
+          APIFOOTBALL_KEY: !If [UseSecrets, !Ref "AWS::NoValue", !Ref ApiFootballKey]
+
+  LoadToRds:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-load-to-rds
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: load_to_rds.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyLoadToRds}
+      MemorySize: 512
+      Timeout: 300
+      # 한 번에 하나 (DB advisory 잠금도 함께, lambdas/README.md)
+      ReservedConcurrentExecutions: 1
+      VpcConfig:
+        SubnetIds: !Ref SubnetIds
+        SecurityGroupIds: [!Ref LoaderSecurityGroupId]
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogLoadToRds}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          DB_URL: !Sub "jdbc:postgresql://${DbEndpoint}:5432/epl?sslmode=verify-full"
+          DB_USER: !Ref DbUser
+          DB_PASSWORD: !Ref DbPassword
+          DB_SSLMODE: verify-full
+          DB_SSLROOTCERT: /var/task/certs/global-bundle.pem
+
+  # ---------- async: no retries (collectors must not repeat API calls; the next run catches up) ----------
+  AsyncCollectFootballData: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFootballData, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectFpl: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFpl, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectFootballDataUk: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFootballDataUk, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectFplHistory: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFplHistory, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectMatchStats: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectMatchStats, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectLineups: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectLineups, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  # 예약 동시성 1이라 앞 실행이 끝나지 않았으면 밀린 이벤트는 600초 안에서 다시 시도된다 (함수 오류 재시도는 0)
+  AsyncLoadToRds: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref LoadToRds, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+
+  # ---------- schedules (UTC). Every target has a fixed Input: the default scheduled event would reach load_to_rds as {"source": "aws.events"} ----------
+  RuleCollectFootballData:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-football-data
+      ScheduleExpression: cron(0 0/2 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectFootballData.Arn, Input: "{}"}]
+  RuleCollectFpl:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-fpl
+      ScheduleExpression: cron(5 0/2 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectFpl.Arn, Input: "{}"}]
+  RuleCollectFplHistory:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-fpl-history
+      ScheduleExpression: cron(10 0/4 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectFplHistory.Arn, Input: "{}"}]
+  RuleCollectFootballDataUk:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-football-data-uk
+      ScheduleExpression: cron(15 0/4 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectFootballDataUk.Arn, Input: "{}"}]
+  RuleCollectMatchStats:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-match-stats
+      ScheduleExpression: cron(25 0/2 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectMatchStats.Arn, Input: "{}"}]
+  RuleCollectLineups:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-lineups
+      ScheduleExpression: cron(0/10 * * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectLineups.Arn, Input: "{}"}]
+  RuleLoadToRds:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-load-to-rds
+      ScheduleExpression: cron(3/10 * * * ? *)
+      State: !Ref LoaderScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt LoadToRds.Arn, Input: '{"mode": "pending", "days": 2, "entryPoint": "schedule"}'}]
+
+  PermCollectFootballData: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFootballData, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFootballData.Arn}}
+  PermCollectFpl: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFpl, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFpl.Arn}}
+  PermCollectFplHistory: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFplHistory, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFplHistory.Arn}}
+  PermCollectFootballDataUk: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFootballDataUk, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFootballDataUk.Arn}}
+  PermCollectMatchStats: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectMatchStats, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectMatchStats.Arn}}
+  PermCollectLineups: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectLineups, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectLineups.Arn}}
+  PermLoadToRds: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref LoadToRds, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleLoadToRds.Arn}}
+
+  # ---------- ERROR log lines -> EplPreMatch/FailedRuns (collectors log ERROR when their run fails; load_batch logs ERROR on load exceptions) ----------
+  FailCollectFootballData: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFootballData, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailCollectFpl: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFpl, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailCollectFootballDataUk: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFootballDataUk, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailCollectFplHistory: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFplHistory, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailCollectMatchStats: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectMatchStats, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailCollectLineups: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectLineups, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  FailLoadToRds: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogLoadToRds, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarmEmail
+    Properties:
+      TopicName: epl-alarms
+      Subscription: [{Protocol: email, Endpoint: !Ref AlarmEmail}]
+
+  # 런북: infra/runbook.md '알람이 울렸을 때'
+  FailedRunsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: epl-failed-runs
+      AlarmDescription: A collector run failed or a load raised (ERROR log line). Runbook infra/runbook.md section 5
+      Namespace: EplPreMatch
+      MetricName: FailedRuns
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: epl-lambda-errors
+      AlarmDescription: Any Lambda in the account ended with an exception or timeout. Runbook infra/runbook.md section 5
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  # ---------- Logs Insights saved queries ----------
+  QueryErrors:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: epl/errors
+      LogGroupNames: [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogLoadToRds]
+      QueryString: |
+        fields @timestamp, @log, level, message
+        | filter level = "ERROR" or level = "WARN" or level = "WARNING"
+        | sort @timestamp desc
+        | limit 100
+  QueryQuota:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: epl/api-football-quota
+      LogGroupNames: [!Ref LogCollectMatchStats, !Ref LogCollectLineups]
+      QueryString: |
+        fields @timestamp, @log, message
+        | filter message like /quota/
+        | sort @timestamp desc
+        | limit 50
+  QueryLoadBatch:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: epl/load-batches
+      LogGroupNames: [!Ref LogLoadToRds]
+      QueryString: |
+        fields @timestamp, level, loadBatch.entryPoint, loadBatch.loaded, loadBatch.failed, loadBatch.gaveUp, loadBatch.pendingLeft, loadBatch.staleRunning
+        | filter message like /load_batch/
+        | sort @timestamp desc
+        | limit 50
+
+Outputs:
+  LoaderFunction:
+    Value: !Ref LoadToRds
+  LoaderRule:
+    Value: !Ref RuleLoadToRds

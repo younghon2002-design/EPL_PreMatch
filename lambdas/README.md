@@ -55,7 +55,7 @@
 | load-to-rds가 적재 중 Lambda 시간 초과·강제 종료 | `running` 행이 끝나지 않고 남음(`lastStatus`·`lastRunAt`에 나오지 않음) |
 | load-to-rds가 적재 중 네트워크 끊김(TCP는 붙어 있는데 응답이 안 옴) | 소켓 대기(`statement_timeout` + 10초) 뒤 원래 오류(시간 초과)로 실패하고 로그에 먼저 남는다. 끊긴 연결로는 실패를 기록할 수 없어 `running` 행이 남는다. 서버 쪽 세션은 트랜잭션 안에서 30초 동안 아무것도 오지 않으면 끝나 잠금이 풀린다 |
 
-8단계에서 함수마다 CloudWatch Lambda `Errors` 알람(수집 6개 + load-to-rds)을 두어 예외로 끝난 실행을 잡는다. 시간 초과도 `Errors`에 잡힌다. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
+8-a에서는 알람 두 개를 둔다(`infra/aws/app.yaml`): 계정 전체 Lambda `Errors`(예외·시간 초과)와 7개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외). 대응은 `infra/runbook.md` 5절. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
 | --- | --- | --- |
