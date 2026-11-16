@@ -42,7 +42,7 @@ Resources:
   # 원본 버킷. 퍼블릭 차단, 소유자 강제, SSE-S3(단일 PUT의 ETag = 본문 MD5: common/storage.py의 412 확인이 기댄다)
   RawBucket:
     Type: AWS::S3::Bucket
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub "epl-prematch-${AWS::AccountId}-use1"
