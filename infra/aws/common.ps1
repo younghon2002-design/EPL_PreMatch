@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $env:AWS_DEFAULT_REGION = 'us-east-1'
 $env:AWS_PAGER = ''
+$env:AWS_CLI_FILE_ENCODING = 'UTF-8'
 
 $LoaderRule = 'epl-load-to-rds'
 $LoaderFunction = 'epl-load-to-rds'
