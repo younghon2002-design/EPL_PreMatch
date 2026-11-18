@@ -282,12 +282,22 @@ def test_uk_bad_season(tmp_path, season):
 # 남은 실행 시간 (common/deadline.py)
 
 def test_collect_fpl_lambda_time_left_skips_fixtures(tmp_path):
-    context = LambdaContext(80)  # 첫 호출 75초, 두 번째 76.5초(간격 1.5초)가 필요하다
+    # 자리 파일 2개라 저장 여유 58초: 첫 호출 88초, 두 번째 89.5초(간격 1.5초)가 필요하다
+    context = LambdaContext(95)
     api = FakeApi()
     result = fpl_collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None,
                                    store=storage.LocalStorage(tmp_path), now=AT)
     assert len(api.calls) == 1 and result["skipped"] == {"overTime": ["fpl-fixtures"]}
     assert result["status"] == "failed"
+
+
+@pytest.mark.parametrize(("seconds", "calls"), [(87.9, 0), (88, 1)])
+def test_collect_fpl_first_call_needs_room_to_delete_both_locks(tmp_path, seconds, calls):
+    # 마지막 호출 뒤: 원본 PUT + (412면) HEAD + 자리 파일 DELETE × 2 = 4 × 13초 + 6 = 58초, HTTP 30초
+    api = FakeApi()
+    fpl_collector.handler({}, LambdaContext(seconds), fetch=api, sleep=lambda s: None,
+                          store=storage.LocalStorage(tmp_path), now=AT)
+    assert len(api.calls) == calls  # 시간이 그대로라 두 번째(89.5초 필요)는 부르지 않는다
 
 
 def test_history_a_failed_live_round_is_recorded_and_the_rest_is_saved(tmp_path, caplog):

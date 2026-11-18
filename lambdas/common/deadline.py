@@ -4,18 +4,28 @@ Lambda는 제한 시간에 닿으면 그 자리에서 끝나 받은 응답을 �
 '다음 호출 1회의 최악 시간 + 저장 여유'가 남은 시간 안에 드는지 본다.
 
     다음 호출 1회의 최악 시간 = 호출 간격(첫 호출은 0) + HTTP 대기 최대(http.DEFAULT_TIMEOUT_SECONDS, 30초)
-    호출해도 되는 조건       = 남은 시간 >= 위 시간 + SAVE_MARGIN_SECONDS(45초)
+    호출해도 되는 조건       = 남은 시간 >= 위 시간 + 저장 여유(자리 파일 1개면 45초, 2개면 58초)
 
 모자라면 수집 함수는 남은 호출을 하지 않고(overTime) 받은 것을 저장한다.
 context가 없으면(run_local.py, 테스트) 시간 제한이 없으므로 언제나 허용한다.
 """
 
-from common import http
+from common import http, storage
 
-# 마지막 호출 뒤 저장에 쓰는 시간: S3 호출 세 번(원본 PutObject, 응답을 잃고 412를 받았을 때 HeadObject로 확인,
-# 자리 표시 DeleteObject)과 묶음 만들기·로그. S3 호출 하나의 최악은 common/storage.s3_worst_call_seconds() = 13초
-# (연결 2·응답 4초 × 2번 시도 + 재시도 대기 1초)라 세 번이 39초, 나머지 몇 초를 더해 45초. tests/test_s3_storage.py가 확인한다
-SAVE_MARGIN_SECONDS = 45
+# 묶음 만들기·로그에 남기는 몇 초
+SAVE_SLACK_SECONDS = 6
+
+
+def save_margin_seconds(locks=1):
+    """마지막 호출 뒤 저장에 쓰는 시간. S3 호출은 원본 PutObject, 응답을 잃고 412를 받았을 때 HeadObject로 확인,
+    그리고 reserve()가 잡은 자리 파일마다 DeleteObject다(collect_fpl·collect_football_data는 원본 두 종류라 2개).
+    S3 호출 하나의 최악은 common/storage.s3_worst_call_seconds() = 13초(연결 2·응답 4초 × 2번 시도 + 재시도 대기 1초)라
+    자리 파일 1개면 3 × 13 + 6 = 45초, 2개면 4 × 13 + 6 = 58초. tests/test_s3_storage.py가 확인한다"""
+    return (2 + locks) * storage.s3_worst_call_seconds() + SAVE_SLACK_SECONDS
+
+
+# 자리 파일 1개(대부분의 수집 함수)의 저장 여유
+SAVE_MARGIN_SECONDS = save_margin_seconds(1)
 
 
 class Deadline:

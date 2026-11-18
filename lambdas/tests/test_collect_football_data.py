@@ -150,8 +150,16 @@ def test_reserves_both_sources_before_calling_and_releases_after_failure(token, 
     assert list(tmp_path.rglob("*.lock")) == []
 
 
+@pytest.mark.parametrize(("seconds", "calls"), [(87.9, 0), (88, 1)])
+def test_first_call_needs_room_to_delete_both_locks(token, tmp_path, seconds, calls):
+    api = FakeApi()
+    collector.handler({}, LambdaContext(seconds), fetch=api, sleep=lambda s: None,
+                      store=storage.LocalStorage(tmp_path), now=AT)
+    assert len(api.calls) == calls  # 시간이 그대로라 두 번째(94.5초 필요)는 부르지 않는다
+
+
 def test_lambda_time_left_skips_the_remaining_source(token, tmp_path):
-    context = LambdaContext(80)  # 첫 호출 75초(HTTP 30 + 저장 45), 두 번째 81.5초가 필요하다
+    context = LambdaContext(95)  # 자리 파일 2개: 첫 호출 88초(HTTP 30 + 저장 58), 두 번째 94.5초가 필요하다
     api = FakeApi()
     store = storage.LocalStorage(tmp_path)
     result = collector.handler({}, context, fetch=context.timed(api, 20), sleep=lambda s: None, store=store, now=AT)

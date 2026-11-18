@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 
 from common import fpl, http, storage
-from common.deadline import Deadline
+from common.deadline import Deadline, save_margin_seconds
 
 COLLECTOR = "collect-fpl"
 
@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, now=None):
     store = store or storage.from_env()
     saved_at = now or datetime.now(timezone.utc)
-    deadline = Deadline(context)
+    # 원본 두 종류라 자리 파일도 2개: 마지막 호출 뒤 지우기가 한 번 더 있다 (common/deadline.py)
+    deadline = Deadline(context, save_margin_seconds(len(REQUESTS)))
     saved, over_time, failed = [], [], []
     with storage.reserve(store, [storage.raw_key(source, saved_at) for source, _ in REQUESTS]):
         for i, (source, path) in enumerate(REQUESTS):

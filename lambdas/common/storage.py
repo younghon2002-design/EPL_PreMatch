@@ -142,7 +142,7 @@ class S3Storage:
         # - 자리 파일(reservations/): 앞 실행이 finally에서 지우는 것과 겹칠 수 있다. 외부 호출 전이라 한 번 다시 올린다
         #   (저장 여유와 관계없다). 다시 올려 412면 '다른 실행'으로 멈추고, 성공하면 reserve()가 원본이 있는지 본다
         # - 원본(raw/): 원본을 지우는 코드도 수명 주기 규칙도 없어 나지 않는다. 마지막 호출 뒤라 다시 올리지 않는다
-        #   (저장 여유 45초는 PUT·HEAD·DELETE 세 번 기준, common/deadline.py)
+        #   (저장 여유는 PUT·HEAD와 자리 파일마다 DELETE 기준, common/deadline.save_margin_seconds)
         attempts = 2 if key.startswith("reservations/") else 1
         for attempt in range(1, attempts + 1):
             try:

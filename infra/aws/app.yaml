@@ -78,7 +78,8 @@ Resources:
   LogLoadToRds: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-load-to-rds, RetentionInDays: 14}}
 
   # ---------- functions ----------
-  # 제한 시간 계산: 첫 호출에 75초(HTTP 30 + 저장 여유 45), 그 뒤 호출마다 간격 + 응답 시간 (8-a 계획 2절)
+  # 제한 시간 계산: 첫 호출에 75초(HTTP 30 + 저장 여유 45). 자리 파일 2개인 collect_fpl·collect_football_data는 88초(저장 58).
+  # 그 뒤 호출마다 간격 + 응답 시간 (8-a 계획 2절). 둘 다 120초 안이다: 3 + 6.5 + 3 + 88 ≈ 101
   CollectFootballData:
     Type: AWS::Lambda::Function
     Properties:

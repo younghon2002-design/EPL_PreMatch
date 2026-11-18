@@ -290,8 +290,12 @@ def test_saving_the_raw_file_and_releasing_the_lock_fit_in_the_save_margin():
     # (묶음 만들기·로그에 2초 이상 남김)
     from common.deadline import SAVE_MARGIN_SECONDS
 
+    from common.deadline import save_margin_seconds
+
     assert storage.s3_worst_call_seconds() == 2 * (2 + 4) + 1 == 13
-    assert 3 * storage.s3_worst_call_seconds() + 2 <= SAVE_MARGIN_SECONDS
+    assert 3 * storage.s3_worst_call_seconds() + 2 <= SAVE_MARGIN_SECONDS == save_margin_seconds(1) == 45
+    # 자리 파일이 2개면(collect_fpl·collect_football_data) 지우기가 한 번 더 있다
+    assert 4 * storage.s3_worst_call_seconds() + 2 <= save_margin_seconds(2) == 58
 
 
 def test_from_env_builds_s3_storage_with_boto3(aws, monkeypatch):

@@ -330,17 +330,17 @@ zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치�
 **응답을 잃은 재시도의 412·409 (8단계 리뷰 항목)**: boto3 표준 재시도는 연결 오류·5xx 등에서 같은 PUT을 다시 보낸다. 첫 PUT이 저장됐는데 응답만 잃었으면 다시 보낸 PUT은 `IfNoneMatch` 때문에 412를 받는다(AWS 문서: 키가 있으면 412). 그대로 두면 원본은 저장됐는데 실행이 예외로 끝나 거짓 알람이 난다. 그래서 원본(`raw/`) 키에서 412를 받으면 `HeadObject`의 ETag를 보낸 본문의 MD5와 비교해 같으면 저장된 것으로 보고 WARNING을 남긴다. SSE-S3 단일 PUT의 ETag가 본문 MD5라는 데 기대므로 버킷 기본 암호화는 SSE-S3로 둔다(`infra/aws`). 확인하지 못하거나 다르면 지금처럼 `already exists` 오류다. 자리 파일(`reservations/`)은 모두 빈 파일이라 내 것과 다른 실행의 것을 가를 수 없어 412면 지금처럼 '다른 실행'으로 멈춘다(남은 파일은 수명 주기 규칙이 지운다). 409(`ConditionalRequestConflict`)는 조건부 쓰기 도중 충돌하는 작업(예: 그 키의 삭제)이 먼저 끝났을 때 난다. PutObject 문서는 다시 올리라고 한다. 같은 키에 조건부 쓰기가 동시에 오면 409가 아니라 먼저 끝난 쪽만 저장되고 나머지는 412다.
 
 - **자리 파일**: 앞 실행이 `finally`에서 지우는 것과 겹칠 수 있다. 외부 호출 전이라 **한 번 다시 올린다**(저장 여유와 관계없음). 다시 올려 409나 412면 '다른 실행'으로 멈추고, 성공하면 `reserve()`가 원본이 있는지 본다
-- **원본**: 지우는 코드도 수명 주기 규칙도 없어 나지 않는다. 마지막 호출 뒤라 다시 올리지 않고 오류로 끝낸다(저장 여유 45초는 PUT·HEAD·DELETE 세 번 기준)
+- **원본**: 지우는 코드도 수명 주기 규칙도 없어 나지 않는다. 마지막 호출 뒤라 다시 올리지 않고 오류로 끝낸다(저장 여유는 PUT·HEAD와 자리 파일마다 DELETE 기준, 아래 '제한 시간')
 
 로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·응답을 잃은 재시도·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
 
-제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유 45초`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
+제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
 - 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).
-- Lambda 제한 시간은 첫 호출에 필요한 75초보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
-- 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 75초`가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
-- 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 중 S3 최악 시간(39초)을 뺀 몇 초가 그 일부를 덮는다.
-- 저장 여유 45초(11-16, 30초에서 늘림): 마지막 호출 뒤 S3 호출은 원본 저장(PutObject), 412를 받으면 본문 확인(HeadObject, 아래), 자리 표시 삭제(DeleteObject)로 최대 세 번이다. S3 클라이언트(`common/storage.s3_client`)는 연결 2초·응답 대기 4초·최대 2번 시도(표준 재시도, 재시도 대기 최대 1초)라 한 번에 최악 13초, 세 번에 39초이고 묶음 만들기·로그를 더해 45초 안에 든다. boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸릴 수 있어 상한을 뒀다. VPC 안 load-to-rds에 S3 엔드포인트가 없을 때도 같은 상한 안에 실패한다. 서버가 `x-amz-retry-after` 헤더를 주면 재시도 대기가 5초까지 늘 수 있다(S3 PutObject는 주지 않는 것으로 알고 있다, 확인 안 함). 응답 대기 4초는 소켓 한 번 대기의 상한이라 큰 원본(collect_fpl_history 수 MB) 업로드 전체 시간을 자르지 않는다.
+- Lambda 제한 시간은 첫 호출에 필요한 시간(자리 파일 1개면 75초, 2개인 collect_fpl·collect_football_data는 88초)보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.
+- 한 번에 다 받으려면 대략 `호출 수 × (호출 간격 + 응답 시간) + 75초`(2개면 88초)가 들게 둔다. collect_lineups 기본 12회·collect_match_stats 기본 15회는 응답이 보통 1초 안이라 2~3분이면 된다. 넘친 경기는 다음 실행에서 받는다. collect_fpl_history는 라운드를 나눠 다시 실행한다(FPL은 호출 한도가 없다).
+- 30초는 HTTP 소켓 대기 한 번의 상한이라 응답이 아주 느리게 조금씩 오면 넘을 수 있다. 저장 여유 중 S3 최악 시간을 뺀 6초가 그 일부를 덮는다.
+- 저장 여유 (`common/deadline.save_margin_seconds`): 마지막 호출 뒤 S3 호출은 원본 저장(PutObject), 412를 받으면 본문 확인(HeadObject, 아래), 그리고 `reserve()`가 잡은 자리 파일마다 삭제(DeleteObject)다. S3 클라이언트(`common/storage.s3_client`)는 연결 2초·응답 대기 4초·최대 2번 시도(표준 재시도, 재시도 대기 최대 1초)라 한 번에 최악 13초다. 그래서 자리 파일 1개면 3 × 13 + 6 = **45초**(11-16, 30초에서 늘림), 원본 두 종류를 받는 collect_fpl·collect_football_data는 자리 파일 2개라 4 × 13 + 6 = **58초**(11-18 리뷰에서 발견)다. boto3 기본값(연결·응답 각 60초, 5번 시도)이면 저장 한 번이 몇 분 걸릴 수 있어 상한을 뒀다. VPC 안 load-to-rds에 S3 엔드포인트가 없을 때도 같은 상한 안에 실패한다. 서버가 `x-amz-retry-after` 헤더를 주면 재시도 대기가 5초까지 늘 수 있다(S3 PutObject는 주지 않는 것으로 알고 있다, 확인 안 함). 응답 대기 4초는 소켓 한 번 대기의 상한이라 큰 원본(collect_fpl_history 수 MB) 업로드 전체 시간을 자르지 않는다.
 
 ## 운영 메모
 
