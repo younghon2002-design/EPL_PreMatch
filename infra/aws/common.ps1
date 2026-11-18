@@ -63,7 +63,13 @@ function Get-RuleState([string]$Name) {
     }
     $code = $LASTEXITCODE
     $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
-    if ($code -eq 0) { return $text.Trim() }
+    if ($code -eq 0) {
+        # stdout only: a CLI warning on stderr must not become part of the state
+        $state = ((@($out) | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
+            ForEach-Object { "$_" }) -join "`n").Trim()
+        if (@('ENABLED', 'DISABLED') -notcontains $state) { throw "aws events describe-rule returned an unexpected state" }
+        return $state
+    }
     if ($text -match 'ResourceNotFoundException') { return $null }
     $first = ($text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
     throw "aws events describe-rule failed (exit $code): $first"
