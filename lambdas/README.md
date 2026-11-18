@@ -48,14 +48,19 @@
 | 경우 | 남는 것 |
 | --- | --- |
 | 수집 함수가 예외로 끝남(키·`STORAGE` 없음, 잘못된 event, 같은 분의 두 번째 실행, 저장소 읽기·쓰기 실패, 코드 오류) | 원본이 없어 행 없음 |
-| collect-fpl·collect-football-data·collect-football-data-uk가 시간 부족(`overTime`)으로 원본 일부를 못 받음 | 받은 원본만 적재된다(그 원본에는 `run`이 없어 success). 못 받은 원본 종류는 행 없음 |
+| collect-fpl·collect-football-data·collect-football-data-uk가 시간 부족(`overTime`)이나 호출 실패(`failed`, HTTP 오류·연결·응답 형식)로 원본 일부를 못 받음 | 받은 원본만 적재된다(그 원본에는 `run`이 없어 success). 못 받은 원본 종류는 행 없음. collect-fpl은 fixtures만 받아도 그 적재가 success라 `lastSuccessAt`이 새로 보인다. bootstrap 실패는 FailedRuns 알람과 runbook 5절 확인으로 본다 |
 | API-Football 수집이 하루 한도(`overQuota`)·실행 상한(`overLimit`)으로 아무것도 받지 못함 | 실패가 아니라 원본을 만들지 않아 행 없음(다음 실행이 이어 받는다) |
 | collect-lineups에 새로 얻은 것이 없음 | 원본을 만들지 않아 행 없음(정상) |
 | load-to-rds가 `runs.start` 전에 멈춤(잘못된 event·키, DB 연결 실패, V7 미적용) | 행 없음 |
 | load-to-rds가 적재 중 Lambda 시간 초과·강제 종료 | `running` 행이 끝나지 않고 남음(`lastStatus`·`lastRunAt`에 나오지 않음) |
 | load-to-rds가 적재 중 네트워크 끊김(TCP는 붙어 있는데 응답이 안 옴) | 소켓 대기(`statement_timeout` + 10초) 뒤 원래 오류(시간 초과)로 실패하고 로그에 먼저 남는다. 끊긴 연결로는 실패를 기록할 수 없어 `running` 행이 남는다. 서버 쪽 세션은 트랜잭션 안에서 30초 동안 아무것도 오지 않으면 끝나 잠금이 풀린다 |
 
-8-a에서는 알람 두 개를 둔다(`infra/aws/app.yaml`): 계정 전체 Lambda `Errors`(예외·시간 초과)와 7개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외). 대응은 `infra/runbook.md` 5절. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
+8-a에서는 알람 두 개를 둔다(`infra/aws/app.yaml`).
+
+- `epl-lambda-errors`: **우리 함수 7개**의 Lambda `Errors`(예외·시간 초과) 합을 보는 수식 알람. 11-18까지는 계정 전체 지표라 같은 Learner Lab 계정의 다른 Lambda 오류에도 울렸다
+- `epl-failed-runs`: 7개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외)
+
+ 대응은 `infra/runbook.md` 5절. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
 | 원본 source | 수집 함수 (collection_runs.source) | 적재 대상 |
 | --- | --- | --- |
@@ -222,6 +227,20 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 
 `collect_fpl_history`는 event가 없으면 끝난 마지막 라운드와 진행 중인 라운드를 받는다. 개막전부터 다시 받으려면 `--set rounds=all`, 특정 라운드는 `--set rounds=[3,4]`(쉼표 뒤에 공백 없이). element-summary는 한 번에 최대 150명(`--set maxSummaries=200`으로 바꿈)이다. 넘는 선수는 받지 않고 결과와 원본의 `summariesNotFetched`에 남는다(그 선수의 그 라운드 기록은 적재에서 빠진다). 라운드를 나눠 다시 실행하면 받을 수 있다.
 
+**FPL·football-data·football-data.co.uk 수집의 실패 처리 (8-a)**: API-Football 함수와 같은 규칙이다.
+
+- 호출 오류(HTTP 오류, 연결·시간 초과, 응답 형식 = `common/http.FetchError`)로 예외를 던지지 않는다. 그 호출을 결과의 `failed`에 남기고 받은 것은 저장한다
+  - 모양: collect_fpl·collect_football_data·collect_football_data_uk는 `{source, error}`, collect_fpl_history는 `{path, error}`이고 `error`는 300자까지다
+- 실패나 시간 부족이 하나라도 있으면 `status`가 `failed`이고, ERROR 로그를 실행당 한 줄 남긴다(FailedRuns 알람이 센다)
+- 함수별
+  - collect_fpl·collect_fpl_history: 실패해도 남은 호출을 계속한다. 8-a 실측에서 bootstrap-static의 403이 간헐적이었고, 같은 시각에 다른 경로는 성공했다
+  - collect_fpl_history: 실패한 호출은 묶음의 `run.failed`에, 받지 못한 선수는 `summariesNotFetched`에 들어간다. 받은 것이 없어도 묶음을 저장해 load-to-rds가 partial·failed로 남긴다
+  - collect_football_data: HTTP 401·403·429(키, 플랜·시즌 제한, 분당 한도)면 남은 호출을 멈춘다(`skipped.afterStop`). 그 밖의 실패는 다음 source로 간다
+  - collect_football_data_uk: 호출 실패나 빈 CSV면 `key`가 null이다
+- 스냅숏 원본은 `run`을 담을 자리가 없다. 실패한 원본은 원본도 collection_runs 행도 없다(위 '한계' 표). API-Football의 run만 담은 묶음과 다른 점이다
+- 예외로 끝나는 것은 지금처럼 호출 전 오류(잘못된 event, 키·`STORAGE` 없음, collect_fpl 원본 없음, 같은 분의 두 번째 실행)와 저장소 오류, 코드 오류다. runbook 6절 실패 연습 1번(`{"season": "abc"}` → 예외 → `epl-lambda-errors`)이 이것에 기대고, 테스트가 고정한다
+- 200 응답인데 모양이 다른 경우(예: FPL live에 `elements`가 없음)는 잡지 않는다
+
 **V7 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7)을 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V7 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다.
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
@@ -308,7 +327,10 @@ collect_fpl.zip            load_to_rds.zip
 
 zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치기). 실제 PyPI 휠로 확인하려면 `BUILD_ZIPS_REAL_PIP=1`을 주고 돌린다.
 
-**응답을 잃은 재시도의 412·409 (8단계 리뷰 항목)**: boto3 표준 재시도는 연결 오류·5xx 등에서 같은 PUT을 다시 보낸다. 첫 PUT이 저장됐는데 응답만 잃었으면 다시 보낸 PUT은 `IfNoneMatch` 때문에 412를 받는다(AWS 문서: 키가 있으면 412). 그대로 두면 원본은 저장됐는데 실행이 예외로 끝나 거짓 알람이 난다. 그래서 원본(`raw/`) 키에서 412를 받으면 `HeadObject`의 ETag를 보낸 본문의 MD5와 비교해 같으면 저장된 것으로 보고 WARNING을 남긴다. SSE-S3 단일 PUT의 ETag가 본문 MD5라는 데 기대므로 버킷 기본 암호화는 SSE-S3로 둔다(`infra/aws`). 확인하지 못하거나 다르면 지금처럼 `already exists` 오류다. 자리 파일(`reservations/`)은 모두 빈 파일이라 내 것과 다른 실행의 것을 가를 수 없어 412면 지금처럼 '다른 실행'으로 멈춘다(남은 파일은 수명 주기 규칙이 지운다). 409(`ConditionalRequestConflict`)는 API 문서가 '다시 올리라'고 하지만 다시 시도하지 않는다: 원본 키는 자리 잡기로 다른 실행과 겹치지 않고 원본을 지우는 코드도 없어 사실상 나지 않고, 자리 파일의 409는 멈추는 것이 맞다.
+**응답을 잃은 재시도의 412·409 (8단계 리뷰 항목)**: boto3 표준 재시도는 연결 오류·5xx 등에서 같은 PUT을 다시 보낸다. 첫 PUT이 저장됐는데 응답만 잃었으면 다시 보낸 PUT은 `IfNoneMatch` 때문에 412를 받는다(AWS 문서: 키가 있으면 412). 그대로 두면 원본은 저장됐는데 실행이 예외로 끝나 거짓 알람이 난다. 그래서 원본(`raw/`) 키에서 412를 받으면 `HeadObject`의 ETag를 보낸 본문의 MD5와 비교해 같으면 저장된 것으로 보고 WARNING을 남긴다. SSE-S3 단일 PUT의 ETag가 본문 MD5라는 데 기대므로 버킷 기본 암호화는 SSE-S3로 둔다(`infra/aws`). 확인하지 못하거나 다르면 지금처럼 `already exists` 오류다. 자리 파일(`reservations/`)은 모두 빈 파일이라 내 것과 다른 실행의 것을 가를 수 없어 412면 지금처럼 '다른 실행'으로 멈춘다(남은 파일은 수명 주기 규칙이 지운다). 409(`ConditionalRequestConflict`)는 조건부 쓰기 도중 충돌하는 작업(예: 그 키의 삭제)이 먼저 끝났을 때 난다. PutObject 문서는 다시 올리라고 한다. 같은 키에 조건부 쓰기가 동시에 오면 409가 아니라 먼저 끝난 쪽만 저장되고 나머지는 412다.
+
+- **자리 파일**: 앞 실행이 `finally`에서 지우는 것과 겹칠 수 있다. 외부 호출 전이라 **한 번 다시 올린다**(저장 여유와 관계없음). 다시 올려 409나 412면 '다른 실행'으로 멈추고, 성공하면 `reserve()`가 원본이 있는지 본다
+- **원본**: 지우는 코드도 수명 주기 규칙도 없어 나지 않는다. 마지막 호출 뒤라 다시 올리지 않고 오류로 끝낸다(저장 여유 45초는 PUT·HEAD·DELETE 세 번 기준)
 
 로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·응답을 잃은 재시도·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
 

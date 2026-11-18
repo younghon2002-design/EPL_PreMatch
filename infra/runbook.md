@@ -8,10 +8,15 @@
 | `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 7개, 예약 실행, 알람 |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절) |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절) |
+| `infra/aws/set-credentials.ps1` | Learner Lab 자격 증명을 `~/.aws/credentials`에 (0절) |
 
 ## 0. 준비물
 
-- AWS CLI v2 (`aws --version`). 자격 증명은 세션마다 바뀐다: Learner Lab → AWS Details → AWS CLI의 내용을 `~/.aws/credentials`의 `[default]`에 붙여 넣는다
+- AWS CLI v2 (`aws --version`). 자격 증명은 세션마다 바뀐다: Learner Lab → AWS Details → AWS CLI → Show의 블록을 통째로 복사하고 `.\infra\aws\set-credentials.ps1`을 실행한다
+  - 공백·줄바꿈을 정리하고, `[default]` 머리를 맞추고, `aws_` 세 줄을 검사한다. 그다음 다른 프로필은 그대로 두고 ASCII로 쓴다
+  - 쓰기 전에 새 내용으로 `sts get-caller-identity`를 해 본다. 실패하면 기존 파일은 그대로다. 출력은 계정 끝 4자리뿐이고 키는 나오지 않는다
+  - 끝나면 클립보드를 비운다. Windows 클립보드 기록(Win+V)이나 클라우드 동기화를 켜 두었다면 거기에 남으니 지운다
+  - 메모장에 붙였다가 옮기지 않는다(11-17: 순서·공백 문제로 실패했다)
 - 리포 루트의 `.env.aws`: `infra/aws/env-aws.example`을 복사해 채운다(`.env.*`라 gitignore). 비밀번호 두 개와 EC2 인스턴스 ID
 - RDS CA 파일: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 `infra/certs/global-bundle.pem`에 받는다(`*.pem`이라 gitignore)
 - `lambdas\.venv` (lambdas/README '로컬 실행')
@@ -44,7 +49,17 @@ aws s3 sync data/raw s3://<BucketName>/raw --exclude "*" --include "*.json" --in
 (Invoke-Fn epl-load-to-rds '{"mode": "pending", "days": 60, "entryPoint": "manual"}').Body
 ```
 
-`pendingLeft`가 0이 될 때까지 마지막 줄을 되풀이한다. 그다음 2절 세션 시작으로 예약 실행을 켠다.
+`pendingLeft`가 0이 될 때까지 마지막 줄을 되풀이한다.
+
+pending은 스냅숏 source마다 **가장 최근 원본 하나만** 적재하고 시즌은 보지 않는다. 그래서 2025 시즌 경기 일정 파일이 빠진다(11-18 실측). 그 파일은 key를 지정해 적재한다(로컬과 같이 upserted 272).
+
+```powershell
+(Invoke-Fn epl-load-to-rds '{"source": "football-data-matches", "key": "raw/football-data-matches/2026-11-08/1425.json"}').Body
+```
+
+2025 시즌 순위(`raw/football-data-standings/2026-11-08/1425.json`)는 적재하지 않는다. PLAN 11-09 결정으로 2025/26 경기는 최근 맞대결용으로만 쓰고, 강등팀이 빠진 17팀 순위표는 오해를 부르기 때문이다.
+
+그다음 2절 세션 시작으로 예약 실행을 켠다.
 
 ## 2. 세션 시작
 
@@ -60,6 +75,8 @@ aws s3 sync data/raw s3://<BucketName>/raw --exclude "*" --include "*.json" --in
 - 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회)을 남긴다
 - 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
+- 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
+- **app 스택이 없을 때**(1절 6번 전, 8-a2 날처럼): 적재 규칙이 없으면 5~7단계를 건너뛰고 EC2·RDS만 켠다. 규칙 조회가 다른 이유(자격 증명 만료 등)로 실패하면 멈춘다
 
 ## 3. 세션 종료
 
@@ -68,6 +85,8 @@ aws s3 sync data/raw s3://<BucketName>/raw --exclude "*" --include "*.json" --in
 ```
 
 적재 예약 실행 끄기 → RDS 중지 → 세션용 22·8080 규칙 지우기 → EC2 중지. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측).
+
+app 스택을 배포하기 전(8-a2 날처럼)에는 적재 규칙이 없다. 그러면 첫 단계에서 'No loader rule ... skipped'를 출력하고 RDS·EC2 중지를 그대로 한다. 규칙 조회가 자격 증명 만료 같은 다른 오류로 실패하면 RDS를 멈추기 **전에** 멈춘다. 적재 규칙이 켜진 채 RDS만 꺼지지 않게 하려는 것이다. 그때는 `set-credentials.ps1` 뒤 다시 실행한다.
 
 ## 4. RDS 7일 자동 재시작 대비
 
@@ -90,7 +109,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
 | `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR) | Logs Insights 저장 쿼리 `epl/errors` |
-| `epl-lambda-errors` | Lambda가 예외·시간 초과로 끝남(계정 전체) | 같은 쿼리, 함수별 `Errors` 지표 |
+| `epl-lambda-errors` | 우리 함수 7개 중 하나가 예외·시간 초과로 끝남(7개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
 
 **먼저 볼 것 순서**
 
@@ -113,6 +132,18 @@ FROM collection_runs WHERE status = 'running' AND started_at < now() - interval 
 - **오래된 running 행**: 그 key를 위처럼 다시 적재하면 새 행이 생긴다. 남은 running 행은 지우지 않고 둔다(freshness는 끝난 행만 본다)
 - **API-Football 수집이 포기한 경기**(`fetchGaveUp` 등): lambdas/README '포기한 경기'의 복구 명령을 `Invoke-Fn epl-collect-match-stats '{"fixtureIds": [ID], "refetch": true}'`로
 - **키 설정 오류**(`Missing required setting`·비밀 읽기 실패): 7절
+- **수집 호출 실패**(`epl-failed-runs`, 예: FPL bootstrap-static 403. 11-18에 간헐적으로 났다): 그 함수의 ERROR 줄에 실패한 source와 오류 문장이 있다. 다음 예약 실행이 다시 받는다
+  - 스냅숏 원본(fpl-bootstrap·fixtures, football-data, uk)은 실패하면 원본이 없어 collection_runs 행도 없다
+  - collect-fpl은 fixtures만 성공해도 '최근 업데이트'가 새로 보이므로, bootstrap이 오래됐는지는 따로 본다
+
+    ```powershell
+    aws s3 ls s3://<BucketName>/raw/fpl-bootstrap/$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))/
+    ```
+
+    ```sql
+    SELECT max(finished_at) FROM collection_runs WHERE details->>'key' LIKE 'raw/fpl-bootstrap/%' AND status IN ('success', 'partial');
+    ```
+
 - **적재 예약 실행이 RDS 중지 중에 돎**: 세션 종료 때 `session-end.ps1`을 빠뜨렸다. 적재 규칙을 끈다: `aws events disable-rule --name epl-load-to-rds`
 
 ## 6. 실패 연습 (API-Football 호출 0회)
@@ -146,7 +177,11 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 출발점: 11-16 Learner Lab 화면 기준 **$0.4**. 화면 반영이 8~12시간 늦으므로 **다음 세션을 시작할 때** 앞 세션까지의 값으로 판정한다.
 
 - 8-a 사용액 = 화면 누적 − 0.4
-- 예상 = 0.15 × 세션 수 + 0.13 × 경과 일수 (세션 4시간 ≈ $0.15: RDS t3.micro 0.072 + EC2 t3.micro 0.042 + 공인 IPv4 0.02 + 나머지. 하루 고정비 ≈ $0.13: RDS gp3 20GB 0.077 + EBS 0.021 + 비밀 0.013 + 알람·지표 0.017. 경과 일수는 `epl-base`를 배포한 날부터)
+- 예상 = 0.15 × 세션 수 + 하루 고정비 × 경과 일수
+  - 세션 4시간 ≈ $0.15: RDS t3.micro 0.072 + EC2 t3.micro 0.042 + 공인 IPv4 0.02 + 나머지
+  - 하루 고정비 ≈ $0.13: RDS gp3 20GB 0.077 + EBS 0.021 + 비밀 0.013 + 알람·지표 0.017
+  - `epl-lambda-errors`를 7개 지표 수식으로 바꾼 app 스택을 재배포한 날부터는 **$0.15**다. 수식 알람은 지표마다 $0.10/월이라 +$0.02/일
+  - 경과 일수는 `epl-base`를 배포한 날(11-17)부터 센다
 - 차이 = 사용액 − 예상
 
 | 판정 | 조건 | 할 일 |
@@ -160,6 +195,8 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 | 날짜 | 세션 시작–끝 | 화면 누적 | 8-a 사용액 | 세션 수 | 경과 일수 | 예상 | 차이 | 비율 | 판정 | 메모 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 11-16 | – | $0.4 | $0.0 | 0 | 0 | $0.00 | – | – | 출발점 | 0번 확인(CloudShell) |
+| 11-17 | 오후(8-a2) 시작 때 | $0.5 | $0.1 | 0 | 0 | $0.00 | +$0.10 | – | 기록만(소액) | 초과(소액). epl-base 배포일 |
+| 11-18 | 오후(8-a3 2차) 시작 때 | $0.7 | $0.3 | 3 | 1 | $0.58 | −$0.28 | 0.52 | 정상 | 세션 3번: 11-17 오후, 11-18 00시(8-a3 1차), 11-18 오전(RDS 7일 기한용으로 짧게). 반영이 8~12시간 늦어 00시·오전 세션이 덜 들어갔을 수 있어 차이가 음수 쪽으로 기운다 |
 
 ## 9. 다시 만들기·전부 지우기
 
