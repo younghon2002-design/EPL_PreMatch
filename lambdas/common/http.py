@@ -11,6 +11,8 @@ import urllib.request
 
 DEFAULT_TIMEOUT_SECONDS = 30
 MAX_BODY_IN_ERROR = 300
+# 수집 결과 failed 항목·로그에 남기는 오류 문장의 상한 (API-Football의 MAX_ERROR_LENGTH와 같다)
+MAX_FAILURE_TEXT = 300
 
 
 class FetchError(Exception):
@@ -64,6 +66,11 @@ def _error_body(error):
         return error.read().decode("utf-8", "replace")
     except (OSError, http.client.HTTPException) as e:
         return f"(body unreadable: {type(e).__name__})"
+
+
+def failure_text(error):
+    """수집 결과 failed 항목에 남기는 오류 문장 (자른 것). HttpError 문장은 URL과 본문뿐이라 키·헤더가 없다."""
+    return str(error)[:MAX_FAILURE_TEXT]
 
 
 def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):

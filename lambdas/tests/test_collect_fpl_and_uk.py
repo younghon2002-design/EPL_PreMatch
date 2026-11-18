@@ -1,5 +1,6 @@
 """collect_fpl, collect_fpl_history, collect_football_data_uk (가짜 API, DB 없음)."""
 
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -7,7 +8,8 @@ import pytest
 from collect_football_data_uk import handler as uk
 from collect_fpl import handler as fpl_collector
 from collect_fpl_history import handler as history
-from common import fpl, storage
+from common import fpl, http, storage
+from common.http import BadResponse, HttpError, NetworkError
 from conftest import LambdaContext
 
 AT = datetime(2026, 11, 9, 3, 0, tzinfo=timezone.utc)
@@ -105,6 +107,73 @@ def test_collect_fpl_saves_bootstrap_and_fixtures(tmp_path):
     assert sleeps == [fpl.MIN_INTERVAL_SECONDS] and sleeps[0] >= 1
     assert [s["key"] for s in result["saved"]] == ["raw/fpl-bootstrap/2026-11-09/0300.json",
                                                     "raw/fpl-fixtures/2026-11-09/0300.json"]
+
+
+class FailingApi(FakeApi):
+    """경로에 fail_on이 들어 있으면 error를 낸다 (FPL bootstrap-static 간헐 403 흉내)."""
+
+    def __init__(self, error, fail_on, responses=None):
+        super().__init__(responses)
+        self.error, self.fail_on = error, fail_on
+
+    def __call__(self, url, headers):
+        if any(part in url for part in self.fail_on):
+            self.calls.append((url, headers))
+            raise self.error(url)
+        return super().__call__(url, headers)
+
+
+def http_403(url):
+    return HttpError(url, 403, "<html>" + "blocked " * 100 + "</html>")
+
+
+@pytest.mark.parametrize("error", [http_403, lambda url: NetworkError(f"GET {url} failed: TimeoutError"),
+                                   lambda url: BadResponse(f"GET {url} returned non-JSON")])
+def test_collect_fpl_bootstrap_failure_is_a_failed_run_and_fixtures_are_still_saved(tmp_path, caplog, error):
+    st = storage.LocalStorage(tmp_path)
+    api = FailingApi(error, ["/bootstrap-static/"])
+    with caplog.at_level(logging.INFO):
+        result = fpl_collector.handler({}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    assert result["status"] == "failed"
+    assert [s["source"] for s in result["saved"]] == ["fpl-fixtures"]
+    assert [f["source"] for f in result["failed"]] == ["fpl-bootstrap"]
+    assert len(result["failed"][0]["error"]) <= http.MAX_FAILURE_TEXT
+    assert storage.keys_of(st, "fpl-bootstrap") == [] and len(storage.keys_of(st, "fpl-fixtures")) == 1
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "fpl-bootstrap" in errors[0].getMessage()  # 실행당 한 줄 (FailedRuns가 센다)
+    assert list(tmp_path.rglob("*.lock")) == []
+
+
+def test_collect_fpl_both_calls_failing_saves_nothing(tmp_path):
+    st = storage.LocalStorage(tmp_path)
+    api = FailingApi(http_403, ["/bootstrap-static/", "/fixtures/"])
+    result = fpl_collector.handler({}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    assert (result["status"], result["saved"]) == ("failed", [])
+    assert [f["source"] for f in result["failed"]] == ["fpl-bootstrap", "fpl-fixtures"]
+    assert len(api.calls) == 2  # 멈추지 않고 fixtures도 불렀다
+
+
+def test_collect_fpl_success_has_an_empty_failed_list(tmp_path):
+    result = fpl_collector.handler({}, None, fetch=FakeApi(), sleep=lambda s: None,
+                                   store=storage.LocalStorage(tmp_path), now=AT)
+    assert (result["status"], result["failed"]) == ("success", [])
+
+
+def test_collect_fpl_errors_that_are_not_call_failures_still_raise(tmp_path):
+    # 코드 오류는 FetchError가 아니다: status로 덮지 않는다 (Lambda Errors 알람)
+    def broken(url, headers):
+        raise KeyError("bug")
+
+    with pytest.raises(KeyError):
+        fpl_collector.handler({}, None, fetch=broken, sleep=lambda s: None, store=storage.LocalStorage(tmp_path),
+                              now=AT)
+
+
+def test_collect_fpl_second_run_in_the_same_minute_still_raises(tmp_path):
+    st = storage.LocalStorage(tmp_path)
+    fpl_collector.handler({}, None, fetch=FakeApi(), sleep=lambda s: None, store=st, now=AT)
+    with pytest.raises(storage.StorageError):
+        fpl_collector.handler({}, None, fetch=FakeApi(), sleep=lambda s: None, store=st, now=AT)
 
 
 # collect_fpl_history
