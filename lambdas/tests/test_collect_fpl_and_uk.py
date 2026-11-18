@@ -325,6 +325,16 @@ def test_history_every_call_failing_still_saves_a_bundle_with_the_run(tmp_path):
     assert result["status"] == "failed" and bundle["live"] == {} and len(bundle["run"]["failed"]) == 2
 
 
+def test_history_a_null_summary_body_is_kept_not_counted_as_a_failed_call(tmp_path):
+    # JSON null은 호출 실패가 아니다(응답 모양 문제, 범위 밖): run.failed에 넣지 않고 받은 대로 둔다
+    st = seeded_store(tmp_path)
+    api = FakeApi({"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"], "/element-summary/2/": None})
+    result = history.handler({"rounds": [1, 2]}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    bundle = storage.load_raw(st, result["key"])
+    assert result["failed"] == [] and result["summariesNotFetched"] == []
+    assert "2" in bundle["elementSummaries"] and bundle["elementSummaries"]["2"] is None
+
+
 def test_history_errors_that_are_not_call_failures_still_raise(tmp_path):
     def broken(url, headers):
         raise KeyError("bug")

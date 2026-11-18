@@ -33,6 +33,8 @@ MAX_ROUND = 38
 # 150명 × (1.5초 + 응답 시간) ≈ 5분이라 38라운드 live 호출을 더해도 Lambda 15분 안에 든다
 DEFAULT_MAX_SUMMARIES = 150
 MAX_SUMMARIES = 600
+# get()이 '호출 실패'를 알리는 표시. None은 JSON null 응답과 겹쳐 쓰지 않는다
+_FAILED = object()
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +102,7 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         return not out_of_time
 
     def get(path):
-        """응답, 실패하면 None (run.failed에 남긴다)."""
+        """응답, 실패하면 _FAILED (run.failed에 남긴다)."""
         nonlocal calls
         if calls > 0:
             sleep(fpl.MIN_INTERVAL_SECONDS)
@@ -109,13 +111,13 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
             return fetch(fpl.url(path), fpl.HEADERS)
         except http.FetchError as e:
             failed.append({"path": path, "error": http.failure_text(e)})
-            return None
+            return _FAILED
 
     live, rounds_over_time = {}, []
     for r in rounds:
         if can_call():
             body = get(f"/event/{r}/live/")
-            if body is not None:
+            if body is not _FAILED:
                 live[str(r)] = body
         else:
             rounds_over_time.append(r)
@@ -126,7 +128,7 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
     for element_id in wanted[:max_summaries]:
         if can_call():
             body = get(f"/element-summary/{element_id}/")
-            if body is not None:
+            if body is not _FAILED:
                 summaries[str(element_id)] = body
             else:
                 summaries_failed.append(element_id)
