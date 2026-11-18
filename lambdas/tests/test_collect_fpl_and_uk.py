@@ -197,7 +197,7 @@ def test_history_fetches_live_then_only_needed_summaries_and_saves_one_bundle(tm
     assert result == {"collector": "collect-fpl-history", "status": "success", "skipped": {},
                       "key": "raw/fpl-history/2026-11-09/0300.json",
                       "rounds": [1, 2], "liveCalls": 2, "elementSummaryCalls": 3, "doubleRoundPlayers": 1,
-                      "transferredPlayers": 2, "unknownPlayers": 0, "summariesNotFetched": []}
+                      "transferredPlayers": 2, "unknownPlayers": 0, "summariesNotFetched": [], "failed": []}
     bundle = storage.load_raw(st, result["key"])
     assert bundle["bootstrapKey"] == "raw/fpl-bootstrap/2026-11-09/0200.json"
     assert bundle["fixturesKey"] == "raw/fpl-fixtures/2026-11-09/0200.json"
@@ -288,6 +288,50 @@ def test_collect_fpl_lambda_time_left_skips_fixtures(tmp_path):
                                    store=storage.LocalStorage(tmp_path), now=AT)
     assert len(api.calls) == 1 and result["skipped"] == {"overTime": ["fpl-fixtures"]}
     assert result["status"] == "failed"
+
+
+def test_history_a_failed_live_round_is_recorded_and_the_rest_is_saved(tmp_path, caplog):
+    st = seeded_store(tmp_path)
+    api = FailingApi(http_403, ["/event/1/live/"], {"/event/2/live/": LIVE["2"]})
+    with caplog.at_level(logging.INFO):
+        result = history.handler({"rounds": [1, 2]}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    assert result["status"] == "failed" and result["rounds"] == [2]
+    assert [f["path"] for f in result["failed"]] == ["/event/1/live/"]
+    assert len(result["failed"][0]["error"]) <= http.MAX_FAILURE_TEXT
+    bundle = storage.load_raw(st, result["key"])
+    assert set(bundle["live"]) == {"2"}
+    assert bundle["run"]["status"] == "failed" and bundle["run"]["failed"] == result["failed"]
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+    assert list(tmp_path.rglob("*.lock")) == []
+
+
+def test_history_a_failed_element_summary_is_not_fetched_and_the_others_are(tmp_path):
+    st = seeded_store(tmp_path)
+    api = FailingApi(lambda url: NetworkError(f"GET {url} failed: TimeoutError"), ["/element-summary/2/"],
+                     {"/event/1/live/": LIVE["1"], "/event/2/live/": LIVE["2"]})
+    result = history.handler({"rounds": [1, 2]}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    assert result["status"] == "failed" and result["summariesNotFetched"] == [2]
+    assert [f["path"] for f in result["failed"]] == ["/element-summary/2/"]
+    bundle = storage.load_raw(st, result["key"])
+    assert set(bundle["elementSummaries"]) == {"1", "3"} and bundle["summariesNotFetched"] == [2]
+    assert len(api.calls) == 5  # 멈추지 않는다
+
+
+def test_history_every_call_failing_still_saves_a_bundle_with_the_run(tmp_path):
+    st = seeded_store(tmp_path)
+    api = FailingApi(http_403, ["/event/"])
+    result = history.handler({"rounds": [1, 2]}, None, fetch=api, sleep=lambda s: None, store=st, now=AT)
+    bundle = storage.load_raw(st, result["key"])
+    assert result["status"] == "failed" and bundle["live"] == {} and len(bundle["run"]["failed"]) == 2
+
+
+def test_history_errors_that_are_not_call_failures_still_raise(tmp_path):
+    def broken(url, headers):
+        raise KeyError("bug")
+
+    with pytest.raises(KeyError):
+        history.handler({"rounds": [1]}, None, fetch=broken, sleep=lambda s: None, store=seeded_store(tmp_path),
+                        now=AT)
 
 
 def test_history_lambda_time_left_stops_summaries_and_saves_the_rest(tmp_path):

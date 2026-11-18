@@ -11,6 +11,12 @@ event:
     {"maxSummaries": 150}  element-summary 최대 호출 수 (기본 DEFAULT_MAX_SUMMARIES). 넘는 선수는 받지 않고
                            summariesNotFetched로 보고한다(그 선수의 그 라운드 기록은 적재에서 unsplittable로 빠진다).
                            라운드를 나눠 다시 실행하면 받을 수 있다
+
+호출이 실패하면(HTTP 오류·연결·응답 형식, common/http.FetchError) 예외 대신 묶음 run.failed에 {path, error}를 남기고
+다음 호출로 간다(멈추지 않는다: FPL은 호출 한도가 없고 403은 간헐적이다, 8-a 실측). 받지 못한 선수는 summariesNotFetched에도
+넣는다. 실패나 시간 부족이 있으면 status failed와 ERROR 로그 한 줄이고, 받은 것이 없어도 묶음은 저장한다(load_to_rds가
+collection_runs에 failed·partial로 남긴다). 잘못된 event·collect_fpl 원본 없음·같은 분의 두 번째 실행은 지금처럼 예외다.
+200 응답인데 모양이 다른 경우(KeyError 등)는 잡지 않는다.
 """
 
 import logging
@@ -85,6 +91,7 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
              deadline):
     calls = 0
     out_of_time = False
+    failed = []
 
     def can_call():
         """다음 호출 뒤 저장할 시간이 남는가 (common/deadline.py). 한 번 모자라면 남은 호출은 모두 하지 않는다."""
@@ -93,32 +100,43 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         return not out_of_time
 
     def get(path):
+        """응답, 실패하면 None (run.failed에 남긴다)."""
         nonlocal calls
         if calls > 0:
             sleep(fpl.MIN_INTERVAL_SECONDS)
         calls += 1
-        return fetch(fpl.url(path), fpl.HEADERS)
+        try:
+            return fetch(fpl.url(path), fpl.HEADERS)
+        except http.FetchError as e:
+            failed.append({"path": path, "error": http.failure_text(e)})
+            return None
 
     live, rounds_over_time = {}, []
     for r in rounds:
         if can_call():
-            live[str(r)] = get(f"/event/{r}/live/")
+            body = get(f"/event/{r}/live/")
+            if body is not None:
+                live[str(r)] = body
         else:
             rounds_over_time.append(r)
     fetched_rounds = [r for r in rounds if str(r) in live]
     needs = fpl.summary_needs(live, bootstrap, fixtures)
     wanted = sorted(needs)
-    summaries, summaries_over_time = {}, []
+    summaries, summaries_over_time, summaries_failed = {}, [], []
     for element_id in wanted[:max_summaries]:
         if can_call():
-            summaries[str(element_id)] = get(f"/element-summary/{element_id}/")
+            body = get(f"/element-summary/{element_id}/")
+            if body is not None:
+                summaries[str(element_id)] = body
+            else:
+                summaries_failed.append(element_id)
         else:
             summaries_over_time.append(element_id)
     over_limit = wanted[max_summaries:]
-    not_fetched = sorted(summaries_over_time + over_limit)
+    not_fetched = sorted(summaries_over_time + over_limit + summaries_failed)
     skipped = {k: v for k, v in {"roundsOverTime": rounds_over_time, "summariesOverTime": summaries_over_time,
                                  "summariesOverLimit": over_limit}.items() if v}
-    status = "failed" if rounds_over_time or summaries_over_time else "success"
+    status = "failed" if rounds_over_time or summaries_over_time or failed else "success"
 
     bundle = {
         "rounds": fetched_rounds,
@@ -128,8 +146,8 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         "live": live,
         "elementSummaries": summaries,
         "summariesNotFetched": not_fetched,
-        # API-Football 묶음의 run과 같은 모양 (FPL은 호출 오류를 예외로 끝내므로 failed·stoppedBy는 늘 비어 있다)
-        "run": {"collector": COLLECTOR, "status": status, "calls": calls, "quota": None, "failed": [],
+        # API-Football 묶음의 run과 같은 모양 (FPL은 멈추지 않으므로 stoppedBy는 늘 비어 있다. failed 항목은 {path, error})
+        "run": {"collector": COLLECTOR, "status": status, "calls": calls, "quota": None, "failed": failed,
                 "failedDates": [], "stoppedBy": None, "skipped": skipped},
     }
     key = storage.save_raw(store, SOURCE, bundle, at)
@@ -145,11 +163,12 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
         "transferredPlayers": reasons.count("transfer"),
         "unknownPlayers": reasons.count("unknown"),
         "summariesNotFetched": not_fetched,
+        "failed": failed,
         "skipped": skipped,
     }
     if status == "failed":
-        log.error("collect-fpl-history ran out of Lambda time; rounds not fetched %s, element-summaries not fetched %s",
-                  rounds_over_time, summaries_over_time)
+        log.error("collect-fpl-history failed: calls failed %s; out of Lambda time: rounds %s, element-summaries %s; "
+                  "saved %s", failed, rounds_over_time, summaries_over_time, key)
     if over_limit:
         log.warning("element-summary limit %d reached; %d player(s) not fetched: %s", max_summaries,
                     len(over_limit), over_limit)
