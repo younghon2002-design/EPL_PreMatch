@@ -8,3 +8,5 @@ cryptography==50.0.2
 boto3==1.43.121
 botocore==1.43.121
 moto[s3]==5.2.5
+# infra/aws/app.yaml 구조 테스트 (tests/test_infra_app_template.py). moto가 이미 끌어오는 버전
+PyYAML==6.0.3
