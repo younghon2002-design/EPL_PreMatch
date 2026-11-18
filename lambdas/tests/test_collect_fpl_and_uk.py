@@ -252,6 +252,27 @@ def test_uk_saves_csv_bytes_as_is(tmp_path):
     assert storage.latest_raw_key(st, "football-data-uk-e0") == result["key"]
 
 
+@pytest.mark.parametrize("fetch", [lambda u, h: (_ for _ in ()).throw(http_403(u)), lambda u, h: b""],
+                         ids=["http-403", "empty-csv"])
+def test_uk_a_failed_call_or_empty_csv_is_a_failed_run(tmp_path, caplog, fetch):
+    st = storage.LocalStorage(tmp_path)
+    with caplog.at_level(logging.INFO):
+        result = uk.handler({}, None, fetch=fetch, store=st, now=AT)
+    assert (result["status"], result["key"], result["bytes"]) == ("failed", None, 0)
+    assert [f["source"] for f in result["failed"]] == [uk.SOURCE]
+    assert len(result["failed"][0]["error"]) <= http.MAX_FAILURE_TEXT
+    assert storage.keys_of(st, uk.SOURCE) == [] and list(tmp_path.rglob("*.lock")) == []
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+
+
+def test_uk_errors_that_are_not_call_failures_still_raise(tmp_path):
+    def broken(url, headers):
+        raise KeyError("bug")
+
+    with pytest.raises(KeyError):
+        uk.handler({}, None, fetch=broken, store=storage.LocalStorage(tmp_path), now=AT)
+
+
 @pytest.mark.parametrize("season", ["26/27", "abc", 2627.0, ""])
 def test_uk_bad_season(tmp_path, season):
     with pytest.raises(ValueError):
