@@ -3,6 +3,7 @@
 #   5 catch-up collection (sync invokes, one at a time)  6 pending load until nothing is left
 #   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap)  8 checks
 # Do not run collectors locally on the same UTC day (API-Football 100 calls/day).
+# Before the app stack exists (no loader rule, as on the 8-a2 day) steps 5-7 are skipped: EC2 and RDS only.
 param(
     [switch]$Backfill,          # days were missed: collect_match_stats with limit 40 / estimateLimit 30
     [int]$MatchStatsLimit = 40, # lower it on a match day to leave calls for collect_lineups
@@ -64,8 +65,23 @@ function Show-Result([string]$Name, $Result) {
     $skipped = @()
     if ($b.skipped) { $skipped = @($b.skipped.PSObject.Properties | ForEach-Object { $_.Name }) }
     Write-Host ("   {0,-28} status {1}{2}" -f $Name, $b.status, $(if ($skipped) { "  skipped: $($skipped -join ', ')" } else { '' }))
+    # Failed calls (collectors return them instead of raising): source / path / fixture id and the first 120 characters
+    foreach ($f in @($b.failed)) {
+        if ($null -eq $f) { continue }
+        $what = $f.source
+        if (-not $what) { $what = $f.path }
+        if (-not $what) { $what = $f.id }
+        if (-not $what) { $what = $f.date }
+        $err = "$($f.error)"
+        if ($err.Length -gt 120) { $err = $err.Substring(0, 120) }
+        Write-Host "      failed $what : $err"
+    }
 }
-if (-not $SkipCollect) {
+$appDeployed = $null -ne (Get-RuleState $LoaderRule)
+if (-not $appDeployed) {
+    Write-Host '5-7. No loader rule (app stack not deployed yet): collection, loading and the loader schedule skipped'
+}
+if ($appDeployed -and -not $SkipCollect) {
     Write-Host '5. Catch-up collection'
     $history = '{}'
     if ($HistoryRounds) { $history = '{"rounds": [' + ($HistoryRounds -join ', ') + ']}' }
@@ -79,8 +95,8 @@ if (-not $SkipCollect) {
 }
 
 # 6
-Write-Host "6. Loading pending raw files of the last $LoaderDays days"
-for ($round = 1; $round -le 6; $round++) {
+if ($appDeployed) { Write-Host "6. Loading pending raw files of the last $LoaderDays days" }
+for ($round = 1; $appDeployed -and $round -le 6; $round++) {
     try {
         $r = Invoke-Fn $LoaderFunction ('{"mode": "pending", "days": ' + $LoaderDays + ', "entryPoint": "session-start"}')
     } catch {
@@ -95,8 +111,10 @@ for ($round = 1; $round -le 6; $round++) {
 }
 
 # 7
-Invoke-Aws events enable-rule --name $LoaderRule | Out-Null
-Write-Host '7. Loader schedule enabled (every 10 minutes)'
+if ($appDeployed) {
+    Invoke-Aws events enable-rule --name $LoaderRule | Out-Null
+    Write-Host '7. Loader schedule enabled (every 10 minutes)'
+}
 
 # 8
 Write-Host '8. Checks'

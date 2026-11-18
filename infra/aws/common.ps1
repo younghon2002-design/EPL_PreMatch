@@ -52,6 +52,23 @@ function Get-StackOutputs([string]$StackName) {
     return $map
 }
 
+# State of an EventBridge rule ('ENABLED' or 'DISABLED'), or $null when the rule does not exist (app stack not deployed).
+# Any other failure (expired credentials, network) throws: reading it as "no rule" could leave the loader schedule on
+# while RDS is stopped.
+function Get-RuleState([string]$Name) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'  # PowerShell 5.1 turns redirected stderr into an error under 'Stop'
+    try { $out = & aws events describe-rule --name $Name --query State --output text 2>&1 } finally {
+        $ErrorActionPreference = $previous
+    }
+    $code = $LASTEXITCODE
+    $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
+    if ($code -eq 0) { return $text.Trim() }
+    if ($text -match 'ResourceNotFoundException') { return $null }
+    $first = ($text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+    throw "aws events describe-rule failed (exit $code): $first"
+}
+
 function Get-AccountId { return Invoke-Aws sts get-caller-identity --query Account --output text }
 
 # Synchronous Lambda invoke. Returns @{ FunctionError; Body }. Payload goes through a temp file (PowerShell 5.1 strips

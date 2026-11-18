@@ -51,14 +51,9 @@ foreach ($fn in $paramNames.Keys) {
 }
 
 # Keep the loader schedule as it is now (session-start.ps1 / session-end.ps1 switch it); new stacks start DISABLED
-$loaderState = 'DISABLED'
-$state = $null
-$previous = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'  # PowerShell 5.1 turns redirected stderr into an error under 'Stop'
-try { $state = & aws events describe-rule --name $LoaderRule --query State --output text 2>$null } finally {
-    $ErrorActionPreference = $previous
-}
-if ($LASTEXITCODE -eq 0 -and $state) { $loaderState = ($state | Out-String).Trim() }
+# Get-RuleState throws on errors other than "not found", so a credentials problem stops here instead of deploying DISABLED
+$loaderState = Get-RuleState $LoaderRule
+if ($null -eq $loaderState) { $loaderState = 'DISABLED' }
 
 $overrides += @(
     "LabRoleArn=arn:aws:iam::${account}:role/LabRole", "BucketName=$bucket", "SubnetIds=$($base['SubnetIds'])",

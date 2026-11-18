@@ -4,8 +4,12 @@
 $cfg = Read-EnvAws
 $instanceId = Get-Required $cfg 'BACKEND_INSTANCE_ID'
 
-Invoke-Aws events disable-rule --name $LoaderRule | Out-Null
-Write-Host '1. Loader schedule disabled (the next session starts it after RDS is up)'
+if ($null -eq (Get-RuleState $LoaderRule)) {
+    Write-Host '1. No loader rule (app stack not deployed yet); skipped'
+} else {
+    Invoke-Aws events disable-rule --name $LoaderRule | Out-Null
+    Write-Host '1. Loader schedule disabled (the next session starts it after RDS is up)'
+}
 
 $dbState = Invoke-Aws rds describe-db-instances --db-instance-identifier $DbInstanceId --query 'DBInstances[0].DBInstanceStatus' --output text
 if ($dbState -eq 'available') {
