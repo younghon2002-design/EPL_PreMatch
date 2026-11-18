@@ -135,6 +135,61 @@ def test_concurrent_write_conflict_is_not_an_overwrite(aws):
         storage.save_raw(st, "src-a", {"n": 1}, AT)
 
 
+class ConflictOnce:
+    """reservations/ 키의 PUT에 처음 n번 409를 낸다 (앞 실행의 자리 파일 삭제와 겹친 경우 흉내)."""
+
+    def __init__(self, client, times=1, prefix="reservations/"):
+        self.client, self.times, self.prefix, self.calls = client, times, prefix, []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs["Key"])
+        if kwargs["Key"].startswith(self.prefix) and len(self.calls) <= self.times:
+            raise error("ConditionalRequestConflict", "PutObject")
+        return self.client.put_object(**kwargs)
+
+
+def test_a_lock_409_is_put_once_more_and_the_run_goes_on(aws, caplog):
+    put = ConflictOnce(aws)
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put))
+    key = storage.raw_key("src-a", AT)
+    with caplog.at_level(logging.WARNING):
+        with storage.reserve(st, [key]):
+            storage.save_raw(st, "src-a", {"n": 1}, AT)
+    lock = storage.reservation_key(key)
+    assert put.calls == [lock, lock, key]
+    assert "(409); putting it once more" in caplog.text
+    assert st.keys("reservations/") == [] and storage.load_raw(st, key) == {"n": 1}
+
+
+def test_a_lock_409_twice_stops_the_run(aws):
+    put = ConflictOnce(aws, times=2)
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put))
+    key = storage.raw_key("src-a", AT)
+    with pytest.raises(storage.StorageError, match="another run"):
+        with storage.reserve(st, [key]):
+            pytest.fail("must not get here")
+    assert len(put.calls) == 2  # 한 번만 다시 올린다
+
+
+def test_a_lock_409_then_412_means_another_run(aws):
+    key = storage.raw_key("src-a", AT)
+    aws.put_object(Bucket=BUCKET, Key=storage.reservation_key(key), Body=b"")  # 다른 실행이 자리를 잡았다
+    put = ConflictOnce(aws)
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put))
+    with pytest.raises(storage.StorageError, match="another run"):
+        with storage.reserve(st, [key]):
+            pytest.fail("must not get here")
+    assert len(put.calls) == 2
+
+
+def test_a_raw_409_is_not_put_again(aws):
+    put = ConflictOnce(aws, prefix="raw/")
+    st = storage.S3Storage(BUCKET, client=Proxy(aws, put_object=put))
+    with pytest.raises(storage.StorageError, match="409"):
+        storage.save_raw(st, "src-a", {"n": 1}, AT)
+    assert len(put.calls) == 1
+
+
 def test_other_put_errors_are_not_hidden(aws):
     def put_object(**kwargs):
         raise error("AccessDenied", "PutObject")

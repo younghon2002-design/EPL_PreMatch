@@ -136,25 +136,35 @@ class S3Storage:
 
     def put(self, key, body):
         content_type = "text/csv" if key.endswith(".csv") else "application/json"
-        # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412(PreconditionFailed)로 거절한다 (덮어쓰지 않음).
-        # 같은 키를 동시에 쓰는 중이면 409(ConditionalRequestConflict)다. 둘 다 덮어쓰지 않은 것이다.
-        # 409는 다시 시도하지 않는다: 원본 키는 reserve()의 자리 잡기로 다른 실행과 겹치지 않고 원본을 지우는 코드도 없어
-        # 원본에서는 사실상 나지 않는다. 자리 파일의 409는 '다른 실행'이라 멈추는 것이 맞다 (README 8단계)
-        try:
-            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
-                                   IfNoneMatch="*")
-        except self.client.exceptions.ClientError as e:
-            code = e.response.get("Error", {}).get("Code")
-            if code == "PreconditionFailed":
-                if key.startswith("raw/") and self._holds(key, body):
-                    # 첫 PUT은 저장됐는데 응답을 잃고 boto3가 다시 보낸 경우: 내가 쓴 것과 같은 본문이면 저장된 것이다
-                    log.warning("Raw file %s already holds this exact body (an earlier attempt of this put was "
-                                "stored); treating it as saved", key)
-                    return
-                raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
-            if code == "ConditionalRequestConflict":
-                raise StorageError(f"Raw file is being written by another run: {key}") from e
-            raise
+        # IfNoneMatch="*": 같은 키가 이미 있으면 S3가 412(PreconditionFailed)로 거절한다 (덮어쓰지 않음). 같은 키를 동시에
+        # 조건부로 쓰면 먼저 끝난 쪽만 저장되고 나머지도 412다. 409(ConditionalRequestConflict)는 쓰는 도중 충돌하는 작업
+        # (예: 그 키의 삭제)이 먼저 끝났을 때 나고, S3 문서는 다시 올리라고 한다.
+        # - 자리 파일(reservations/): 앞 실행이 finally에서 지우는 것과 겹칠 수 있다. 외부 호출 전이라 한 번 다시 올린다
+        #   (저장 여유와 관계없다). 다시 올려 412면 '다른 실행'으로 멈추고, 성공하면 reserve()가 원본이 있는지 본다
+        # - 원본(raw/): 원본을 지우는 코드도 수명 주기 규칙도 없어 나지 않는다. 마지막 호출 뒤라 다시 올리지 않는다
+        #   (저장 여유 45초는 PUT·HEAD·DELETE 세 번 기준, common/deadline.py)
+        attempts = 2 if key.startswith("reservations/") else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
+                                       IfNoneMatch="*")
+                return
+            except self.client.exceptions.ClientError as e:
+                code = e.response.get("Error", {}).get("Code")
+                if code == "PreconditionFailed":
+                    if key.startswith("raw/") and self._holds(key, body):
+                        # 첫 PUT은 저장됐는데 응답을 잃고 boto3가 다시 보낸 경우: 내가 쓴 것과 같은 본문이면 저장된 것이다
+                        log.warning("Raw file %s already holds this exact body (an earlier attempt of this put was "
+                                    "stored); treating it as saved", key)
+                        return
+                    raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
+                if code == "ConditionalRequestConflict":
+                    if attempt < attempts:
+                        log.warning("A conflicting operation hit %s during the put (409); putting it once more", key)
+                        continue
+                    raise StorageError(f"A conflicting operation hit {key} during the put (409, e.g. a delete); "
+                                       f"another run may be using this minute") from e
+                raise
 
     def _holds(self, key, body):
         """이미 있는 객체가 이 본문과 같은가. SSE-S3 단일 PUT의 ETag는 본문 MD5다(버킷 기본 암호화 SSE-S3, infra/aws).
