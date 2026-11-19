@@ -490,9 +490,32 @@ def predict_only(history):
     pd.set_option("display.width", 200)
     print("\n[예정 경기 예측]")
     print(out.drop(columns=["kickoff_utc"], errors="ignore").round(2).to_string(index=False))
+    # 계산 시각(UTC)을 붙이고, 매 실행 사본을 쌓는다.
+    # predictions.csv는 매번 덮어쓰므로 킥오프 직전 마지막 예측(적중 판정·모델 성적 기준, PLAN 5절)은 이력에서 찾는다
+    now = pd.Timestamp.now(tz="UTC").floor("s")
+    out.insert(0, "predicted_at", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     out.to_csv(os.path.join(DATA_DIR, "predictions.csv"), index=False)
-    print("[저장] predictions.csv")
+    hist_dir = os.path.join(DATA_DIR, "predictions_history")
+    os.makedirs(hist_dir, exist_ok=True)
+    hist_file = os.path.join(hist_dir, f"predictions_{now.strftime('%Y%m%dT%H%M%SZ')}.csv")
+    out.to_csv(hist_file, index=False)
+    print(f"[저장] predictions.csv + 이력 {os.path.relpath(hist_file, DATA_DIR)}")
     return out
+
+
+def last_before_kickoff(hist_dir=None):
+    """
+    이력에서 경기마다 킥오프 전에 계산된 마지막 예측 한 줄 (predicted_at < kickoff_utc)
+    26/27 실전 채점과 서비스 적중 판정은 이 값으로 한다
+    """
+    hist_dir = hist_dir or os.path.join(DATA_DIR, "predictions_history")
+    files = sorted(glob.glob(os.path.join(hist_dir, "predictions_*.csv")))
+    if not files:
+        return pd.DataFrame()
+    allp = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    allp = allp[pd.to_datetime(allp.predicted_at) < pd.to_datetime(allp.kickoff_utc)]
+    return (allp.sort_values("predicted_at").groupby("fixture_id", as_index=False).tail(1)
+            .sort_values("kickoff_utc").reset_index(drop=True))
 
 
 if __name__ == "__main__":

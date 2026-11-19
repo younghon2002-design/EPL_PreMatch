@@ -181,6 +181,7 @@ cd model; .\.venv\Scripts\python.exe step3_model.py --predict-only; cd ..       
   - 처음 한 번은 지난 라운드를 다 받아야 해서 하루 한도(95회)로 이틀쯤 걸린다. 그 뒤는 하루 20~40회
 - `convert_apifootball.py`: SEASONS에 2026(`by_id`) 추가. 26/27 승격팀 Coventry → `Coventry City`, Hull City → `Hull City` 추가 (팀원 테스트 응답에서 확인한 API 이름). 끝난 경기는 `apifootball_matches.csv`, 오늘부터 14일 안의 예정 경기(NS·TBD)는 `data/model/fixtures.csv` (`fixture_id`, `kickoff_utc`, 결장 비중 4열은 비움). 새 승격팀 이름이 TEAM_MAP에 없으면 멈춘다 → 538 표기로 추가
 - `step3_model.py --predict-only`: 채점 없이 ④ 학습 → `predictions.csv` (`fixture_id`, `kickoff_utc`, 확률·예상 득점·배당). 이번 시즌 마지막 끝난 경기가 예정 경기보다 30일 넘게 이전이면 멈춘다 (이번 시즌 데이터를 안 넣고 예측하는 실수 방지). 개막 직후처럼 이번 시즌 끝난 경기가 0개면, 지난 시즌 마지막 경기와 120일 안일 때만 예측한다
+- 예측 이력 (11-19 추가): 실행마다 `predicted_at`(UTC 계산 시각)을 붙이고 `data/model/predictions_history/predictions_{UTC시각}.csv`에 사본을 쌓는다. `predictions.csv`는 덮어쓰므로, 킥오프 직전 마지막 예측(적중 판정·26/27 실전 채점 기준)은 `last_before_kickoff()`로 이력에서 고른다 (`predicted_at < kickoff_utc`). 킥오프 전에 그날 배치를 꼭 한 번 돌린다
 - 진행 중인 시즌(`CURRENT_SEASON`)은 팀 수를 20개 이하로만 확인한다 (개막 첫날처럼 몇 경기만 끝났을 때 멈추지 않게)
 - 통계를 아직 못 받은 끝난 경기는 xG가 빈 칸으로 들어간다. 결과는 Elo에 바로 반영된다. `collect_xg.py`는 끝난 경기인데 xG가 비었거나 null이면 하루 한 번, 킥오프 뒤 3일까지 다시 받고, 그 뒤 변환하면 채워진다 (3일 뒤에도 없으면 빈 칸으로 둔다)
 - 시험: 24/25 경기를 2년 뒤로 옮긴 가짜 26/27(끝난 110경기, 그중 60경기 xG 없음)로 전 과정 확인. ①② 점수와 `model.json`은 26/27이 있어도 그대로
