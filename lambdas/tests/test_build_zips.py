@@ -115,6 +115,21 @@ def test_only_the_loader_gets_packages_and_the_ca(built, ca_file):
     assert manifest["ca"]["pathInLambda"] == "/var/task/certs/global-bundle.pem"
 
 
+def test_only_the_loader_gets_the_elo_coefficients(built):
+    out, _, _ = built
+    with zipfile.ZipFile(out / "load_to_rds.zip") as zf:
+        assert zf.read("load_to_rds/elo_baseline_v1.json") ==             (build_zips.LAMBDAS_DIR / "load_to_rds" / "elo_baseline_v1.json").read_bytes()
+    for fn in build_zips.COLLECTORS:
+        assert not any(n.endswith(".json") for n in names(out / f"{fn}.zip"))
+
+
+def test_a_missing_data_file_stops_the_build(tmp_path, ca_file, monkeypatch):
+    monkeypatch.setitem(build_zips.DATA_FILES, build_zips.LOADER, ("load_to_rds/no_such_file.json",))
+    with pytest.raises(build_zips.BuildError, match="data file load_to_rds/no_such_file.json not found"):
+        build_zips.build(tmp_path / "out", ca_file, functions=(build_zips.LOADER,), installer=fake_installer([]),
+                         commit="test")
+
+
 def test_ca_check_reports_count_hash_and_expiry(ca_file):
     info = build_zips.check_ca(ca_file)
     assert info.count == 2 and info.expired == 1
@@ -199,6 +214,20 @@ def import_from_zip(zip_path, module, tmp_path):
     code = f"import sys; sys.path.insert(0, {str(root)!r}); import {module}; print({module}.__name__)"
     return subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=root, capture_output=True, text=True,
                           timeout=60)
+
+
+def test_the_unzipped_loader_reads_its_elo_coefficients(built, tmp_path):
+    """Lambda 안처럼 압축을 푼 폴더만으로 계수 JSON을 읽는다 (elo.COEFFICIENTS_FILE은 모듈 옆 경로)."""
+    out, _, _ = built
+    root = tmp_path / "load_to_rds"
+    with zipfile.ZipFile(out / "load_to_rds.zip") as zf:
+        zf.extractall(root)
+    code = (f"import sys; sys.path.insert(0, {str(root)!r}); from load_to_rds import elo; "
+            "c = elo.load_coefficients(elo.COEFFICIENTS_FILE); print(c.model_version, len(c.intercept), len(c.coef))")
+    result = subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=root, capture_output=True, text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["elo-baseline-v1", "3", "3"]
 
 
 @pytest.mark.parametrize("fn", build_zips.FUNCTIONS)
