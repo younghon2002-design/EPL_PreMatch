@@ -94,9 +94,6 @@ function Featured({ matches, matchday }) {
           <Link to={`/matches/${m.id}`} className="btn btn-light btn-pill">
             승무패 예측 보기 <Icon name="chevron" size={16} />
           </Link>
-          <Link to={`/alerts?match=${m.id}`} className={`btn btn-pill ${styles.desktopOnly}`}>
-            경기 알림 받기
-          </Link>
         </div>
       </article>
 
