@@ -1,0 +1,224 @@
+{
+ "team": {
+  "id": 57,
+  "name": "Arsenal FC",
+  "shortName": "Arsenal",
+  "tla": "ARS",
+  "nameKo": "아스널",
+  "crestUrl": "https://crests.football-data.org/57.png"
+ },
+ "startingXI": {
+  "basis": "fpl-starts",
+  "formation": null,
+  "lineConfig": "4-3-3",
+  "configMatches": 2,
+  "matchCount": 3,
+  "lines": {
+   "gkp": [
+    {
+     "id": 99001,
+     "webName": "Holt",
+     "position": "GKP",
+     "status": "a",
+     "starts": 3,
+     "minutes": 270
+    }
+   ],
+   "def": [
+    {
+     "id": 99004,
+     "webName": "Lindqvist",
+     "position": "DEF",
+     "status": "a",
+     "starts": 3,
+     "minutes": 270
+    },
+    {
+     "id": 99003,
+     "webName": "Okafor",
+     "position": "DEF",
+     "status": "a",
+     "starts": 3,
+     "minutes": 270
+    },
+    {
+     "id": 99005,
+     "webName": "Moreau",
+     "position": "DEF",
+     "status": "i",
+     "starts": 2,
+     "minutes": 180
+    },
+    {
+     "id": 99006,
+     "webName": "Tanaka",
+     "position": "DEF",
+     "status": "a",
+     "starts": 1,
+     "minutes": 90
+    }
+   ],
+   "mid": [
+    {
+     "id": 99008,
+     "webName": "Carter",
+     "position": "MID",
+     "status": "a",
+     "starts": 3,
+     "minutes": 270
+    },
+    {
+     "id": 99009,
+     "webName": "Novak",
+     "position": "MID",
+     "status": "d",
+     "starts": 3,
+     "minutes": 270
+    },
+    {
+     "id": 99010,
+     "webName": "Brennan",
+     "position": "MID",
+     "status": "a",
+     "starts": 2,
+     "minutes": 180
+    }
+   ],
+   "fwd": [
+    {
+     "id": 99013,
+     "webName": "Adams",
+     "position": "FWD",
+     "status": "a",
+     "starts": 3,
+     "minutes": 270
+    },
+    {
+     "id": 99014,
+     "webName": "Ilic",
+     "position": "FWD",
+     "status": "a",
+     "starts": 3,
+     "minutes": 255
+    },
+    {
+     "id": 99015,
+     "webName": "Mensah",
+     "position": "FWD",
+     "status": "a",
+     "starts": 2,
+     "minutes": 195
+    }
+   ]
+  }
+ },
+ "squad": {
+  "gkp": [
+   {
+    "id": 99001,
+    "webName": "Holt",
+    "position": "GKP",
+    "status": "a",
+    "chanceOfPlayingNext": null,
+    "starts": 10,
+    "minutes": 900
+   },
+   {
+    "id": 99002,
+    "webName": "Varga",
+    "position": "GKP",
+    "status": "a",
+    "chanceOfPlayingNext": null,
+    "starts": 0,
+    "minutes": 0
+   }
+  ],
+  "def": [
+   {
+    "id": 99003,
+    "webName": "Okafor",
+    "position": "DEF",
+    "status": "a",
+    "chanceOfPlayingNext": null,
+    "starts": 10,
+    "minutes": 900
+   }
+  ],
+  "mid": [
+   {
+    "id": 99008,
+    "webName": "Carter",
+    "position": "MID",
+    "status": "a",
+    "chanceOfPlayingNext": null,
+    "starts": 10,
+    "minutes": 850
+   }
+  ],
+  "fwd": [
+   {
+    "id": 99013,
+    "webName": "Adams",
+    "position": "FWD",
+    "status": "a",
+    "chanceOfPlayingNext": null,
+    "starts": 10,
+    "minutes": 850
+   }
+  ]
+ },
+ "unavailable": [
+  {
+   "id": 99009,
+   "webName": "Novak",
+   "position": "MID",
+   "status": "d",
+   "news": "Knock - 75% chance of playing",
+   "newsAddedAt": "2026-11-03T18:30:00Z",
+   "chanceOfPlayingNext": 75
+  },
+  {
+   "id": 99005,
+   "webName": "Moreau",
+   "position": "DEF",
+   "status": "i",
+   "news": "Hamstring injury - Expected back 22 Nov",
+   "newsAddedAt": "2026-11-02T09:00:00Z",
+   "chanceOfPlayingNext": 0
+  }
+ ],
+ "upcomingMatches": [
+  {
+   "id": 990006,
+   "season": 2026,
+   "matchday": 11,
+   "kickoffAt": "2026-11-08T07:00:00Z",
+   "status": "TIMED",
+   "home": {
+    "id": 65,
+    "name": "Manchester City FC",
+    "shortName": "Man City",
+    "tla": "MCI",
+    "nameKo": "맨체스터 시티",
+    "crestUrl": "https://crests.football-data.org/65.png"
+   },
+   "away": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+   },
+   "homeScore": null,
+   "awayScore": null,
+   "prediction": {
+    "modelVersion": "elo-baseline-v1",
+    "pHome": 0.42,
+    "pDraw": 0.27,
+    "pAway": 0.31,
+    "predictedAt": "2026-11-05T06:41:02.350707Z"
+   }
+  }
+ ]
+}

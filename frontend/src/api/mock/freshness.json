@@ -1,0 +1,35 @@
+{
+ "items": [
+  {
+   "source": "collect-clubelo",
+   "lastSuccessAt": null,
+   "lastStatus": "failed",
+   "lastRunAt": "2026-11-05T01:00:03Z"
+  },
+  {
+   "source": "collect-football-data",
+   "lastSuccessAt": "2026-11-05T00:00:11Z",
+   "lastStatus": "success",
+   "lastRunAt": "2026-11-05T00:00:11Z"
+  },
+  {
+   "source": "collect-fpl",
+   "lastSuccessAt": "2026-11-04T23:00:30Z",
+   "lastStatus": "failed",
+   "lastRunAt": "2026-11-05T05:00:05Z"
+  },
+  {
+   "source": "collect-match-stats",
+   "lastSuccessAt": "2026-11-05T07:00:40Z",
+   "lastStatus": "partial",
+   "lastRunAt": "2026-11-05T07:00:40Z"
+  },
+  {
+   "source": "collect-news",
+   "lastSuccessAt": "2026-11-05T04:01:10Z",
+   "lastStatus": "failed",
+   "lastRunAt": "2026-11-05T06:00:20Z"
+  }
+ ],
+ "oldestSuccessAt": "2026-11-04T23:00:30Z"
+}

@@ -1,0 +1,22 @@
+{
+ "modelVersion": "elo-baseline-v1",
+ "baselineVersion": "elo-baseline-v1",
+ "season": 2026,
+ "accuracy": {
+  "matchCount": 6,
+  "hits": 4,
+  "rate": 0.6666666666666666
+ },
+ "logLoss": {
+  "model": 0.8475480255225692,
+  "baseline": 0.8475480255225692,
+  "betterThanBaseline": null
+ },
+ "vsFans": {
+  "matchCount": 2,
+  "aiHits": 1,
+  "aiRate": 0.5,
+  "fanHits": 1,
+  "fanRate": 0.5
+ }
+}

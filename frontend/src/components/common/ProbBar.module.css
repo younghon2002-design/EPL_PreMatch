@@ -1,0 +1,55 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.compact .bar {
+  height: 6px;
+}
+
+.home {
+  background: var(--prob-home);
+}
+
+.draw {
+  background: var(--prob-draw);
+}
+
+.away {
+  background: var(--prob-away);
+}
+
+.labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.compact .labels {
+  font-size: 13px;
+}
+
+.name {
+  color: var(--text-muted);
+}
+
+.odds {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}

@@ -1,0 +1,76 @@
+.crumb {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 28px 16px;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  text-decoration: none;
+  text-align: center;
+}
+
+.teamName {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.score,
+.time {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.date {
+  font-size: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.panel {
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .teamName {
+    font-size: 15px;
+  }
+  .score,
+  .time {
+    font-size: 26px;
+  }
+}

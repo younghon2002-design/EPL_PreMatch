@@ -1,0 +1,63 @@
+/*
+  디자인 토큰: Claude Design 시안(다크 테마)의 색·글꼴·간격.
+  컴포넌트에는 색이나 글꼴을 직접 쓰지 않고 이 변수만 쓴다 (stage-4 제약)
+*/
+:root {
+  color-scheme: dark;
+
+  /* 배경 · 면 */
+  --bg: #0e1116;
+  --surface: #161a21;
+  --surface-2: #1a1f27;
+  --surface-3: #222831;
+  --surface-hover: #1f2633;
+
+  /* 선 */
+  --border: #2a303a;
+  --border-strong: #353c48;
+
+  /* 글자 (본문 4.5:1 이상) */
+  --text: #e8ecf1;
+  --text-2: #c4cbd5;
+  --text-3: #a3acb9;
+  --text-muted: #8e98a7;
+
+  /* 강조 (파랑) */
+  --accent: #6e9bf2;
+  --accent-strong: #3b6fe0;
+  --accent-bg: #1f2b45;
+  --accent-text: #a9c2f8;
+
+  /* 확률 막대: 홈 · 무 · 원정 */
+  --prob-home: #3b6fe0;
+  --prob-draw: #5a6372;
+  --prob-away: #e8772e;
+
+  /* 상태 */
+  --success: #5dcaa5;
+  --success-bg: #10302c;
+  --danger: #f4a09a;
+  --danger-bg: #3a1c1a;
+  --warning: #f2b66b;
+  --warning-bg: #33260f;
+
+  /* 글꼴 */
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+  --font-logo: 'Outfit', 'Noto Sans KR', sans-serif;
+  --font-league: 'Jost', 'Noto Sans KR', sans-serif;
+
+  /* 크기 · 모서리 · 간격 */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --content-max: 1200px;
+  --gutter: 24px;
+  --header-h: 64px;
+}
+
+@media (max-width: 600px) {
+  :root {
+    --gutter: 16px;
+  }
+}

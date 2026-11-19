@@ -1,0 +1,45 @@
+{
+ "items": [
+  {
+   "id": "2f1a5f7d25114ece0d6fe28d154c2dc3c5b87e46d8a04d392d0cf88e6b07ca3f",
+   "source": "athletic",
+   "teams": [
+    {
+     "id": 57,
+     "name": "Arsenal FC",
+     "shortName": "Arsenal",
+     "tla": "ARS",
+     "nameKo": "아스널",
+     "crestUrl": "https://crests.football-data.org/57.png"
+    }
+   ],
+   "title": "Inside Arsenal's pressing structure",
+   "titleKo": null,
+   "summaryKo": null,
+   "url": "https://example.com/dev/arsenal-pressing",
+   "publishedAt": "2026-11-04T08:00:00Z"
+  },
+  {
+   "id": "c24f1a0a1d9bd74b89c7f46c6273a308ee51c9fd45e58500fc8821aec25e2c8e",
+   "source": "sky",
+   "teams": [
+    {
+     "id": 57,
+     "name": "Arsenal FC",
+     "shortName": "Arsenal",
+     "tla": "ARS",
+     "nameKo": "아스널",
+     "crestUrl": "https://crests.football-data.org/57.png"
+    }
+   ],
+   "title": "Moreau faces three weeks out",
+   "titleKo": "모로, 3주 결장 예상",
+   "summaryKo": "수비수 모로가 햄스트링 부상으로 약 3주간 결장한다.",
+   "url": "https://example.com/dev/moreau-injury",
+   "publishedAt": "2026-11-02T10:00:00Z"
+  }
+ ],
+ "page": 0,
+ "size": 2,
+ "hasNext": true
+}

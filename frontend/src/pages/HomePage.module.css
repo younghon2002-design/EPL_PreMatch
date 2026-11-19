@@ -1,0 +1,66 @@
+.round {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 880px;
+}
+
+.roundTitle {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.range {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 16px 32px;
+}
+
+.more {
+  align-self: flex-start;
+  margin-left: calc((min(100%, 880px) - 200px) / 2);
+  width: 200px;
+  min-height: 48px;
+  border-radius: 24px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--surface-hover);
+}
+
+.end,
+.note {
+  margin: 0;
+  max-width: 880px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.end {
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .more {
+    margin-left: 0;
+    align-self: center;
+    width: 160px;
+  }
+}

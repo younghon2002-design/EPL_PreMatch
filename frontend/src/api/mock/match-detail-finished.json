@@ -1,0 +1,233 @@
+{
+ "match": {
+  "id": 990001,
+  "season": 2026,
+  "matchday": 10,
+  "kickoffAt": "2026-10-31T15:30:00Z",
+  "status": "FINISHED",
+  "home": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal",
+   "tla": "ARS",
+   "nameKo": "아스널",
+   "crestUrl": "https://crests.football-data.org/57.png"
+  },
+  "away": {
+   "id": 397,
+   "name": "Brighton & Hove Albion FC",
+   "shortName": "Brighton Hove",
+   "tla": "BHA",
+   "nameKo": "브라이턴",
+   "crestUrl": "https://crests.football-data.org/397.png"
+  },
+  "homeScore": 2,
+  "awayScore": 1,
+  "prediction": {
+   "modelVersion": "elo-baseline-v1",
+   "pHome": 0.55,
+   "pDraw": 0.25,
+   "pAway": 0.2,
+   "predictedAt": "2026-10-31T13:30:00Z"
+  },
+  "updatedAt": "2026-11-05T07:41:02.314878Z"
+ },
+ "scorers": {
+  "home": [
+   {
+    "id": 99013,
+    "webName": "Adams",
+    "goals": 1
+   },
+   {
+    "id": 99008,
+    "webName": "Carter",
+    "goals": 1
+   }
+  ],
+  "away": [
+   {
+    "id": 99108,
+    "webName": "Baker",
+    "goals": 1
+   }
+  ]
+ },
+ "comparison": {
+  "home": {
+   "position": 1,
+   "team": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+   },
+   "played": 10,
+   "won": 8,
+   "draw": 1,
+   "lost": 1,
+   "goalsFor": 22,
+   "goalsAgainst": 8,
+   "goalDiff": 14,
+   "points": 25,
+   "form": "W,W,D,W,W",
+   "updatedAt": "2026-11-05T07:41:02.358080Z"
+  },
+  "away": {
+   "position": 5,
+   "team": {
+    "id": 397,
+    "name": "Brighton & Hove Albion FC",
+    "shortName": "Brighton Hove",
+    "tla": "BHA",
+    "nameKo": "브라이턴",
+    "crestUrl": "https://crests.football-data.org/397.png"
+   },
+   "played": 10,
+   "won": 5,
+   "draw": 3,
+   "lost": 2,
+   "goalsFor": 17,
+   "goalsAgainst": 13,
+   "goalDiff": 4,
+   "points": 18,
+   "form": "L,W,D,W,W",
+   "updatedAt": "2026-11-05T07:41:02.358080Z"
+  }
+ },
+ "headToHead": {
+  "matches": [
+   {
+    "id": 990101,
+    "season": 2025,
+    "matchday": 21,
+    "kickoffAt": "2026-01-10T15:00:00Z",
+    "status": "FINISHED",
+    "home": {
+     "id": 397,
+     "name": "Brighton & Hove Albion FC",
+     "shortName": "Brighton Hove",
+     "tla": "BHA",
+     "nameKo": "브라이턴",
+     "crestUrl": "https://crests.football-data.org/397.png"
+    },
+    "away": {
+     "id": 57,
+     "name": "Arsenal FC",
+     "shortName": "Arsenal",
+     "tla": "ARS",
+     "nameKo": "아스널",
+     "crestUrl": "https://crests.football-data.org/57.png"
+    },
+    "homeScore": 1,
+    "awayScore": 1,
+    "prediction": null
+   }
+  ],
+  "homeWins": 3,
+  "draws": 1,
+  "awayWins": 1
+ },
+ "unavailable": {
+  "home": [
+   {
+    "id": 99009,
+    "webName": "Novak",
+    "position": "MID",
+    "status": "d",
+    "news": "Knock - 75% chance of playing",
+    "newsAddedAt": "2026-11-03T18:30:00Z",
+    "chanceOfPlayingNext": 75
+   },
+   {
+    "id": 99005,
+    "webName": "Moreau",
+    "position": "DEF",
+    "status": "i",
+    "news": "Hamstring injury - Expected back 22 Nov",
+    "newsAddedAt": "2026-11-02T09:00:00Z",
+    "chanceOfPlayingNext": 0
+   }
+  ],
+  "away": [
+   {
+    "id": 99105,
+    "webName": "Ndiaye",
+    "position": "DEF",
+    "status": "s",
+    "news": "Suspended until 9 Nov",
+    "newsAddedAt": "2026-11-01T17:00:00Z",
+    "chanceOfPlayingNext": 0
+   }
+  ]
+ },
+ "stats": {
+  "home": [
+   {
+    "type": "Shots on Goal",
+    "value": 6
+   },
+   {
+    "type": "Total Shots",
+    "value": 14
+   },
+   {
+    "type": "Ball Possession",
+    "value": "58%"
+   }
+  ],
+  "away": [
+   {
+    "type": "Shots on Goal",
+    "value": 3
+   },
+   {
+    "type": "Total Shots",
+    "value": 9
+   },
+   {
+    "type": "Ball Possession",
+    "value": "42%"
+   }
+  ],
+  "fetchedAt": "2026-11-01T01:00:00Z"
+ },
+ "modelScore": {
+  "modelVersion": "elo-baseline-v1",
+  "baselineVersion": "elo-baseline-v1",
+  "season": 2026,
+  "accuracy": {
+   "matchCount": 6,
+   "hits": 4,
+   "rate": 0.6666666666666666
+  },
+  "logLoss": {
+   "model": 0.8475480255225692,
+   "baseline": 0.8475480255225692,
+   "betterThanBaseline": null
+  },
+  "vsFans": {
+   "matchCount": 2,
+   "aiHits": 1,
+   "aiRate": 0.5,
+   "fanHits": 1,
+   "fanRate": 0.5
+  }
+ },
+ "vote": {
+  "home": 12,
+  "draw": 3,
+  "away": 5,
+  "total": 20,
+  "open": false
+ },
+ "result": {
+  "actual": "HOME",
+  "aiPick": "HOME",
+  "aiHit": true,
+  "fanPick": "HOME",
+  "fanHit": true
+ }
+}
