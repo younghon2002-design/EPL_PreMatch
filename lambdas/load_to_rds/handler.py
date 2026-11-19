@@ -10,8 +10,9 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
 
-event (넷 중 하나):
+event (다섯 중 하나):
     {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py)
+    {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
@@ -24,6 +25,11 @@ collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿
     partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
     success  그 밖 (notFinished처럼 예상된 건너뛰기, unmappedStarters 같은 매핑 품질 경고(MAPPING_WARNINGS)만 있으면 success)
 결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
+
+Elo 기준선 (load_to_rds/elo_baseline.py): 적재가 커밋된 뒤 같은 연결로 필요할 때만 계산해 결과에 "elo"로 붙인다.
+Elo가 실패해도 적재 결과와 status는 그대로이고, 실패는 ERROR 로그(epl-failed-runs)와
+collection_runs(source elo-baseline)에 남는다.
+mode elo만 Elo 결과의 status(success·failed)가 결과 status다.
 """
 
 import logging
@@ -35,7 +41,8 @@ import pg8000.native
 
 from common import api_football as af
 from common import db, runs, storage
-from load_to_rds import api_football, football_data, football_data_uk, football_data_uk_history, fpl, pending
+from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
+                         pending)
 
 log = logging.getLogger(__name__)
 
@@ -243,6 +250,19 @@ def load_key(con, store, source, key):
             **result.summary()}
 
 
+def after_load(con, context, result):
+    """적재가 끝난 뒤 Elo 기준선. 어떤 예외도 적재 결과를 바꾸지 않고 ERROR로만 남긴다."""
+    try:
+        elo_result = elo_baseline.maybe_run(con, lock_id=LOAD_LOCK_ID, context=context)
+    except Exception as e:  # noqa: BLE001 - 상태 확인 단계의 실패(연결 끊김 등)도 적재 결과를 가리지 않게
+        error = f"{type(e).__name__}: {e}"[:elo_baseline.MAX_ERROR_LENGTH]
+        log.error("elo_baseline failed before it started: %s", error)
+        elo_result = {"status": "failed", "error": error}
+    if elo_result is not None:
+        result["elo"] = elo_result
+    return result
+
+
 def handle_pending(event, context, store, connect, now=None):
     try:
         days, entry_point = pending.parse_event(event)
@@ -251,22 +271,40 @@ def handle_pending(event, context, store, connect, now=None):
     con = connect()
     try:
         check_schema(con)
-        return pending.run(con, store, lambda source, key: load_key(con, store, source, key), days, entry_point,
-                           context, now)
+        result = pending.run(con, store, lambda source, key: load_key(con, store, source, key), days, entry_point,
+                             context, now)
+        return after_load(con, context, result)
     finally:
         db.close_quietly(con)
 
 
+def handle_elo(event, connect):
+    unknown = sorted(set(event) - {"mode"})
+    if unknown:
+        raise LoadError(f"Unknown elo event field: {', '.join(unknown)} (known: mode)")
+    con = connect()
+    try:
+        check_schema(con)
+        return {"mode": "elo", **elo_baseline.maybe_run(con, lock_id=LOAD_LOCK_ID, forced=True)}
+    finally:
+        db.close_quietly(con)
+
+
+MODES = ("pending", "elo")
+
+
 def handler(event, context, *, store=None, connect=db.connect, now=None):
+    if isinstance(event, dict) and event.get("mode") == "elo":
+        return handle_elo(event, connect)
     store = store or storage.from_env()
     if isinstance(event, dict) and "mode" in event:
-        if event["mode"] != "pending":
-            raise LoadError(f"Unknown mode: {event['mode']!r} (known: pending)")
+        if event["mode"] not in MODES:
+            raise LoadError(f"Unknown mode: {event['mode']!r} (known: {', '.join(MODES)})")
         return handle_pending(event, context, store, connect, now)
     source, key = resolve(event, store)
     con = connect()
     try:
         check_schema(con)
-        return load_key(con, store, source, key)
+        return after_load(con, context, load_key(con, store, source, key))
     finally:
         db.close_quietly(con)

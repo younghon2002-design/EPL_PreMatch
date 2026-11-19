@@ -147,3 +147,16 @@ def fixture_json(name, folder="football-data"):
 
 def fixture_bytes(relative):
     return (FIXTURES_DIR / relative).read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def no_elo_unless_marked(request, monkeypatch):
+    """적재 뒤 Elo 기준선(load_to_rds/elo_baseline.py)은 @pytest.mark.elo 테스트에서만 돈다.
+
+    기존 적재 테스트는 collection_runs 행·ERROR 로그를 세므로, 계수·과거 표가 없는 상태의 Elo 실패가
+    섞이지 않게 끈다.
+    """
+    if request.node.get_closest_marker("elo") is None:
+        from load_to_rds import elo_baseline
+
+        monkeypatch.setattr(elo_baseline, "maybe_run", lambda con, **kwargs: None)
