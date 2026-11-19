@@ -70,6 +70,7 @@
 | `fpl-fixtures` | collect-fpl | `matches.fpl_fixture_id`만 (시즌 안의 홈·원정 팀 쌍으로 매칭) |
 | `fpl-history` | collect-fpl-history | player_match_stats (끝난 경기만, 출전 0분은 저장 안 함) |
 | `football-data-uk-e0` (.csv) | collect-football-data-uk | `matches.home_xg`, `away_xg`, `xg_source`만 (팀 이름은 `teams.fduk_name`, 배당은 원본에만) |
+| `football-data-uk-history` | collect-football-data-uk (`{"mode": "history"}`) | fduk_results(V8): 2011/12~2025/26 결과. 15시즌 CSV를 JSON 묶음 하나에 담는다(아래 'Elo 기준선') |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 
@@ -81,6 +82,7 @@
 | fpl-bootstrap | 모르는 element_type `unknownElementType`, status `unknownStatus`, 출전 가능성 `badChance` |
 | fpl-history | element-summary에 그 라운드 항목이 없음 `noRoundInSummary` |
 | football-data-uk-e0 | 쉼표만 있는 줄 `blankLine`, 날짜 `badDate`, 빈 팀 이름 `noTeamName`, xG가 숫자 아님 `badXg` |
+| football-data-uk-history | 쉼표만 있는 줄 `blankLine`(예상된 건너뛰기). 그 밖의 이상한 값은 행을 건너뛰지 않고 묶음 전체가 실패한다(시즌 하나가 틀리면 Elo가 틀리므로) |
 | api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다 |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
 
@@ -241,7 +243,7 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 - 예외로 끝나는 것은 지금처럼 호출 전 오류(잘못된 event, 키·`STORAGE` 없음, collect_fpl 원본 없음, 같은 분의 두 번째 실행)와 저장소 오류, 코드 오류다. runbook 6절 실패 연습 1번(`{"season": "abc"}` → 예외 → `epl-lambda-errors`)이 이것에 기대고, 테스트가 고정한다
 - 200 응답인데 모양이 다른 경우(예: FPL live에 `elements`가 없음)는 잡지 않는다
 
-**V7 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7)을 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V7 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다.
+**V8 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V8 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다: 그전 코드(V7 요구)는 V8 DB에서도 돌기 때문에 이 순서면 적재가 멈추지 않는다.
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
@@ -251,7 +253,7 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 2. `fpl-bootstrap` (선수. 팀만 있으면 된다)
 3. `fpl-fixtures` (1의 경기에 FPL 경기 번호 연결)
 4. `fpl-history` (2의 선수와 3의 연결이 필요)
-5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요)
+5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요), `football-data-uk-history` (과거 시즌, 한 번만. 앞 단계가 필요 없다)
 6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩. 3-3a에 적재한 묶음을 다시 적재하면 `grid`가 채워진다)
 7. `api-football-lineups` (1의 경기, 2의 선수가 필요. FPL 기록은 필요 없다. 킥오프 전에 적재해야 화면이 예상 → 공식으로 바뀐다)
 
@@ -262,13 +264,14 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=f
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-fixtures
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-e0
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-fixtures
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-lineups
 ```
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열. `true`·`false`는 대소문자와 관계없이 불리언이라 `--set refetch=False`도 거짓이다). `collect_match_stats`의 `refetch`는 불리언만 받는다(문자열 `"false"`는 오류). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
-load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래) 중 하나다.
+load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래) 중 하나다.
 
 **밀린 원본 적재 (`pending` 모드, 8단계 예약 실행·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
 
@@ -277,12 +280,30 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 ```
 
 - 원본마다 `collection_runs.details.key`로 상태를 본다. 적재가 시작할 때 `{key}`를 먼저 넣고, 끝까지 돈 적재만 `details.skippedBy`를 남긴다. 그것이 '완료'다(success·partial, 수집 실패 묶음이라 넣은 것이 없는 failed 포함)
-- 스냅숏 source(`football-data-*`, `fpl-bootstrap`, `fpl-fixtures`, `football-data-uk-e0`, 매번 전체를 받는다)는 마지막 완료보다 새 원본 가운데 가장 최근 하나만, 증분 source(`fpl-history`, `api-football-*`)는 완료되지 않은 원본을 모두 시각 순으로 적재한다
+- 스냅숏 source(`football-data-*`, `fpl-bootstrap`, `fpl-fixtures`, `football-data-uk-e0`, `football-data-uk-history`, 매번 전체를 받는다)는 마지막 완료보다 새 원본 가운데 가장 최근 하나만, 증분 source(`fpl-history`, `api-football-*`)는 완료되지 않은 원본을 모두 시각 순으로 적재한다
 - **fpl-history 뒤 다시 적재**: 마지막 완료에 `warnings.noFplStarters`가 있던 `api-football-fixtures` 원본은 그 뒤에 `fpl-history` 적재가 끝났으면 다시 적재한다. PLAN 9절 '그날 API 원본 다시 적재'를 실제로 FPL 선발이 비었던 묶음으로 좁힌 것이다
 - 적재 예외로 끝난 실패와 15분 넘게 `running`인 행(시간 초과·강제 종료)은 시도로 센다. 마지막 완료 뒤 3번이면 포기하고(`gaveUp`, `gaveUpKeys`) `--set source=... --set key=...`로 직접 적재한다. 15분 안의 `running`은 다른 적재가 하는 중이라 건너뛴다
 - 원본 하나가 실패해도 다음 원본으로 넘어간다. 연결이 끊기면(`InterfaceError`) 멈추고 다음 실행이 이어 받는다
 - Lambda 남은 시간이 120초보다 적으면 새 원본을 시작하지 않고 남은 수를 `pendingLeft`로 알린다
 - 끝나면 요약 로그 한 줄 `load_batch {...}`(JSON 로그에서는 `loadBatch` 필드)를 남긴다: 적재 예외가 있으면 ERROR(결과 `status` failed), 포기·남은 원본·오래된 `running`이 있으면 WARNING(partial), 아니면 INFO
+
+**Elo 기준선 `elo-baseline-v1`** (6단계, `load_to_rds/elo.py`·`elo_baseline.py`, `docs/intent/stage-6-elo-baseline.md`)
+
+- 계산은 팀원 코드 `model/evaluation.py`의 `elo_baseline_probs`를 순수 파이썬으로 옮긴 것이다(K=30, 홈 60, 시작 1500, 점수 차 가중 없음, 승격팀은 직전 시즌 강등팀 평균). 확률은 (홈 Elo − 원정 Elo)/100 하나를 넣는 다항 로지스틱이고, 계수 6개는 `tools/train_elo_baseline.py`가 `evaluation.elo_baseline_probs`를 그대로 불러 한 번 학습해 `load_to_rds/elo_baseline_v1.json`에 고정했다(zip에 함께 들어간다). 계수를 바꾸면 `model_version`도 바꾼다
+- 입력: 2011~2025는 `fduk_results`, 이번 시즌(`max(matches.season)`)은 `matches`(`FINISHED`만 반영). 두 출처는 `teams.fduk_name`으로 잇는다. 이번 시즌 팀의 `fduk_name`이 비었거나, 과거 시즌이 380경기가 아니거나, 시즌 경계마다 새 팀이 3팀이 아니면(표기 불일치) 계산하지 않고 실패한다
+- 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{homeElo, awayElo, eloDiff}`. `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
+- 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 10분마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
+- 기록: `collection_runs`의 `source = 'elo-baseline'`(그래서 `/api/meta/freshness`에 항목이 하나 생긴다). 실패는 ERROR 로그(`epl-failed-runs`)와 failed 행으로 남고, 같은 실행의 적재 결과·status는 그대로다. 결과에는 `"elo": {...}`로 붙는다
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_football_data_uk --set mode=history   # 과거 15시즌 묶음 (외부 호출 15회)
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-history
+lambdas\.venv\Scripts\python.exe lambdas\tools\train_elo_baseline.py      # 계수 JSON (한 번)
+lambdas\.venv\Scripts\python.exe lambdas\tools\compare_elo_baseline.py    # evaluation.py와 실데이터 대조
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=elo
+```
+
+AWS에서는 과거 시즌을 Lambda로 받지 않고, 로컬에서 받은 묶음 파일을 S3의 같은 키로 올린 뒤 `{"source": "football-data-uk-history"}`로 적재한다(학습한 바이트와 같게, `infra/runbook.md` 1절).
 
 **적재는 한 번에 하나**: 모든 적재(원본 하나·pending·run_local)는 트랜잭션 처음에 같은 advisory 잠금 `pg_advisory_xact_lock(LOAD_LOCK_ID)`를 잡고 나서 쓴다(`load_to_rds/handler.py`). 8단계 Lambda는 예약 동시성 1이라 Lambda끼리는 겹치지 않고, 이 잠금은 Lambda 밖(run_local·psql)의 적재와 겹칠 때 DB가 줄 세우는 것이다. 트랜잭션 잠금이라 커밋·롤백하면 바로 풀리고, 클라이언트가 트랜잭션 도중 죽으면 서버가 30초(idle_in_transaction) 뒤 세션을 끝내 풀린다. 기다림은 `statement_timeout`(기본 60초)까지이고 넘으면 그 적재가 실패로 남는다(pending이면 시도 1번).
 
@@ -294,6 +315,8 @@ cd lambdas
 ```
 
 DB 테스트는 Testcontainers로 PostgreSQL 16을 띄우고 `backend/src/main/resources/db/migration`의 V1부터 순서대로 적용한다. Docker Desktop이 켜져 있어야 하고, 로컬 개발 DB는 쓰지 않는다.
+
+적재 뒤 Elo 기준선은 `@pytest.mark.elo` 테스트에서만 돈다(`tests/conftest.py`). `tests/test_elo_baseline_equivalence.py`는 `model/evaluation.py`를 import해 같은 계산인지 보므로 requirements-dev.txt의 numpy·pandas·scikit-learn이 필요하다.
 
 ## 배포용 zip (8단계)
 
@@ -309,12 +332,14 @@ cd lambdas
 collect_fpl.zip            load_to_rds.zip
   collect_fpl/*.py           load_to_rds/*.py
   common/*.py                common/*.py
+                             load_to_rds/elo_baseline_v1.json               ← Elo 기준선 계수 (build_zips.DATA_FILES)
                              pg8000/ scramp/ asn1crypto/ dateutil/ six.py   ← requirements.txt (Lambda용 휠)
                              certs/global-bundle.pem                         ← RDS CA (DB_SSLROOTCERT=/var/task/certs/global-bundle.pem)
 ```
 
 - 폴더 구조를 그대로 두므로 핸들러는 `<함수폴더>.handler.handler`다(예: `load_to_rds.handler.handler`)
 - 소스는 `.py`만 넣는다. `tests/`, `tools/`, `run_local.py`, `__pycache__`, `.env*`, 그 밖의 pem은 들어가지 않는다(만들 때 한 번 더 검사한다)
+- `.py`가 아닌 파일은 `build_zips.DATA_FILES`에 적은 것만 넣는다(load_to_rds의 계수 JSON). 없으면 빌드가 멈춘다
 - 패키지는 `pip install --platform manylinux2014_x86_64 --python-version 3.13 --only-binary=:all:`로 Lambda(python3.13, x86_64)용 휠만 받는다. 수집 함수는 표준 라이브러리와 런타임 boto3만 쓰므로 패키지를 넣지 않는다
 - 같은 입력이면 같은 zip이 나온다(항목 정렬, 시각 1980-01-01, 권한 644). 그래서 `requirements.txt`는 pg8000이 쓰는 패키지까지 버전을 고정한다. `manifest.json`에 zip별 sha256·패키지 버전·커밋과 CA 정보를 남긴다
 - **CA 파일**: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 받아 `infra/certs/global-bundle.pem`에 둔다(`*.pem`은 gitignore라 커밋되지 않는다). 없거나, 인증서로 읽을 수 없거나, 개인 키가 섞였거나, 지금 유효한 인증서가 하나도 없으면 빌드가 멈춘다. 인증서 개수·sha256·가장 이른 만료일을 출력한다
