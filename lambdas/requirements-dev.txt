@@ -10,3 +10,8 @@ botocore==1.43.121
 moto[s3]==5.2.5
 # infra/aws/app.yaml 구조 테스트 (tests/test_infra_app_template.py). moto가 이미 끌어오는 버전
 PyYAML==6.0.3
+# Elo 기준선(6단계): model/evaluation.py 대조 테스트와 계수 학습·대조 도구(tools/)용. 버전은 model/requirements.txt와 같다
+numpy==2.5.4
+pandas==3.1.1
+scipy==1.18.1
+scikit-learn==1.9.1
