@@ -7,7 +7,7 @@
     A. 경기 전 Elo 차이: warmup 없이 2011~이번 시즌 전부를 history로 넣고(첫 시즌부터 같은 알고리즘) 모든 경기의 차이를
        비교한다. 기준: 2011/12~2025/26 최대 오차 1e-9 (이번 시즌은 참고로 함께 출력)
     B. 계수와 확률: 서비스와 같은 호출(warmup 2011~2015, history 2016~이번 시즌, train_end 2025)로 학습된 계수 vs 커밋된
-       JSON 계수, 남은 예정 경기의 predict_proba vs 우리 softmax(1e-9), vs DB에 저장된 4자리 값(5e-5)
+       JSON 계수, 남은 예정 경기의 predict_proba vs 우리 softmax(1e-9), vs DB에 저장된 4자리 값(5e-5 + 1e-12 이하)
     C. 이번 시즌 승격팀의 시즌 시작 Elo(서로 같아야 한다)
 하나라도 기준을 넘으면 종료 코드 1.
 """
@@ -26,7 +26,9 @@ from tools import model_ref  # noqa: E402
 from tools.train_elo_baseline import ELO_SETTINGS, FIRST_SEASON, TRAIN_END, WARMUP_LAST, ordered_ids  # noqa: E402
 
 TOL = 1e-9
-DB_TOL = 5e-5   # 4자리 반올림
+# 4자리 반올림의 최대 오차는 정확히 5e-5다. float 계산의 끝자리 때문에 그 경계를 넘지 않게 아주 작은 여유를 두고
+# '이하'로 비교한다 (11-19 실측 4.999e-05)
+DB_TOL = 5e-5 + 1e-12
 
 
 def compare_diffs(games, evaluation):
@@ -90,7 +92,7 @@ def main():
     print(f"  evaluation fit matches {b['fitMatches']} (JSON {coef.fit.get('matches')}), "
           f"max |JSON - evaluation| coefficient {b['coefError']:.3e}")
     print(f"  {b['targets']} open matches: max |ours - predict_proba| {b['probError']:.3e} (limit {TOL})")
-    print(f"  {b['dbRows']} stored rows: max |DB - predict_proba| {b['dbError']:.3e} (limit {DB_TOL})")
+    print(f"  {b['dbRows']} stored rows: max |DB - predict_proba| {b['dbError']:.3e} (limit 5e-05 + 1e-12)")
     ok &= b["coefError"] <= TOL and b["probError"] <= TOL and b["dbError"] <= DB_TOL
 
     print("C. promoted teams this season start from the same Elo")
