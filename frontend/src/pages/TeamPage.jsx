@@ -1,44 +1,218 @@
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
+import { useSeason } from '../hooks/useSeason.js'
+import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
+import { predictionPercents } from '../lib/prob.js'
+import { formatShortDate, formatShortDateTime } from '../lib/time.js'
+import { shortName } from '../lib/teams.js'
+import { STATUS_BADGE, STATUS_LABEL, normalizePlayer } from '../lib/players.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
-import MatchCard from '../components/common/MatchCard.jsx'
+import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
+import LineChart from '../components/charts/LineChart.jsx'
 import styles from './TeamPage.module.css'
 
-// 팀 상세 (뼈대). 스쿼드·부상은 다음 작업, 시즌 주요 선발 피치는 5단계
+const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값)
+
+// 팀 상세 (시안 Team): 레이팅 · 지표 추이 · 주요 선수 · 다음 경기 · 최근 경기
 function TeamPage() {
   const { id } = useParams()
   const { data, error, loading, reload } = useApi((signal) => api.team(id, signal), [id])
+  const { items: matches } = useSeason()
 
-  if (loading) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중이에요</StateMessage></div>
-  if (error) return <div className="page"><StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>{errorMessage(error)}</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중이에요</StateMessage></div>
+  if (error) {
+    return (
+      <div className="page">
+        <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
+          {error.status === 404 ? '찾는 팀이 없어요.' : errorMessage(error)}
+        </StateMessage>
+      </div>
+    )
+  }
 
-  const { team, upcomingMatches } = data
+  const { team, rating } = data
+  const trend = rating?.trend ?? []
+  const first = trend[0]
+  const players = (data.keyPlayers ?? []).map(normalizePlayer)
+  const out = players.filter((p) => p.status === 'out' && p.attShare)
+  const lostShare = out.reduce((s, p) => s + p.attShare, 0)
+  const next = nextMatch(matches, team.id)
+  const recent = matches
+    .filter((m) => isFinished(m) && (m.home.id === team.id || m.away.id === team.id))
+    .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt))
+    .slice(0, 5)
+
   return (
     <div className="page">
-      <header className={styles.head}>
-        <TeamBadge team={team} size={72} />
-        <div>
-          <h1 className="page-title">{team.nameKo}</h1>
-          <p className={styles.sub}>{team.name}</p>
+      <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo }]} />
+
+      <section className={`panel ${styles.header}`}>
+        <div className={styles.identity}>
+          <TeamBadge team={team} size={72} />
+          <div>
+            <h1 className={styles.name}>{team.nameKo}</h1>
+            {rating && (
+              <p className="muted small">
+                Elo {rating.eloRank}위 · 공격력 {rating.attRank}위 · 수비력 {rating.dfnRank}위
+              </p>
+            )}
+          </div>
         </div>
-      </header>
-      <section className={styles.section}>
-        <h2 className={styles.h2}>남은 경기</h2>
-        {upcomingMatches.length === 0 ? (
-          <StateMessage>남은 경기가 없어요</StateMessage>
-        ) : (
-          <div className={styles.grid}>
-            {upcomingMatches.map((m) => (
-              <MatchCard key={m.id} match={m} />
-            ))}
+        {rating && (
+          <div className={styles.stats}>
+            <Stat since={trend.length - 1} label="공격력" value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
+            <Stat since={trend.length - 1} label="수비력" value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
+            <Stat since={trend.length - 1} label="Elo" value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
           </div>
         )}
       </section>
-      <StateMessage>스쿼드 · 부상 · 팀 뉴스는 다음 작업에서 채워요</StateMessage>
+
+      <div className="split">
+        <div className={styles.col}>
+          {trend.length > 1 && (
+            <section className="panel" aria-labelledby="trend-title">
+              <h2 className="panel-title" id="trend-title">지표 추이</h2>
+              <p className="panel-sub">최근 {trend.length - 1}경기, 각 경기 직전 값 + 지금</p>
+              <LineChart
+                label={`${team.nameKo} 공격력·수비력 추이`}
+                height={220}
+                series={[
+                  { name: '공격력', color: 'var(--accent)', values: trend.map((t) => t.att) },
+                  { name: '수비력', color: 'var(--prob-away)', values: trend.map((t) => t.dfn) },
+                ]}
+                xLabels={trend.map((t) => (t.date === 'now' ? '지금' : formatShortDate(`${t.date}T12:00:00Z`)))}
+                format={(v) => String(Math.round(v * 100) / 100)}
+              />
+            </section>
+          )}
+
+          <section className="panel" aria-labelledby="players-title">
+            <h2 className="panel-title" id="players-title">주요 선수</h2>
+            <p className="panel-sub">팀 공격 기여 비중 = (선수 xG + xA) ÷ (팀 xG + xA) · 결장하면 예측에 반영돼요</p>
+            {out.length > 0 && rating && (
+              <p className={styles.alert}>
+                현재 결장 반영: <strong>{out.map((p) => p.name).join(', ')}</strong> (공격 기여 {Math.round(lostShare * 100)}%) → 다음 경기 공격력{' '}
+                {rating.att.toFixed(2)} → <strong>{(rating.att * (1 - ABSENCE_ALPHA * lostShare)).toFixed(2)}</strong>
+              </p>
+            )}
+            {players.length === 0 ? (
+              <StateMessage>선수 기록이 아직 없어요</StateMessage>
+            ) : (
+              <div className="table-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>선수</th>
+                      <th>상태</th>
+                      <th className="num">xG</th>
+                      <th className="num">xA</th>
+                      <th>공격 기여 비중</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {players.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <Link to={`/players/${p.id}`} className={styles.player}>{p.name}</Link>
+                          <span className={styles.pos}>{p.position}</span>
+                        </td>
+                        <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{STATUS_LABEL[p.status]}</span></td>
+                        <td className="num strong">{p.xg?.toFixed(1) ?? '—'}</td>
+                        <td className="num strong">{p.xa?.toFixed(1) ?? '—'}</td>
+                        <td>
+                          <span className={styles.share}>
+                            <span className={styles.shareTrack}><i style={{ width: `${Math.min(100, (p.attShare ?? 0) * 330)}%` }} /></span>
+                            <strong>{Math.round((p.attShare ?? 0) * 100)}%</strong>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <aside>
+          {next && <NextMatch match={next} team={team} />}
+          <section className="panel">
+            <h2 className="panel-title">최근 경기</h2>
+            {recent.length === 0 && <p className="note">아직 끝난 경기가 없어요</p>}
+            <ul className={`list-plain ${styles.recent}`}>
+              {recent.map((m) => {
+                const home = m.home.id === team.id
+                const o = outcome(m)
+                const res = o === 'DRAW' ? 'D' : (o === 'HOME') === home ? 'W' : 'L'
+                return (
+                  <li key={m.id}>
+                    <Link to={`/matches/${m.id}`} className={styles.recentItem}>
+                      <span className={`form ${styles.res}`}><span className={res}>{{ W: '승', D: '무', L: '패' }[res]}</span></span>
+                      <span className={styles.recentText}>
+                        <strong>{shortName(home ? m.away : m.home)}</strong> <span className="muted">{home ? '홈' : '원정'}</span>
+                        <span className={styles.recentDate}>{formatShortDate(m.kickoffAt)}</span>
+                      </span>
+                      <strong>{home ? `${m.homeScore}-${m.awayScore}` : `${m.awayScore}-${m.homeScore}`}</strong>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        </aside>
+      </div>
     </div>
+  )
+}
+
+function Stat({ label, value, delta, good, fmt, since }) {
+  const better = delta === null ? null : good === 'up' ? delta > 0 : delta < 0
+  return (
+    <div className={styles.stat}>
+      <span className="tile-label">{label}</span>
+      <span className={styles.statValue}>{value}</span>
+      {delta !== null && Math.abs(delta) > 0.004 && (
+        <span className={better ? styles.good : styles.bad}>
+          {delta > 0 ? '▲' : '▼'}
+          {fmt(Math.abs(delta))} · {since}경기 전 대비
+        </span>
+      )}
+    </div>
+  )
+}
+
+function NextMatch({ match: m, team }) {
+  const home = m.home.id === team.id
+  const opp = home ? m.away : m.home
+  const pct = predictionPercents(m.prediction)
+  const mine = pct ? (home ? pct[0] : pct[2]) : null
+  const theirs = pct ? (home ? pct[2] : pct[0]) : null
+  return (
+    <Link to={`/matches/${m.id}`} className={`panel ${styles.next}`}>
+      <span className="small muted">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
+      <strong className={styles.nextTitle}>
+        vs {opp.nameKo} ({home ? '홈' : '원정'})
+      </strong>
+      {pct ? (
+        <>
+          <span className={styles.nextBar} aria-hidden="true">
+            <i style={{ width: `${mine}%`, background: home ? 'var(--prob-home)' : 'var(--prob-away)' }} />
+            <i style={{ width: `${pct[1]}%`, background: 'var(--prob-draw)' }} />
+            <i style={{ width: `${theirs}%`, background: home ? 'var(--prob-away)' : 'var(--prob-home)' }} />
+          </span>
+          <span className={styles.nextNums}>
+            <span>{team.nameKo} 승<b>{mine}%</b></span>
+            <span>무<b>{pct[1]}%</b></span>
+            <span>{opp.nameKo} 승<b>{theirs}%</b></span>
+          </span>
+        </>
+      ) : (
+        <span className="note">예측은 킥오프 14일 전에 공개돼요</span>
+      )}
+    </Link>
   )
 }
 

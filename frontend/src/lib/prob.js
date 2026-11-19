@@ -26,10 +26,31 @@ export function predictionPercents(prediction) {
   return toPercents([prediction.pHome, prediction.pDraw, prediction.pAway])
 }
 
-/**
- * 참고용 배당 = 1 ÷ (확률 × (1 + 마진)). 표시 여부는 stage-4 '정할 것 3' 확정 전이라 기본으로 쓰지 않는다
- */
+/** 참고용 가상 배당 = 1 ÷ (확률 × (1 + 마진 5%)). 실제 베팅과 무관 (고지 문구 ODDS_NOTICE와 같이 쓴다) */
 export function toOdds(p, margin = 0.05) {
   if (!p) return null
   return Math.round((1 / (p * (1 + margin))) * 100) / 100
 }
+
+export const ODDS_NOTICE = '참고용 확률·가상 배당이며 실제 베팅과 연결되지 않아요'
+
+/** 예측 게임 점수: 맞히면 100 × (1 − 모델 확률) */
+export const pickPoints = (p) => Math.round(100 * (1 - p))
+
+/** 0.0213 → '2.1%' · 0.0004 → '<0.1%' · 0.43 → '43%' */
+export function fmtPct(p) {
+  if (p === null || p === undefined) return '—'
+  if (p === 0) return '0%'
+  if (p > 0 && p < 0.001) return '<0.1%'
+  if (p < 0.1) return `${(p * 100).toFixed(1)}%`
+  return `${Math.round(p * 100)}%`
+}
+
+/** 0이 아닌 가장 높은 확률의 결과 */
+export function topOutcome(pred) {
+  if (!pred) return null
+  const arr = [['HOME', pred.pHome], ['DRAW', pred.pDraw], ['AWAY', pred.pAway]]
+  return arr.sort((a, b) => b[1] - a[1])[0][0]
+}
+
+export const probOf = (pred, outcome) => (outcome === 'HOME' ? pred.pHome : outcome === 'DRAW' ? pred.pDraw : pred.pAway)

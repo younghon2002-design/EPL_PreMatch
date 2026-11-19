@@ -1,56 +1,118 @@
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-width: 880px;
-}
-
-.item {
+.main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 18px 4px;
-  border-top: 1px solid var(--surface-3);
+  gap: 20px;
+  min-width: 0;
+}
+
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.leadTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.leadTitle a,
+.title a {
   color: var(--text);
   text-decoration: none;
 }
 
-.item:hover .title {
+.leadTitle a:hover,
+.title a:hover {
   color: var(--accent-text);
 }
 
+.leadFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .meta {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.orig {
+  margin: 0;
   font-size: 13px;
   color: var(--text-muted);
 }
 
-.title {
-  font-size: 17px;
+.desc {
+  margin: 4px 0 8px;
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+
+.day {
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.45;
 }
 
-.orig {
-  font-size: 13px;
-  color: var(--text-3);
+.item {
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--border);
 }
 
-.summary {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-3);
+.title {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 800;
 }
 
 .tags {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.tag {
-  font-size: 12px;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-2);
+.side {
+  margin-top: 8px;
+}
+
+.side li + li {
+  border-top: 1px solid var(--border);
+}
+
+.side button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.side span {
+  color: var(--text-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.src {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: var(--text-3);
 }

@@ -50,3 +50,22 @@ export function formatRelative(iso, now = new Date()) {
   if (hours < 24) return `${hours}시간 전`
   return `${Math.floor(hours / 24)}일 전`
 }
+
+/** "11/21(토)" */
+export function formatShortDate(iso) {
+  const p = kstParts(iso)
+  return `${p.month}/${String(p.day).padStart(2, '0')}(${p.weekday})`
+}
+
+/** "11/21(토) 21:30" */
+export function formatShortDateTime(iso) {
+  return `${formatShortDate(iso)} ${formatKstTime(iso)}`
+}
+
+/** 킥오프까지 남은 날 "8일 남음" · "오늘" · null(지남) */
+export function daysLeft(iso, now = new Date()) {
+  const diff = new Date(iso).getTime() - now.getTime()
+  if (diff < 0) return null
+  const days = Math.floor(diff / 86400000)
+  return days === 0 ? '오늘' : `${days}일 남음`
+}

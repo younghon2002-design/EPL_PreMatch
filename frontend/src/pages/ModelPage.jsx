@@ -1,40 +1,157 @@
+import { Link } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
+import { useWidth } from '../hooks/useWidth.js'
 import StateMessage from '../components/common/StateMessage.jsx'
+import LineChart from '../components/charts/LineChart.jsx'
 import styles from './ModelPage.module.css'
 
-const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`)
-const num = (v) => (v === null || v === undefined ? '–' : v.toFixed(4))
-
-// 모델 · 성적 (1차). 숫자는 /api/predictions/accuracy를 그대로 쓴다 (반올림은 프론트)
+// 모델 › 성적: 26/27 경기 전 예측의 적중률·log loss·보정, 공개 전 walk-forward 검증 기록
 function ModelPage() {
-  const { data, error, loading, reload } = useApi((signal) => api.accuracy(signal), [])
+  const { data, error, loading, reload } = useApi((signal) => api.performance(signal), [])
+
+  if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중이에요</StateMessage></div>
+  if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
+
+  const ll = data.logLoss
+  const bs = data.bootstrap
+  const better = bs && bs.diff > 0
 
   return (
     <div className="page">
-      <h1 className="page-title">모델 성적</h1>
-      {loading && <StateMessage kind="loading">모델 성적을 불러오는 중이에요</StateMessage>}
-      {error && <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>}
-      {data && (
-        <div className={styles.grid}>
-          <Stat label="시즌 적중률" value={pct(data.accuracy.rate)} sub={`${data.accuracy.hits} / ${data.accuracy.matchCount}경기`} />
-          <Stat label="Log Loss (낮을수록 좋음)" value={num(data.logLoss.model)} sub={`기준선 ${num(data.logLoss.baseline)}`} />
-          <Stat label="AI vs 팬" value={`${pct(data.vsFans.aiRate)} : ${pct(data.vsFans.fanRate)}`} sub={`${data.vsFans.matchCount}경기`} />
-          <Stat label="화면 모델" value={data.modelVersion} sub={`기준선 ${data.baselineVersion}`} />
+      <div className="head-row">
+        <div>
+          <h1 className="page-title">모델 성적</h1>
+          <p className="page-sub">모든 예측은 킥오프 전에 공개되고, 결과와 함께 그대로 남겨요 · 모델 버전 {data.modelVersion}</p>
         </div>
-      )}
+        <Link to="/results" className="btn">라운드별 결과 보기</Link>
+      </div>
+
+      <div className="tiles">
+        <div className="tile">
+          <p className="tile-label">2026/27 예측한 경기</p>
+          <p className="tile-value">{data.matchCount}경기</p>
+          <p className="tile-note">{data.throughRound}라운드까지</p>
+        </div>
+        <div className="tile">
+          <p className="tile-label">가장 높게 본 결과가 맞은 비율</p>
+          <p className="tile-value">{(data.accuracy * 100).toFixed(1)}%</p>
+          <p className="tile-note">축구는 55% 안팎이 현실적인 상한</p>
+        </div>
+        <div className="tile">
+          <p className="tile-label">log loss (낮을수록 좋음)</p>
+          <p className="tile-value">{ll.model.toFixed(3)}</p>
+          <p className="tile-note">
+            Elo {ll.elo.toFixed(3)}
+            {ll.odds !== null && ll.odds !== undefined ? ` · 배당 ${ll.odds.toFixed(3)}` : ' · 배당은 26/27 자료 없음'}
+          </p>
+        </div>
+        <div className="tile">
+          <p className="tile-label">판정 (쌍 부트스트랩)</p>
+          <p className={styles.verdict}>{bs?.significant ? (better ? 'Elo보다 확실히 좋음' : 'Elo보다 확실히 나쁨') : '우연과 구분 안 됨'}</p>
+          <p className="tile-note">
+            {better ? 'Elo보다 숫자는 좋지만' : 'Elo보다 숫자는 나쁘지만'} {bs?.significant ? '' : '아직 확정 아님'}
+          </p>
+        </div>
+      </div>
+
+      <div className={styles.charts}>
+        <section className="panel" aria-labelledby="cum-title">
+          <h2 className="panel-title" id="cum-title">라운드별 누적 log loss</h2>
+          <p className="panel-sub">같은 경기들로 두 방식을 비교 · 아래로 갈수록 좋아요</p>
+          <LineChart
+            label="라운드별 누적 log loss"
+            height={260}
+            series={[
+              { name: '우리 모델', color: 'var(--accent)', values: data.cumulative.map((c) => c.model) },
+              { name: 'Elo', color: 'var(--text-muted)', values: data.cumulative.map((c) => c.elo) },
+            ]}
+            xLabels={data.cumulative.map((c) => `${c.round}R`)}
+            format={(v) => v.toFixed(2)}
+          />
+        </section>
+        <section className="panel" aria-labelledby="cal-title">
+          <h2 className="panel-title" id="cal-title">확률을 믿어도 될까</h2>
+          <p className="panel-sub">예측 확률별로 실제로 일어난 비율 · 점선에 가까울수록 정직한 확률</p>
+          <Calibration bins={data.calibration} />
+          <p className="note">원 크기는 해당 구간의 결과 수예요 (경기마다 홈승·무·원정승 3개).</p>
+        </section>
+      </div>
+
+      <section className="panel" aria-labelledby="wf-title">
+        <h2 className="panel-title" id="wf-title">공개 전 검증 기록</h2>
+        <p className="panel-sub">지난 시즌까지로만 학습하고 다음 시즌을 채점 · log loss (괄호는 RPS)</p>
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>채점 시즌</th>
+                <th className="num">우리 모델</th>
+                <th className="num">Elo 기준선</th>
+                <th className="num">배당 (마진 제거)</th>
+                <th className="num">리그 평균 비율</th>
+                <th>판정</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.walkForward.map((w) =>
+                w.model === null ? (
+                  <tr key={w.season}>
+                    <td className="strong">{w.season}</td>
+                    <td colSpan={5} className="muted">{w.verdict} [결과 공개 예정]</td>
+                  </tr>
+                ) : (
+                  <tr key={w.season}>
+                    <td className="strong">{w.season}</td>
+                    <td className="num">
+                      <strong className={styles.ours}>{w.model.toFixed(4)}</strong> <span className="muted">({w.modelRps.toFixed(4)})</span>
+                    </td>
+                    <td className="num">{w.elo.toFixed(4)}</td>
+                    <td className="num">{w.odds.toFixed(4)}</td>
+                    <td className="num">
+                      {w.league.toFixed(4)} <span className="muted">({w.leagueRps.toFixed(4)})</span>
+                    </td>
+                    <td>{w.verdict}</td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="note">2024/25는 xG 189/380경기 기준이며 수집이 끝나면 다시 채점해요 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함</p>
+      </section>
     </div>
   )
 }
 
-function Stat({ label, value, sub }) {
+function Calibration({ bins }) {
+  const [ref, W0] = useWidth(320)
+  const W = Math.min(W0, 360)
+  const pad = 40
+  const S = W - pad - 24
+  const x = (v) => pad + v * S
+  const y = (v) => 14 + (1 - v) * S
+  const maxN = Math.max(...bins.map((b) => b.n))
   return (
-    <div className={styles.stat}>
-      <span className={styles.label}>{label}</span>
-      <span className={styles.value}>{value}</span>
-      <span className={styles.sub}>{sub}</span>
-    </div>
+    <figure className={styles.cal} ref={ref}>
+      <svg width={W} height={S + 44} role="img" aria-label="예측 확률과 실제 비율 비교">
+        <rect x={pad} y={14} width={S} height={S} rx="8" fill="var(--surface-2)" />
+        <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(1)} stroke="var(--border-strong)" strokeDasharray="5 5" strokeWidth="1.5" />
+        {[0, 0.5, 1].map((t) => (
+          <g key={t}>
+            <text x={x(t)} y={S + 34} textAnchor="middle" fill="var(--text-muted)" fontSize="11">{t * 100}%</text>
+            <text x={pad - 6} y={y(t) + 4} textAnchor="end" fill="var(--text-muted)" fontSize="11">{t * 100}%</text>
+          </g>
+        ))}
+        {bins.map((b) => (
+          <circle key={b.from} cx={x(b.predicted)} cy={y(b.actual)} r={4 + 10 * Math.sqrt(b.n / maxN)} fill="var(--accent)" fillOpacity="0.85" />
+        ))}
+      </svg>
+      <figcaption className="sr-only">
+        {bins.map((b) => `${Math.round(b.from * 100)}~${Math.round(b.to * 100)}%로 본 결과 ${b.n}개 중 실제 ${Math.round(b.actual * 100)}%`).join(', ')}
+      </figcaption>
+    </figure>
   )
 }
 

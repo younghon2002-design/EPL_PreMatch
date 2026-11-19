@@ -32,6 +32,10 @@
   --prob-home: #3b6fe0;
   --prob-draw: #5a6372;
   --prob-away: #e8772e;
+  --prob-home-text: #8fb0f5;
+  --prob-away-text: #f2a46a;
+  --prob-away-bg: #2b1d12;
+  --prob-home-bg: #1a2540;
 
   /* 상태 */
   --success: #5dcaa5;
@@ -40,6 +44,8 @@
   --danger-bg: #3a1c1a;
   --warning: #f2b66b;
   --warning-bg: #33260f;
+  --warm-panel: #1f1a12;
+  --warm-border: #3a2e1a;
 
   /* 글꼴 */
   --font-body: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
@@ -54,6 +60,7 @@
   --content-max: 1200px;
   --gutter: 24px;
   --header-h: 64px;
+  --bottom-nav-h: 64px;
 }
 
 @media (max-width: 600px) {

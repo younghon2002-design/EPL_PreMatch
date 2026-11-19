@@ -1,16 +1,17 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { MAIN_MENU } from '../../lib/nav.js'
+import { useAuth } from '../../context/auth.js'
+import Icon from '../common/Icon.jsx'
 import styles from './MainNav.module.css'
 
-function MainNav({ activeKey }) {
+function MainNav({ activeKey, onSearch }) {
+  const { user } = useAuth()
+  const navigate = useNavigate()
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
         <Link to="/" className={styles.logo} aria-label="EPLPLUS 홈">
-          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-            <rect x="1" y="1" width="26" height="26" rx="7" fill="none" stroke="currentColor" strokeWidth="2" />
-            <path d="M7 19 L12 12 L16 16 L21 8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <Icon name="logo" size={28} stroke={1.8} />
           <span className={styles.wordmark}>
             EPL<span className={styles.plus}>PLUS</span>
           </span>
@@ -27,6 +28,20 @@ function MainNav({ activeKey }) {
             </Link>
           ))}
         </nav>
+        <div className={styles.right}>
+          <button type="button" className={styles.iconBtn} aria-label="팀 검색" onClick={onSearch}>
+            <Icon name="search" size={20} />
+          </button>
+          {user ? (
+            <button type="button" className={`${styles.account} ${styles.user}`} onClick={() => navigate('/me')}>
+              {user.nickname} 님
+            </button>
+          ) : (
+            <Link to="/login" className={styles.account}>
+              로그인
+            </Link>
+          )}
+        </div>
       </div>
     </header>
   )

@@ -22,3 +22,9 @@
 .skip:focus {
   top: 8px;
 }
+
+@media (max-width: 760px) {
+  .shell {
+    padding-bottom: var(--bottom-nav-h);
+  }
+}

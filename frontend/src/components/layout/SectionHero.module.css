@@ -9,14 +9,38 @@
   padding: 28px var(--gutter) 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logo {
+  width: 52px;
+  height: 64px;
+  object-fit: contain;
+  flex: none;
+}
+
+.icon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+  background: var(--accent-bg);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
 }
 
 .head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-bottom: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .title {
@@ -36,4 +60,18 @@
 .kicker {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.action {
+  margin-left: auto;
+}
+
+@media (max-width: 760px) {
+  .inner {
+    padding-top: 4px;
+    gap: 0;
+  }
+  .top {
+    display: none;
+  }
 }

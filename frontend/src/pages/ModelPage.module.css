@@ -1,31 +1,28 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 12px;
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 18px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.label {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.value {
-  font-size: 24px;
+.verdict {
+  margin: 8px 0 0;
+  font-size: 19px;
   font-weight: 800;
-  word-break: break-all;
 }
 
-.sub {
-  font-size: 13px;
-  color: var(--text-3);
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cal {
+  margin: 14px 0 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.ours {
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
 }

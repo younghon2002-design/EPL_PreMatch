@@ -1,0 +1,20 @@
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.part {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.crumb a {
+  text-decoration: none;
+}
+
+.sep {
+  color: var(--text-muted);
+}

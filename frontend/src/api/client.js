@@ -16,8 +16,39 @@ export class ApiError extends Error {
   }
 }
 
+// 같은 GET을 여러 화면이 부를 때(예: 경기 목록) 30초 동안 응답을 다시 쓴다. 쓰기 요청 뒤에는 비운다
+const CACHE_MS = 30_000
+const cache = new Map()
+
+export function clearCache() {
+  cache.clear()
+}
+
 /** 네트워크 실패는 status 0 */
 export async function request(path, { method = 'GET', body, signal } = {}) {
+  if (method !== 'GET') {
+    clearCache()
+    return send(path, { method, body, signal })
+  }
+  const hit = cache.get(path)
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise
+  const promise = send(path, { method, body })
+  cache.set(path, { at: Date.now(), promise })
+  promise.catch(() => cache.delete(path))
+  return abortable(promise, signal)
+}
+
+// 공유 응답은 끊지 않고, 이 화면만 기다림을 멈춘다
+function abortable(promise, signal) {
+  if (!signal) return promise
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    promise.then(resolve, reject)
+  })
+}
+
+async function send(path, { method, body, signal }) {
   if (IS_MOCK) {
     const res = await mockFetch(path, { method, body })
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -46,7 +77,9 @@ export function errorMessage(error) {
   if (!(error instanceof ApiError)) return '알 수 없는 오류가 났어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 0) return '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 404) return '찾는 정보가 없어요.'
-  if (error.status === 409) return '투표가 마감된 경기예요.'
+  if (error.status === 401) return '로그인이 필요해요.'
+  if (error.status === 403) return '권한이 없어요.'
+  if (error.status === 409) return error.detail?.startsWith('Voting') ? '투표가 마감된 경기예요.' : '마감됐거나 이미 처리된 요청이에요.'
   if (error.status === 400) return '요청이 올바르지 않아요.'
   return '데이터를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.'
 }

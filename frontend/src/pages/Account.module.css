@@ -1,0 +1,147 @@
+.narrow {
+  max-width: 560px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.ok {
+  margin: 0;
+  color: var(--success);
+  font-size: 14px;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.profile > div {
+  flex: 1;
+}
+
+.profile p {
+  margin: 0;
+}
+
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.nick {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.links {
+  padding: 6px 18px;
+}
+
+.links li + li {
+  border-top: 1px solid var(--border);
+}
+
+.links a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 0;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.back {
+  border: 0;
+  background: none;
+  color: var(--text);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  margin-left: -10px;
+}
+
+.label {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.sample {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.sample p {
+  margin: 0;
+}
+
+.sampleIcon {
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 14px;
+}
+
+.toggles {
+  padding: 4px 18px;
+}
+
+.toggles li + li {
+  border-top: 1px solid var(--border);
+}
+
+.toggles label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  cursor: pointer;
+}
+
+.toggles label > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.toggles input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex: none;
+}

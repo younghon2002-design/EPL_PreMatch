@@ -1,4 +1,7 @@
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -6,28 +9,26 @@
 .inner {
   max-width: var(--content-max);
   margin: 0 auto;
+  height: var(--header-h);
   padding: 0 var(--gutter);
-  min-height: var(--header-h);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 40px;
+  gap: 40px;
 }
 
 .logo {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--accent);
   text-decoration: none;
-  min-height: 44px;
+  flex: none;
 }
 
 .wordmark {
   font-family: var(--font-logo);
+  font-size: 22px;
   font-weight: 700;
-  font-size: 21px;
-  line-height: 1;
   color: var(--text);
   letter-spacing: -0.01em;
 }
@@ -38,22 +39,20 @@
 
 .nav {
   display: flex;
-  gap: 0 28px;
-  align-self: stretch;
-  overflow-x: auto;
+  gap: 32px;
+  height: 100%;
 }
 
 .item {
   display: flex;
   align-items: center;
-  min-height: var(--header-h);
-  padding-top: 2px;
-  border-bottom: 2px solid transparent;
-  font-size: 16px;
-  font-weight: 500;
+  height: 100%;
   color: var(--text-3);
   text-decoration: none;
-  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
 }
 
 .item:hover {
@@ -62,15 +61,64 @@
 
 .active {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 800;
   border-bottom-color: var(--accent);
 }
 
-@media (max-width: 600px) {
-  .inner {
-    gap: 0 20px;
+.right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iconBtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.iconBtn:hover {
+  background: var(--surface-hover);
+}
+
+.account {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.user {
+  background: var(--surface-3);
+  border-color: var(--surface-3);
+}
+
+@media (max-width: 760px) {
+  .nav,
+  .account {
+    display: none;
   }
-  .nav {
-    gap: 0 20px;
+  .iconBtn {
+    background: none;
   }
 }

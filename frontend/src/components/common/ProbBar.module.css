@@ -1,19 +1,23 @@
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .bar {
   display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
+  gap: 3px;
+  height: 6px;
 }
 
-.compact .bar {
-  height: 6px;
+.bar span {
+  border-radius: 999px;
+  min-width: 3px;
+}
+
+.thick .bar {
+  height: 12px;
 }
 
 .home {
@@ -28,24 +32,21 @@
   background: var(--prob-away);
 }
 
+.dim {
+  opacity: 0.32;
+}
+
 .labels {
   display: flex;
-  justify-content: space-between;
   gap: 8px;
-  font-size: 14px;
-}
-
-.compact .labels {
-  font-size: 13px;
-}
-
-.name {
-  color: var(--text-muted);
-}
-
-.odds {
+  justify-content: flex-end;
+  font-size: 12.5px;
   color: var(--text-3);
-  font-size: 12px;
+  white-space: nowrap;
+}
+
+.labels strong {
+  color: var(--text);
 }
 
 .empty {

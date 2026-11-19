@@ -24,3 +24,20 @@
   color: var(--warning);
   font-weight: 700;
 }
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+}
+
+.links {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.links a {
+  color: var(--accent);
+}

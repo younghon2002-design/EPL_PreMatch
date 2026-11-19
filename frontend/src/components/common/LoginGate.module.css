@@ -1,0 +1,16 @@
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 14px;
+}
+
+.box p {
+  margin: 0;
+}

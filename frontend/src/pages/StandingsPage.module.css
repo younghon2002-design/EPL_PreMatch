@@ -1,74 +1,94 @@
-.box {
-  overflow-x: auto;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 4px 12px 8px;
+.pos {
+  display: inline-block;
+  min-width: 26px;
+  padding-left: 8px;
+  border-left: 3px solid transparent;
+  font-weight: 700;
 }
 
-.table {
-  width: 100%;
-  min-width: 600px;
-  border-collapse: collapse;
-  font-size: 14px;
+.zCl {
+  border-left-color: var(--accent);
 }
 
-.table th {
-  padding: 12px 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-align: right;
+.zUel {
+  border-left-color: var(--text-muted);
 }
 
-.table td {
-  padding: 8px 6px;
-  border-top: 1px solid var(--surface-3);
-  text-align: right;
-}
-
-.left {
-  text-align: left !important;
+.zRel {
+  border-left-color: var(--prob-away);
 }
 
 .team {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
   color: var(--text);
   font-weight: 700;
   text-decoration: none;
 }
 
-.pts {
-  font-weight: 800;
+.team:hover {
+  color: var(--accent-text);
 }
 
-.form {
+.legend {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
 }
 
-.pill {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
+.legend span {
+  padding-left: 8px;
+  border-left: 3px solid;
+}
+
+.cl {
+  border-color: var(--accent);
+}
+
+.uel {
+  border-color: var(--text-muted);
+}
+
+.rel {
+  border-color: var(--prob-away);
+}
+
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.titleRow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
   font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.track {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
   background: var(--surface-3);
+  overflow: hidden;
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-strong);
+}
+
+.rule {
+  margin: 10px 0 0;
+  font-size: 14px;
   color: var(--text-2);
-}
-
-.W {
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.L {
-  background: var(--danger-bg);
-  color: var(--danger);
 }
