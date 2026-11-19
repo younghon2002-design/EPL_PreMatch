@@ -93,14 +93,17 @@ def pg():
 
 @pytest.fixture
 def connect(pg):
-    """load_to_rds.handler에 넘기는 연결 함수. 테스트가 끝나면 적재 테이블을 비운다(teams는 시드 그대로)."""
+    """load_to_rds.handler에 넘기는 연결 함수. 테스트가 끝나면 적재 테이블을 비운다.
+
+    teams는 시드 그대로, predictions·lineups 등 matches를 가리키는 표는 CASCADE로 함께 비운다.
+    """
     def factory():
         return pg8000.native.Connection(**pg)
 
     yield factory
     con = factory()
     try:
-        con.run("TRUNCATE matches, standings, collection_runs, players RESTART IDENTITY CASCADE")
+        con.run("TRUNCATE matches, standings, collection_runs, players, fduk_results, team_elo RESTART IDENTITY CASCADE")
     finally:
         con.close()
 

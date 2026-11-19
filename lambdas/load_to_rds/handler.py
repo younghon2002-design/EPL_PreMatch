@@ -5,6 +5,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     fpl-bootstrap → players, fpl-fixtures → matches.fpl_fixture_id                 (collect-fpl)
     fpl-history → player_match_stats                                               (collect-fpl-history)
     football-data-uk-e0 → matches.home_xg·away_xg·xg_source                        (collect-football-data-uk)
+    football-data-uk-history → fduk_results (과거 15시즌 결과, Elo 기준선 입력)      (collect-football-data-uk history)
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
@@ -16,7 +17,7 @@ event (넷 중 하나):
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
 
 collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿지 않음). source는 데이터를 만든 수집 함수 이름이다.
-연결하면 먼저 flyway_schema_history로 V7 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
+연결하면 먼저 flyway_schema_history로 V8 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
@@ -34,12 +35,13 @@ import pg8000.native
 
 from common import api_football as af
 from common import db, runs, storage
-from load_to_rds import api_football, football_data, football_data_uk, fpl, pending
+from load_to_rds import api_football, football_data, football_data_uk, football_data_uk_history, fpl, pending
 
 log = logging.getLogger(__name__)
 
-# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at). 연결하자마자 확인한다
-REQUIRED_SCHEMA_VERSION = 7
+# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results).
+# 연결하자마자 확인한다. AWS는 V8을 RDS에 먼저 적용(백엔드 Flyway)한 뒤 이 코드를 배포한다(infra/runbook.md)
+REQUIRED_SCHEMA_VERSION = 8
 APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 UNDEFINED_TABLE = "42P01"  # PostgreSQL SQLSTATE: 테이블이 없다
 
@@ -80,6 +82,10 @@ LOADERS = {
     "fpl-history": Loader("collect-fpl-history", fpl.parse_history, fpl.upsert_player_stats, fpl.read_history),
     "football-data-uk-e0": Loader("collect-football-data-uk", football_data_uk.parse_csv, football_data_uk.upsert_xg,
                                   football_data_uk.read_csv),
+    # 오래된 CSV 끝의 쉼표만 있는 줄은 늘 있다
+    "football-data-uk-history": Loader("collect-football-data-uk", football_data_uk_history.parse_history,
+                                       football_data_uk_history.upsert_history,
+                                       expected_skips=EXPECTED_SKIPS | {"blankLine"}),
     "api-football-fixtures": Loader("collect-match-stats", api_football.parse_bundle, api_football.upsert_bundle,
                                     api_football.read_bundle),
     "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,

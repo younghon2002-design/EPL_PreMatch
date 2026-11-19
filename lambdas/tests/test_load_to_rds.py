@@ -175,15 +175,15 @@ def test_s3_upload_event_resolves_source_from_key(store):
     assert loader.resolve(event, store) == ("football-data-standings", key)
 
 
-# 스키마 확인 (V7 전 DB에 새 적재 코드를 돌리면 쓰기 전에 멈춘다)
+# 스키마 확인 (V8 전 DB에 새 적재 코드를 돌리면 쓰기 전에 멈춘다)
 
-def test_load_stops_before_writing_when_v7_is_not_applied(store, connect, query):
-    query("UPDATE flyway_schema_history SET success = false WHERE version = '7'")
+def test_load_stops_before_writing_when_v8_is_not_applied(store, connect, query):
+    query("UPDATE flyway_schema_history SET success = false WHERE version = '8'")
     try:
-        with pytest.raises(loader.LoadError, match=r"DB schema is V6, load-to-rds needs V7 or later"):
+        with pytest.raises(loader.LoadError, match=r"DB schema is V7, load-to-rds needs V8 or later"):
             load(store, connect, "football-data-matches", fixture_json("matches_2026.json"))
     finally:
-        query("UPDATE flyway_schema_history SET success = true WHERE version = '7'")
+        query("UPDATE flyway_schema_history SET success = true WHERE version = '8'")
     # running 행도, 데이터도 남지 않는다
     assert runs(query) == [] and query("SELECT count(*) FROM matches")[0][0] == 0
     assert load(store, connect, "football-data-matches", fixture_json("matches_2026.json"), AT2)["status"] == "success"
