@@ -163,3 +163,27 @@ def test_promotion_check():
     with pytest.raises(elo.EloError, match="season 2018: 2 team"):   # 6팀 리그라 2팀씩 바뀐다
         elo.check_promotions(games)
 
+
+def test_train_tool_copies_what_evaluation_fitted(evaluation, tmp_path):
+    """tools/train_elo_baseline.train: 가짜 15시즌(2011~2025)으로 evaluation이 학습한 계수를 그대로 JSON에 옮긴다."""
+    from tools import train_elo_baseline as tool
+
+    teams = data.season_teams()
+    games = [elo.Game(("fduk", s, h, a), s, d, h, a, hs, as_)
+             for s in data.SEASONS for d, h, a, hs, as_ in data.season_matches(s, teams[s])]
+    raw, max_error = tool.train(games, evaluation)
+    assert max_error <= TOL
+    assert raw["fit"]["seasons"] == [2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025]
+    assert raw["fit"]["matches"] == 9 * 380 and raw["classes"] == [0, 1, 2]
+    # 같은 입력으로 직접 학습한 것과 같다
+    ids = tool.ordered_ids(games)
+    hist = [g for g in games if g.season > 2015]
+    _, model = model_ref.run_elo_baseline_probs(
+        evaluation, model_ref.frames(hist, ids), model_ref.frames([g for g in games if g.season <= 2015], ids), 2025,
+        [ids[g.game_id] for g in hist])
+    assert raw["intercept"] == [float(v) for v in model.intercept_]
+    assert raw["coef"] == [float(v) for v in model.coef_[:, 0]]
+    path = tmp_path / "elo_baseline_v1.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    coef = elo.load_coefficients(path)
+    assert list(coef.intercept) == raw["intercept"] and list(coef.coef) == raw["coef"]
