@@ -8,8 +8,17 @@ import LineChart from '../components/charts/LineChart.jsx'
 import styles from './ModelPage.module.css'
 
 // 모델 › 성적: 26/27 경기 전 예측의 적중률·log loss·보정, 공개 전 walk-forward 검증 기록
+// 두 가지 성적을 나눠 보여 준다
+//  - 재현(basis: replay, /api/predictions/performance): 같은 모델로 경기 전 정보만 써서 다시 계산한 값. 1라운드부터 있음
+//  - 실전(basis: live, /api/predictions/accuracy): 킥오프 전에 서버에 저장된 예측만 채점한 값. 서버 저장을 시작한 뒤부터
+const BASIS = {
+  replay: { label: '재현 성적', note: '같은 모델로 그 경기 전 정보만 써서 다시 계산한 값이에요' },
+  live: { label: '실전 기록', note: '킥오프 전에 서버에 저장된 예측만 채점한 값이에요' },
+}
+
 function ModelPage() {
   const { data, error, loading, reload } = useApi((signal) => api.performance(signal), [])
+  const live = useApi((signal) => api.accuracy(signal), [])
 
   if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중이에요</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
@@ -27,6 +36,10 @@ function ModelPage() {
         </div>
         <Link to="/results" className="btn">라운드별 결과 보기</Link>
       </div>
+
+      <p className={styles.basis}>
+        <span className="badge">{BASIS[data.basis ?? 'replay'].label}</span> {BASIS[data.basis ?? 'replay'].note}. 아래 실전 기록과 나란히 보세요.
+      </p>
 
       <div className="tiles">
         <div className="tile">
@@ -55,6 +68,8 @@ function ModelPage() {
           </p>
         </div>
       </div>
+
+      <LiveRecord state={live} />
 
       <div className={styles.charts}>
         <section className="panel" aria-labelledby="cum-title">
@@ -122,6 +137,45 @@ function ModelPage() {
         <p className="note">2024/25는 설정을 고른 시즌이라 점수가 조금 낙관적일 수 있어요 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함 · Dixon-Coles 등 다른 모델 비교는 docs/progress 문서에</p>
       </section>
     </div>
+  )
+}
+
+/** 실전 기록 (basis: live): 서버에 킥오프 전 저장된 예측의 채점 */
+function LiveRecord({ state }) {
+  const d = state.data
+  const acc = d?.accuracy
+  return (
+    <section className="panel" aria-labelledby="live-title">
+      <h2 className="panel-title" id="live-title">
+        <span className="badge badge-accent">{BASIS.live.label}</span> 서버에 저장된 예측 채점
+      </h2>
+      <p className="panel-sub">{BASIS.live.note}. 재현 성적과 숫자가 다를 수 있어요 (저장을 시작한 뒤 경기만 들어가요)</p>
+      {state.loading && <p className="note">불러오는 중이에요</p>}
+      {(state.error || (d && !acc?.matchCount)) && <p className="note">아직 채점된 실전 경기가 없어요</p>}
+      {acc?.matchCount > 0 && (
+        <div className="tiles">
+          <div className="tile">
+            <p className="tile-label">채점한 경기</p>
+            <p className="tile-value">{acc.matchCount}경기</p>
+            <p className="tile-note">모델 버전 {d.modelVersion}</p>
+          </div>
+          <div className="tile">
+            <p className="tile-label">가장 높게 본 결과가 맞은 비율</p>
+            <p className="tile-value">{(acc.rate * 100).toFixed(1)}%</p>
+            <p className="tile-note">{acc.hits}경기 적중</p>
+          </div>
+          {d.logLoss?.model !== null && d.logLoss?.model !== undefined && (
+            <div className="tile">
+              <p className="tile-label">log loss (낮을수록 좋음)</p>
+              <p className="tile-value">{d.logLoss.model.toFixed(3)}</p>
+              <p className="tile-note">
+                {d.logLoss.baseline !== null && d.logLoss.baseline !== undefined ? `기준선 ${d.logLoss.baseline.toFixed(3)}` : '기준선 없음'}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 

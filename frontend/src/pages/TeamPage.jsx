@@ -86,7 +86,7 @@ function TeamPage() {
                   { name: '공격력', color: 'var(--accent)', values: trend.map((t) => t.att) },
                   { name: '수비력', color: 'var(--prob-away)', values: trend.map((t) => t.dfn) },
                 ]}
-                xLabels={trend.map((t) => (t.date === 'now' ? '지금' : formatShortDate(`${t.date}T12:00:00Z`)))}
+                xLabels={trend.map((t, i) => (i === trend.length - 1 || t.date === 'now' ? '지금' : formatShortDate(`${t.date}T12:00:00Z`)))}
                 format={(v) => String(Math.round(v * 100) / 100)}
               />
             </section>

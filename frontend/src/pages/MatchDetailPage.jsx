@@ -4,7 +4,7 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { daysLeft, formatShortDateTime } from '../lib/time.js'
-import { MULTIPLIER_NOTICE, predictionPercents, toPercents } from '../lib/prob.js'
+import { MULTIPLIER_NOTICE, historyReason, predictionPercents, toPercents } from '../lib/prob.js'
 import { summarize } from '../lib/poisson.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
 import { STATUS_BADGE, STATUS_LABEL, absenceLine, normalizePlayer } from '../lib/players.js'
@@ -385,7 +385,7 @@ function ProbHistory({ history, names }) {
   return (
     <section className="panel" id="history" aria-labelledby="history-title">
       <h2 className="panel-title" id="history-title">확률 변화 기록</h2>
-      <p className="panel-sub">새 경기 결과가 들어와 다시 계산될 때마다 확률이 어떻게 바뀌었는지 모두 남겨요</p>
+      <p className="panel-sub">새 경기 결과가 들어와 다시 계산될 때 확률이 바뀐 경우만 남겨요 (확률이 같은 계산은 접어요)</p>
       <ol className={styles.history}>
         {history.map((h, i) => {
           const pct = toPercents([h.pHome, h.pDraw, h.pAway])
@@ -396,7 +396,7 @@ function ProbHistory({ history, names }) {
           return (
             <li key={h.predictedAt} className={styles.hItem}>
               <span className={styles.hWhen}>{formatShortDateTime(h.predictedAt)}</span>
-              <strong className={styles.hReason}>{h.reason}</strong>
+              <strong className={styles.hReason}>{historyReason(h.reason)}</strong>
               <ProbBar prediction={h} homeLabel={names.home} awayLabel={names.away} variant="bar" />
               <span className={styles.hNums}>
                 {pct[0]}% · {pct[1]}% · {pct[2]}%

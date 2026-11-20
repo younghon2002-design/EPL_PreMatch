@@ -278,7 +278,7 @@ def write_upcoming(season=CURRENT_SEASON, days=UPCOMING_DAYS, today=None):
     """
     진행 중인 시즌의 아직 안 치른 경기 → data/model/fixtures.csv (step3_model.py가 예측한다)
     열: fixture_id, kickoff_utc, date(런던 날짜), season, team1(홈), team2(원정),
-        home_team_id·away_team_id(API-Football 팀 ID) + 결장 비중 4열(비움 = 결장 없음)
+        home_apifootball_id·away_apifootball_id(API-Football 팀 ID) + 결장 비중 4열(비움 = 결장 없음)
     오늘(UTC)부터 days일 안에 킥오프하는 경기만 넣는다. 시즌 입력이 없으면 아무것도 쓰지 않는다
     """
     cfg = SEASONS.get(season)
@@ -302,11 +302,11 @@ def write_upcoming(season=CURRENT_SEASON, days=UPCOMING_DAYS, today=None):
             "away_id": f["teams"]["away"]["id"], "away_name": f["teams"]["away"]["name"],
         })
     shares = ["h_att_share", "h_dfn_share", "a_att_share", "a_dfn_share"]
-    cols = ["fixture_id", "kickoff_utc", "date", "season", "team1", "team2", "home_team_id", "away_team_id", *shares]
+    cols = ["fixture_id", "kickoff_utc", "date", "season", "team1", "team2", "home_apifootball_id", "away_apifootball_id", *shares]
     if rows:
         up = map_teams(pd.DataFrame(rows)).sort_values(["kickoff_utc", "team1"])
         # API-Football 팀 ID: 백엔드가 fixture_id 없이도 (날짜, 홈 ID, 원정 ID)로 경기를 찾을 수 있게 그대로 넘긴다
-        up = up.rename(columns={"home_id": "home_team_id", "away_id": "away_team_id"})
+        up = up.rename(columns={"home_id": "home_apifootball_id", "away_id": "away_apifootball_id"})
         for c in shares:
             up[c] = np.nan                      # 결장 정보는 관리자가 채운다 (비우면 보정 없음)
         up = up[cols]

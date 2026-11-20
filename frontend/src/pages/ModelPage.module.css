@@ -26,3 +26,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.basis {
+  margin: -8px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}

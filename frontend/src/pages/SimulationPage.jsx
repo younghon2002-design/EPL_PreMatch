@@ -14,6 +14,12 @@ import styles from './SimulationPage.module.css'
 const LINE_COLORS = ['var(--accent)', 'var(--prob-away)', 'var(--text-muted)']
 
 // 리그 › 시즌 예측: 남은 경기를 모델 확률로 10,000번 시뮬레이션한 결과
+/** k라운드 뒤 우승 확률. 모델 파일은 items[{team, p}] (팀은 서버가 우리 팀 객체로 바꿔 줌), 예전 mock은 title{TLA: p} */
+function titleAt(s, team) {
+  if (s.items) return s.items.find((x) => x.team?.id === team.id)?.p ?? null
+  return s.title?.[team.tla] ?? null
+}
+
 function SimulationPage() {
   const { data, error, loading, reload } = useApi((signal) => api.simulation(signal), [])
   const { items: matches } = useSeason()
@@ -86,7 +92,7 @@ function SimulationPage() {
               series={top3.map((t, i) => ({
                 name: `${shortName(t.team)} ${fmtPct(t.title)}`,
                 color: LINE_COLORS[i],
-                values: data.titleTrend.map((s) => s.title[t.team.tla]),
+                values: data.titleTrend.map((s) => titleAt(s, t.team)),
               }))}
               xLabels={data.titleTrend.map((s) => (s.afterRound === 0 ? '개막 전' : `${s.afterRound}R`))}
               yTicks={[0, 0.25, 0.5, 0.75, 1]}

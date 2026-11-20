@@ -30,7 +30,7 @@
 ```
 - 쓰는 곳: 경기 상세(예상 득점·스코어 확률표·확률의 근거), 홈 주요 매치 선정(Elo), 결과 화면
 - 없으면 해당 칸만 빠지고 화면은 동작한다
-- 모델 쪽 `predictions.csv` 열 (11-20 추가 완료): `predicted_at, model_version, fixture_id, kickoff_utc, date, home, away, home_team_id, away_team_id, p_home, p_draw, p_away, xg_home, xg_away, likely_score, p_over25, odds_home, odds_draw, odds_away, elo_home, elo_away, att_home, dfn_home, att_away, dfn_away` (`home_team_id`·`away_team_id`는 API-Football 팀 ID. `odds_*`는 예전 이름 그대로 남긴 보상 배수 값. 프론트는 쓰지 않고 확률로 다시 계산)
+- 모델 쪽 `predictions.csv` 열 (11-20 추가 완료): `predicted_at, model_version, fixture_id, kickoff_utc, date, home, away, home_apifootball_id, away_apifootball_id, p_home, p_draw, p_away, xg_home, xg_away, likely_score, p_over25, odds_home, odds_draw, odds_away, elo_home, elo_away, att_home, dfn_home, att_away, dfn_away` (`home_apifootball_id`·`away_apifootball_id`는 API-Football 팀 ID. 예정 경기는 서버 DB에 apifootball_fixture_id가 아직 없어서 시즌 + 이 두 ID로 찾는다. `odds_*`는 예전 이름 그대로 남긴 보상 배수 값. 프론트는 쓰지 않고 확률로 다시 계산)
 
 ### `GET /api/matches/{id}` → `predictionHistory`
 ```json
@@ -85,3 +85,23 @@
 - 스코어 확률표: `features.xgHome·xgAway`로 프론트가 포아송 계산 (모델과 같은 식)
 - 가상 매치업: `/api/ratings`의 `model` 계수로 프론트가 계산
 - 팬 투표: 기존 `POST /api/matches/{id}/vote` 그대로 (PLAN 6절: 투표 전에는 참여 수만, 투표 후 비율 공개)
+
+## 6. 모델 결과 파일 (11-20 A 작업 합의, 브랜치 `model-outputs`)
+main과 이력이 없는 브랜치에 매일 배치 끝에 **추가만** 한다 (한 번 올린 파일은 고치거나 지우지 않음). 파일 이름 시각 = 계산 시각(UTC) = CSV 안 `predicted_at`.
+
+| 파일 | 만드는 곳 | 서버 API |
+|---|---|---|
+| `predictions/predictions_<시각>.csv` | `model/step3_model.py --predict-only` (사본 `data/model/predictions_history/`) | 경기 목록·상세의 `prediction`, `predictionHistory` |
+| `ratings/ratings_<시각>.json` | `model/export_outputs.py` | `/api/ratings` |
+| `simulation/simulation_<시각>.json` | 〃 | `/api/simulation` |
+| `performance/performance_<시각>.json` | 〃 | `/api/predictions/performance` (`basis: "replay"`) |
+
+- 배치: `python model/daily_batch.py` = 수집 → 변환 → 예측 → 결과 파일 → `model/publish_outputs.py`(commit·push). 브랜치 작업 폴더는 저장소 옆 `<저장소>-model-outputs` (git worktree, 처음 한 번 `publish_outputs.py --init`)
+- 모든 JSON 최상위에 `modelVersion`(`xg-poisson-v1`)과 `asOf`(계산 시각)
+- 팀은 `{"apifootballId", "name"}`(API-Football 이름)으로만 쓴다 → **서버가 자기 teams 객체로 덮어서** 내려 준다
+- 경기는 `fixtureId`(API-Football)로만 쓴다 → **서버가 자기 `matchId`를 붙여 준다**(못 찾으면 null). 프론트 링크는 `matchId`
+- `ratings.items[].trend[].date`는 모두 ISO 날짜. 마지막 점이 '지금'(= `asOf` 날짜)
+- `simulation.titleTrend`는 `[{afterRound, items[{team, p}]}]` (팀 객체가 서버에서 바뀌어도 그대로 쓰게 지도(map) 대신 목록), `keyMatch`는 `{fixtureId, team, base, ifWin, ifLose, swing}`
+- `performance.rounds[k].matches[]`는 `{fixtureId, hit, pActual, xgReal, lossModel, lossElo}`. 26/27 성적은 같은 모델에 '경기 전' 피처만 넣어 다시 계산한 재현값(replay). 서버 `/api/predictions/accuracy`는 DB에 킥오프 전 저장된 실전 기록(`basis: "live"`) → 모델 성적 화면에서 둘을 나눠 보여 준다
+- `predictionHistory[].reason`은 코드 `FIRST`·`UPDATE` (문구는 프론트: '첫 예측 공개'·'새 경기 결과 반영'). 확률이 안 바뀐 계산은 접으므로 마지막 줄 시각이 `match.prediction.predictedAt`보다 이를 수 있다
+- 홈 주요 매치 Elo 합은 같은 `modelVersion`끼리만 비교한다 (서비스 모델 Elo K=20과 기준선 Elo K=30이 섞이지 않게, `xg-poisson-v1` 우선)

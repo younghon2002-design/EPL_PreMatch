@@ -447,10 +447,10 @@ def predict_fixtures(history, model, fixtures):
     if "fixture_id" in res:
         res["fixture_id"] = res["fixture_id"].astype("int64")
     # API-Football 팀 ID (홈·원정 이름 바로 뒤). 예전 fixtures.csv처럼 열이 없으면 넣지 않는다
-    if {"home_team_id", "away_team_id"} <= set(up.columns):
+    if {"home_apifootball_id", "away_apifootball_id"} <= set(up.columns):
         pos = res.columns.get_loc("away") + 1
-        res.insert(pos, "home_team_id", up.home_team_id.astype("Int64").values)
-        res.insert(pos + 1, "away_team_id", up.away_team_id.astype("Int64").values)
+        res.insert(pos, "home_apifootball_id", up.home_apifootball_id.astype("Int64").values)
+        res.insert(pos + 1, "away_apifootball_id", up.away_apifootball_id.astype("Int64").values)
     return res
 
 

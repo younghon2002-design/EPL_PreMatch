@@ -18,5 +18,6 @@
   "aiRate": 0.5,
   "fanHits": 1,
   "fanRate": 0.5
- }
+ },
+ "basis": "live"
 }

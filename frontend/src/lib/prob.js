@@ -32,6 +32,10 @@ export function toMultiplier(p, margin = 0.05) {
   return Math.round((1 / (p * (1 + margin))) * 100) / 100
 }
 
+/** 확률 변화 기록 사유 코드 → 화면 문구 (서버는 FIRST·UPDATE 코드만 준다) */
+const HISTORY_REASON = { FIRST: '첫 예측 공개', UPDATE: '새 경기 결과 반영' }
+export const historyReason = (code) => HISTORY_REASON[code] ?? code ?? ''
+
 export const MULTIPLIER_NOTICE = '보상 배수는 모델 확률로 만든 예측 게임 포인트용 숫자예요. 실제 돈과 연결되지 않아요'
 
 
