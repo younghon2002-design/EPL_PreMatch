@@ -25,7 +25,8 @@ export function clearCache() {
 }
 
 /** 네트워크 실패는 status 0 */
-export async function request(path, { method = 'GET', body, signal } = {}) {
+export async function request(path, { method = 'GET', body, signal, fresh = false } = {}) {
+  if (fresh) return send(path, { method, body, signal })
   if (method !== 'GET') {
     clearCache()
     return send(path, { method, body, signal })

@@ -67,20 +67,6 @@ export function playerGames(player, teamMatches) {
   })
 }
 
-/** 예측 게임 참여자 샘플 */
-export function leaderboardSample(modelPoints) {
-  const rnd = seeded(20261119)
-  const rows = []
-  let pts = Math.round(modelPoints * 1.2)
-  for (let i = 0; i < 40; i++) {
-    rows.push({ name: `[닉네임 ${i + 1}]`, points: pts })
-    pts -= Math.round(3 + rnd() * 18)
-  }
-  return rows
-}
-
-export const PARTICIPANTS = 1203
-
 /** 뉴스 샘플: 시안처럼 제목·요약은 자리 표시. 모양은 docs/api 뉴스 응답과 같다 */
 export function newsSample(teamsByTla, now = Date.parse('2026-11-19T04:30:00Z')) {
   const SRC = ['bbc', 'sky', 'athletic']

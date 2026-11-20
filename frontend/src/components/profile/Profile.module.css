@@ -1,0 +1,48 @@
+.avatar {
+  display: inline-flex;
+  flex: none;
+  border-radius: 999px;
+  border: 4px solid;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.avatarInner {
+  flex: 1;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nick {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.lg .nick {
+  font-size: 26px;
+}
+
+.md .nick {
+  font-size: 18px;
+}
+
+.title {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 700;
+}

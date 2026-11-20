@@ -108,6 +108,25 @@
   background: var(--surface-2);
 }
 
+.points {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--gold-bg);
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.points:hover {
+  color: var(--gold);
+  background: var(--warm-border);
+}
+
 .user {
   background: var(--surface-3);
   border-color: var(--surface-3);
@@ -117,6 +136,11 @@
   .nav,
   .account {
     display: none;
+  }
+  .points {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   .iconBtn {
     background: none;

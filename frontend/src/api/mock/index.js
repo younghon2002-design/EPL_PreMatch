@@ -16,11 +16,13 @@ import ratings from './ratings.json'
 import simulation from './simulation.json'
 import performance from './performance.json'
 import {
-  ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, PARTICIPANTS, leaderboardSample, newsSample, playerGames, seeded, squadFor,
+  ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, playerGames, seeded, squadFor,
 } from './samples.js'
 import { groupByMatchday, currentRound, isFinished, isOpen } from '../../lib/rounds.js'
 import { pickFeatured } from '../../lib/featured.js'
-import { pickPoints, probOf, topOutcome } from '../../lib/prob.js'
+import { topOutcome } from '../../lib/prob.js'
+import { store } from './store.js'
+import { accountRoutes, currentUser } from './account.js'
 
 const ok = (body) => ({ status: 200, body })
 const fail = (status, title, detail) => ({ status, body: { title, status, detail } })
@@ -31,25 +33,6 @@ const TEAM_BY_ID = Object.fromEntries(teams.items.map((t) => [t.id, t]))
 const TEAM_BY_TLA = Object.fromEntries(teams.items.map((t) => [t.tla, t]))
 const RATING_BY_ID = Object.fromEntries(ratings.items.map((r) => [r.team.id, r]))
 const ROUNDS = groupByMatchday(matches.items)
-
-// ── 이 브라우저에만 남는 상태 ──
-const store = {
-  get(key, fallback) {
-    try {
-      const v = localStorage.getItem(`eplplus:mock:${key}`)
-      return v ? JSON.parse(v) : fallback
-    } catch {
-      return fallback
-    }
-  },
-  set(key, value) {
-    try {
-      localStorage.setItem(`eplplus:mock:${key}`, JSON.stringify(value))
-    } catch {
-      /* 저장 못 하면 이번 화면에서만 유지 */
-    }
-  },
-}
 
 // 팬 투표 샘플: 확률이 높은 쪽으로 조금 더 몰리게 (경기마다 같은 값)
 const votes = new Map()
@@ -112,38 +95,6 @@ function gameRound() {
   return { matchday: round.matchday, matches: pickFeatured(round) }
 }
 
-function modelGamePoints() {
-  return matches.items
-    .filter((m) => isFinished(m) && m.prediction)
-    .reduce((sum, m) => {
-      const pick = topOutcome(m.prediction)
-      const actual = m.homeScore > m.awayScore ? 'HOME' : m.homeScore === m.awayScore ? 'DRAW' : 'AWAY'
-      return pick === actual ? sum + pickPoints(probOf(m.prediction, pick)) : sum
-    }, 0)
-}
-
-function leaderboard(user) {
-  const modelPoints = modelGamePoints()
-  const others = leaderboardSample(modelPoints)
-  const above = Math.round(PARTICIPANTS * 0.153)
-  const rows = others.slice(0, 10).map((r, i) => ({ rank: i + 1, ...r }))
-  return {
-    participants: PARTICIPANTS,
-    top: rows,
-    model: { rank: above + 1, name: '모델 (기준선)', points: modelPoints },
-    me: user ? { rank: PARTICIPANTS, name: user.nickname, points: 0 } : null,
-    aboveModel: above,
-  }
-}
-
-const seasonOptions = () => {
-  const sorted = [...simulation.items].sort((a, b) => b.title - a.title)
-  const top = sorted.slice(0, 4).map((r) => ({ teamId: r.team.id, team: r.team, p: r.title }))
-  const rest = 1 - top.reduce((s, r) => s + r.p, 0)
-  return [...top, { teamId: 0, team: null, label: '그 외 팀', p: Math.max(rest, 0.001) }]
-    .map((o) => ({ ...o, points: Math.round((1 - o.p) * 500) }))
-}
-
 // 관리자 화면 예측 대상: 결장 샘플이 걸린 예정 경기
 function adminAbsences() {
   const custom = store.get('absences', [])
@@ -162,7 +113,7 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   const p = url.pathname
   const q = url.searchParams
   let m
-  const user = store.get('user', null)
+  const user = currentUser()
 
   // ── 경기 ──
   if (method === 'GET' && p === '/api/matches') {
@@ -227,49 +178,9 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   if (p === '/api/predictions/performance') return ok(performance)
   if (p === '/api/meta/freshness') return ok(freshness)
 
-  // ── 로그인 (mock: 닉네임만) ──
-  if (p === '/api/auth/me') return user ? ok(user) : fail(401, 'Unauthorized', 'login required')
-  if (p === '/api/auth/login' && method === 'POST') {
-    const nickname = String(body?.nickname ?? '').trim()
-    if (nickname.length < 2 || nickname.length > 12) return fail(400, 'Bad Request', 'nickname must be 2-12 chars')
-    const u = { nickname, email: body?.email ?? null, admin: nickname === 'admin' }
-    store.set('user', u)
-    return ok(u)
-  }
-  if (p === '/api/auth/logout' && method === 'POST') {
-    store.set('user', null)
-    return ok({})
-  }
-
-  // ── 예측 게임 ──
-  if (p === '/api/game' && method === 'GET') {
-    const lb = leaderboard(user)
-    return ok({ participants: PARTICIPANTS, round: gameRound(), myPicks: user ? store.get('picks', {}) : {},
-      seasonPick: user ? store.get('seasonPick', null) : null, seasonOptions: seasonOptions(), seasonDeadline: '2027-01-31T23:59:00Z',
-      leaderboard: lb, stats: { lastRoundAverage: 5.1, lastRoundMatches: 10 } })
-  }
-  if (p === '/api/game/picks' && method === 'PUT') {
-    if (!user) return fail(401, 'Unauthorized', 'login required')
-    const open = new Set(gameRound().matches.filter(isOpen).map((x) => String(x.id)))
-    const picks = Object.fromEntries(Object.entries(body?.picks ?? {}).filter(([id, c]) => open.has(id) && ['HOME', 'DRAW', 'AWAY'].includes(c)))
-    store.set('picks', { ...store.get('picks', {}), ...picks })
-    return ok({ picks: store.get('picks', {}) })
-  }
-  if (p === '/api/game/season-pick' && method === 'PUT') {
-    if (!user) return fail(401, 'Unauthorized', 'login required')
-    store.set('seasonPick', body?.teamId ?? null)
-    return ok({ seasonPick: body?.teamId ?? null })
-  }
-  if (p === '/api/game/leaderboard') return ok(leaderboard(user))
-  if (p === '/api/game/me') {
-    if (!user) return fail(401, 'Unauthorized', 'login required')
-    const picks = store.get('picks', {})
-    const rows = Object.entries(picks).map(([id, choice]) => {
-      const x = matches.items.find((mm) => mm.id === Number(id))
-      return x && { match: x, choice, modelP: probOf(x.prediction, choice), points: pickPoints(probOf(x.prediction, choice)), status: isFinished(x) ? 'settled' : 'pending' }
-    }).filter(Boolean)
-    return ok({ user, points: 0, rank: PARTICIPANTS, participants: PARTICIPANTS, picks: rows, seasonPick: store.get('seasonPick', null) })
-  }
+  // ── 회원 · 지갑 · 예측 게임 · 상점 (account.js) ──
+  const acc = accountRoutes(p, q, method, body, { matches: matches.items, simulation, TEAM_BY_ID, gameRound })
+  if (acc) return acc
 
   // ── 알림 설정 ──
   if (p === '/api/me/alerts') {

@@ -20,6 +20,8 @@ import ModelPage from './pages/ModelPage.jsx'
 import AboutPage from './pages/AboutPage.jsx'
 import LegalPage from './pages/LegalPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import SignupPage from './pages/SignupPage.jsx'
+import ShopPage from './pages/ShopPage.jsx'
 import MePage from './pages/MePage.jsx'
 import AlertsPage from './pages/AlertsPage.jsx'
 import AdminPage from './pages/AdminPage.jsx'
@@ -48,12 +50,14 @@ function App() {
         <Route path="game/season" element={<SeasonPickPage />} />
         <Route path="game/ranking" element={<RankingPage />} />
         <Route path="game/me" element={<MyGamePage />} />
+        <Route path="shop" element={<ShopPage />} />
         {/* 모델 */}
         <Route path="model" element={<ModelPage />} />
         <Route path="model/about" element={<AboutPage />} />
         <Route path="legal" element={<LegalPage />} />
         {/* 계정 */}
         <Route path="login" element={<LoginPage />} />
+        <Route path="signup" element={<SignupPage />} />
         <Route path="me" element={<MePage />} />
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="*" element={<NotFoundPage />} />

@@ -32,14 +32,27 @@ export const api = {
   performance: (signal) => request('/api/predictions/performance', { signal }),
   player: (id, signal) => request(`/api/players/${id}`, { signal }),
 
+  // 회원
   me: (signal) => request('/api/auth/me', { signal }),
+  signup: (body) => request('/api/auth/signup', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
+  demoLogin: () => request('/api/auth/demo', { method: 'POST' }), // mock 전용 체험 계정
   logout: () => request('/api/auth/logout', { method: 'POST' }),
+  nicknameAvailable: (nickname) => request(`/api/auth/nicknames/check${qs({ nickname })}`, { method: 'GET', fresh: true }),
 
-  /** 예측 게임 {participants, round{matches}, myPicks, seasonPick, seasonOptions, stats} */
+  // 보유 포인트(지갑): {balance, staked, potential, seasonProfit, checkedInToday, history[]}
+  wallet: (signal) => request('/api/me/wallet', { signal }),
+  checkIn: () => request('/api/me/check-in', { method: 'POST' }),
+
+  // 꾸미기 상점: {balance, items[{id, category, name, price, color, shape, tag, achievement, owned, equipped}]}
+  shop: (signal) => request('/api/shop', { signal }),
+  purchase: (itemId) => request(`/api/shop/${itemId}/purchase`, { method: 'POST' }),
+  equip: (category, itemId) => request('/api/me/equipped', { method: 'PUT', body: { category, itemId } }),
+
+  // 예측 게임 (포인트 걸기): {round{matches(+odds)}, myBets, seasonOptions(+odds), seasonBet, balance, rules, leaderboard}
   game: (signal) => request('/api/game', { signal }),
-  savePicks: (picks) => request('/api/game/picks', { method: 'PUT', body: { picks } }),
-  saveSeasonPick: (teamId) => request('/api/game/season-pick', { method: 'PUT', body: { teamId } }),
+  saveBets: (bets) => request('/api/game/bets', { method: 'PUT', body: { bets } }),
+  saveSeasonBet: (teamId, stake) => request('/api/game/season-bet', { method: 'PUT', body: { teamId, stake } }),
   leaderboard: (signal) => request('/api/game/leaderboard', { signal }),
   myGame: (signal) => request('/api/game/me', { signal }),
 

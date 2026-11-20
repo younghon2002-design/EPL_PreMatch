@@ -34,8 +34,6 @@ export function toOdds(p, margin = 0.05) {
 
 export const ODDS_NOTICE = '참고용 확률·가상 배당이며 실제 베팅과 연결되지 않아요'
 
-/** 예측 게임 점수: 맞히면 100 × (1 − 모델 확률) */
-export const pickPoints = (p) => Math.round(100 * (1 - p))
 
 /** 0.0213 → '2.1%' · 0.0004 → '<0.1%' · 0.43 → '43%' */
 export function fmtPct(p) {

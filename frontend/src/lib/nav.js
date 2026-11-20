@@ -38,12 +38,12 @@ export const MAIN_MENU = [
     short: '게임',
     icon: 'target',
     to: '/game',
-    paths: ['/game'],
+    paths: ['/game', '/shop'],
     hero: { title: '예측 게임', kicker: 'game' },
     tabs: [
       { label: '이번 라운드 픽', to: '/game' },
-      { label: '시즌 특별 예측', to: '/game/season' },
       { label: '랭킹', to: '/game/ranking' },
+      { label: '꾸미기 상점', to: '/shop' },
       { label: '내 기록', to: '/game/me' },
     ],
   },
@@ -68,7 +68,7 @@ export const BOTTOM_MENU = [
   ...MAIN_MENU.map(({ key, short, icon, to }) => ({ key, label: short, icon, to })),
   { key: 'me', label: '마이', icon: 'user', to: '/me' },
 ]
-export const ME_PATHS = ['/me', '/login', '/alerts']
+export const ME_PATHS = ['/me', '/login', '/signup', '/alerts']
 
 /** 지금 주소가 속한 상단 메뉴 */
 export function menuForPath(pathname) {

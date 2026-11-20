@@ -1,12 +1,16 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { MAIN_MENU } from '../../lib/nav.js'
 import { useAuth } from '../../context/auth.js'
+import { api } from '../../api/endpoints.js'
+import { useApi } from '../../hooks/useApi.js'
+import { fmtP } from '../../lib/points.js'
 import Icon from '../common/Icon.jsx'
 import styles from './MainNav.module.css'
 
 function MainNav({ activeKey, onSearch }) {
-  const { user } = useAuth()
+  const { user, walletVersion } = useAuth()
   const navigate = useNavigate()
+  const wallet = useApi((signal) => (user ? api.wallet(signal) : Promise.resolve(null)), [user?.email, walletVersion])
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
@@ -32,6 +36,11 @@ function MainNav({ activeKey, onSearch }) {
           <button type="button" className={styles.iconBtn} aria-label="팀 검색" onClick={onSearch}>
             <Icon name="search" size={20} />
           </button>
+          {user && wallet.data && (
+            <Link to="/me" className={styles.points} aria-label={`보유 포인트 ${fmtP(wallet.data.balance)}, 마이페이지로`}>
+              {fmtP(wallet.data.balance)}
+            </Link>
+          )}
           {user ? (
             <button type="button" className={`${styles.account} ${styles.user}`} onClick={() => navigate('/me')}>
               {user.nickname} 님

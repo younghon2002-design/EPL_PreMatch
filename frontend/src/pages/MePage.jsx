@@ -1,61 +1,233 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { api } from '../api/endpoints.js'
+import { errorMessage } from '../api/client.js'
+import { useApi } from '../hooks/useApi.js'
 import { useAuth } from '../context/auth.js'
+import { CHECKIN_BONUS, POINTS_NOTICE, SIGNUP_BONUS, WEEKLY_REFILL, fmtP } from '../lib/points.js'
+import { formatShortDate, formatShortDateTime } from '../lib/time.js'
+import { shortName } from '../lib/teams.js'
 import StateMessage from '../components/common/StateMessage.jsx'
 import LoginGate from '../components/common/LoginGate.jsx'
 import Icon from '../components/common/Icon.jsx'
+import ProfileAvatar from '../components/profile/ProfileAvatar.jsx'
+import ProfileName from '../components/profile/ProfileName.jsx'
 import styles from './Account.module.css'
 
-// 마이 (모바일 하단 탭 '마이'): 내 기록 · 알림 설정 · 로그아웃
+const CAT = { frame: '프로필 테두리', emblem: '휘장', title: '칭호', name: '닉네임 색' }
+const CHOICE = (b) => ({ HOME: `${shortName(b.match.home)} 승`, DRAW: '무승부', AWAY: `${shortName(b.match.away)} 승` })[b.choice]
+
+// 마이페이지 (시안 MyPage): 프로필(꾸미기) · 보유 포인트(Deposit) · 진행 중인 픽 · 포인트 내역 · 내 꾸미기 · 계정 정보
 function MePage() {
-  const { user, ready, logout } = useAuth()
-  const navigate = useNavigate()
+  const { user, ready } = useAuth()
   if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
   if (!user) {
     return (
       <div className={`page ${styles.narrow}`}>
         <h1 className="page-title">마이</h1>
-        <LoginGate>로그인하면 예측 게임 기록과 알림 설정을 볼 수 있어요</LoginGate>
-        <Links admin={false} />
+        <LoginGate>로그인하면 보유 포인트와 꾸미기 아이템을 볼 수 있어요</LoginGate>
+        <p className="small muted">
+          처음이신가요? <Link to="/signup">회원가입</Link>하면 {fmtP(SIGNUP_BONUS)}를 드려요
+        </p>
       </div>
     )
   }
-  return (
-    <div className={`page ${styles.narrow}`}>
-      <section className={`panel ${styles.profile}`}>
-        <span className={styles.avatar} aria-hidden="true">
-          <Icon name="user" size={28} />
-        </span>
-        <div>
-          <h1 className={styles.nick}>{user.nickname} 님</h1>
-          {user.email && <p className="muted small">{user.email}</p>}
-        </div>
-        <button type="button" className="btn btn-sm" onClick={async () => { await logout(); navigate('/') }}>
-          로그아웃
-        </button>
-      </section>
-      <Links admin={user.admin} />
-    </div>
-  )
+  return <MyPage user={user} />
 }
 
-function Links({ admin }) {
-  const items = [
-    ['/game/me', '내 예측 게임 기록'],
-    ['/alerts', '알림 설정'],
-    ['/game/ranking', '시즌 랭킹'],
-    ['/legal', '고지·정책'],
-    ...(admin ? [['/admin', '관리자 화면']] : []),
-  ]
+function MyPage({ user }) {
+  const { walletVersion, refresh, logout } = useAuth()
+  const navigate = useNavigate()
+  const wallet = useApi((signal) => api.wallet(signal), [user.email, walletVersion])
+  const game = useApi((signal) => api.myGame(signal), [user.email, walletVersion])
+  const shop = useApi((signal) => api.shop(signal), [user.email, walletVersion])
+  const [msg, setMsg] = useState(null)
+
+  const checkIn = async () => {
+    setMsg(null)
+    try {
+      await api.checkIn()
+      await refresh()
+    } catch (e) {
+      setMsg(e.status === 409 ? '오늘은 이미 출석했어요' : errorMessage(e))
+    }
+  }
+
+  const equip = async (category, itemId) => {
+    setMsg(null)
+    try {
+      await api.equip(category, itemId)
+      await refresh()
+    } catch (e) {
+      setMsg(errorMessage(e))
+    }
+  }
+
+  const w = wallet.data
+  const pending = (game.data?.bets ?? []).filter((b) => b.status === 'pending')
+  const seasonBet = game.data?.seasonBet?.status === 'pending' ? game.data.seasonBet : null
+  const owned = (shop.data?.items ?? []).filter((i) => i.owned)
+  const s = user.stats
+
   return (
-    <ul className={`panel list-plain ${styles.links}`}>
-      {items.map(([to, label]) => (
-        <li key={to}>
-          <Link to={to}>
-            {label} <Icon name="chevron" size={16} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <div className="page">
+      <section className={`panel ${styles.profileCard}`} aria-label="내 프로필">
+        <ProfileAvatar frame={user.equipped?.frame} size={96} />
+        <div className={styles.profileText}>
+          <h1 className="sr-only">{user.nickname} 님의 마이페이지</h1>
+          <ProfileName nickname={user.nickname} equipped={user.equipped} />
+          <span className="small muted">
+            {user.email} · 가입 {formatShortDate(user.createdAt)}
+            {user.team ? ` · 응원 팀 ${user.team.nameKo}` : ''}
+          </span>
+          <span className={styles.statsLine}>
+            <span>픽 <strong>{s.bets}경기</strong></span>
+            <span>적중률 <strong>{s.settled ? `${Math.round((s.hits / s.settled) * 100)}%` : '—'}</strong></span>
+            <span>최고 배당 적중 <strong>{s.bestOdds ? s.bestOdds.toFixed(2) : '—'}</strong></span>
+          </span>
+        </div>
+        <Link to="/shop" className="btn btn-light">꾸미기 상점</Link>
+      </section>
+
+      <div className="split">
+        <div className={styles.col}>
+          <section className={`panel ${styles.deposit}`} aria-labelledby="deposit-title">
+            <div className={styles.depositHead}>
+              <div>
+                <h2 id="deposit-title" className={styles.depositLabel}>보유 포인트 (Deposit)</h2>
+                <p className={styles.depositValue}>{w ? fmtP(w.balance) : '…'}</p>
+              </div>
+              <div className={styles.depositBtns}>
+                <button type="button" className={`btn ${styles.goldBtn}`} onClick={checkIn} disabled={!w || w.checkedInToday}>
+                  {w?.checkedInToday ? '오늘 출석 완료' : `출석하고 ${CHECKIN_BONUS}P 받기`}
+                </button>
+                <Link to="/game" className="btn btn-primary">예측하러 가기</Link>
+              </div>
+            </div>
+            {msg && <p className={styles.err} role="status">{msg}</p>}
+            {w && (
+              <div className="tiles three">
+                <div className={styles.miniTile}><span>진행 중인 픽에 건 포인트</span><strong>{fmtP(w.staked)}</strong></div>
+                <div className={styles.miniTile}><span>모두 맞히면 받을 포인트</span><strong className={styles.accent}>{fmtP(w.potential)}</strong></div>
+                <div className={styles.miniTile}>
+                  <span>이번 시즌 예측 손익</span>
+                  <strong className={w.seasonProfit >= 0 ? styles.plus : styles.minus}>{w.seasonProfit >= 0 ? '+' : '−'}{fmtP(Math.abs(w.seasonProfit))}</strong>
+                </div>
+              </div>
+            )}
+            <p className={styles.depositNote}>
+              가입 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 0P가 되면 매주 월요일 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
+            </p>
+          </section>
+
+          <section className="panel" aria-labelledby="open-title">
+            <h2 className="panel-title" id="open-title">진행 중인 픽</h2>
+            {pending.length === 0 && !seasonBet ? (
+              <p className="note">
+                진행 중인 픽이 없어요 · <Link to="/game">이번 라운드 픽하러 가기</Link>
+              </p>
+            ) : (
+              <ul className={`list-plain ${styles.open}`}>
+                {pending.map((b) => (
+                  <li key={b.match.id}>
+                    <Link to={`/matches/${b.match.id}`} className={styles.openMatch}>{b.match.home.nameKo} vs {b.match.away.nameKo}</Link>
+                    <span>내 픽 <strong>{CHOICE(b)}</strong> · 배당 {b.odds.toFixed(2)}</span>
+                    <span>{fmtP(b.stake)} → <strong className={styles.accent}>{fmtP(b.payout)}</strong></span>
+                    <span className="small muted">{formatShortDateTime(b.match.kickoffAt)}</span>
+                  </li>
+                ))}
+                {seasonBet && (
+                  <li>
+                    <Link to="/game" className={styles.openMatch}>시즌 특별 예측 · 우승팀</Link>
+                    <span>내 픽 <strong>{seasonBet.name}</strong> · 배당 {seasonBet.odds.toFixed(2)}</span>
+                    <span>{fmtP(seasonBet.stake)} → <strong className={styles.accent}>{fmtP(Math.floor(seasonBet.stake * seasonBet.odds))}</strong></span>
+                    <span className="small muted">시즌 종료 후</span>
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
+
+          <section className="panel" aria-labelledby="history-title">
+            <h2 className="panel-title" id="history-title">포인트 내역</h2>
+            {!w ? (
+              <StateMessage kind="loading">불러오는 중이에요</StateMessage>
+            ) : (
+              <div className="table-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>날짜</th>
+                      <th>내용</th>
+                      <th className="num">변동</th>
+                      <th className="num">잔액</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {w.history.map((h, i) => (
+                      <tr key={i}>
+                        <td className="muted">{formatShortDate(h.at)}</td>
+                        <td className={styles.histText}>{h.text}</td>
+                        <td className={`num strong ${h.delta > 0 ? styles.plus : h.delta < 0 ? styles.minus : 'muted'}`}>
+                          {h.delta > 0 ? '+' : h.delta < 0 ? '−' : ''}
+                          {fmtP(Math.abs(h.delta))}
+                        </td>
+                        <td className="num muted">{fmtP(h.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <aside>
+          <section className="panel" aria-labelledby="inv-title">
+            <div className="panel-head">
+              <h2 className="panel-title" id="inv-title">내 꾸미기</h2>
+              <span className="small muted">눌러서 장착</span>
+            </div>
+            {owned.length === 0 && <p className="note">아직 산 아이템이 없어요</p>}
+            {Object.entries(CAT).map(([cat, label]) => {
+              const list = owned.filter((i) => i.category === cat)
+              if (!list.length) return null
+              return (
+                <div key={cat} className={styles.invGroup}>
+                  <span className={styles.invLabel}>{label}</span>
+                  <div className={styles.invItems} role="group" aria-label={label}>
+                    {list.map((i) => (
+                      <button key={i.id} type="button" className={styles.invItem} aria-pressed={i.equipped} onClick={() => equip(cat, i.equipped ? null : i.id)}>
+                        <span className={styles.swatch} style={{ background: i.color ?? 'var(--accent-text)' }} aria-hidden="true" />
+                        {i.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+            <Link to="/shop" className="link-btn">더 많은 아이템 보기</Link>
+          </section>
+
+          <section className="panel" aria-labelledby="acct-title">
+            <h2 className="panel-title" id="acct-title">계정 정보</h2>
+            <ul className={`list-plain ${styles.acct}`}>
+              <li><span>닉네임</span><span className="muted">{user.nickname}</span></li>
+              <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
+              <li><Link to="/game/me">내 예측 게임 기록 <Icon name="chevron" size={16} /></Link></li>
+              <li><Link to="/alerts">알림 설정 <Icon name="chevron" size={16} /></Link></li>
+              {user.admin && <li><Link to="/admin">관리자 화면 <Icon name="chevron" size={16} /></Link></li>}
+              <li>
+                <button type="button" className={styles.linkRow} onClick={async () => { await logout(); navigate('/') }}>
+                  로그아웃
+                </button>
+              </li>
+            </ul>
+            <p className="note">닉네임·비밀번호 변경과 회원 탈퇴는 백엔드 작업 후 열려요</p>
+          </section>
+        </aside>
+      </div>
+    </div>
   )
 }
 

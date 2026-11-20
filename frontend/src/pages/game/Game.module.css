@@ -176,7 +176,9 @@
 
 .rules {
   margin: 10px 0;
-  font-size: 14.5px;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.8;
   color: var(--text-2);
 }
 
@@ -186,5 +188,115 @@
   }
   .counter {
     text-align: left;
+  }
+}
+
+.sums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex: 0 1 480px;
+}
+
+.sums div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.sums span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.sums strong {
+  font-size: 18px;
+}
+
+.gold {
+  color: var(--gold);
+}
+
+.current {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.seasonOpt b {
+  color: var(--text);
+}
+
+.stakeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.stakes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stakeLabel {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-right: 4px;
+}
+
+.stake {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stake[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.stake:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.payout {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.payout strong {
+  color: var(--accent);
+}
+
+.errBox {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .sums {
+    flex-basis: 100%;
   }
 }
