@@ -119,8 +119,9 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 ## 1-b. 9-a 배포와 모델 연동 (V9, 팀원 모델 `xg-poisson-v1`)
 
 **이 절을 하는 조건**
-- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1`만 돌린다(옛 코드 그대로). 아래 2(예약 끄기)~9(예약 켜기) 동안 10분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
-- **팀원 브랜치 `model-outputs`가 생긴 뒤의 별도 세션에서 한다.** 확인: `git ls-remote origin model-outputs`(아무것도 안 나오면 아직이다). 처음 채우기에 쓸 11-19~ 이력 사본에 팀 ID 열(`home_apifootball_id`·`away_apifootball_id`)과 `model_version`이 들어 있어야 한다(없으면 업로드 도구가 `invalid`로 올리지 않는다)
+- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1 -SkipModelOutputs`만 돌린다(옛 코드 그대로, 2절). 아래 2(예약 끄기)~9(예약 켜기) 동안 10분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
+- **5(업로드·적재)~8(표시 모델 전환)은 팀원 브랜치 `model-outputs`가 생긴 뒤에 한다.** 확인: `git ls-remote origin model-outputs`(아무것도 안 나오면 아직이다). 브랜치가 있으면 아래 1~9를 한 세션에 한다. 아직 없으면 9 뒤의 '나눠서 할 때'대로 코드만 먼저 배포하고(세션 A), 브랜치가 생기면 나머지를 한다(세션 B)
+- 처음 채우기에 쓸 11-19~ 이력 사본에 팀 ID 열(`home_apifootball_id`·`away_apifootball_id`)과 `model_version`이 들어 있어야 한다(없으면 업로드 도구가 `invalid`로 올리지 않는다)
 - 로컬에서 `lambdas` pytest 전체와 `.\gradlew.bat test --rerun-tasks`가 통과한 커밋이다
 
 **V8과 순서가 다른 이유**: V8은 옛 load_to_rds가 새 DB에서도 문제없이 돌아 '백엔드 먼저'면 됐다. V9는 Elo features 키를 `eloHome`·`eloAway`로 바꾼다. V9 DB에서 옛 load_to_rds(V8 요구)가 Elo를 계산하면 키가 달라 '값이 바뀐' 것으로 보고, 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다(킥오프 지난 행은 건드리지 않는다). 그래서 예약 적재를 끈 채 백엔드(V9)와 새 Lambda를 잇달아 배포하고 다시 켠다. 새 load_to_rds(V9 요구)는 V9 전 DB면 아무것도 쓰지 않고 멈춘다.
@@ -182,6 +183,12 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 
 9. 예약 적재를 다시 켠다: `Invoke-Aws events enable-rule --name epl-load-to-rds`
 
+**나눠서 할 때** (브랜치가 아직 없을 때: 코드만 먼저 배포하고, 브랜치가 생기면 업로드·확인·표시 모델 전환)
+
+- **세션 A — 코드만 먼저** (경기일이 아닌 날): 1(`-SkipModelOutputs`) → 2(예약 끄기) → 3(jar, V9) → 4(`deploy-app.ps1`) → 6의 SQL 중 처음 셋(버전 `9`, Elo 행 `homeElo` 0, 이력 없는 `predictions` 행 0) → 9(예약 켜기). 5·7·8은 하지 않는다
+- **A와 B 사이의 평소 세션**: 2절대로 `session-start.ps1`만 돌린다. 새 Lambda는 `sources`를 받으므로 `-SkipModelOutputs`는 필요 없다. 브랜치가 없으면 6b는 `Branch model-outputs is not on origin yet` 경고 한 줄로 끝나고 세션 시작은 계속된다. 이 동안 경기 API는 Elo 기준선을 보인다(`prediction.features`는 `eloHome`·`eloAway`·`eloDiff`, `predictionHistory`는 Elo 이력). `/api/ratings`·`/api/simulation`·`/api/predictions/performance`는 404(`No ... result loaded yet`)가 정상이다
+- **세션 B — 브랜치가 생긴 뒤** (위 조건의 이력 사본 열도 확인한 뒤): `session-start.ps1`의 6b가 5(업로드·적재)를 대신한다. 올리기 전에 확인부터 하려면 `-SkipModelOutputs`로 켜고 5의 두 명령을 돌린다. 이어서 6(확인) → 7(API) → 8(표시 모델 전환). 예약 적재는 session-start가 켜므로 2·9는 하지 않는다
+
 **되돌리기**
 - 표시 모델만: EC2에서 `sudo sed -i '/^PREDICTION_MODEL_VERSION=/d' /etc/epl-app/epl-app.env && sudo systemctl restart epl-app`
 - V9 뒤에 옛 load_to_rds로 되돌리면 위 '순서가 다른 이유'대로 열린 경기의 Elo 행이 옛 키와 새 `predicted_at`으로 다시 쓰이고, 그 값으로 이력은 생기지 않는다. 되돌려야 하면 예약을 끈 채 고친 새 코드를 다시 배포한다
@@ -197,7 +204,8 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 
 순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → (6b) 팀원 모델 결과 업로드·적재 → 적재 예약 실행 켜기 → freshness·알람 확인.
 
-- **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
+- **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
+- **9-a 배포 전에는 `-SkipModelOutputs`를 붙인다**(예: 11-22 경기일 `.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -SkipModelOutputs`). 브랜치가 있으면 옛 load_to_rds가 6b 적재 호출의 `sources` 필드를 거절해(DB는 그대로) 경고로 끝나고 `epl-lambda-errors` 알람이 울린다. 브랜치가 없으면 붙이지 않아도 경고 한 줄로 끝나지만, 붙이면 fetch도 하지 않는다
 - 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(10분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
 - **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
