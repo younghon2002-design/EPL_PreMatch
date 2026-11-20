@@ -91,15 +91,34 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, grid, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `grid`는 API-Football 경기장 위치 `"행:열"`(예 `"4:2"`)로 `official`·`actual`에만 있다. 행 1이 골키퍼이고 숫자가 클수록 앞쪽이며, 열 1은 그 팀의 왼쪽(왼쪽 풀백 쪽)이다. 4-2-3-1이면 행이 5개라 `line`(줄 4개)과 다를 수 있다. `predicted`는 `formation`처럼 DB 값과 무관하게 `null`이고, 값이 없는 행도 `null`이다. 선수 매핑에 실패한 자리는 `id`·`webName`이 `null`이어도 `grid`는 있다. `inPredicted`는 `official`·`actual`일 때만 값이 있고, 그때도 매핑에 실패한 자리(`id`가 `null`)는 예상 선발에 있었는지 알 수 없어 `null`이다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
 | `GET /api/matches/{id}/players/{playerId}` | `{player, thisMatch, recent}` | `player`는 `{id, webName, position, team, status, news, chanceOfPlayingNext}`. `thisMatch`는 그 경기 기록 `{started, minutes, goals, assists, yellowCards, redCards, saves, bps, xg, xa}` 또는 `null`. `recent`는 그 경기 킥오프 **이전**의 종료 경기 최근 5개(최신순). 선수가 두 팀 중 하나에 지금 소속이거나 그 경기 기록이 두 팀 중 하나 소속으로 있어야 하고, 아니면 404 |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
-| `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적' |
+| `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, basis, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적'. `basis`는 9-a에서 추가, 항상 `"live"` |
 | `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog}` | `player`는 서랍 필드 + `newsAddedAt`. `seasonStats`는 `players` 시즌 누적 `{minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
 
 `recent`·`matchLog` 한 줄은 `{matchId, matchday, kickoffAt, status, opponent, homeAway, homeScore, awayScore, stats}`이다. `homeAway`·`opponent`는 그 경기 당시 소속(`player_match_stats.team_id`) 기준이라 이적한 선수도 맞게 나온다. `stats`는 `thisMatch`와 같은 모양이다.
+
+## 9-a API 요약 (팀원 모델 결과)
+
+| API | 응답 | 세부 |
+| --- | --- | --- |
+| `GET /api/ratings` | 팀원 파일 그대로 + `generatedAt`. 모양은 `frontend/API_PROPOSAL.md` 3절 `{modelVersion, asOf, items[{team, att, dfn, elo, attRank, dfnRank, eloRank, trend}], model}` | 팀 레이팅 |
+| `GET /api/simulation` | 팀원 파일 그대로 + `generatedAt`. `{modelVersion, afterRound, simulations, remaining, items[{team, points, expectedPoints, title, top4, relegation}], titleTrend, keyMatch{fixtureId, matchId, team, ...}}` | 시즌 시뮬레이션 |
+| `GET /api/predictions/performance` | 팀원 파일 그대로 + `generatedAt`, `basis: "replay"`. `{modelVersion, season, matchCount, throughRound, accuracy, hits, logLoss, bootstrap, cumulative, calibration, walkForward, rounds{"N": {matches[{fixtureId, matchId, ...}], ...}}}` | 재현 성적 (아래 '성적 두 종류') |
+
+| 규칙 | 내용 |
+| --- | --- |
+| 어느 결과 | 종류마다 적재된 결과 중 `generatedAt`(파일 이름의 계산 시각, 분 단위)이 가장 늦은 것. 같으면 모델 버전 순. 표시 모델(`app.prediction.model-version`)로 거르지 않는다(전환 전에도 팀원 결과가 보인다) |
+| 응답 모양 | 팀원 파일 jsonb를 그대로 내보내고 서버는 `generatedAt`(와 performance의 `basis`)만 더한다. 이 세 API는 '응답 객체는 record를 따로 둔다'의 예외다. 파일에 `generatedAt`·`basis` 키가 있으면 적재가 거절한다 |
+| 팀 객체 | `team`은 어디서나 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`이다. 팀 정보의 기준은 우리 DB라, 적재가 팀원 파일의 팀 객체를 id로 찾아 `teams` 값으로 덮는다 |
+| 경기 | 팀원 파일은 경기를 API-Football 경기 ID `fixtureId`로 적는다. 적재가 그 옆에 우리 경기 id `matchId`를 붙인다(`matches.apifootball_fixture_id` → 팀원 예측 이력의 `fixture_id`). 못 찾으면 `matchId`는 `null` |
+| 없음 | 적재된 결과가 없으면 404 ProblemDetail (`detail`: `No ratings result loaded yet` 등) |
+
+**성적 두 종류**: `/api/predictions/performance`는 `basis: "replay"`다. 팀원이 1라운드부터 '그 경기 전 정보만으로' 예측을 다시 계산해 채점한 재현 성적이다. `/api/predictions/accuracy`(경기 상세 `modelScore`)는 `basis: "live"`다. DB에 실제로 킥오프 전 계산으로 인정된 예측(`predicted_at < kickoff_at`)만 채점한 실전 기록이다. 늦게 적재된 킥오프 전 계산도 실전에 들어간다(적재 시각은 `prediction_history.loaded_at`에 남는다).
 
 ## 모델 성적 (`/api/predictions/accuracy`, 경기 상세 `modelScore`)
 
 | 항목 | 규칙 |
 | --- | --- |
+| `basis` (9-a) | 항상 `"live"`. 위 '성적 두 종류' |
 | 결과 | 홈 스코어 기준 `HOME`·`DRAW`·`AWAY` |
 | AI 선택 | 최대 확률의 결과. 최대값이 같으면 `HOME` → `DRAW` → `AWAY` 순으로 앞의 것 |
 | 팬 선택 | 최다 득표. 최다가 둘 이상이면 `"SPLIT"`, 0표면 `null`. 이때 `fanHit`은 `null` |
