@@ -1,4 +1,5 @@
-"""Elo 기준선 elo-baseline-v1을 DB에 쓴다: predictions(킥오프 전 경기), team_elo, collection_runs(source elo-baseline).
+"""Elo 기준선 elo-baseline-v1을 DB에 쓴다: predictions(킥오프 전 경기)·prediction_history, team_elo,
+collection_runs(source elo-baseline).
 
 load_to_rds가 적재를 커밋한 뒤 같은 실행에서 부른다(handler.after_load). 계산은 load_to_rds/elo.py(순수 파이썬).
 
@@ -15,6 +16,8 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 부른다(handler.aft
                  값(확률·features)이 같으면 덮지 않는다: predicted_at = 그 값을 낸 계산의 시각(트랜잭션 시작 now(),
                  킥오프 전이 보장된다). features = {eloHome, eloAway, eloDiff} (eloDiff = 모델 입력 (홈 − 원정)/100,
                  키 이름은 팀원 모델과 같은 규칙: 끝에 Home/Away. V9가 예전 homeElo·awayElo 행의 키를 바꿨다)
+    prediction_history  위에서 넣거나 바꾼 행을 같은 문장(CTE)에서 같은 값·predicted_at으로 남긴다(V9).
+                 그래서 predictions의 모든 행에 이력 행이 있고, Elo 이력은 값이 바뀐 시점만이다
     team_elo     teams에 있는 팀의 2011년부터 경기일마다 '그 날짜 경기를 반영한 뒤' Elo (영국 날짜, V8 주석). 값이 같으면 그대로
 
 언제 계산하나 (decide). mode elo(수동)는 항상. 그 밖에는:
@@ -124,18 +127,25 @@ def compute(inputs, coef):
     return Plan(predictions, team_elo, result.season_start.get(inputs.current_season, {}))
 
 
+# 넣거나 바꾼 predictions 행을 같은 문장에서 prediction_history에도 남긴다(V9, 값이 바뀐 계산만 = 바뀐 시점).
+# 바깥 INSERT에 ON CONFLICT가 없다: predicted_at이 이 트랜잭션의 now()라 겹칠 수 없고, 겹치면 크게 실패해야 한다
 UPSERT_PREDICTIONS = """
-INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at, features)
-SELECT v.match_id, :version, v.p_home, v.p_draw, v.p_away, now(), CAST(v.features AS jsonb)
-FROM unnest(CAST(:ids AS integer[]), CAST(:p_home AS numeric[]), CAST(:p_draw AS numeric[]),
-            CAST(:p_away AS numeric[]), CAST(:features AS text[])) AS v (match_id, p_home, p_draw, p_away, features)
-JOIN matches m ON m.match_id = v.match_id
-WHERE m.kickoff_at > clock_timestamp() AND m.status IN ('SCHEDULED', 'TIMED')
-ON CONFLICT (match_id, model_version) DO UPDATE SET
-    p_home = EXCLUDED.p_home, p_draw = EXCLUDED.p_draw, p_away = EXCLUDED.p_away,
-    predicted_at = EXCLUDED.predicted_at, features = EXCLUDED.features
-WHERE (predictions.p_home, predictions.p_draw, predictions.p_away, predictions.features)
-      IS DISTINCT FROM (EXCLUDED.p_home, EXCLUDED.p_draw, EXCLUDED.p_away, EXCLUDED.features)
+WITH up AS (
+    INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at, features)
+    SELECT v.match_id, :version, v.p_home, v.p_draw, v.p_away, now(), CAST(v.features AS jsonb)
+    FROM unnest(CAST(:ids AS integer[]), CAST(:p_home AS numeric[]), CAST(:p_draw AS numeric[]),
+                CAST(:p_away AS numeric[]), CAST(:features AS text[])) AS v (match_id, p_home, p_draw, p_away, features)
+    JOIN matches m ON m.match_id = v.match_id
+    WHERE m.kickoff_at > clock_timestamp() AND m.status IN ('SCHEDULED', 'TIMED')
+    ON CONFLICT (match_id, model_version) DO UPDATE SET
+        p_home = EXCLUDED.p_home, p_draw = EXCLUDED.p_draw, p_away = EXCLUDED.p_away,
+        predicted_at = EXCLUDED.predicted_at, features = EXCLUDED.features
+    WHERE (predictions.p_home, predictions.p_draw, predictions.p_away, predictions.features)
+          IS DISTINCT FROM (EXCLUDED.p_home, EXCLUDED.p_draw, EXCLUDED.p_away, EXCLUDED.features)
+    RETURNING match_id, model_version, predicted_at, p_home, p_draw, p_away, features
+)
+INSERT INTO prediction_history (match_id, model_version, predicted_at, p_home, p_draw, p_away, features)
+SELECT match_id, model_version, predicted_at, p_home, p_draw, p_away, features FROM up
 RETURNING match_id
 """
 
