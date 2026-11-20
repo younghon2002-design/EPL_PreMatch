@@ -207,3 +207,32 @@
     font-size: 11px;
   }
 }
+
+/* 팀 대문 이미지 (config/images.js에서 켜진 팀만). 글자가 가리지 않게 오른쪽에 두고 왼쪽으로 흐리게 */
+.header {
+  position: relative;
+  overflow: hidden;
+}
+
+.header > :not(.hero) {
+  position: relative;
+}
+
+.hero {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(46%, 420px);
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  -webkit-mask-image: linear-gradient(to left, #000 55%, transparent);
+  mask-image: linear-gradient(to left, #000 55%, transparent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.playerCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

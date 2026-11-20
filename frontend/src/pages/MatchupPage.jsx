@@ -3,7 +3,6 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
-import { ODDS_NOTICE } from '../lib/prob.js'
 import ProbBar from '../components/common/ProbBar.jsx'
 import ProbCards from '../components/common/ProbCards.jsx'
 import Segmented from '../components/common/Segmented.jsx'
@@ -79,13 +78,13 @@ function MatchupPage() {
               <strong className={styles.right}>{away.team.nameKo}</strong>
             </div>
             <ProbBar prediction={result} variant="thick" homeLabel={home.team.nameKo} awayLabel={away.team.nameKo} />
-            <ProbCards prediction={result} homeName={home.team.nameKo} awayName={away.team.nameKo} />
+            <ProbCards prediction={result} homeName={home.team.nameKo} awayName={away.team.nameKo} showMultiplier={false} />
           </div>
         )}
       </section>
       <p className="note">
         간이 계산이에요: 실제 경기 예측과 같은 식(공격력·상대 수비력·Elo 차이 → 예상 득점 → 스코어 확률표)을 쓰지만 결장 정보는 빠져 있어요.
-        중립 경기장은 홈·원정을 바꿔 두 번 계산한 값의 중간이에요. {ODDS_NOTICE}.
+        중립 경기장은 홈·원정을 바꿔 두 번 계산한 값의 중간이에요. 실제 경기가 아니라 예측 게임과는 관계없어요.
       </p>
     </div>
   )

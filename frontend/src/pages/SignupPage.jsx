@@ -9,19 +9,17 @@ import styles from './Account.module.css'
 
 const TERMS = [
   { id: 'age', label: '만 14세 이상이에요', required: true },
-  { id: 'terms', label: '이용약관 동의', required: true, link: '/legal#terms' },
-  { id: 'privacy', label: '개인정보 수집·이용 동의', required: true, link: '/legal#privacy' },
+  { id: 'terms', label: '이용약관·포인트 규칙 동의', required: true, link: '/legal#terms' },
   { id: 'alerts', label: '경기·이벤트 알림 받기', required: false },
 ]
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/
 
-// 회원가입 (시안 Signup)
+// 프로필 만들기 (시안 Signup 자리): 이메일·비밀번호 없이 닉네임 + 응원 팀
+// C1: 이 브라우저에만 저장. C2: 서버에 닉네임 등록 후 브라우저 토큰과 복구 코드를 받는다
 function SignupPage() {
-  const { signup } = useAuth()
+  const { createProfile } = useAuth()
   const navigate = useNavigate()
   const teams = useApi((signal) => api.teams(signal), [])
-  const [f, setF] = useState({ email: '', password: '', password2: '', nickname: '', teamId: '' })
+  const [f, setF] = useState({ nickname: '', teamId: '' })
   const [agreed, setAgreed] = useState({})
   const [nick, setNick] = useState(null) // {nickname, available}
   const [err, setErr] = useState(null)
@@ -33,9 +31,7 @@ function SignupPage() {
 
   const all = TERMS.every((t) => agreed[t.id])
   const requiredOk = TERMS.filter((t) => t.required).every((t) => agreed[t.id])
-  const pwBad = f.password && !PASSWORD_RE.test(f.password)
-  const pwMismatch = f.password2 && f.password !== f.password2
-  const ready = EMAIL_RE.test(f.email) && PASSWORD_RE.test(f.password) && !pwMismatch && f.password2 && f.nickname.trim().length >= 2 && requiredOk
+  const ready = f.nickname.trim().length >= 2 && requiredOk
 
   const checkNick = async () => {
     setNick(null)
@@ -51,11 +47,11 @@ function SignupPage() {
     setBusy(true)
     setErr(null)
     try {
-      await signup({ email: f.email.trim(), password: f.password, nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
+      await createProfile({ nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
       navigate('/me', { replace: true })
     } catch (e2) {
       const d = e2.detail ?? ''
-      setErr(d.startsWith('email: already') ? '이미 가입한 이메일이에요' : d.startsWith('nickname: taken') ? '이미 쓰는 닉네임이에요' : errorMessage(e2))
+      setErr(d.startsWith('nickname: taken') ? '이미 쓰는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
     } finally {
       setBusy(false)
     }
@@ -64,26 +60,12 @@ function SignupPage() {
   return (
     <div className={`page ${styles.narrow}`}>
       <div>
-        <h1 className="page-title">회원가입</h1>
+        <h1 className="page-title">닉네임 정하기</h1>
         <p className="page-sub">
-          가입하면 예측 게임용 포인트 <strong className={styles.gold}>{fmtP(SIGNUP_BONUS)}</strong>를 바로 드려요
+          비밀번호 없이 시작해요. 예측 게임용 포인트 <strong className={styles.gold}>{fmtP(SIGNUP_BONUS)}</strong>를 바로 드려요
         </p>
       </div>
       <form className={`panel ${styles.form}`} onSubmit={submit} noValidate>
-        <label className="field">
-          이메일
-          <input className="input" type="email" value={f.email} onChange={set('email')} placeholder="name@example.com" autoComplete="email" required />
-        </label>
-        <label className="field">
-          비밀번호
-          <input className="input" type="password" value={f.password} onChange={set('password')} placeholder="8자 이상, 영문과 숫자 포함" autoComplete="new-password" required aria-invalid={Boolean(pwBad)} />
-          {pwBad && <span className={styles.hintBad}>8자 이상으로, 영문과 숫자를 함께 써 주세요</span>}
-        </label>
-        <label className="field">
-          비밀번호 확인
-          <input className="input" type="password" value={f.password2} onChange={set('password2')} placeholder="한 번 더 입력" autoComplete="new-password" required aria-invalid={Boolean(pwMismatch)} />
-          {pwMismatch && <span className={styles.hintBad}>비밀번호가 서로 달라요</span>}
-        </label>
         <div className="field">
           <label htmlFor="nick">닉네임</label>
           <div className={styles.inline}>
@@ -107,7 +89,7 @@ function SignupPage() {
         </label>
 
         <fieldset className={styles.terms}>
-          <legend>약관 동의</legend>
+          <legend>동의</legend>
           <label className={`${styles.check} ${styles.all}`}>
             <input type="checkbox" checked={all} onChange={() => setAgreed(Object.fromEntries(TERMS.map((t) => [t.id, !all])))} />
             전체 동의
@@ -127,12 +109,13 @@ function SignupPage() {
 
         {err && <p className={styles.err} role="alert">{err}</p>}
         <button type="submit" className={`btn btn-primary ${styles.submit}`} disabled={!ready || busy}>
-          {requiredOk ? `가입하고 ${fmtP(SIGNUP_BONUS)} 받기` : '필수 약관에 동의해 주세요'}
+          {requiredOk ? `시작하고 ${fmtP(SIGNUP_BONUS)} 받기` : '필수 항목에 동의해 주세요'}
         </button>
       </form>
       <p className="note">{POINTS_NOTICE}. 꾸미기 상점에서만 써요.</p>
+      <p className="note">지금은 프로필이 이 브라우저에만 저장돼요. 이메일·비밀번호 같은 개인정보는 받지 않아요.</p>
       <p className="small muted">
-        이미 회원이신가요? <Link to="/login">로그인</Link>
+        이 브라우저에 만든 프로필이 있나요? <Link to="/login">저장된 프로필 고르기</Link>
       </p>
     </div>
   )

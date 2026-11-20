@@ -1,4 +1,4 @@
-// 메뉴 구성 (시안: 리그 · 팀 · 예측 게임 · 모델 + 로그인). 상단 메뉴 갈래마다 섹션 헤더와 하위 탭을 둔다
+// 메뉴 구성 (시안: 리그 · 팀 · 예측 게임 · 모델 + 시작하기/마이). 상단 메뉴 갈래마다 섹션 헤더와 하위 탭을 둔다
 
 export const MAIN_MENU = [
   {
@@ -41,7 +41,7 @@ export const MAIN_MENU = [
     paths: ['/game', '/shop'],
     hero: { title: '예측 게임', kicker: 'game' },
     tabs: [
-      { label: '이번 라운드 픽', to: '/game' },
+      { label: '이번 라운드 예측', to: '/game' },
       { label: '랭킹', to: '/game/ranking' },
       { label: '꾸미기 상점', to: '/shop' },
       { label: '내 기록', to: '/game/me' },

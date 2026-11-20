@@ -25,7 +25,7 @@ function LegalPage() {
           <section id="notice" className="panel">
             <h2 className={styles.h2}>참고용 고지</h2>
             <p>
-              이 서비스의 승무패 확률과 배당은 통계 모델이 계산한 참고용 정보예요. 배당은 확률을 이해하기 쉽게 바꾼 가상의 숫자이며, 어떤 베팅 사업자와도 연결되지 않고 금전 거래를 제공하지 않아요. 예측 게임의 포인트는 현금이나 상품으로 바꿀 수 없어요. 비상업 학습 목적의 수업 프로젝트예요.
+              이 서비스의 승무패 확률은 통계 모델이 계산한 참고용 정보예요. 예측 게임의 보상 배수는 확률로 만든 포인트 계산용 숫자이며, 어떤 베팅 사업자와도 연결되지 않고 금전 거래를 제공하지 않아요. 포인트는 무료로만 받고 충전·현금화·상품 교환·선물이 안 돼요. 비상업 학습 목적의 수업 프로젝트예요.
             </p>
           </section>
           <section id="data" className="panel">
@@ -40,7 +40,7 @@ function LegalPage() {
               <dt>football-data.org · Fantasy Premier League</dt>
               <dd>경기 일정·순위·팀 정보 · 부상·결장 정보</dd>
               <dt>football-data.co.uk</dt>
-              <dd>과거 경기 결과·배당 · 모델 검증의 비교 기준으로만 사용해요</dd>
+              <dd>과거 경기 결과·배당사 배당 · 모델 검증의 비교 기준으로만 사용해요</dd>
               <dt>BBC Sport · Sky Sports · The Athletic</dt>
               <dd>뉴스 제목과 링크 (RSS) · 본문은 가져오지 않아요</dd>
             </dl>
@@ -56,7 +56,15 @@ function LegalPage() {
               <h2 className={styles.h2}>이용약관</h2>
               <span className="small muted">시행일 [YYYY-MM-DD]</span>
             </div>
-            <p>[이용약관 본문 · 서비스 목적, 회원 가입·탈퇴, 예측 게임 포인트 규칙, 금지 행위, 책임의 한계 등]</p>
+            <p>[이용약관 본문 · 서비스 목적, 프로필 만들기·삭제, 금지 행위, 책임의 한계 등]</p>
+            <h3 className={styles.h3}>예측 게임 포인트 규칙</h3>
+            <ul className={styles.rules}>
+              <li>포인트는 시작 보상 1,000P, 매일 출석 50P, 예측 적중으로만 받아요. 0P이고 진행 중인 예측이 없으면 매주 월요일 300P를 드려요</li>
+              <li>경기마다 50·100·300·500P 중 하나로 참여해요. 맞히면 참여 포인트 × 보상 배수(소수점 버림)를 받고, 틀리면 참여 포인트는 사라져요</li>
+              <li>보상 배수 = 1 ÷ (모델 확률 × 1.05)이고, 예측한 시점 값으로 고정돼요. 킥오프 전까지 바꿀 수 있어요</li>
+              <li>랭킹은 예측 순이익(받은 포인트 − 참여 포인트) 순이에요. 출석·시작 보상은 랭킹에 들어가지 않아요</li>
+              <li>포인트는 꾸미기 상점에서만 써요. 충전·환불·현금화·선물은 없어요</li>
+            </ul>
           </section>
           <section id="privacy" className="panel">
             <div className={styles.head}>
@@ -73,19 +81,19 @@ function LegalPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td>이메일, 닉네임</td><td>로그인, 순위표 표시</td><td>[기간]</td></tr>
+                  <tr><td>닉네임</td><td>프로필, 순위표 표시</td><td>[기간]</td></tr>
                   <tr><td>예측 기록, 포인트</td><td>예측 게임 운영</td><td>[기간]</td></tr>
                   <tr><td>응원 팀, 알림 설정</td><td>맞춤 알림</td><td>[기간]</td></tr>
                 </tbody>
               </table>
             </div>
-            <p className="note">[제3자 제공, 파기 절차, 이용자 권리, 개인정보 보호책임자 연락처] · 팬 투표는 로그인 없이 익명으로 집계해요</p>
+            <p className="note">[제3자 제공, 파기 절차, 이용자 권리, 개인정보 보호책임자 연락처] · 이메일·비밀번호는 받지 않아요 · 지금은 프로필·포인트가 브라우저 저장소에만 있어요 · 팬 투표는 프로필 없이 익명으로 집계해요</p>
           </section>
           <section id="cookies" className="panel">
             <h2 className={styles.h2}>쿠키 정책</h2>
             <dl className={styles.cookies}>
               <dt>필수</dt>
-              <dd>로그인 유지, 보안 · 끌 수 없어요</dd>
+              <dd>프로필 유지, 보안 · 끌 수 없어요</dd>
               <dt>기능</dt>
               <dd>응원 팀, 투표 여부, 화면 설정 기억 (브라우저 저장소)</dd>
               <dt>분석</dt>

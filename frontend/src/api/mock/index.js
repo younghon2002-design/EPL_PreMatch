@@ -2,7 +2,7 @@
 // - 모델로 계산한 값 (11-19 데이터, 서비스 모델 ≤2025 학습, 모두 경기 전 정보만 사용):
 //     matches.json(1~10라운드는 경기 전 예측 재현) · prediction-history.json · ratings.json · simulation.json · performance.json
 // - 샘플 값 (samples.js): 선수·결장·예측 게임 참여자·운영 기록·뉴스 제목 → 시안처럼 [ ] 자리 표시
-// 로그인·픽·알림 설정은 이 브라우저 localStorage에만 저장된다
+// 프로필·포인트·예측 게임·상점·알림 설정은 mock이 아니라 src/api/local이 처리한다 (실제 모드와 같은 코드, C1)
 import matches from './matches.json'
 import standings from './standings.json'
 import teams from './teams.json'
@@ -18,11 +18,9 @@ import performance from './performance.json'
 import {
   ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, playerGames, seeded, squadFor,
 } from './samples.js'
-import { groupByMatchday, currentRound, isFinished, isOpen } from '../../lib/rounds.js'
-import { pickFeatured } from '../../lib/featured.js'
+import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
-import { store } from './store.js'
-import { accountRoutes, currentUser } from './account.js'
+import { store } from '../local/store.js'
 
 const ok = (body) => ({ status: 200, body })
 const fail = (status, title, detail) => ({ status, body: { title, status, detail } })
@@ -32,7 +30,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const TEAM_BY_ID = Object.fromEntries(teams.items.map((t) => [t.id, t]))
 const TEAM_BY_TLA = Object.fromEntries(teams.items.map((t) => [t.tla, t]))
 const RATING_BY_ID = Object.fromEntries(ratings.items.map((r) => [r.team.id, r]))
-const ROUNDS = groupByMatchday(matches.items)
 
 // 팬 투표 샘플: 확률이 높은 쪽으로 조금 더 몰리게 (경기마다 같은 값)
 const votes = new Map()
@@ -89,15 +86,9 @@ function matchDetail(m) {
   }
 }
 
-// ── 예측 게임 ──
-function gameRound() {
-  const round = currentRound(ROUNDS)
-  return { matchday: round.matchday, matches: pickFeatured(round) }
-}
-
 // 관리자 화면 예측 대상: 결장 샘플이 걸린 예정 경기
 function adminAbsences() {
-  const custom = store.get('absences', [])
+  const custom = store.get('mock:absences', [])
   const rows = ABSENCES.map((a) => {
     const team = TEAM_BY_TLA[a.tla]
     const m = matches.items.find((x) => !isFinished(x) && (x.home.id === team.id || x.away.id === team.id))
@@ -113,7 +104,6 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   const p = url.pathname
   const q = url.searchParams
   let m
-  const user = currentUser()
 
   // ── 경기 ──
   if (method === 'GET' && p === '/api/matches') {
@@ -178,20 +168,6 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   if (p === '/api/predictions/performance') return ok(performance)
   if (p === '/api/meta/freshness') return ok(freshness)
 
-  // ── 회원 · 지갑 · 예측 게임 · 상점 (account.js) ──
-  const acc = accountRoutes(p, q, method, body, { matches: matches.items, simulation, TEAM_BY_ID, gameRound })
-  if (acc) return acc
-
-  // ── 알림 설정 ──
-  if (p === '/api/me/alerts') {
-    if (!user) return fail(401, 'Unauthorized', 'login required')
-    if (method === 'PUT') {
-      store.set('alerts', body)
-      return ok(body)
-    }
-    return ok(store.get('alerts', { teamIds: [57], lineup: true, bigChange: true, result: false, gameDeadline: true }))
-  }
-
   // ── 관리자 ──
   if (p === '/api/admin/overview') {
     return ok({ lastBatch: ADMIN_RUNS[0], modelVersion: 'xg-poisson-v1', trainedThrough: '2025/26', apiCalls: { used: 82, limit: 100 },
@@ -204,7 +180,7 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     if (!m2 || !team || !body?.player) return fail(400, 'Bad Request', 'matchId, teamId, player required')
     const row = { match: { id: m2.id, home: m2.home, away: m2.away }, team, player: body.player, attShare: Number(body.attShare) || 0,
       dfnShare: Number(body.dfnShare) || 0, status: body.status === 'doubt' ? 'doubt' : 'out', applied: body.status !== 'doubt', source: body.source || '' }
-    store.set('absences', [...store.get('absences', []), row])
+    store.set('mock:absences', [...store.get('mock:absences', []), row])
     return ok(row)
   }
   return notFound(p)

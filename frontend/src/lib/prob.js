@@ -26,13 +26,13 @@ export function predictionPercents(prediction) {
   return toPercents([prediction.pHome, prediction.pDraw, prediction.pAway])
 }
 
-/** 참고용 가상 배당 = 1 ÷ (확률 × (1 + 마진 5%)). 실제 베팅과 무관 (고지 문구 ODDS_NOTICE와 같이 쓴다) */
-export function toOdds(p, margin = 0.05) {
+/** 보상 배수 = 1 ÷ (확률 × (1 + 마진 5%)). 예측 게임 포인트 계산용 숫자이며 실제 돈과 무관 (MULTIPLIER_NOTICE와 같이 쓴다) */
+export function toMultiplier(p, margin = 0.05) {
   if (!p) return null
   return Math.round((1 / (p * (1 + margin))) * 100) / 100
 }
 
-export const ODDS_NOTICE = '참고용 확률·가상 배당이며 실제 베팅과 연결되지 않아요'
+export const MULTIPLIER_NOTICE = '보상 배수는 모델 확률로 만든 예측 게임 포인트용 숫자예요. 실제 돈과 연결되지 않아요'
 
 
 /** 0.0213 → '2.1%' · 0.0004 → '<0.1%' · 0.43 → '43%' */

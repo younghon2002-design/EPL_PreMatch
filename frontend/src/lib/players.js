@@ -13,6 +13,7 @@ export function normalizePlayer(p) {
     position: POS[p.position] ?? p.position,
     status: STATUS[p.status] ?? p.status ?? 'available',
     note: p.news ?? null,
+    photoUrl: p.photoUrl ?? p.photo ?? null, // API-Football 얼굴 사진 (없으면 이니셜)
   }
 }
 

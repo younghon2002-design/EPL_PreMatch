@@ -4,7 +4,7 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { daysLeft, formatShortDateTime } from '../lib/time.js'
-import { ODDS_NOTICE, predictionPercents, toPercents } from '../lib/prob.js'
+import { MULTIPLIER_NOTICE, predictionPercents, toPercents } from '../lib/prob.js'
 import { summarize } from '../lib/poisson.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
 import { STATUS_BADGE, STATUS_LABEL, absenceLine, normalizePlayer } from '../lib/players.js'
@@ -86,7 +86,7 @@ function MatchDetailPage() {
       <div className={styles.footNote}>
         <span>아직 반영되지 않은 것: 컵 대회 일정, 날씨, 심판</span>
         <span>
-          {ODDS_NOTICE}
+          {MULTIPLIER_NOTICE}
           {pred ? ` · 모델 버전 ${pred.modelVersion} · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
         </span>
       </div>

@@ -83,7 +83,7 @@ function FixturesPage() {
           </section>
         )
       })}
-      <p className="note">모든 확률은 참고용이며 실제 베팅과 연결되지 않아요. 연기·일정 변경은 매일 반영돼요.</p>
+      <p className="note">모든 확률은 참고용 통계이며 베팅 정보가 아니에요. 연기·일정 변경은 매일 반영돼요.</p>
     </div>
   )
 }

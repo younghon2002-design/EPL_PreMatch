@@ -10,7 +10,7 @@ import styles from './MainNav.module.css'
 function MainNav({ activeKey, onSearch }) {
   const { user, walletVersion } = useAuth()
   const navigate = useNavigate()
-  const wallet = useApi((signal) => (user ? api.wallet(signal) : Promise.resolve(null)), [user?.email, walletVersion])
+  const wallet = useApi((signal) => (user ? api.wallet(signal) : Promise.resolve(null)), [user?.nickname, walletVersion])
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
@@ -47,7 +47,7 @@ function MainNav({ activeKey, onSearch }) {
             </button>
           ) : (
             <Link to="/login" className={styles.account}>
-              로그인
+              시작하기
             </Link>
           )}
         </div>

@@ -1,14 +1,15 @@
 import { Link } from 'react-router-dom'
 import { fmtPct } from '../../lib/prob.js'
-import { MAX_MATCH_STAKE, POINTS_NOTICE, fmtP, payout } from '../../lib/points.js'
+import { MAX_MATCH_STAKE, POINTS_NOTICE, fmtP, fmtProfit, fmtX, payout } from '../../lib/points.js'
 import styles from './Game.module.css'
 
 // 예측 게임 화면들이 같이 쓰는 조각
 
-/** 시즌 포인트 순위 카드 (상위 3명 + 모델 + 나) */
-export function Leaderboard({ lb, limit = 3, title = '시즌 포인트 순위' }) {
+/** 예측 순이익 순위 카드 (상위 3명 + 모델 + 나). scope가 browser면 나와 모델만 (C1: 서버 전) */
+export function Leaderboard({ lb, limit = 3, title = '예측 순이익 순위' }) {
   if (!lb) return null
   const rows = lb.top.slice(0, limit)
+  const rank = (r) => (r === null || r === undefined ? '—' : r.toLocaleString())
   return (
     <section className="panel">
       <h2 className="panel-title">{title}</h2>
@@ -17,27 +18,44 @@ export function Leaderboard({ lb, limit = 3, title = '시즌 포인트 순위' }
           <li key={r.rank}>
             <span className={styles.rank}>{r.rank}</span>
             <span className={styles.lbName}>{r.name}</span>
-            <strong>{fmtP(r.points)}</strong>
+            <strong>{fmtProfit(r.profit)}</strong>
           </li>
         ))}
-        <li className={styles.model}>
-          <span className={styles.rank}>{lb.model.rank}</span>
-          <span className={styles.lbName}>{lb.model.name}</span>
-          <strong>{fmtP(lb.model.points)}</strong>
-        </li>
-        {lb.me && (
-          <li className={styles.me}>
-            <span className={styles.rank}>{lb.me.rank.toLocaleString()}</span>
-            <span className={styles.lbName}>나 ({lb.me.name})</span>
-            <strong>{fmtP(lb.me.points)}</strong>
+        {modelAndMe(lb).map((r) => (
+          <li key={r.kind} className={r.kind === 'me' ? styles.me : styles.model}>
+            <span className={styles.rank}>{rank(r.rank)}</span>
+            <span className={styles.lbName}>{r.label}</span>
+            <strong>{fmtProfit(r.profit)}</strong>
           </li>
-        )}
+        ))}
       </ol>
-      <p className="note">
-        모델보다 위에 있는 사람 <strong>{lb.aboveModel.toLocaleString()}명</strong> / 참여자 {lb.participants.toLocaleString()}명 · 모델은
-        매 경기 자기 픽에 {lb.model.stake}P를 건다고 계산해요
-      </p>
+      <LeaderboardNote lb={lb} />
     </section>
+  )
+}
+
+/** 모델 기준선과 나를 순이익 순으로 (표 아래 두 줄) */
+export function modelAndMe(lb) {
+  const rows = [{ kind: 'model', label: lb.model.name, ...lb.model }]
+  if (lb.me) rows.push({ kind: 'me', label: `나 (${lb.me.name})`, ...lb.me })
+  return rows.sort((a, b) => b.profit - a.profit)
+}
+
+export function LeaderboardNote({ lb }) {
+  const model = `모델은 26/27 끝난 경기마다 자기 예측에 ${lb.model.stake}P를 썼다고 계산해요`
+  if (lb.scope === 'browser') {
+    return (
+      <p className="note">
+        {lb.me && lb.me.profit !== 0 ? (lb.meAboveModel ? '지금은 내가 모델보다 앞서요. ' : '아직 모델이 앞서요. ') : ''}
+        전체 랭킹은 서버 연결 후 열려요 (지금 기록은 이 브라우저에만 있어요) · {model}
+      </p>
+    )
+  }
+  return (
+    <p className="note">
+      모델보다 위에 있는 사람 <strong>{lb.aboveModel.toLocaleString()}명</strong> / 참여자 {lb.participants.toLocaleString()}명 · {model}
+      {lb.scope === 'sample' ? ' · 다른 참여자는 샘플이에요' : ''}
+    </p>
   )
 }
 
@@ -46,10 +64,11 @@ export function Rules() {
     <section className="panel">
       <h2 className="panel-title">포인트 규칙</h2>
       <ul className={styles.rules}>
-        <li>맞히면 건 포인트 × 배당을 받아요 (건 포인트 포함)</li>
-        <li>틀리면 건 포인트는 사라져요</li>
+        <li>맞히면 참여 포인트 × 보상 배수를 받아요 (참여 포인트 포함)</li>
+        <li>틀리면 참여 포인트는 사라져요</li>
         <li>한 경기 최대 {MAX_MATCH_STAKE}P · 킥오프 전까지 바꿀 수 있어요</li>
-        <li>배당 = 1 ÷ (모델 확률 × 1.05)</li>
+        <li>보상 배수 = 1 ÷ (모델 확률 × 1.05) · 예측한 시점 값으로 고정</li>
+        <li>랭킹은 예측 순이익(받은 포인트 − 참여 포인트) 순이에요</li>
       </ul>
       <p className="note">{POINTS_NOTICE}. 꾸미기 상점에서만 써요.</p>
       <Link to="/shop" className="link-btn">꾸미기 상점 가기</Link>
@@ -65,7 +84,7 @@ export function SeasonOptions({ options, value, onPick, disabled }) {
         <button key={o.teamId} type="button" className={styles.seasonOpt} aria-pressed={value === o.teamId} disabled={disabled} onClick={() => onPick(o.teamId)}>
           <strong>{o.team?.nameKo ?? o.label}</strong>
           <span>
-            모델 {fmtPct(o.p)} · 배당 <b>{o.odds.toFixed(2)}</b>
+            모델 {fmtPct(o.p)} · 보상 <b>{fmtX(o.multiplier)}</b>
           </span>
         </button>
       ))}
@@ -73,8 +92,8 @@ export function SeasonOptions({ options, value, onPick, disabled }) {
   )
 }
 
-/** 걸 포인트 고르기 */
-export function StakePicker({ stakes, value, onPick, disabled, label = '걸 포인트' }) {
+/** 참여 포인트 고르기 */
+export function StakePicker({ stakes, value, onPick, disabled, label = '참여 포인트' }) {
   return (
     <div className={styles.stakes} role="group" aria-label={label}>
       <span className={styles.stakeLabel}>{label}</span>
@@ -88,11 +107,11 @@ export function StakePicker({ stakes, value, onPick, disabled, label = '걸 포�
 }
 
 /** "100P × 1.63 → 맞히면 163P" */
-export function PayoutLine({ stake, odds }) {
-  if (!stake || !odds) return <span className={styles.payout}>결과를 먼저 골라 주세요</span>
+export function PayoutLine({ stake, multiplier }) {
+  if (!stake || !multiplier) return <span className={styles.payout}>결과를 먼저 골라 주세요</span>
   return (
     <span className={styles.payout}>
-      {stake.toLocaleString()}P × {odds.toFixed(2)} → 맞히면 <strong>{fmtP(payout(stake, odds))}</strong>
+      {stake.toLocaleString()}P × {multiplier.toFixed(2)} → 맞히면 <strong>{fmtP(payout(stake, multiplier))}</strong>
     </span>
   )
 }

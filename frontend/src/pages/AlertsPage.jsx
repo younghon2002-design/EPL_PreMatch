@@ -14,7 +14,7 @@ const OPTIONS = [
   ['lineup', '라인업 반영', '킥오프 1시간 전 확률이 갱신되면'],
   ['bigChange', '확률 큰 변화', '5%p 이상 바뀌었을 때 (부상·결장 등)'],
   ['result', '경기 결과', '결과와 모델 적중 여부'],
-  ['gameDeadline', '예측 게임 마감', '픽 마감 1시간 전'],
+  ['gameDeadline', '예측 게임 마감', '예측 마감 1시간 전'],
 ]
 
 // 알림 설정 (시안 MobileAlerts). 실제 푸시 발송은 백엔드 작업이 필요하고, 지금은 설정만 저장한다
@@ -39,7 +39,7 @@ function AlertsPage() {
           <p className="small">다음 경기 승리 확률 46% → [반영 후 확률]</p>
         </div>
       </div>
-      {user ? <AlertsForm /> : <LoginGate>로그인하면 응원 팀 알림을 받을 수 있어요</LoginGate>}
+      {user ? <AlertsForm /> : <LoginGate>프로필을 만들면 응원 팀 알림을 설정할 수 있어요</LoginGate>}
     </div>
   )
 }

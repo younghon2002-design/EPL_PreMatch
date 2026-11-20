@@ -4,7 +4,7 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useAuth } from '../context/auth.js'
-import { CHECKIN_BONUS, POINTS_NOTICE, SIGNUP_BONUS, WEEKLY_REFILL, fmtP } from '../lib/points.js'
+import { CHECKIN_BONUS, POINTS_NOTICE, SIGNUP_BONUS, WEEKLY_REFILL, fmtP, fmtProfit, fmtX, payout } from '../lib/points.js'
 import { formatShortDate, formatShortDateTime } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
 import StateMessage from '../components/common/StateMessage.jsx'
@@ -17,7 +17,7 @@ import styles from './Account.module.css'
 const CAT = { frame: '프로필 테두리', emblem: '휘장', title: '칭호', name: '닉네임 색' }
 const CHOICE = (b) => ({ HOME: `${shortName(b.match.home)} 승`, DRAW: '무승부', AWAY: `${shortName(b.match.away)} 승` })[b.choice]
 
-// 마이페이지 (시안 MyPage): 프로필(꾸미기) · 보유 포인트(Deposit) · 진행 중인 픽 · 포인트 내역 · 내 꾸미기 · 계정 정보
+// 마이페이지 (시안 MyPage): 프로필(꾸미기) · 보유 포인트(Deposit) · 진행 중인 예측 · 포인트 내역 · 내 꾸미기 · 프로필 정보
 function MePage() {
   const { user, ready } = useAuth()
   if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
@@ -25,9 +25,9 @@ function MePage() {
     return (
       <div className={`page ${styles.narrow}`}>
         <h1 className="page-title">마이</h1>
-        <LoginGate>로그인하면 보유 포인트와 꾸미기 아이템을 볼 수 있어요</LoginGate>
+        <LoginGate>프로필을 만들면 보유 포인트와 꾸미기 아이템을 볼 수 있어요</LoginGate>
         <p className="small muted">
-          처음이신가요? <Link to="/signup">회원가입</Link>하면 {fmtP(SIGNUP_BONUS)}를 드려요
+          처음이신가요? <Link to="/signup">닉네임을 정하면</Link> {fmtP(SIGNUP_BONUS)}를 드려요
         </p>
       </div>
     )
@@ -38,9 +38,9 @@ function MePage() {
 function MyPage({ user }) {
   const { walletVersion, refresh, logout } = useAuth()
   const navigate = useNavigate()
-  const wallet = useApi((signal) => api.wallet(signal), [user.email, walletVersion])
-  const game = useApi((signal) => api.myGame(signal), [user.email, walletVersion])
-  const shop = useApi((signal) => api.shop(signal), [user.email, walletVersion])
+  const wallet = useApi((signal) => api.wallet(signal), [user.nickname, walletVersion])
+  const game = useApi((signal) => api.myGame(signal), [user.nickname, walletVersion])
+  const shop = useApi((signal) => api.shop(signal), [user.nickname, walletVersion])
   const [msg, setMsg] = useState(null)
 
   const checkIn = async () => {
@@ -64,8 +64,8 @@ function MyPage({ user }) {
   }
 
   const w = wallet.data
-  const pending = (game.data?.bets ?? []).filter((b) => b.status === 'pending')
-  const seasonBet = game.data?.seasonBet?.status === 'pending' ? game.data.seasonBet : null
+  const pending = (game.data?.picks ?? []).filter((b) => b.status === 'pending')
+  const seasonPick = game.data?.seasonPick?.status === 'pending' ? game.data.seasonPick : null
   const owned = (shop.data?.items ?? []).filter((i) => i.owned)
   const s = user.stats
 
@@ -77,13 +77,13 @@ function MyPage({ user }) {
           <h1 className="sr-only">{user.nickname} 님의 마이페이지</h1>
           <ProfileName nickname={user.nickname} equipped={user.equipped} />
           <span className="small muted">
-            {user.email} · 가입 {formatShortDate(user.createdAt)}
+            {formatShortDate(user.createdAt)} 시작
             {user.team ? ` · 응원 팀 ${user.team.nameKo}` : ''}
           </span>
           <span className={styles.statsLine}>
-            <span>픽 <strong>{s.bets}경기</strong></span>
+            <span>예측 <strong>{s.picks}경기</strong></span>
             <span>적중률 <strong>{s.settled ? `${Math.round((s.hits / s.settled) * 100)}%` : '—'}</strong></span>
-            <span>최고 배당 적중 <strong>{s.bestOdds ? s.bestOdds.toFixed(2) : '—'}</strong></span>
+            <span>최고 보상 배수 적중 <strong>{fmtX(s.bestMultiplier)}</strong></span>
           </span>
         </div>
         <Link to="/shop" className="btn btn-light">꾸미기 상점</Link>
@@ -107,40 +107,40 @@ function MyPage({ user }) {
             {msg && <p className={styles.err} role="status">{msg}</p>}
             {w && (
               <div className="tiles three">
-                <div className={styles.miniTile}><span>진행 중인 픽에 건 포인트</span><strong>{fmtP(w.staked)}</strong></div>
+                <div className={styles.miniTile}><span>진행 중인 예측의 참여 포인트</span><strong>{fmtP(w.inPlay)}</strong></div>
                 <div className={styles.miniTile}><span>모두 맞히면 받을 포인트</span><strong className={styles.accent}>{fmtP(w.potential)}</strong></div>
                 <div className={styles.miniTile}>
-                  <span>이번 시즌 예측 손익</span>
-                  <strong className={w.seasonProfit >= 0 ? styles.plus : styles.minus}>{w.seasonProfit >= 0 ? '+' : '−'}{fmtP(Math.abs(w.seasonProfit))}</strong>
+                  <span>예측 순이익 (랭킹 기준)</span>
+                  <strong className={w.profit >= 0 ? styles.plus : styles.minus}>{fmtProfit(w.profit)}</strong>
                 </div>
               </div>
             )}
             <p className={styles.depositNote}>
-              가입 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 0P가 되면 매주 월요일 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
+              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 0P가 되면 매주 월요일 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
             </p>
           </section>
 
           <section className="panel" aria-labelledby="open-title">
-            <h2 className="panel-title" id="open-title">진행 중인 픽</h2>
-            {pending.length === 0 && !seasonBet ? (
+            <h2 className="panel-title" id="open-title">진행 중인 예측</h2>
+            {pending.length === 0 && !seasonPick ? (
               <p className="note">
-                진행 중인 픽이 없어요 · <Link to="/game">이번 라운드 픽하러 가기</Link>
+                진행 중인 예측이 없어요 · <Link to="/game">이번 라운드 예측하러 가기</Link>
               </p>
             ) : (
               <ul className={`list-plain ${styles.open}`}>
                 {pending.map((b) => (
                   <li key={b.match.id}>
                     <Link to={`/matches/${b.match.id}`} className={styles.openMatch}>{b.match.home.nameKo} vs {b.match.away.nameKo}</Link>
-                    <span>내 픽 <strong>{CHOICE(b)}</strong> · 배당 {b.odds.toFixed(2)}</span>
+                    <span>내 예측 <strong>{CHOICE(b)}</strong> · 보상 {fmtX(b.multiplier)}</span>
                     <span>{fmtP(b.stake)} → <strong className={styles.accent}>{fmtP(b.payout)}</strong></span>
                     <span className="small muted">{formatShortDateTime(b.match.kickoffAt)}</span>
                   </li>
                 ))}
-                {seasonBet && (
+                {seasonPick && (
                   <li>
                     <Link to="/game" className={styles.openMatch}>시즌 특별 예측 · 우승팀</Link>
-                    <span>내 픽 <strong>{seasonBet.name}</strong> · 배당 {seasonBet.odds.toFixed(2)}</span>
-                    <span>{fmtP(seasonBet.stake)} → <strong className={styles.accent}>{fmtP(Math.floor(seasonBet.stake * seasonBet.odds))}</strong></span>
+                    <span>내 예측 <strong>{seasonPick.name}</strong> · 보상 {fmtX(seasonPick.multiplier)}</span>
+                    <span>{fmtP(seasonPick.stake)} → <strong className={styles.accent}>{fmtP(payout(seasonPick.stake, seasonPick.multiplier))}</strong></span>
                     <span className="small muted">시즌 종료 후</span>
                   </li>
                 )}
@@ -210,7 +210,7 @@ function MyPage({ user }) {
           </section>
 
           <section className="panel" aria-labelledby="acct-title">
-            <h2 className="panel-title" id="acct-title">계정 정보</h2>
+            <h2 className="panel-title" id="acct-title">프로필 정보</h2>
             <ul className={`list-plain ${styles.acct}`}>
               <li><span>닉네임</span><span className="muted">{user.nickname}</span></li>
               <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
@@ -218,12 +218,16 @@ function MyPage({ user }) {
               <li><Link to="/alerts">알림 설정 <Icon name="chevron" size={16} /></Link></li>
               {user.admin && <li><Link to="/admin">관리자 화면 <Icon name="chevron" size={16} /></Link></li>}
               <li>
-                <button type="button" className={styles.linkRow} onClick={async () => { await logout(); navigate('/') }}>
-                  로그아웃
+                <button type="button" className={styles.linkRow} onClick={async () => { await logout(); navigate('/login') }}>
+                  다른 프로필로 바꾸기
                 </button>
               </li>
             </ul>
-            <p className="note">닉네임·비밀번호 변경과 회원 탈퇴는 백엔드 작업 후 열려요</p>
+            <p className="note">
+              {user.storage === 'browser'
+                ? '이 프로필과 포인트는 이 브라우저에만 저장돼요. 서버가 연결되면 복구 코드로 다른 기기에서도 불러올 수 있어요'
+                : '복구 코드는 다른 기기에서 프로필을 불러올 때 써요'}
+            </p>
           </section>
         </aside>
       </div>

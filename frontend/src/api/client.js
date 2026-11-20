@@ -2,10 +2,14 @@
 // - 성공: JSON 그대로 (목록은 {items: [...]})
 // - 오류: ProblemDetail {title, status, detail, instance}
 // mock 모드(`npm run dev:mock`)에서는 서버 대신 src/api/mock의 가짜 응답을 쓴다
+// 프로필·포인트·예측 게임·상점(C1)은 모드와 관계없이 src/api/local이 브라우저 안에서 처리한다 (VITE_GAME_SERVER=on이면 서버로)
 
 import { mockFetch } from './mock/index.js'
+import { mockGameExtras } from './mock/gameDemo.js'
+import { configureLocal, isLocalPath, localFetch } from './local/index.js'
 
 export const IS_MOCK = import.meta.env.MODE === 'mock'
+if (IS_MOCK) configureLocal(mockGameExtras)
 
 export class ApiError extends Error {
   constructor(status, title, detail) {
@@ -50,6 +54,12 @@ function abortable(promise, signal) {
 }
 
 async function send(path, { method, body, signal }) {
+  if (isLocalPath(path)) {
+    const res = await localFetch(path, { method, body }, (p) => request(p))
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (res.status >= 400) throw new ApiError(res.status, res.body?.title, res.body?.detail)
+    return res.body
+  }
   if (IS_MOCK) {
     const res = await mockFetch(path, { method, body })
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -78,7 +88,7 @@ export function errorMessage(error) {
   if (!(error instanceof ApiError)) return '알 수 없는 오류가 났어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 0) return '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 404) return '찾는 정보가 없어요.'
-  if (error.status === 401) return '로그인이 필요해요.'
+  if (error.status === 401) return '프로필을 먼저 만들어 주세요.'
   if (error.status === 403) return '권한이 없어요.'
   if (error.status === 409) return error.detail?.startsWith('Voting') ? '투표가 마감된 경기예요.' : '마감됐거나 이미 처리된 요청이에요.'
   if (error.status === 400) return '요청이 올바르지 않아요.'

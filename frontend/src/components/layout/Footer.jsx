@@ -29,7 +29,7 @@ function Footer() {
           </p>
         </div>
         <p className={styles.line}>
-          모든 확률과 배당은 참고용 통계이며 베팅 정보가 아니에요 · 비상업 학습 목적의 수업 프로젝트예요 ·{' '}
+          모든 확률은 참고용 통계이며 베팅 정보가 아니에요 · 예측 게임 포인트는 실제 돈과 연결되지 않아요 · 비상업 학습 목적의 수업 프로젝트예요 ·{' '}
           {latest ? `최근 업데이트 ${formatRelative(latest)}` : '업데이트 시각 확인 중'}
           {IS_MOCK && <span className={styles.mock}> · 가짜 데이터(mock)</span>}
         </p>

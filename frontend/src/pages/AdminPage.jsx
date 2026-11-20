@@ -22,7 +22,7 @@ function AdminPage() {
     return (
       <div className="page">
         <StateMessage>관리자만 볼 수 있는 화면이에요</StateMessage>
-        {!user && <LoginGate>{IS_MOCK ? 'mock 모드에서는 닉네임 admin으로 로그인하면 볼 수 있어요' : '관리자 계정으로 로그인해 주세요'}</LoginGate>}
+        {!user && <LoginGate>{IS_MOCK ? 'mock 모드에서는 닉네임을 admin으로 시작하는 프로필을 만들면 볼 수 있어요' : '관리자 화면은 서버 관리자 인증이 생기면 열려요'}</LoginGate>}
       </div>
     )
   }

@@ -13,13 +13,14 @@ function AuthProvider({ children }) {
   }, [])
 
   const enter = useCallback((u) => {
+    clearCache()
     setUser(u)
     setWalletVersion((v) => v + 1)
     return u
   }, [])
 
-  const login = useCallback(async (body) => enter(await api.login(body)), [enter])
-  const signup = useCallback(async (body) => enter(await api.signup(body)), [enter])
+  const createProfile = useCallback(async (body) => enter(await api.createProfile(body)), [enter])
+  const switchProfile = useCallback(async (nickname) => enter(await api.switchProfile(nickname)), [enter])
   const demoLogin = useCallback(async () => enter(await api.demoLogin()), [enter])
 
   const logout = useCallback(async () => {
@@ -37,8 +38,8 @@ function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, ready, walletVersion, login, signup, demoLogin, logout, refresh }),
-    [user, ready, walletVersion, login, signup, demoLogin, logout, refresh],
+    () => ({ user, ready, walletVersion, createProfile, switchProfile, demoLogin, logout, refresh }),
+    [user, ready, walletVersion, createProfile, switchProfile, demoLogin, logout, refresh],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

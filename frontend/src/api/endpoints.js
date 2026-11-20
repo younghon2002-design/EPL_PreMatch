@@ -32,15 +32,18 @@ export const api = {
   performance: (signal) => request('/api/predictions/performance', { signal }),
   player: (id, signal) => request(`/api/players/${id}`, { signal }),
 
-  // 회원
-  me: (signal) => request('/api/auth/me', { signal }),
-  signup: (body) => request('/api/auth/signup', { method: 'POST', body }),
-  login: (body) => request('/api/auth/login', { method: 'POST', body }),
-  demoLogin: () => request('/api/auth/demo', { method: 'POST' }), // mock 전용 체험 계정
-  logout: () => request('/api/auth/logout', { method: 'POST' }),
-  nicknameAvailable: (nickname) => request(`/api/auth/nicknames/check${qs({ nickname })}`, { method: 'GET', fresh: true }),
+  // ── 프로필 · 포인트 · 예측 게임 · 꾸미기 (C1: src/api/local이 브라우저에서 처리, C2: 서버) ──
+  // 프로필 me = {nickname, admin, teamId, team, createdAt, storage, equipped, stats{picks, hits, settled, bestMultiplier, profit}}
+  me: (signal) => request('/api/profile', { signal }),
+  createProfile: (body) => request('/api/profile', { method: 'POST', body }),
+  /** 이 브라우저에 저장된 프로필 목록 (C1 전용. C2에서는 복구 코드로 불러오기) */
+  profiles: (signal) => request('/api/profile/list', { signal, fresh: true }),
+  switchProfile: (nickname) => request('/api/profile/switch', { method: 'POST', body: { nickname } }),
+  demoLogin: () => request('/api/profile/demo', { method: 'POST' }), // mock 전용 체험 계정
+  logout: () => request('/api/profile/logout', { method: 'POST' }),
+  nicknameAvailable: (nickname) => request(`/api/profile/nicknames/check${qs({ nickname })}`, { fresh: true }),
 
-  // 보유 포인트(지갑): {balance, staked, potential, seasonProfit, checkedInToday, history[]}
+  // 보유 포인트: {balance, inPlay, potential, profit, checkedInToday, history[{at, type, text, delta, balance}]}
   wallet: (signal) => request('/api/me/wallet', { signal }),
   checkIn: () => request('/api/me/check-in', { method: 'POST' }),
 
@@ -49,10 +52,11 @@ export const api = {
   purchase: (itemId) => request(`/api/shop/${itemId}/purchase`, { method: 'POST' }),
   equip: (category, itemId) => request('/api/me/equipped', { method: 'PUT', body: { category, itemId } }),
 
-  // 예측 게임 (포인트 걸기): {round{matches(+odds)}, myBets, seasonOptions(+odds), seasonBet, balance, rules, leaderboard}
+  // 예측 게임: {round{matches(+multiplier)}, myPicks, seasonOptions(+multiplier), seasonPick, balance, rules, leaderboard}
   game: (signal) => request('/api/game', { signal }),
-  saveBets: (bets) => request('/api/game/bets', { method: 'PUT', body: { bets } }),
-  saveSeasonBet: (teamId, stake) => request('/api/game/season-bet', { method: 'PUT', body: { teamId, stake } }),
+  savePicks: (picks) => request('/api/game/picks', { method: 'PUT', body: { picks } }),
+  saveSeasonPick: (teamId, stake) => request('/api/game/season-pick', { method: 'PUT', body: { teamId, stake } }),
+  /** 랭킹 = 예측 순이익 순 {scope(sample·browser·server), participants, top[{rank, name, profit}], model, me, aboveModel} */
   leaderboard: (signal) => request('/api/game/leaderboard', { signal }),
   myGame: (signal) => request('/api/game/me', { signal }),
 

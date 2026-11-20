@@ -43,6 +43,7 @@ MAX_GOALS = 10             # 스코어 확률표 크기 (0~10골)
 LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로). 잘린 개수는 단계마다 출력
 ABSENCE_ALPHA = 0.5        # [주8] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값). 결장 보정 상수는 이것 하나
 ODDS_MARGIN = 0.05         # [주3] 배당률 마진 5%
+MODEL_VERSION = "xg-poisson-v1"   # predictions.csv·model.json에 함께 적는 모델 이름. 피처·설정을 바꿔 다시 학습하면 v2로 올린다
 DIAG = dict(train_end=2022, test=2023)        # ① 진단 (538만 학습 → API 첫 시즌 채점)
 SELECT = dict(train_end=2023, test=2024)      # ② 설정 고르기 — 설정 비교는 여기서만
 FINAL = dict(train_end=2024, test=2025)       # ③ 최종 시험 — 봉인
@@ -239,7 +240,7 @@ class GoalModel:
 
     def export(self):
         """백엔드(언어 무관)에서 쓸 수 있게 숫자만 JSON으로 [주6]"""
-        js = {"features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
+        js = {"version": MODEL_VERSION, "features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
         for side, name in [("h", "home_goals"), ("a", "away_goals")]:
             sc, m = self.parts[side]
             js[name] = {"mean": sc.mean_.tolist(), "scale": sc.scale_.tolist(),
@@ -436,6 +437,10 @@ def predict_fixtures(history, model, fixtures):
     res = summarize(lh, la)
     res.insert(0, "away", up.team2.values); res.insert(0, "home", up.team1.values)
     res.insert(0, "date", up.date.dt.date.values)
+    # 예측에 실제로 들어간 값 (결장 보정 뒤). 백엔드가 prediction.features로 그대로 넘긴다 (CSV는 snake_case, API는 eloHome처럼 camelCase)
+    res["elo_home"], res["elo_away"] = up.h_elo.round(1).values, up.a_elo.round(1).values
+    res["att_home"], res["dfn_home"] = up.h_att.round(3).values, up.h_dfn.round(3).values
+    res["att_away"], res["dfn_away"] = up.a_att.round(3).values, up.a_dfn.round(3).values
     for c in ("kickoff_utc", "fixture_id"):              # 백엔드가 경기를 찾을 키 (convert_apifootball.py가 넣는다)
         if c in up:
             res.insert(0, c, up[c].values)
@@ -493,6 +498,7 @@ def predict_only(history):
     # 계산 시각(UTC)을 붙이고, 매 실행 사본을 쌓는다.
     # predictions.csv는 매번 덮어쓰므로 킥오프 직전 마지막 예측(적중 판정·모델 성적 기준, PLAN 5절)은 이력에서 찾는다
     now = pd.Timestamp.now(tz="UTC").floor("s")
+    out.insert(0, "model_version", MODEL_VERSION)
     out.insert(0, "predicted_at", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     out.to_csv(os.path.join(DATA_DIR, "predictions.csv"), index=False)
     hist_dir = os.path.join(DATA_DIR, "predictions_history")

@@ -44,7 +44,7 @@ function ModelPage() {
           <p className="tile-value">{ll.model.toFixed(3)}</p>
           <p className="tile-note">
             Elo {ll.elo.toFixed(3)}
-            {ll.odds !== null && ll.odds !== undefined ? ` · 배당 ${ll.odds.toFixed(3)}` : ' · 배당은 26/27 자료 없음'}
+            {ll.odds !== null && ll.odds !== undefined ? ` · 배당사 ${ll.odds.toFixed(3)}` : ' · 배당사 자료는 26/27 없음'}
           </p>
         </div>
         <div className="tile">
@@ -89,7 +89,7 @@ function ModelPage() {
                 <th>채점 시즌</th>
                 <th className="num">우리 모델</th>
                 <th className="num">Elo 기준선</th>
-                <th className="num">배당 (마진 제거)</th>
+                <th className="num">배당사 확률 (마진 제거)</th>
                 <th className="num">리그 평균 비율</th>
                 <th>판정</th>
               </tr>

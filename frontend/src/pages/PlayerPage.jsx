@@ -8,7 +8,7 @@ import { shortName } from '../lib/teams.js'
 import { STATUS_BADGE, STATUS_LABEL, normalizePlayer } from '../lib/players.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
-import Icon from '../components/common/Icon.jsx'
+import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import styles from './PlayerPage.module.css'
 
 const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값, 검증 전)
@@ -40,9 +40,7 @@ function PlayerPage() {
       <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo, to: `/teams/${team.id}` }, { label: p.name }]} />
 
       <section className={`panel ${styles.header}`}>
-        <span className={styles.avatar} aria-hidden="true">
-          <Icon name="user" size={34} stroke={1.6} />
-        </span>
+        <PlayerAvatar player={p} size={80} />
         <div className={styles.who}>
           <h1 className={styles.name}>{p.name}</h1>
           <p className="muted">

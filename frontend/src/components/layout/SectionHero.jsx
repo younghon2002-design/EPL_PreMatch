@@ -51,7 +51,7 @@ function SeasonKicker() {
 
 function GameKicker() {
   const { data } = useApi((signal) => api.leaderboard(signal), [])
-  return <>모델보다 잘 맞혀 보세요{data ? ` · 참여자 ${data.participants.toLocaleString()}명` : ''}</>
+  return <>모델보다 잘 맞혀 보세요{data?.participants ? ` · 참여자 ${data.participants.toLocaleString()}명` : ''}</>
 }
 
 export default SectionHero

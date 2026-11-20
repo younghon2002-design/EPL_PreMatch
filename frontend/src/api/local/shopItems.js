@@ -1,4 +1,4 @@
-// 꾸미기 상점 아이템 (시안 Shop). 구단 로고를 쓰지 않은 자체 디자인. shape는 휘장 모양 이름
+// 꾸미기 상점 아이템 (시안 Shop). 구단 로고를 쓰지 않은 자체 디자인. shape는 휘장 모양 이름. C2 때 서버 items 테이블의 초기값으로 쓴다
 export const SHOP_ITEMS = [
   { id: 'f-silver', category: 'frame', name: '실버 링', price: 300, color: '#C3CAD5' },
   { id: 'f-blue', category: 'frame', name: '블루 링', price: 500, color: '#6E9BF2' },

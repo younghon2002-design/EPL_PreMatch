@@ -9,6 +9,8 @@ import { formatShortDate, formatShortDateTime } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
 import { STATUS_BADGE, STATUS_LABEL, normalizePlayer } from '../lib/players.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
+import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
+import { teamHeroImage } from '../config/images.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
@@ -50,6 +52,7 @@ function TeamPage() {
       <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo }]} />
 
       <section className={`panel ${styles.header}`}>
+        {teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
         <div className={styles.identity}>
           <TeamBadge team={team} size={72} />
           <div>
@@ -116,8 +119,13 @@ function TeamPage() {
                     {players.map((p) => (
                       <tr key={p.id}>
                         <td>
-                          <Link to={`/players/${p.id}`} className={styles.player}>{p.name}</Link>
-                          <span className={styles.pos}>{p.position}</span>
+                          <div className={styles.playerCell}>
+                            <PlayerAvatar player={p} size={32} />
+                            <div>
+                              <Link to={`/players/${p.id}`} className={styles.player}>{p.name}</Link>
+                              <span className={styles.pos}>{p.position}</span>
+                            </div>
+                          </div>
                         </td>
                         <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{STATUS_LABEL[p.status]}</span></td>
                         <td className="num strong">{p.xg?.toFixed(1) ?? '—'}</td>

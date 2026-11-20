@@ -25,7 +25,7 @@ const CATS = [
 // 꾸미기 상점 (시안 Shop): 포인트로 테두리·휘장·칭호·닉네임 색을 사고 장착한다. 고른 아이템은 미리보기에 바로 적용
 function ShopPage() {
   const { user, walletVersion, refresh } = useAuth()
-  const { data, error, loading, reload } = useApi((signal) => api.shop(signal), [user?.email, walletVersion])
+  const { data, error, loading, reload } = useApi((signal) => api.shop(signal), [user?.nickname, walletVersion])
   const [cat, setCat] = useState('all')
   const [selId, setSelId] = useState('e-crown')
   const [msg, setMsg] = useState(null)
@@ -58,7 +58,7 @@ function ShopPage() {
   let btn = null
   if (sel) {
     if (sel.achievement) btn = { label: '업적 달성 시 받아요', note: `조건: ${sel.achievement}`, disabled: true }
-    else if (!user) btn = { label: '로그인하고 구매하기', note: '로그인하면 가입 보상 포인트로 살 수 있어요', disabled: true }
+    else if (!user) btn = { label: '시작하고 구매하기', note: '닉네임을 정하면 시작 보상 포인트로 살 수 있어요', disabled: true }
     else if (sel.equipped) btn = { label: '장착 중', note: '마이페이지에서 다른 아이템으로 바꿀 수 있어요', disabled: true }
     else if (sel.owned) btn = { label: '장착하기', note: '이미 가지고 있는 아이템이에요', disabled: false }
     else if (balance < sel.price) btn = { label: '포인트가 부족해요', note: '예측을 맞히거나 출석하면 포인트를 받아요', disabled: true }
@@ -74,7 +74,7 @@ function ShopPage() {
         </div>
         <Segmented label="아이템 종류" value={cat} onChange={setCat} options={CATS} />
       </div>
-      {!user && <LoginGate>로그인하면 포인트로 아이템을 살 수 있어요</LoginGate>}
+      {!user && <LoginGate>닉네임을 정하면 포인트로 아이템을 살 수 있어요</LoginGate>}
 
       <div className="split">
         <section className={styles.grid} aria-label="아이템 목록">
