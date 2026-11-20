@@ -1,6 +1,8 @@
 """pending 모드: 최근 days일 원본 가운데 아직 적재하지 않은 것을 README 적재 순서대로 적재한다 (8단계 예약 실행·세션 시작).
 
 event: {"mode": "pending", "days": 2, "entryPoint": "schedule"}   days 1..60(기본 2), entryPoint는 로그에만 쓴다
+       "sources": ["model-predictions", ...]를 주면 그 원본 종류만 본다(9-a: 팀원 모델 결과만 넓은 창으로 적재할 때.
+       창을 넓히면 다른 증분 원본의 오래된 미적재 키까지 적재되므로). 순서는 그래도 LOAD_ORDER다
 
 원본마다 collection_runs.details.key로 상태를 본다:
     완료   적재가 끝까지 돈 실행이 있음(details.skippedBy가 있다: success·partial, 수집 실패라 넣은 것이 없는 failed 포함)
@@ -41,7 +43,7 @@ RELOAD_WARNING = "noFplStarters"
 
 DAYS = (2, 1, 60)  # (기본, 최소, 최대)
 ENTRY_POINTS = ("manual", "schedule", "session-start")
-EVENT_KEYS = frozenset({"mode", "days", "entryPoint"})
+EVENT_KEYS = frozenset({"mode", "days", "entryPoint", "sources"})
 MAX_ATTEMPTS = 3
 MIN_SECONDS_PER_KEY = 120
 STALE_RUNNING_MINUTES = 15
@@ -52,7 +54,7 @@ class PendingEventError(ValueError):
 
 
 def parse_event(event):
-    """(days, entryPoint). 잘못된 값은 DB에 연결하기 전에 거른다."""
+    """(days, entryPoint, sources). sources는 LOAD_ORDER 안의 이름 목록(없으면 None = 모두). 잘못된 값은 DB에 연결하기 전에 거른다."""
     unknown = sorted(set(event) - EVENT_KEYS)
     if unknown:
         raise PendingEventError(f"Unknown pending event field: {', '.join(unknown)} (known: {', '.join(sorted(EVENT_KEYS))})")
@@ -62,7 +64,16 @@ def parse_event(event):
     entry_point = event.get("entryPoint", ENTRY_POINTS[0])
     if entry_point not in ENTRY_POINTS:
         raise PendingEventError(f"entryPoint must be one of {', '.join(ENTRY_POINTS)}")
-    return days, entry_point
+    sources = event.get("sources")
+    if sources is not None:
+        if (not isinstance(sources, list) or not sources or not all(isinstance(s, str) for s in sources)
+                or len(set(sources)) != len(sources)):
+            raise PendingEventError("sources must be a non-empty list of distinct source names")
+        unknown = sorted(set(sources) - set(LOAD_ORDER))
+        if unknown:
+            raise PendingEventError(f"Unknown source in sources: {', '.join(unknown)} (known: {', '.join(LOAD_ORDER)})")
+        sources = [s for s in LOAD_ORDER if s in sources]
+    return days, entry_point, sources
 
 
 def window_dates(days, now):
@@ -155,13 +166,13 @@ def remaining_seconds(context):
     return None if remaining is None else remaining() / 1000
 
 
-def run(con, store, load, days, entry_point, context=None, now=None):
-    """load(source, key) → load_key 결과 dict(실패하면 예외). 요약 dict를 돌려준다."""
+def run(con, store, load, days, entry_point, context=None, now=None, sources=None):
+    """load(source, key) → load_key 결과 dict(실패하면 예외). 요약 dict를 돌려준다. sources가 있으면 그 원본 종류만."""
     dates = window_dates(days, now or datetime.now(timezone.utc))
     results, failed_keys, gave_up = [], [], []
     pending_left = 0
     stopped = None
-    for source in LOAD_ORDER:
+    for source in (sources or LOAD_ORDER):
         keys = storage.keys_of(store, source, dates)
         plan = plan_source(con, source, keys)
         gave_up.extend(plan.gave_up)
@@ -188,7 +199,8 @@ def run(con, store, load, days, entry_point, context=None, now=None):
             results.append({"source": source, "key": key, "status": result["status"],
                             "upserted": result.get("upserted"), "reload": reload})
     counts = {status: sum(1 for r in results if r["status"] == status) for status in ("success", "partial", "failed")}
-    summary = {"entryPoint": entry_point, "days": days, "loaded": len(results), "success": counts["success"],
+    summary = {"entryPoint": entry_point, "days": days, "sources": sources, "loaded": len(results),
+               "success": counts["success"],
                "partial": counts["partial"], "collectorFailed": counts["failed"],
                "reloaded": sum(1 for r in results if r["reload"]), "failed": len(failed_keys),
                "gaveUp": len(gave_up), "pendingLeft": pending_left, "staleRunning": stale_running(con),

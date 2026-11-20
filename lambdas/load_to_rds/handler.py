@@ -11,7 +11,8 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
 
 event (다섯 중 하나):
-    {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py)
+    {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
+                                                                "sources": [...]를 주면 그 원본 종류만)
     {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
@@ -267,14 +268,14 @@ def after_load(con, context, result):
 
 def handle_pending(event, context, store, connect, now=None):
     try:
-        days, entry_point = pending.parse_event(event)
+        days, entry_point, sources = pending.parse_event(event)
     except pending.PendingEventError as e:
         raise LoadError(str(e)) from None
     con = connect()
     try:
         check_schema(con)
         result = pending.run(con, store, lambda source, key: load_key(con, store, source, key), days, entry_point,
-                             context, now)
+                             context, now, sources)
         return after_load(con, context, result)
     finally:
         db.close_quietly(con)

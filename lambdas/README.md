@@ -286,6 +286,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 - 원본 하나가 실패해도 다음 원본으로 넘어간다. 연결이 끊기면(`InterfaceError`) 멈추고 다음 실행이 이어 받는다
 - Lambda 남은 시간이 120초보다 적으면 새 원본을 시작하지 않고 남은 수를 `pendingLeft`로 알린다
 - 끝나면 요약 로그 한 줄 `load_batch {...}`(JSON 로그에서는 `loadBatch` 필드)를 남긴다: 적재 예외가 있으면 ERROR(결과 `status` failed), 포기·남은 원본·오래된 `running`이 있으면 WARNING(partial), 아니면 INFO
+- **원본 종류 고르기 `sources`** (9-a): `{"mode": "pending", "days": 30, "sources": ["model-predictions", "model-ratings"]}`처럼 주면 그 원본 종류만 본다(순서는 위 적재 순서). 이름은 적재 순서에 있는 것만, 같은 이름은 한 번만 받는다. 팀원 모델 결과는 키 날짜가 계산 날짜라 며칠 늦게 올리면 기본 창(예약 2일, 세션 8일) 밖이다. 창을 넓혀야 하는데, 모든 원본의 창을 넓히면 다른 증분 원본(`fpl-history`, `api-football-*`)의 오래된 미적재 키까지 적재된다. 그래서 업로드 스크립트는 모델 원본만 넓은 창으로 적재한다(아래 '팀원 모델 결과')
 
 **Elo 기준선 `elo-baseline-v1`** (6단계, `load_to_rds/elo.py`·`elo_baseline.py`, `docs/intent/stage-6-elo-baseline.md`)
 
