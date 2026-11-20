@@ -119,7 +119,7 @@ function ModelPage() {
             </tbody>
           </table>
         </div>
-        <p className="note">2024/25는 xG 189/380경기 기준이며 수집이 끝나면 다시 채점해요 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함</p>
+        <p className="note">2024/25는 설정을 고른 시즌이라 점수가 조금 낙관적일 수 있어요 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함 · Dixon-Coles 등 다른 모델 비교는 docs/progress 문서에</p>
       </section>
     </div>
   )
