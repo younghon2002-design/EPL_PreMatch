@@ -11,9 +11,11 @@ import com.eplprematch.backend.team.TeamSummary;
 import tools.jackson.databind.JsonNode;
 
 /**
- * GET /api/matches/{id}. 값이 없는 부분은 null(목록은 []).
+ * GET /api/matches/{id}. 값이 없는 부분은 null(목록은 []). predictionHistory는 match.prediction 모델의 확률 변화 기록(9-a,
+ * PredictionHistoryService)
  */
-public record MatchDetail(MatchInfo match, Sides<List<Scorer>> scorers, Comparison comparison,
+public record MatchDetail(MatchInfo match, List<PredictionHistoryService.Point> predictionHistory,
+		Sides<List<Scorer>> scorers, Comparison comparison,
 		HeadToHead headToHead, Sides<List<UnavailablePlayer>> unavailable, Stats stats, Accuracy modelScore,
 		VoteView vote, Result result) {
 
