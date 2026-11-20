@@ -1,6 +1,8 @@
 # Learner Lab session start (infra/runbook.md section 2). Order:
 #   1 credentials check  2 credit reminder  3 EC2 start + SSH/8080 only from this PC's IP  4 RDS start
 #   5 catch-up collection (sync invokes, one at a time)  6 pending load until nothing is left
+#   6b teammate model outputs: fetch branch model-outputs, upload new files, load the model sources
+#      (upload-model-outputs.ps1; after 6 so new matches are there for the team-pair lookup; a failure is only a warning)
 #   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap)  8 checks
 # Do not run collectors locally on the same UTC day (API-Football 100 calls/day).
 # Before the app stack exists (no loader rule, as on the 8-a2 day) steps 5-7 are skipped: EC2 and RDS only.
@@ -10,6 +12,7 @@ param(
     [int[]]$HistoryRounds,      # e.g. -HistoryRounds 11,12 when finished rounds were missed
     [int]$LoaderDays = 8,
     [switch]$SkipCollect,
+    [switch]$SkipModelOutputs,  # skip 6b (the 9-a deploy day: the old loader rejects the pending "sources" field)
     [switch]$RemoveOpenRules    # also revoke 0.0.0.0/0 rules on ports 22/8080 of the backend security group
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -108,6 +111,17 @@ for ($round = 1; $appDeployed -and $round -le 6; $round++) {
     $b = $r.Body
     Write-Host ("   loaded {0} (failed {1}, gave up {2}, left {3}, stale running {4})" -f $b.loaded, $b.failed, $b.gaveUp, $b.pendingLeft, $b.staleRunning)
     if ($b.pendingLeft -eq 0) { break }
+}
+
+# 6b
+if ($appDeployed -and -not $SkipModelOutputs) {
+    Write-Host '6b. Teammate model outputs (upload-model-outputs.ps1)'
+    try {
+        & (Join-Path $PSScriptRoot 'upload-model-outputs.ps1') -EntryPoint 'session-start'
+        if ($LASTEXITCODE -ne 0) { Write-Warning '6b: a conflict or an invalid file (see the warnings above)' }
+    } catch {
+        Write-Warning "6b failed: $($_.Exception.Message). Session start goes on; run .\infra\aws\upload-model-outputs.ps1 later"
+    }
 }
 
 # 7
