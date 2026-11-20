@@ -34,7 +34,7 @@ Lambda를 직접 부를 때는 공통 함수를 쓴다(값을 파일로 넘겨 P
 1. **확인 명령** (11-16 완료): CloudFormation 사용 가능, Lambda 동시 실행 1000(설계는 이용 규칙 10개 안), LabRole 권한(Secrets Manager·S3·Logs·ENI allowed), 기본 VPC·S3 프리픽스 리스트, PostgreSQL 16.15
 2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY` → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
 3. **base 스택**: `.\infra\aws\deploy-base.ps1` (RDS 10~20분). 확인: 버킷 퍼블릭 차단 4개 켜짐, RDS `PubliclyAccessible` false, 파라미터 그룹 `rds.force_ssl` 1
-4. **백엔드를 RDS로**: `infra/ec2-deploy.md` 'RDS로 옮기기' ①~④ (Flyway V1~V7, verify-full, 평문 거절 확인)
+4. **백엔드를 RDS로**: `infra/ec2-deploy.md` 'RDS로 옮기기' ①~④ (Flyway V1~V8, verify-full, 평문 거절 확인)
 5. **적재용 DB 사용자**: 같은 문서 ⑤ (`infra/sql/loader-role.sql`, `\password epl_loader`)
 6. **app 스택**: `.\infra\aws\deploy-app.ps1`. 적재 예약 실행은 꺼진 채로 만들어진다
 7. **boto3 확인** (외부 호출·DB 접속 0): `(Invoke-Fn epl-load-to-rds '{"source": "__probe__"}').Body`
@@ -60,6 +60,60 @@ pending은 스냅숏 source마다 **가장 최근 원본 하나만** 적재하�
 2025 시즌 순위(`raw/football-data-standings/2026-11-08/1425.json`)는 적재하지 않는다. PLAN 11-09 결정으로 2025/26 경기는 최근 맞대결용으로만 쓰고, 강등팀이 빠진 17팀 순위표는 오해를 부르기 때문이다.
 
 그다음 2절 세션 시작으로 예약 실행을 켠다.
+
+## 1-a. Elo 기준선 배포 (6단계, V8 먼저)
+
+**V8을 RDS에 먼저 적용한다.** 지금 배포된 load_to_rds(V7 요구)는 V8 DB에서도 돌고, 새 load_to_rds(V8 요구)는 V7 DB면 아무것도 쓰지 않고 멈춘다(`DB schema is V7, load-to-rds needs V8`). 그래서 백엔드(Flyway) → Lambda 순서면 적재가 한 번도 멈추지 않는다. 로컬에서 과거 시즌 묶음을 받고 계수를 학습한 뒤에 한다(lambdas/README 'Elo 기준선').
+
+1. 평소처럼 `.\infra\aws\set-credentials.ps1` → `.\infra\aws\session-start.ps1` (옛 코드로 돈다)
+2. jar 빌드와 EC2 재배포: `infra/ec2-deploy.md` ③. `journalctl`에 `Migrating schema "public" to version "8"`이 있고 ④의 Flyway 확인이 `8`
+3. `.\infra\aws\deploy-app.ps1` (zip 빌드·업로드·스택 갱신). 출력의 `load_to_rds.zip` 크기를 적어 둔다(11-18 빌드 561,002 bytes)
+4. 곧바로 로컬의 과거 시즌 묶음을 **같은 키로** S3에 올린다. 계수를 학습한 바이트와 AWS가 적재하는 바이트를 같게 하고, 수집 Lambda의 120초 제한과 AWS에서의 외부 호출을 피한다. 버킷에는 업로드 이벤트 알림이 없어 올려도 적재가 저절로 돌지 않는다
+
+```powershell
+. .\infra\aws\common.ps1
+$bucket = (Get-StackOutputs 'epl-base')['BucketName']
+$file = Get-ChildItem data\raw\football-data-uk-history -Recurse -Filter *.json | Sort-Object FullName | Select-Object -Last 1
+$key = 'raw/' + $file.FullName.Substring((Resolve-Path data\raw).Path.Length + 1).Replace('\', '/')
+$key; $file.Length
+aws s3 ls "s3://$bucket/$key"        # 아무것도 나오지 않아야 한다 (같은 키가 있으면 덮어쓰지 않는다)
+aws s3api put-object --bucket $bucket --key $key --body $file.FullName --content-type application/json --if-none-match '*'
+```
+
+`--if-none-match`가 없다는 오류가 나면(CLI가 botocore 1.35.2 전) 위 `s3 ls`가 비었음을 확인한 상태에서 같은 줄을 그 옵션 없이 실행한다. 올린 뒤 같은 바이트인지 둘 다 확인한다.
+
+```powershell
+# ① ETag = 본문 MD5 (단일 PUT·SSE-S3)
+(aws s3api head-object --bucket $bucket --key $key --query ETag --output text).Trim('"')
+(Get-FileHash $file.FullName -Algorithm MD5).Hash.ToLower()
+# ② 내려받아 sha256
+aws s3 cp "s3://$bucket/$key" "$env:TEMP\fduk-history-check.json" --only-show-errors
+(Get-FileHash $file.FullName -Algorithm SHA256).Hash; (Get-FileHash "$env:TEMP\fduk-history-check.json" -Algorithm SHA256).Hash
+Remove-Item "$env:TEMP\fduk-history-check.json"
+```
+
+5. 적재한다. `source`만 주면 그 원본 종류의 가장 최근 키를 고른다. 결과의 `key`가 위 `$key`와 같고 `upserted` 5700, `elo.status` success
+
+```powershell
+$r = Invoke-Fn 'epl-load-to-rds' '{"source": "football-data-uk-history"}'; $r.Body | ConvertTo-Json -Depth 6
+```
+
+3과 5 사이에 10분 예약 적재가 돌면 과거 표가 비어 Elo가 ERROR를 한 번 낼 수 있다(`epl-failed-runs` 알림, 무시해도 된다). 실패 뒤 60분은 다시 시도하지 않지만 5의 적재가 새 입력이라 바로 다시 계산한다.
+
+6. EC2 psql(`infra/ec2-deploy.md` ④의 접속)로 확인한다
+
+```sql
+SELECT season, count(*) FROM fduk_results GROUP BY season ORDER BY season;      -- 15행 모두 380
+SELECT m.match_id, m.kickoff_at, p.predicted_at, p.p_home, p.p_draw, p.p_away
+FROM matches m JOIN predictions p ON p.match_id = m.match_id AND p.model_version = 'elo-baseline-v1'
+WHERE m.kickoff_at::date = DATE '2026-11-21' ORDER BY m.kickoff_at;               -- 모두 predicted_at < kickoff_at
+SELECT count(*) FROM predictions p JOIN matches m USING (match_id)
+WHERE p.model_version = 'elo-baseline-v1' AND p.predicted_at >= m.kickoff_at;    -- 0
+SELECT run_id, status, item_count, started_at, left(error, 200) FROM collection_runs
+WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
+```
+
+**대안** (로컬 묶음을 잃었을 때만): `(Invoke-Fn 'epl-collect-football-data-uk' '{"mode": "history"}').Body`로 AWS에서 받고 5와 같이 적재한다. 학습한 바이트와 다를 수 있으므로 묶음 `files[].sha256`을 로컬 묶음과 비교해 둔다. 120초 제한에 걸려 failed면 다시 실행한다(새 키).
 
 ## 2. 세션 시작
 
@@ -108,7 +162,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
-| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR) | Logs Insights 저장 쿼리 `epl/errors` |
+| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
 | `epl-lambda-errors` | 우리 함수 7개 중 하나가 예외·시간 초과로 끝남(7개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
 
 **먼저 볼 것 순서**

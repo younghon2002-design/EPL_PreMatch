@@ -1,0 +1,61 @@
+{
+  "modelVersion": "elo-baseline-v1",
+  "elo": {
+    "k": 30,
+    "hfa": 60,
+    "start": 1500,
+    "firstSeason": 2011,
+    "warmupLastSeason": 2015
+  },
+  "fit": {
+    "seasons": [
+      2016,
+      2017,
+      2018,
+      2019,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "matches": 3420,
+    "trainEnd": 2025,
+    "library": "scikit-learn 1.9.1",
+    "estimator": "LogisticRegression() defaults, fitted inside model/evaluation.py elo_baseline_probs",
+    "params": {
+      "C": "1.0",
+      "class_weight": "None",
+      "dual": "False",
+      "fit_intercept": "True",
+      "intercept_scaling": "1",
+      "l1_ratio": "0.0",
+      "max_iter": "100",
+      "n_jobs": "None",
+      "penalty": "'deprecated'",
+      "random_state": "None",
+      "solver": "'lbfgs'",
+      "tol": "0.0001",
+      "verbose": "0",
+      "warm_start": "False"
+    },
+    "source": "fduk_results (football-data.co.uk E0 2011/12-2025/26)",
+    "trainedAt": "2026-11-19T06:33:58+00:00",
+    "maxDiffErrorVsOurs": 2.6645352591003757e-15
+  },
+  "classes": [
+    0,
+    1,
+    2
+  ],
+  "intercept": [
+    0.34578445869628593,
+    -0.21620456056551482,
+    -0.12957989813076637
+  ],
+  "coef": [
+    0.32879038713027725,
+    0.02275241935909923,
+    -0.3515428064893755
+  ]
+}

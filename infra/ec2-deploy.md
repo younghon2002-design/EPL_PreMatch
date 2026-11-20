@@ -66,7 +66,7 @@ sudo systemctl restart epl-app
 
 ## RDS로 옮기기 (8-a)
 
-`epl-base` 스택(`infra/aws/deploy-base.ps1`)으로 RDS가 `available`이 된 뒤 한 번 한다. 앱은 RDS에 **verify-full TLS**로 붙고, 시작할 때 Flyway가 V1~V7을 적용한다. 그래서 이 절이 load_to_rds 배포보다 먼저다(lambdas/README 'V7 적용 먼저'). `<RDS_ENDPOINT>`는 `deploy-base.ps1`이 출력한 `DbEndpoint`다. 비밀번호는 화면·셸 기록·로그에 남기지 않는다.
+`epl-base` 스택(`infra/aws/deploy-base.ps1`)으로 RDS가 `available`이 된 뒤 한 번 한다. 앱은 RDS에 **verify-full TLS**로 붙고, 시작할 때 Flyway가 V1~V8을 적용한다. 그래서 이 절이 load_to_rds 배포보다 먼저다(lambdas/README 'V8 적용 먼저'). `<RDS_ENDPOINT>`는 `deploy-base.ps1`이 출력한 `DbEndpoint`다. 비밀번호는 화면·셸 기록·로그에 남기지 않는다.
 
 아래 ②④⑤는 11-17 실제로 성공한 방법이다. 터미널에 비밀번호를 붙여 넣으면 글자가 달라져 들어가는 일이 있어서(24자가 46자로), 비밀번호는 키보드로 치지 않고 PC의 `.env.aws`에서 임시 파일로 옮긴다.
 
@@ -143,7 +143,7 @@ psql "host=<RDS_ENDPOINT> dbname=epl user=eplmaster sslmode=disable" -c "SELECT 
 | 확인 | 기대 |
 | --- | --- |
 | health | `"status":"UP"` |
-| Flyway | `7` |
+| Flyway | `8` (6단계 전에는 `7`) |
 | `pg_stat_ssl` | 앱 연결(`PostgreSQL JDBC Driver`)의 `ssl`이 `t`, `version`이 TLSv1.3(11-17 실측). pgjdbc가 PEM 묶음을 `sslrootcert`로 읽었다는 뜻이다 |
 | `sslmode=disable` | `no pg_hba.conf entry ... no encryption`으로 **거절** (`rds.force_ssl=1`) |
 

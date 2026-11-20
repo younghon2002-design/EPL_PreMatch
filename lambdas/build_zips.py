@@ -5,8 +5,9 @@
     .venv\\Scripts\\python.exe build_zips.py --only load_to_rds   # 하나만
     .venv\\Scripts\\python.exe build_zips.py --bundle-boto3        # 런타임 boto3가 IfNoneMatch를 모를 때 (README)
 
-zip 하나 = 그 함수 폴더 + common/ (+ load_to_rds만: requirements.txt 패키지와 certs/global-bundle.pem).
+zip 하나 = 그 함수 폴더 + common/ (+ load_to_rds만: requirements.txt 패키지, certs/global-bundle.pem, DATA_FILES).
 - 소스는 .py만 넣는다. tests/, tools/, run_local.py, __pycache__, .env*, 그 밖의 pem은 들어가지 않는다
+- .py가 아닌 파일은 DATA_FILES에 적은 것만 넣는다(load_to_rds: Elo 기준선 계수 JSON). 없으면 BuildError
 - 패키지는 Lambda(python3.13, x86_64)용 휠만 받는다(--only-binary). 네이티브 휠이 섞여도 런타임에 맞는 것만 받는다
 - 같은 입력이면 같은 zip이 나온다(항목 정렬, 시각 1980-01-01, 권한 644). manifest.json에 sha256을 남긴다
 - CA 파일은 영훈이 받아 둔다(https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem). *.pem은 gitignore라
@@ -43,6 +44,8 @@ COLLECTORS = ("collect_football_data", "collect_fpl", "collect_football_data_uk"
               "collect_match_stats", "collect_lineups")
 LOADER = "load_to_rds"
 FUNCTIONS = COLLECTORS + (LOADER,)
+# 함수별로 zip에 함께 넣는 데이터 파일 (LAMBDAS_DIR 기준 경로 = zip 안 경로). 코드가 __file__ 옆에서 읽는다
+DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json",)}
 
 # zip에 들어가면 안 되는 이름 (복사 규칙이 바뀌어도 마지막에 한 번 더 막는다)
 FORBIDDEN_PARTS = ("__pycache__", "tests", "tools", ".pytest_cache")
@@ -100,6 +103,17 @@ def source_files(name):
             if "__pycache__" not in p.parts]
 
 
+def data_files(fn):
+    """(zip 안 경로, 원본 경로): DATA_FILES에 적은 파일. 없으면 BuildError."""
+    files = []
+    for name in DATA_FILES.get(fn, ()):
+        path = LAMBDAS_DIR / name
+        if not path.is_file():
+            raise BuildError(f"{fn}: data file {name} not found")
+        files.append((name, path))
+    return files
+
+
 def pip_install(requirements, target):
     """Lambda용 휠을 target에 설치한다 (네트워크: PyPI)."""
     cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--quiet",
@@ -132,7 +146,7 @@ def check_entries(fn, names):
             raise BuildError(f"{fn}: forbidden entry {name}")
         if name.endswith(".pem") and not (fn == LOADER and name == CA_ARCNAME):
             raise BuildError(f"{fn}: unexpected pem {name}")
-    required = {f"{fn}/__init__.py", f"{fn}/handler.py", "common/__init__.py"}
+    required = {f"{fn}/__init__.py", f"{fn}/handler.py", "common/__init__.py", *DATA_FILES.get(fn, ())}
     if fn == LOADER:
         required |= {CA_ARCNAME, "pg8000/__init__.py"}
     missing = sorted(required - set(names))
@@ -185,7 +199,7 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
     common = source_files("common")
     with tempfile.TemporaryDirectory() as tmp:
         for fn in functions:
-            entries = {name: p.read_bytes() for name, p in common + source_files(fn)}
+            entries = {name: p.read_bytes() for name, p in common + source_files(fn) + data_files(fn)}
             requirements = (loader_requirements if fn == LOADER else []) + (list(BOTO3_PINS) if bundle_boto3 else [])
             versions = {}
             if requirements:

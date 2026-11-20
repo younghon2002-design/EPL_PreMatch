@@ -93,14 +93,17 @@ def pg():
 
 @pytest.fixture
 def connect(pg):
-    """load_to_rds.handler에 넘기는 연결 함수. 테스트가 끝나면 적재 테이블을 비운다(teams는 시드 그대로)."""
+    """load_to_rds.handler에 넘기는 연결 함수. 테스트가 끝나면 적재 테이블을 비운다.
+
+    teams는 시드 그대로, predictions·lineups 등 matches를 가리키는 표는 CASCADE로 함께 비운다.
+    """
     def factory():
         return pg8000.native.Connection(**pg)
 
     yield factory
     con = factory()
     try:
-        con.run("TRUNCATE matches, standings, collection_runs, players RESTART IDENTITY CASCADE")
+        con.run("TRUNCATE matches, standings, collection_runs, players, fduk_results, team_elo RESTART IDENTITY CASCADE")
     finally:
         con.close()
 
@@ -144,3 +147,16 @@ def fixture_json(name, folder="football-data"):
 
 def fixture_bytes(relative):
     return (FIXTURES_DIR / relative).read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def no_elo_unless_marked(request, monkeypatch):
+    """적재 뒤 Elo 기준선(load_to_rds/elo_baseline.py)은 @pytest.mark.elo 테스트에서만 돈다.
+
+    기존 적재 테스트는 collection_runs 행·ERROR 로그를 세므로, 계수·과거 표가 없는 상태의 Elo 실패가
+    섞이지 않게 끈다.
+    """
+    if request.node.get_closest_marker("elo") is None:
+        from load_to_rds import elo_baseline
+
+        monkeypatch.setattr(elo_baseline, "maybe_run", lambda con, **kwargs: None)

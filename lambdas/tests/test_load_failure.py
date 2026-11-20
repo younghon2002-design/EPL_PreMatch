@@ -34,7 +34,7 @@ class BrokenAfterUpsert:
     def run(self, sql, **params):
         self.sql.append(sql.split()[0])
         if sql.startswith("SELECT version FROM flyway_schema_history"):
-            return [["7"]]
+            return [["8"]]
         if sql.startswith("INSERT INTO collection_runs"):
             return [[1]]
         if sql.startswith("START TRANSACTION"):

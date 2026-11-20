@@ -1,0 +1,8 @@
+{
+  "modelVersion": "elo-baseline-v1",
+  "elo": {"k": 30, "hfa": 60, "start": 1500, "firstSeason": 2011, "warmupLastSeason": 2015},
+  "fit": {"note": "test fixture, not trained", "seasons": [2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025]},
+  "classes": [0, 1, 2],
+  "intercept": [0.27, -0.29, 0.02],
+  "coef": [0.61, -0.04, -0.57]
+}
