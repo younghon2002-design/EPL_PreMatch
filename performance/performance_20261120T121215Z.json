@@ -1,0 +1,1345 @@
+{
+ "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-20T12:12:15Z",
+ "basis": "replay",
+ "season": 2026,
+ "matchCount": 100,
+ "throughRound": 10,
+ "accuracy": 0.47,
+ "hits": 47,
+ "logLoss": {
+  "model": 1.0136,
+  "elo": 1.0273,
+  "odds": null
+ },
+ "bootstrap": {
+  "diff": 0.0137,
+  "lo": -0.0106,
+  "hi": 0.0391,
+  "significant": false
+ },
+ "cumulative": [
+  {
+   "round": 1,
+   "model": 0.9376,
+   "elo": 0.9911
+  },
+  {
+   "round": 2,
+   "model": 0.969,
+   "elo": 0.9737
+  },
+  {
+   "round": 3,
+   "model": 1.0105,
+   "elo": 1.0096
+  },
+  {
+   "round": 4,
+   "model": 1.0497,
+   "elo": 1.0515
+  },
+  {
+   "round": 5,
+   "model": 1.0457,
+   "elo": 1.0538
+  },
+  {
+   "round": 6,
+   "model": 1.0451,
+   "elo": 1.0511
+  },
+  {
+   "round": 7,
+   "model": 1.0093,
+   "elo": 1.0149
+  },
+  {
+   "round": 8,
+   "model": 1.0257,
+   "elo": 1.0368
+  },
+  {
+   "round": 9,
+   "model": 1.027,
+   "elo": 1.0416
+  },
+  {
+   "round": 10,
+   "model": 1.0136,
+   "elo": 1.0273
+  }
+ ],
+ "calibration": [
+  {
+   "from": 0.0,
+   "to": 0.1,
+   "n": 4,
+   "predicted": 0.0732,
+   "actual": 0.0
+  },
+  {
+   "from": 0.1,
+   "to": 0.2,
+   "n": 22,
+   "predicted": 0.1655,
+   "actual": 0.1364
+  },
+  {
+   "from": 0.2,
+   "to": 0.3,
+   "n": 130,
+   "predicted": 0.2437,
+   "actual": 0.2615
+  },
+  {
+   "from": 0.3,
+   "to": 0.4,
+   "n": 57,
+   "predicted": 0.3483,
+   "actual": 0.2982
+  },
+  {
+   "from": 0.4,
+   "to": 0.5,
+   "n": 46,
+   "predicted": 0.4388,
+   "actual": 0.413
+  },
+  {
+   "from": 0.5,
+   "to": 0.6,
+   "n": 30,
+   "predicted": 0.5516,
+   "actual": 0.6
+  },
+  {
+   "from": 0.6,
+   "to": 0.7,
+   "n": 6,
+   "predicted": 0.6589,
+   "actual": 0.6667
+  },
+  {
+   "from": 0.7,
+   "to": 0.8,
+   "n": 5,
+   "predicted": 0.7681,
+   "actual": 1.0
+  }
+ ],
+ "walkForward": [
+  {
+   "season": "2023/24",
+   "model": 0.9256,
+   "modelRps": 0.1889,
+   "elo": 0.9289,
+   "odds": 0.9093,
+   "league": 1.0535,
+   "leagueRps": 0.2337,
+   "verdict": "Elo와 구분 안 됨 · 배당사가 확실히 좋음"
+  },
+  {
+   "season": "2024/25",
+   "model": 0.9641,
+   "modelRps": 0.1957,
+   "elo": 0.982,
+   "odds": 0.9706,
+   "league": 1.0818,
+   "leagueRps": 0.2355,
+   "verdict": "Elo보다 확실히 좋음 · 배당사와 구분 안 됨"
+  },
+  {
+   "season": "2025/26",
+   "model": 1.0276,
+   "modelRps": 0.2083,
+   "elo": 1.0412,
+   "odds": 1.0153,
+   "league": 1.0851,
+   "leagueRps": 0.2278,
+   "verdict": "최종 시험(한 번만 채점) · Elo·배당사 모두 구분 안 됨"
+  }
+ ],
+ "rounds": {
+  "1": {
+   "matches": [
+    {
+     "fixtureId": 1557367,
+     "hit": true,
+     "pActual": 0.7946,
+     "xgReal": [
+      1.88,
+      0.2
+     ],
+     "lossModel": 0.23,
+     "lossElo": 0.2194
+    },
+    {
+     "fixtureId": 1557372,
+     "hit": true,
+     "pActual": 0.5153,
+     "xgReal": [
+      3.87,
+      0.57
+     ],
+     "lossModel": 0.663,
+     "lossElo": 0.5463
+    },
+    {
+     "fixtureId": 1557369,
+     "hit": true,
+     "pActual": 0.407,
+     "xgReal": [
+      1.12,
+      1.96
+     ],
+     "lossModel": 0.899,
+     "lossElo": 0.7607
+    },
+    {
+     "fixtureId": 1557368,
+     "hit": false,
+     "pActual": 0.197,
+     "xgReal": [
+      1.01,
+      1.83
+     ],
+     "lossModel": 1.6247,
+     "lossElo": 1.7692
+    },
+    {
+     "fixtureId": 1557370,
+     "hit": false,
+     "pActual": 0.3396,
+     "xgReal": [
+      1.8,
+      0.66
+     ],
+     "lossModel": 1.0801,
+     "lossElo": 1.1238
+    },
+    {
+     "fixtureId": 1557371,
+     "hit": false,
+     "pActual": 0.3159,
+     "xgReal": [
+      0.66,
+      0.47
+     ],
+     "lossModel": 1.1523,
+     "lossElo": 1.4082
+    },
+    {
+     "fixtureId": 1557373,
+     "hit": true,
+     "pActual": 0.4686,
+     "xgReal": [
+      3.77,
+      0.29
+     ],
+     "lossModel": 0.7579,
+     "lossElo": 0.949
+    },
+    {
+     "fixtureId": 1557374,
+     "hit": true,
+     "pActual": 0.5975,
+     "xgReal": [
+      2.25,
+      0.65
+     ],
+     "lossModel": 0.5151,
+     "lossElo": 0.5441
+    },
+    {
+     "fixtureId": 1557375,
+     "hit": false,
+     "pActual": 0.2417,
+     "xgReal": [
+      1.58,
+      2.98
+     ],
+     "lossModel": 1.4201,
+     "lossElo": 1.3453
+    },
+    {
+     "fixtureId": 1557376,
+     "hit": false,
+     "pActual": 0.3558,
+     "xgReal": [
+      1.33,
+      2.24
+     ],
+     "lossModel": 1.0335,
+     "lossElo": 1.2454
+    }
+   ],
+   "hits": 5,
+   "upsets": 2,
+   "logLoss": 0.9376,
+   "logLossElo": 0.9911
+  },
+  "2": {
+   "matches": [
+    {
+     "fixtureId": 1557381,
+     "hit": true,
+     "pActual": 0.5152,
+     "xgReal": [
+      0.66,
+      2.21
+     ],
+     "lossModel": 0.6632,
+     "lossElo": 0.5297
+    },
+    {
+     "fixtureId": 1557378,
+     "hit": false,
+     "pActual": 0.2283,
+     "xgReal": [
+      2.16,
+      1.84
+     ],
+     "lossModel": 1.4772,
+     "lossElo": 1.402
+    },
+    {
+     "fixtureId": 1557380,
+     "hit": false,
+     "pActual": 0.3379,
+     "xgReal": [
+      1.29,
+      0.72
+     ],
+     "lossModel": 1.0849,
+     "lossElo": 1.1598
+    },
+    {
+     "fixtureId": 1557383,
+     "hit": false,
+     "pActual": 0.2187,
+     "xgReal": [
+      1.75,
+      2.3
+     ],
+     "lossModel": 1.52,
+     "lossElo": 1.4111
+    },
+    {
+     "fixtureId": 1557386,
+     "hit": true,
+     "pActual": 0.4166,
+     "xgReal": [
+      1.12,
+      0.72
+     ],
+     "lossModel": 0.8756,
+     "lossElo": 0.9406
+    },
+    {
+     "fixtureId": 1557379,
+     "hit": true,
+     "pActual": 0.4044,
+     "xgReal": [
+      2.93,
+      1.41
+     ],
+     "lossModel": 0.9054,
+     "lossElo": 0.8316
+    },
+    {
+     "fixtureId": 1557382,
+     "hit": false,
+     "pActual": 0.2418,
+     "xgReal": [
+      1.46,
+      1.67
+     ],
+     "lossModel": 1.4198,
+     "lossElo": 1.3402
+    },
+    {
+     "fixtureId": 1557384,
+     "hit": true,
+     "pActual": 0.6506,
+     "xgReal": [
+      4.56,
+      2.01
+     ],
+     "lossModel": 0.4298,
+     "lossElo": 0.3592
+    },
+    {
+     "fixtureId": 1557385,
+     "hit": false,
+     "pActual": 0.3552,
+     "xgReal": [
+      2.02,
+      0.95
+     ],
+     "lossModel": 1.0352,
+     "lossElo": 0.8699
+    },
+    {
+     "fixtureId": 1557377,
+     "hit": true,
+     "pActual": 0.5528,
+     "xgReal": [
+      0.33,
+      1.04
+     ],
+     "lossModel": 0.5928,
+     "lossElo": 0.7177
+    }
+   ],
+   "hits": 5,
+   "upsets": 3,
+   "logLoss": 1.0004,
+   "logLossElo": 0.9562
+  },
+  "3": {
+   "matches": [
+    {
+     "fixtureId": 1557393,
+     "hit": true,
+     "pActual": 0.56,
+     "xgReal": [
+      0.75,
+      0.69
+     ],
+     "lossModel": 0.5799,
+     "lossElo": 0.6333
+    },
+    {
+     "fixtureId": 1557388,
+     "hit": false,
+     "pActual": 0.2235,
+     "xgReal": [
+      1.21,
+      1.71
+     ],
+     "lossModel": 1.4984,
+     "lossElo": 1.3857
+    },
+    {
+     "fixtureId": 1557389,
+     "hit": false,
+     "pActual": 0.2271,
+     "xgReal": [
+      2.19,
+      2.49
+     ],
+     "lossModel": 1.4822,
+     "lossElo": 1.3679
+    },
+    {
+     "fixtureId": 1557391,
+     "hit": false,
+     "pActual": 0.3369,
+     "xgReal": [
+      3.14,
+      1.97
+     ],
+     "lossModel": 1.0879,
+     "lossElo": 1.3294
+    },
+    {
+     "fixtureId": 1557392,
+     "hit": false,
+     "pActual": 0.2604,
+     "xgReal": [
+      0.57,
+      1.93
+     ],
+     "lossModel": 1.3456,
+     "lossElo": 1.3922
+    },
+    {
+     "fixtureId": 1557394,
+     "hit": true,
+     "pActual": 0.7939,
+     "xgReal": [
+      2.12,
+      1.37
+     ],
+     "lossModel": 0.2307,
+     "lossElo": 0.2167
+    },
+    {
+     "fixtureId": 1557395,
+     "hit": false,
+     "pActual": 0.2348,
+     "xgReal": [
+      0.71,
+      1.37
+     ],
+     "lossModel": 1.4492,
+     "lossElo": 1.3414
+    },
+    {
+     "fixtureId": 1557396,
+     "hit": false,
+     "pActual": 0.2556,
+     "xgReal": [
+      0.92,
+      1.06
+     ],
+     "lossModel": 1.3642,
+     "lossElo": 1.4059
+    },
+    {
+     "fixtureId": 1557387,
+     "hit": true,
+     "pActual": 0.627,
+     "xgReal": [
+      2.05,
+      0.39
+     ],
+     "lossModel": 0.4669,
+     "lossElo": 0.3847
+    },
+    {
+     "fixtureId": 1557390,
+     "hit": false,
+     "pActual": 0.239,
+     "xgReal": [
+      1.01,
+      0.69
+     ],
+     "lossModel": 1.4315,
+     "lossElo": 1.3576
+    }
+   ],
+   "hits": 3,
+   "upsets": 6,
+   "logLoss": 1.0937,
+   "logLossElo": 1.0815
+  },
+  "4": {
+   "matches": [
+    {
+     "fixtureId": 1557398,
+     "hit": false,
+     "pActual": 0.2277,
+     "xgReal": [
+      1.75,
+      0.5
+     ],
+     "lossModel": 1.4798,
+     "lossElo": 1.3692
+    },
+    {
+     "fixtureId": 1557397,
+     "hit": false,
+     "pActual": 0.2874,
+     "xgReal": [
+      0.82,
+      2.28
+     ],
+     "lossModel": 1.2469,
+     "lossElo": 1.5598
+    },
+    {
+     "fixtureId": 1557399,
+     "hit": false,
+     "pActual": 0.1867,
+     "xgReal": [
+      0.91,
+      1.38
+     ],
+     "lossModel": 1.6783,
+     "lossElo": 1.4452
+    },
+    {
+     "fixtureId": 1557401,
+     "hit": false,
+     "pActual": 0.2189,
+     "xgReal": [
+      0.62,
+      1.67
+     ],
+     "lossModel": 1.5192,
+     "lossElo": 1.7314
+    },
+    {
+     "fixtureId": 1557403,
+     "hit": false,
+     "pActual": 0.2202,
+     "xgReal": [
+      1.28,
+      0.7
+     ],
+     "lossModel": 1.5132,
+     "lossElo": 1.4486
+    },
+    {
+     "fixtureId": 1557405,
+     "hit": true,
+     "pActual": 0.5965,
+     "xgReal": [
+      1.8,
+      1.88
+     ],
+     "lossModel": 0.5167,
+     "lossElo": 0.468
+    },
+    {
+     "fixtureId": 1557406,
+     "hit": false,
+     "pActual": 0.2712,
+     "xgReal": [
+      0.69,
+      1.11
+     ],
+     "lossModel": 1.3049,
+     "lossElo": 1.3533
+    },
+    {
+     "fixtureId": 1557400,
+     "hit": true,
+     "pActual": 0.516,
+     "xgReal": [
+      1.33,
+      2.81
+     ],
+     "lossModel": 0.6616,
+     "lossElo": 0.6655
+    },
+    {
+     "fixtureId": 1557404,
+     "hit": true,
+     "pActual": 0.414,
+     "xgReal": [
+      1.0,
+      1.1
+     ],
+     "lossModel": 0.8819,
+     "lossElo": 0.8756
+    },
+    {
+     "fixtureId": 1557402,
+     "hit": true,
+     "pActual": 0.4188,
+     "xgReal": [
+      2.08,
+      0.88
+     ],
+     "lossModel": 0.8704,
+     "lossElo": 0.8567
+    }
+   ],
+   "hits": 4,
+   "upsets": 6,
+   "logLoss": 1.1673,
+   "logLossElo": 1.1773
+  },
+  "5": {
+   "matches": [
+    {
+     "fixtureId": 1557408,
+     "hit": true,
+     "pActual": 0.4394,
+     "xgReal": [
+      2.65,
+      0.83
+     ],
+     "lossModel": 0.8224,
+     "lossElo": 0.7583
+    },
+    {
+     "fixtureId": 1557409,
+     "hit": false,
+     "pActual": 0.2715,
+     "xgReal": [
+      1.31,
+      1.63
+     ],
+     "lossModel": 1.3037,
+     "lossElo": 1.5695
+    },
+    {
+     "fixtureId": 1557410,
+     "hit": true,
+     "pActual": 0.5139,
+     "xgReal": [
+      2.24,
+      1.44
+     ],
+     "lossModel": 0.6656,
+     "lossElo": 0.5267
+    },
+    {
+     "fixtureId": 1557414,
+     "hit": true,
+     "pActual": 0.568,
+     "xgReal": [
+      1.44,
+      1.59
+     ],
+     "lossModel": 0.5657,
+     "lossElo": 0.5802
+    },
+    {
+     "fixtureId": 1557415,
+     "hit": false,
+     "pActual": 0.1939,
+     "xgReal": [
+      1.1,
+      0.67
+     ],
+     "lossModel": 1.6403,
+     "lossElo": 2.0555
+    },
+    {
+     "fixtureId": 1557416,
+     "hit": true,
+     "pActual": 0.3747,
+     "xgReal": [
+      1.56,
+      1.16
+     ],
+     "lossModel": 0.9815,
+     "lossElo": 0.8232
+    },
+    {
+     "fixtureId": 1557407,
+     "hit": false,
+     "pActual": 0.3288,
+     "xgReal": [
+      0.79,
+      1.65
+     ],
+     "lossModel": 1.1123,
+     "lossElo": 1.2514
+    },
+    {
+     "fixtureId": 1557411,
+     "hit": false,
+     "pActual": 0.2438,
+     "xgReal": [
+      1.62,
+      1.6
+     ],
+     "lossModel": 1.4113,
+     "lossElo": 1.3749
+    },
+    {
+     "fixtureId": 1557412,
+     "hit": false,
+     "pActual": 0.2365,
+     "xgReal": [
+      1.31,
+      1.06
+     ],
+     "lossModel": 1.4418,
+     "lossElo": 1.3744
+    },
+    {
+     "fixtureId": 1557413,
+     "hit": true,
+     "pActual": 0.7038,
+     "xgReal": [
+      2.82,
+      3.57
+     ],
+     "lossModel": 0.3513,
+     "lossElo": 0.3144
+    }
+   ],
+   "hits": 5,
+   "upsets": 4,
+   "logLoss": 1.0296,
+   "logLossElo": 1.0628
+  },
+  "6": {
+   "matches": [
+    {
+     "fixtureId": 1557417,
+     "hit": true,
+     "pActual": 0.6725,
+     "xgReal": [
+      2.33,
+      0.62
+     ],
+     "lossModel": 0.3967,
+     "lossElo": 0.3457
+    },
+    {
+     "fixtureId": 1557418,
+     "hit": false,
+     "pActual": 0.2454,
+     "xgReal": [
+      2.28,
+      1.06
+     ],
+     "lossModel": 1.4047,
+     "lossElo": 1.346
+    },
+    {
+     "fixtureId": 1557419,
+     "hit": true,
+     "pActual": 0.4164,
+     "xgReal": [
+      1.1,
+      1.38
+     ],
+     "lossModel": 0.8761,
+     "lossElo": 0.8997
+    },
+    {
+     "fixtureId": 1557423,
+     "hit": false,
+     "pActual": 0.3538,
+     "xgReal": [
+      1.15,
+      1.81
+     ],
+     "lossModel": 1.0389,
+     "lossElo": 1.0369
+    },
+    {
+     "fixtureId": 1557425,
+     "hit": false,
+     "pActual": 0.2101,
+     "xgReal": [
+      0.8,
+      1.62
+     ],
+     "lossModel": 1.5601,
+     "lossElo": 1.5449
+    },
+    {
+     "fixtureId": 1557426,
+     "hit": true,
+     "pActual": 0.4274,
+     "xgReal": [
+      0.72,
+      1.41
+     ],
+     "lossModel": 0.8499,
+     "lossElo": 0.9226
+    },
+    {
+     "fixtureId": 1557421,
+     "hit": true,
+     "pActual": 0.4178,
+     "xgReal": [
+      2.41,
+      3.34
+     ],
+     "lossModel": 0.8727,
+     "lossElo": 0.8508
+    },
+    {
+     "fixtureId": 1557422,
+     "hit": false,
+     "pActual": 0.2651,
+     "xgReal": [
+      1.33,
+      1.68
+     ],
+     "lossModel": 1.3277,
+     "lossElo": 1.3569
+    },
+    {
+     "fixtureId": 1557424,
+     "hit": true,
+     "pActual": 0.4108,
+     "xgReal": [
+      0.94,
+      1.28
+     ],
+     "lossModel": 0.8897,
+     "lossElo": 0.7762
+    },
+    {
+     "fixtureId": 1557420,
+     "hit": false,
+     "pActual": 0.2992,
+     "xgReal": [
+      1.47,
+      1.84
+     ],
+     "lossModel": 1.2066,
+     "lossElo": 1.2991
+    }
+   ],
+   "hits": 5,
+   "upsets": 4,
+   "logLoss": 1.0423,
+   "logLossElo": 1.0379
+  },
+  "7": {
+   "matches": [
+    {
+     "fixtureId": 1557428,
+     "hit": false,
+     "pActual": 0.3613,
+     "xgReal": [
+      0.88,
+      1.64
+     ],
+     "lossModel": 1.018,
+     "lossElo": 1.1458
+    },
+    {
+     "fixtureId": 1557430,
+     "hit": false,
+     "pActual": 0.3436,
+     "xgReal": [
+      0.43,
+      1.47
+     ],
+     "lossModel": 1.0683,
+     "lossElo": 1.1883
+    },
+    {
+     "fixtureId": 1557431,
+     "hit": true,
+     "pActual": 0.5392,
+     "xgReal": [
+      1.38,
+      0.16
+     ],
+     "lossModel": 0.6176,
+     "lossElo": 0.6843
+    },
+    {
+     "fixtureId": 1557433,
+     "hit": true,
+     "pActual": 0.7706,
+     "xgReal": [
+      3.53,
+      1.66
+     ],
+     "lossModel": 0.2605,
+     "lossElo": 0.2321
+    },
+    {
+     "fixtureId": 1557434,
+     "hit": false,
+     "pActual": 0.3337,
+     "xgReal": [
+      1.07,
+      1.63
+     ],
+     "lossModel": 1.0975,
+     "lossElo": 1.0671
+    },
+    {
+     "fixtureId": 1557427,
+     "hit": true,
+     "pActual": 0.5284,
+     "xgReal": [
+      4.23,
+      0.07
+     ],
+     "lossModel": 0.638,
+     "lossElo": 0.5744
+    },
+    {
+     "fixtureId": 1557429,
+     "hit": true,
+     "pActual": 0.5922,
+     "xgReal": [
+      2.0,
+      0.77
+     ],
+     "lossModel": 0.5239,
+     "lossElo": 0.5537
+    },
+    {
+     "fixtureId": 1557432,
+     "hit": false,
+     "pActual": 0.2449,
+     "xgReal": [
+      1.48,
+      0.93
+     ],
+     "lossModel": 1.4069,
+     "lossElo": 1.3486
+    },
+    {
+     "fixtureId": 1557435,
+     "hit": true,
+     "pActual": 0.5592,
+     "xgReal": [
+      0.9,
+      1.14
+     ],
+     "lossModel": 0.5812,
+     "lossElo": 0.4707
+    },
+    {
+     "fixtureId": 1557436,
+     "hit": true,
+     "pActual": 0.4828,
+     "xgReal": [
+      0.86,
+      0.77
+     ],
+     "lossModel": 0.7281,
+     "lossElo": 0.7086
+    }
+   ],
+   "hits": 6,
+   "upsets": 1,
+   "logLoss": 0.794,
+   "logLossElo": 0.7974
+  },
+  "8": {
+   "matches": [
+    {
+     "fixtureId": 1557443,
+     "hit": false,
+     "pActual": 0.2422,
+     "xgReal": [
+      0.46,
+      2.29
+     ],
+     "lossModel": 1.4178,
+     "lossElo": 1.3424
+    },
+    {
+     "fixtureId": 1557437,
+     "hit": true,
+     "pActual": 0.6917,
+     "xgReal": [
+      1.96,
+      0.63
+     ],
+     "lossModel": 0.3686,
+     "lossElo": 0.3235
+    },
+    {
+     "fixtureId": 1557438,
+     "hit": false,
+     "pActual": 0.2486,
+     "xgReal": [
+      0.61,
+      1.56
+     ],
+     "lossModel": 1.3918,
+     "lossElo": 1.4335
+    },
+    {
+     "fixtureId": 1557439,
+     "hit": false,
+     "pActual": 0.2152,
+     "xgReal": [
+      0.47,
+      0.74
+     ],
+     "lossModel": 1.5361,
+     "lossElo": 1.8343
+    },
+    {
+     "fixtureId": 1557440,
+     "hit": true,
+     "pActual": 0.4333,
+     "xgReal": [
+      0.51,
+      0.55
+     ],
+     "lossModel": 0.8363,
+     "lossElo": 0.9166
+    },
+    {
+     "fixtureId": 1557441,
+     "hit": false,
+     "pActual": 0.326,
+     "xgReal": [
+      1.59,
+      0.95
+     ],
+     "lossModel": 1.1209,
+     "lossElo": 1.1994
+    },
+    {
+     "fixtureId": 1557442,
+     "hit": false,
+     "pActual": 0.2489,
+     "xgReal": [
+      1.57,
+      1.74
+     ],
+     "lossModel": 1.3908,
+     "lossElo": 1.3777
+    },
+    {
+     "fixtureId": 1557444,
+     "hit": true,
+     "pActual": 0.4412,
+     "xgReal": [
+      1.2,
+      1.32
+     ],
+     "lossModel": 0.8184,
+     "lossElo": 0.7396
+    },
+    {
+     "fixtureId": 1557445,
+     "hit": false,
+     "pActual": 0.3175,
+     "xgReal": [
+      1.17,
+      2.15
+     ],
+     "lossModel": 1.1472,
+     "lossElo": 1.3913
+    },
+    {
+     "fixtureId": 1557446,
+     "hit": false,
+     "pActual": 0.2506,
+     "xgReal": [
+      0.83,
+      0.76
+     ],
+     "lossModel": 1.3838,
+     "lossElo": 1.3407
+    }
+   ],
+   "hits": 3,
+   "upsets": 5,
+   "logLoss": 1.1412,
+   "logLossElo": 1.1899
+  },
+  "9": {
+   "matches": [
+    {
+     "fixtureId": 1557448,
+     "hit": true,
+     "pActual": 0.5567,
+     "xgReal": [
+      1.33,
+      0.73
+     ],
+     "lossModel": 0.5858,
+     "lossElo": 0.6116
+    },
+    {
+     "fixtureId": 1557447,
+     "hit": false,
+     "pActual": 0.256,
+     "xgReal": [
+      1.87,
+      2.26
+     ],
+     "lossModel": 1.3624,
+     "lossElo": 1.4241
+    },
+    {
+     "fixtureId": 1557449,
+     "hit": true,
+     "pActual": 0.4703,
+     "xgReal": [
+      0.51,
+      0.88
+     ],
+     "lossModel": 0.7543,
+     "lossElo": 0.6131
+    },
+    {
+     "fixtureId": 1557450,
+     "hit": true,
+     "pActual": 0.4134,
+     "xgReal": [
+      2.71,
+      1.19
+     ],
+     "lossModel": 0.8832,
+     "lossElo": 0.8955
+    },
+    {
+     "fixtureId": 1557451,
+     "hit": false,
+     "pActual": 0.357,
+     "xgReal": [
+      0.77,
+      1.88
+     ],
+     "lossModel": 1.0299,
+     "lossElo": 1.0584
+    },
+    {
+     "fixtureId": 1557452,
+     "hit": false,
+     "pActual": 0.2582,
+     "xgReal": [
+      0.87,
+      1.12
+     ],
+     "lossModel": 1.3541,
+     "lossElo": 1.3489
+    },
+    {
+     "fixtureId": 1557454,
+     "hit": false,
+     "pActual": 0.2144,
+     "xgReal": [
+      1.68,
+      1.02
+     ],
+     "lossModel": 1.5399,
+     "lossElo": 1.9905
+    },
+    {
+     "fixtureId": 1557456,
+     "hit": true,
+     "pActual": 0.414,
+     "xgReal": [
+      3.55,
+      0.21
+     ],
+     "lossModel": 0.882,
+     "lossElo": 0.7975
+    },
+    {
+     "fixtureId": 1557453,
+     "hit": true,
+     "pActual": 0.4349,
+     "xgReal": [
+      1.12,
+      1.02
+     ],
+     "lossModel": 0.8327,
+     "lossElo": 0.7762
+    },
+    {
+     "fixtureId": 1557455,
+     "hit": false,
+     "pActual": 0.3178,
+     "xgReal": [
+      1.33,
+      2.36
+     ],
+     "lossModel": 1.1464,
+     "lossElo": 1.2839
+    }
+   ],
+   "hits": 5,
+   "upsets": 3,
+   "logLoss": 1.0371,
+   "logLossElo": 1.08
+  },
+  "10": {
+   "matches": [
+    {
+     "fixtureId": 1557460,
+     "hit": true,
+     "pActual": 0.5611,
+     "xgReal": [
+      1.46,
+      1.23
+     ],
+     "lossModel": 0.5779,
+     "lossElo": 0.4824
+    },
+    {
+     "fixtureId": 1557457,
+     "hit": true,
+     "pActual": 0.7777,
+     "xgReal": [
+      1.3,
+      0.38
+     ],
+     "lossModel": 0.2515,
+     "lossElo": 0.2197
+    },
+    {
+     "fixtureId": 1557461,
+     "hit": false,
+     "pActual": 0.2434,
+     "xgReal": [
+      0.78,
+      1.19
+     ],
+     "lossModel": 1.4132,
+     "lossElo": 1.3479
+    },
+    {
+     "fixtureId": 1557463,
+     "hit": true,
+     "pActual": 0.4285,
+     "xgReal": [
+      2.05,
+      0.8
+     ],
+     "lossModel": 0.8475,
+     "lossElo": 0.6985
+    },
+    {
+     "fixtureId": 1557465,
+     "hit": false,
+     "pActual": 0.2517,
+     "xgReal": [
+      1.1,
+      1.78
+     ],
+     "lossModel": 1.3797,
+     "lossElo": 1.7238
+    },
+    {
+     "fixtureId": 1557458,
+     "hit": true,
+     "pActual": 0.5335,
+     "xgReal": [
+      2.24,
+      0.75
+     ],
+     "lossModel": 0.6283,
+     "lossElo": 0.6591
+    },
+    {
+     "fixtureId": 1557459,
+     "hit": true,
+     "pActual": 0.5033,
+     "xgReal": [
+      2.47,
+      2.71
+     ],
+     "lossModel": 0.6865,
+     "lossElo": 0.7093
+    },
+    {
+     "fixtureId": 1557462,
+     "hit": true,
+     "pActual": 0.5617,
+     "xgReal": [
+      1.32,
+      2.18
+     ],
+     "lossModel": 0.5769,
+     "lossElo": 0.6694
+    },
+    {
+     "fixtureId": 1557464,
+     "hit": false,
+     "pActual": 0.2397,
+     "xgReal": [
+      3.63,
+      2.94
+     ],
+     "lossModel": 1.4285,
+     "lossElo": 1.3408
+    },
+    {
+     "fixtureId": 1557466,
+     "hit": false,
+     "pActual": 0.3211,
+     "xgReal": [
+      2.58,
+      0.55
+     ],
+     "lossModel": 1.136,
+     "lossElo": 1.138
+    }
+   ],
+   "hits": 6,
+   "upsets": 3,
+   "logLoss": 0.8926,
+   "logLossElo": 0.8989
+  }
+ }
+}
