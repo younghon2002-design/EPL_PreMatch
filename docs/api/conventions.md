@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md)와 [2-2b-examples.md](2-2b-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md)에 있다.
 
 ## 형식
 

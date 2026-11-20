@@ -8,6 +8,7 @@
 | `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 7개, 예약 실행, 알람 |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절) |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절) |
+| `infra/aws/upload-model-outputs.ps1` | 팀원 모델 결과(브랜치 `model-outputs`) fetch → S3 업로드 → 모델 원본 적재 (1-b, 2절 6b) |
 | `infra/aws/set-credentials.ps1` | Learner Lab 자격 증명을 `~/.aws/credentials`에 (0절) |
 
 ## 0. 준비물
@@ -115,6 +116,77 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 
 **대안** (로컬 묶음을 잃었을 때만): `(Invoke-Fn 'epl-collect-football-data-uk' '{"mode": "history"}').Body`로 AWS에서 받고 5와 같이 적재한다. 학습한 바이트와 다를 수 있으므로 묶음 `files[].sha256`을 로컬 묶음과 비교해 둔다. 120초 제한에 걸려 failed면 다시 실행한다(새 키).
 
+## 1-b. 9-a 배포와 모델 연동 (V9, 팀원 모델 `xg-poisson-v1`)
+
+**이 절을 하는 조건**
+- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1`만 돌린다(옛 코드 그대로). 아래 2(예약 끄기)~9(예약 켜기) 동안 10분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
+- **팀원 브랜치 `model-outputs`가 생긴 뒤의 별도 세션에서 한다.** 확인: `git ls-remote origin model-outputs`(아무것도 안 나오면 아직이다). 처음 채우기에 쓸 11-19~ 이력 사본에 팀 ID 열(`home_apifootball_id`·`away_apifootball_id`)과 `model_version`이 들어 있어야 한다(없으면 업로드 도구가 `invalid`로 올리지 않는다)
+- 로컬에서 `lambdas` pytest 전체와 `.\gradlew.bat test --rerun-tasks`가 통과한 커밋이다
+
+**V8과 순서가 다른 이유**: V8은 옛 load_to_rds가 새 DB에서도 문제없이 돌아 '백엔드 먼저'면 됐다. V9는 Elo features 키를 `eloHome`·`eloAway`로 바꾼다. V9 DB에서 옛 load_to_rds(V8 요구)가 Elo를 계산하면 키가 달라 '값이 바뀐' 것으로 보고, 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다(킥오프 지난 행은 건드리지 않는다). 그래서 예약 적재를 끈 채 백엔드(V9)와 새 Lambda를 잇달아 배포하고 다시 켠다. 새 load_to_rds(V9 요구)는 V9 전 DB면 아무것도 쓰지 않고 멈춘다.
+
+1. 평소처럼 `.\infra\aws\set-credentials.ps1` → `.\infra\aws\session-start.ps1 -SkipModelOutputs` (아직 옛 Lambda라 6b의 `sources` 필드를 거절한다)
+2. 예약 적재를 끈다
+
+```powershell
+. .\infra\aws\common.ps1; Invoke-Aws events disable-rule --name epl-load-to-rds; Get-RuleState epl-load-to-rds   # DISABLED
+```
+
+3. jar 빌드와 EC2 재배포: `infra/ec2-deploy.md` ③. `journalctl`에 `Migrating schema "public" to version "9 - prediction history model results elo keys"`, ④의 Flyway 확인이 `9`
+4. 곧바로 `.\infra\aws\deploy-app.ps1`. 예약은 꺼진 상태로 남는다(스크립트가 지금 상태를 그대로 둔다). 출력의 `load_to_rds.zip` 크기를 적어 둔다
+5. 팀원 결과를 올리고 적재한다. 결과의 `uploaded`·`unchanged`·`conflicts`·`invalid`와 적재 요약을 본다. 처음에는 11-19부터의 파일이 모두 `uploaded`다
+
+```powershell
+.\infra\aws\upload-model-outputs.ps1 -DryRun     # 확인만 (fetch는 한다)
+.\infra\aws\upload-model-outputs.ps1
+```
+
+6. EC2 psql(`infra/ec2-deploy.md` ④의 접속)로 확인한다
+
+```sql
+SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;                   -- 9
+SELECT count(*) FROM predictions WHERE model_version = 'elo-baseline-v1' AND features ? 'homeElo';              -- 0
+SELECT count(*) FROM predictions p WHERE NOT EXISTS (SELECT 1 FROM prediction_history h
+  WHERE h.match_id = p.match_id AND h.model_version = p.model_version AND h.predicted_at = p.predicted_at);     -- 0
+SELECT count(*) FROM predictions p JOIN matches m USING (match_id)
+WHERE p.model_version = 'xg-poisson-v1' AND p.predicted_at >= m.kickoff_at;                                     -- 0
+SELECT count(*) FROM matches m WHERE m.status IN ('SCHEDULED', 'TIMED')
+  AND m.kickoff_at BETWEEN now() AND now() + interval '14 days' AND NOT EXISTS (SELECT 1 FROM predictions p
+  WHERE p.match_id = m.match_id AND p.model_version = 'xg-poisson-v1');                                         -- 0 (8의 조건)
+SELECT kind, model_version, generated_at FROM model_results ORDER BY generated_at DESC LIMIT 6;
+SELECT run_id, status, item_count, details->'skippedBy', details->'warnings', left(error, 200)
+FROM collection_runs WHERE source = 'model-batch' ORDER BY run_id DESC LIMIT 10;
+```
+
+`model-batch`가 partial이면 `warnings`를 본다. `kickoffDiffers`(팀원 CSV 킥오프 ≠ DB, DB 기준으로 판단), `fixtureIdMismatch`, `teamReplaced`(팀원 팀 객체를 우리 `teams` 값으로 덮음), `unknownFixture`(결과 JSON 경기를 못 찾아 `matchId` null)는 적재는 된 것이다. failed면 `error`에 팀 ID·경기·확률 문제가 적혀 있다. 그 파일은 3번 시도 뒤 포기하므로 팀원이 고친 새 파일을 올린다.
+
+7. API를 확인한다(PC, `<EC2_IP>`는 session-start 3단계 출력)
+
+```powershell
+curl.exe -s "http://<EC2_IP>:8080/api/matches?from=2026-11-21&to=2026-11-23"    # prediction.features (아직 elo 표시)
+curl.exe -s "http://<EC2_IP>:8080/api/ratings"                                 # 200, generatedAt
+curl.exe -s "http://<EC2_IP>:8080/api/simulation"
+curl.exe -s "http://<EC2_IP>:8080/api/predictions/performance"                 # basis replay
+```
+
+8. **표시 모델 전환** (`PREDICTION_MODEL_VERSION`). 6의 '14일 안 예정 경기에 xg 행 없는 경기' 0, '킥오프 뒤 xg 표시 행' 0, 7의 응답에 `features`가 보이면 같은 세션에서 바꾼다. EC2에서:
+
+```bash
+sudo grep -q '^PREDICTION_MODEL_VERSION=' /etc/epl-app/epl-app.env || echo 'PREDICTION_MODEL_VERSION=xg-poisson-v1' | sudo tee -a /etc/epl-app/epl-app.env >/dev/null
+sudo systemctl restart epl-app
+sudo journalctl -u epl-app -n 40 --no-pager | grep -i -E "started|error"
+curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersion":"xg-poisson-v1", "basis":"live"
+```
+
+환경변수가 `.env` import보다 우선한다(`ec2-deploy.md` ②). 전환 뒤에도 Elo 기준선은 그대로 계산한다(성적 비교용). 팀원은 14일 안 경기만 예측하므로 그보다 먼 경기는 기준선으로 대신 보인다. 모델 성적(`accuracy`)은 xg와 기준선이 모두 있는 끝난 경기부터 쌓인다.
+
+9. 예약 적재를 다시 켠다: `Invoke-Aws events enable-rule --name epl-load-to-rds`
+
+**되돌리기**
+- 표시 모델만: EC2에서 `sudo sed -i '/^PREDICTION_MODEL_VERSION=/d' /etc/epl-app/epl-app.env && sudo systemctl restart epl-app`
+- V9 뒤에 옛 load_to_rds로 되돌리면 위 '순서가 다른 이유'대로 열린 경기의 Elo 행이 옛 키와 새 `predicted_at`으로 다시 쓰이고, 그 값으로 이력은 생기지 않는다. 되돌려야 하면 예약을 끈 채 고친 새 코드를 다시 배포한다
+- 적용된 V9는 되돌리지 않는다(변경은 새 번호 파일로)
+
 ## 2. 세션 시작
 
 ```powershell
@@ -123,7 +195,10 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 .\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -HistoryRounds 11,12   # 경기일, 놓친 라운드가 있을 때
 ```
 
-순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → 적재 예약 실행 켜기 → freshness·알람 확인.
+순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → (6b) 팀원 모델 결과 업로드·적재 → 적재 예약 실행 켜기 → freshness·알람 확인.
+
+- **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
+- 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(10분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
 - **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
 - 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회)을 남긴다

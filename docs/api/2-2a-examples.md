@@ -4,6 +4,8 @@
 
 응답 규칙은 [conventions.md](conventions.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
 
+> 9-a(2026-11-20)부터 `prediction`마다 `features`(없으면 `null`)가 붙고, `/api/meta/freshness`의 `oldestSuccessAt`은 `model-batch`를 빼고 계산한다. 아래는 그 전에 호출한 기록이라 고치지 않았다. 바뀐 모양은 [9-a-examples.md](9-a-examples.md)에 있다.
+
 ## 1. 팀 목록
 
 `GET /api/teams` → 200 (`application/json`). `items` 20개 중 앞 2개만 표시.

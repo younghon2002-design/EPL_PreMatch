@@ -4,6 +4,8 @@
 
 응답 규칙은 [conventions.md](conventions.md), 2-2a 목록 API 예시는 [2-2a-examples.md](2-2a-examples.md)에 있다. 긴 목록은 앞부분만 남겼고, 잘린 곳은 각 예시 위에 적었다.
 
+> 9-a(2026-11-20)부터 `prediction`마다 `features`(없으면 `null`)가 붙는다. 경기 상세에는 `match` 다음에 `predictionHistory`가, 모델 성적(`/api/predictions/accuracy`, `modelScore`)에는 `basis: "live"`가 생긴다. 아래는 그 전에 호출한 기록이라 고치지 않았다. 바뀐 모양과 새 API는 [9-a-examples.md](9-a-examples.md)에 있다.
+
 ## 1. 팀 상세 (startingXI 추가)
 
 `GET /api/teams/57` → 200 (`application/json`). `squad.def` 5개 중 앞 1개만 표시. `squad.mid` 5개 중 앞 1개만 표시. `squad.fwd` 3개 중 앞 1개만 표시. `upcomingMatches` 2개 중 앞 1개만 표시.
