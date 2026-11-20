@@ -74,6 +74,7 @@
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 | `model-predictions` (.csv) | model-batch (팀원 모델 배치, 업로드 도구가 올림) | prediction_history(모든 계산), predictions(`xg-poisson-v1` 표시 행). 경기는 시즌 + 홈·원정 API-Football 팀 ID로 찾는다(아래 '팀원 모델 결과') |
+| `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀 객체는 우리 `teams` 값으로 덮고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
 
 **적재 결과 모양 (모든 source 같음)**: `{source, key, collector, runId, upserted, skipped, skippedBy, warnings, ...source별 정보}`. `skippedBy`는 DB에 넣지 않은 입력 단위(API-Football은 경기, FPL bootstrap은 선수, history는 선수×경기, CSV는 줄, football-data는 경기·순위 행)의 이유별 건수이고 `skipped`는 그 합이다. `warnings`는 넣었지만 일부가 빠진 것(선발 한 명, 통계, 라인업 한 팀)의 이유별 건수다. 키가 없거나 타입이 다른 원본은 지금처럼 파일 전체가 실패하고, 키·타입은 맞는데 값이 이상한 행은 그 행만 건너뛴다(모든 행을 건너뛰면 실패).
 
@@ -87,6 +88,7 @@
 | api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다 |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
 | model-predictions | 킥오프 뒤에 계산한 줄 `afterKickoff`(예상된 건너뛰기, 이력에도 쓰지 않음). warnings: CSV 킥오프가 DB와 다름 `kickoffDiffers`, `matches.apifootball_fixture_id`가 CSV `fixture_id`와 다름 `fixtureIdMismatch`(둘 다 partial, 적재는 함). 팀 ID를 모름·경기가 없음·같은 쌍이 둘·같은 계산에 다른 값이면 파일 전체가 실패한다 |
+| model-ratings·simulation·performance | warnings: 팀 객체 값이 우리 `teams`와 달라 덮음 `teamReplaced`, `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). `modelVersion`이 없거나 모름, 팀 id가 `teams`에 없음, `titleTrend`의 TLA가 한 팀이 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
 
 V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Football) 수집에서 채운다'는 사실과 다르다. `matches.home_xg`·`away_xg`는 football-data.co.uk만 채우고, API-Football 통계의 `expected_goals`는 match_stats 원본에만 있다(적용된 마이그레이션이라 주석은 고치지 않는다).
 
@@ -258,7 +260,7 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요), `football-data-uk-history` (과거 시즌, 한 번만. 앞 단계가 필요 없다)
 6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩. 3-3a에 적재한 묶음을 다시 적재하면 `grid`가 채워진다)
 7. `api-football-lineups` (1의 경기, 2의 선수가 필요. FPL 기록은 필요 없다. 킥오프 전에 적재해야 화면이 예상 → 공식으로 바뀐다)
-8. `model-predictions` (1의 경기가 필요. 원본이 계산마다 하나라 `--set key=...`로 하나씩, 또는 pending `sources`)
+8. `model-predictions` (1의 경기가 필요. 원본이 계산마다 하나라 `--set key=...`로 하나씩, 또는 pending `sources`), 그다음 `model-ratings`·`model-simulation`·`model-performance` (예정 경기의 `fixtureId`는 8의 예측 이력으로 찾는다)
 
 ```powershell
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-matches

@@ -1,0 +1,69 @@
+{
+ "modelVersion": "xg-poisson-v1",
+ "afterRound": 11,
+ "simulations": 10000,
+ "remaining": 270,
+ "items": [
+  {
+   "team": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+   },
+   "points": 27,
+   "expectedPoints": 84.0,
+   "title": 0.7534,
+   "top4": 0.9971,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "id": 65,
+    "name": "Manchester City FC",
+    "shortName": "Man City",
+    "tla": "MCI",
+    "nameKo": "맨체스터 시티",
+    "crestUrl": "https://crests.football-data.org/65.png"
+   },
+   "points": 21,
+   "expectedPoints": 75.4,
+   "title": 0.1725,
+   "top4": 0.9512,
+   "relegation": 0.0
+  }
+ ],
+ "titleTrend": [
+  {
+   "afterRound": 10,
+   "title": {
+    "ARS": 0.7534,
+    "MCI": 0.1725
+   }
+  },
+  {
+   "afterRound": 11,
+   "title": {
+    "ARS": 0.76,
+    "MCI": 0.17
+   }
+  }
+ ],
+ "keyMatch": {
+  "fixtureId": 1557472,
+  "team": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal",
+   "tla": "ARS",
+   "nameKo": "아스널",
+   "crestUrl": "https://crests.football-data.org/57.png"
+  },
+  "base": 0.7534,
+  "ifWin": 0.7944,
+  "ifLose": 0.6663,
+  "swing": 0.1281
+ }
+}

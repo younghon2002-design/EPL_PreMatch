@@ -12,7 +12,8 @@ event: {"mode": "pending", "days": 2, "entryPoint": "schedule"}   days 1..60(기
 
 source마다 고르는 원본:
     스냅숏(SNAPSHOT_SOURCES, 매번 전체를 받는다)  가장 최근 완료보다 새 원본 가운데 가장 최근 하나만
-                                                  (football-data-uk-history는 과거 15시즌 묶음 하나가 스냅숏이다)
+                                                  (football-data-uk-history는 과거 15시즌 묶음 하나가 스냅숏이다.
+                                                  model-ratings·simulation·performance는 가장 새 결과만 화면에 쓴다)
     증분(그 밖: fpl-history, api-football-*, model-predictions)  완료되지 않은 원본 모두, 시각 순
     다시 적재(api-football-fixtures)              마지막 완료에 warnings.noFplStarters가 있었고 그 뒤에 fpl-history 적재가
                                                   끝났으면 다시 적재한다 (PLAN 9절 'fpl-history 적재 뒤 그날 API 원본 다시 적재'를
@@ -35,9 +36,10 @@ log = logging.getLogger(__name__)
 
 LOAD_ORDER = ("football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures", "fpl-history",
               "football-data-uk-e0", "football-data-uk-history", "api-football-fixtures", "api-football-lineups",
-              "model-predictions")
+              "model-predictions", "model-ratings", "model-simulation", "model-performance")
 SNAPSHOT_SOURCES = frozenset({"football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures",
-                              "football-data-uk-e0", "football-data-uk-history"})
+                              "football-data-uk-e0", "football-data-uk-history", "model-ratings", "model-simulation",
+                              "model-performance"})
 HISTORY_SOURCE = "fpl-history"
 RELOAD_SOURCE = "api-football-fixtures"
 RELOAD_WARNING = "noFplStarters"

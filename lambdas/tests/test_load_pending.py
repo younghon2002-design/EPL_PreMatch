@@ -243,8 +243,11 @@ def test_load_order_covers_every_loader():
     assert sorted(pending.LOAD_ORDER) == sorted(loader.LOADERS)
     assert pending.SNAPSHOT_SOURCES < set(pending.LOAD_ORDER)
     assert pending.LOAD_ORDER.index("fpl-history") < pending.LOAD_ORDER.index("api-football-fixtures")
-    # 팀원 모델 결과는 경기(football-data-matches)가 먼저 적재돼야 팀 쌍으로 찾는다
-    assert pending.LOAD_ORDER[-1] == "model-predictions" and "model-predictions" not in pending.SNAPSHOT_SOURCES
+    # 팀원 모델 결과는 맨 뒤: 예측은 경기(football-data-matches)가 먼저 있어야 팀 쌍으로 찾고, 결과 JSON은 예측 이력의
+    # fixture_id로 경기 ID를 붙인다. 예측은 모든 계산(증분), 결과 JSON은 가장 새 것(스냅숏)
+    assert pending.LOAD_ORDER[-4:] == ("model-predictions", "model-ratings", "model-simulation", "model-performance")
+    assert "model-predictions" not in pending.SNAPSHOT_SOURCES
+    assert {"model-ratings", "model-simulation", "model-performance"} < pending.SNAPSHOT_SOURCES
 
 
 def _no_connect():
