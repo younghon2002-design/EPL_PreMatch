@@ -159,6 +159,8 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.vote.total").value(0))
 			.andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
 			.andExpect(jsonPath("$.match.prediction.pHome").value(0.31))
+			// 9-a: 상세의 match.prediction에도 features (목록과 같은 표시용 예측)
+			.andExpect(jsonPath("$.match.prediction.features.eloHome").value(1712.3))
 			.andExpect(jsonPath("$.scorers.home", hasSize(0)))
 			.andExpect(content().string(containsString("\"stats\":null")));
 		call("/api/matches/990015").andExpect(jsonPath("$.vote.open").value(false));

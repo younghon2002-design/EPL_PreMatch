@@ -67,6 +67,12 @@ VALUES
     (990002, 'logreg-v1', 0.3300, 0.3600, 0.3100, '2026-10-31T13:00:00Z')
 ON CONFLICT (match_id, model_version) DO NOTHING;
 
+-- 9-a features (Elo 기준선 키 eloHome·eloAway·eloDiff). 990005·990001의 elo 행만 값이 있고 나머지는 NULL("features": null)
+UPDATE predictions SET features = '{"eloHome": 1712.3, "eloAway": 1842.12, "eloDiff": -1.2982}'
+WHERE match_id = 990005 AND model_version = 'elo-baseline-v1' AND features IS NULL;
+UPDATE predictions SET features = '{"eloHome": 1842.12, "eloAway": 1650.0, "eloDiff": 2.5212}'
+WHERE match_id = 990001 AND model_version = 'elo-baseline-v1' AND features IS NULL;
+
 -- 순위표 20행: played·goal_diff·points는 승무패·득실에서 계산한다
 INSERT INTO standings (season, team_id, position, played, won, draw, lost, goals_for, goals_against, goal_diff, points, form)
 SELECT 2026, team_id, position, w + d + l, w, d, l, gf, ga, gf - ga, 3 * w + d, form

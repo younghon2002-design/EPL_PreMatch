@@ -53,7 +53,8 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 규칙 | 내용 |
 | --- | --- |
 | 인정되는 예측 행 | 킥오프 전에 계산된 예측만 인정한다(`predicted_at < kickoff_at`, SQL에서 건다). |
-| 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt}` |
+| 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt, features}` (`features`는 9-a에서 추가) |
+| `features` (9-a) | 그 행의 `predictions.features`(jsonb)를 그대로 내보낸다. 없으면 `null`. 키는 camelCase이고 홈·원정이 있는 값은 끝에 `Home`/`Away`, 없는 값은 접미사가 없다. `elo-baseline-v1`은 `{eloHome, eloAway, eloDiff}`(V9가 예전 `homeElo`·`awayElo` 키를 바꿨다), `xg-poisson-v1`은 `{xgHome, xgAway, likelyScore, pOver25, eloHome, eloAway, attHome, dfnHome, attAway, dfnAway}`(팀원 CSV 열을 camelCase로, 빈 값은 `null`). 모델마다 키가 다르므로 프론트는 없는 키를 견뎌야 한다 |
 | 표시용 예측을 쓰는 곳 | `/api/matches` 목록, `/api/teams/{id}`의 `upcomingMatches`, `/api/players/{id}`의 `upcoming`, `/api/matches/{id}`의 `match.prediction`과 `headToHead.matches`. 확률이 나오는 곳은 모두 같은 규칙이다 |
 | 경기 상세 | 확률은 `match.prediction` 하나뿐이다. `result.aiPick`·`aiHit`도 이 값(사용자가 실제로 본 확률)으로 판정하고, 없으면 둘 다 `null` |
 | 모델 성적 | `/api/predictions/accuracy`(경기 상세 `modelScore`)는 기준선으로 대신하지 않고 설정 모델과 기준선을 각각 집계한다. 인정되는 행만 대상이다. 그래서 설정 모델 행이 무효인 경기는 화면에서 기준선 확률이 보여도 모델 성적에는 들어가지 않는다 |

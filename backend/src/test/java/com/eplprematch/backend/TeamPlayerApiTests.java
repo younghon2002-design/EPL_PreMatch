@@ -134,6 +134,8 @@ class TeamPlayerApiTests {
 			.andExpect(jsonPath("$.seasonStats.yellowCards").value(1))
 			.andExpect(jsonPath("$.seasonStats.xg").value(8.4))
 			.andExpect(jsonPath("$.upcoming[*].id", contains(990006, 990009)))
+			// 9-a: 남은 경기의 표시용 예측에도 features 필드 (이 두 경기는 features가 없어 null)
+			.andExpect(jsonPath("$.upcoming[0].prediction.features").value(nullValue()))
 			// 킥오프 오름차순
 			.andExpect(jsonPath("$.matchLog[*].matchId", contains(990001, 990011, 990012)))
 			.andExpect(jsonPath("$.matchLog[1].opponent.id").value(58))

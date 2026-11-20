@@ -11,7 +11,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 
-// features(jsonb)는 2-2a에서 쓰지 않아 매핑하지 않는다 (확장 4에서 추가)
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import tools.jackson.databind.JsonNode;
+
+/**
+ * 예측 표시 행. features(jsonb)는 모델이 계산에 쓴 값이고 모양을 정하지 않아 JsonNode로 읽는다(9-a: API에 그대로 내보낸다.
+ * 키는 camelCase, 홈·원정이 있는 값은 끝에 Home/Away. 예: elo-baseline-v1은 eloHome·eloAway·eloDiff)
+ */
 @Entity
 @Table(name = "predictions")
 @IdClass(Prediction.Key.class)
@@ -36,6 +44,10 @@ public class Prediction {
 
 	@Column(name = "predicted_at", nullable = false)
 	private Instant predictedAt;
+
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "features")
+	private JsonNode features;
 
 	protected Prediction() {
 	}
@@ -62,6 +74,10 @@ public class Prediction {
 
 	public Instant getPredictedAt() {
 		return predictedAt;
+	}
+
+	public JsonNode getFeatures() {
+		return features;
 	}
 
 	public static class Key implements Serializable {
