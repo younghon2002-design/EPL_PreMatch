@@ -9,6 +9,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
+    model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
 
 event (다섯 중 하나):
     {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
@@ -43,7 +44,7 @@ import pg8000.native
 from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         pending)
+                         model_predictions, pending)
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +101,9 @@ LOADERS = {
                                     api_football.read_bundle),
     "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,
                                    api_football.read_bundle),
+    # 킥오프 뒤에 계산한 줄은 규칙대로 쓰지 않는다 (load_to_rds/model_predictions.py)
+    "model-predictions": Loader(model_predictions.COLLECTOR, model_predictions.parse, model_predictions.upsert,
+                                model_predictions.read_csv, expected_skips=EXPECTED_SKIPS | {"afterKickoff"}),
 }
 
 
