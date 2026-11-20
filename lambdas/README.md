@@ -20,6 +20,7 @@
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
 | `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 60분 안의 경기만, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
+| `tools/upload_model_outputs.py` | 9-a: 팀원 모델 결과(전용 브랜치 `model-outputs`)를 원본 저장소(S3 또는 `data/raw/`)에 올린다. 보통은 `infra/aws/upload-model-outputs.ps1`이 부른다(아래 '팀원 모델 결과') |
 | `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
 | `load_to_rds/` | 원본 → RDS upsert. VPC 안 |
 | `tests/` | pytest. `fixtures/`는 실제 응답을 줄인 사본 (`data/`는 커밋 금지라서) |
@@ -310,6 +311,36 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=elo
 ```
 
 AWS에서는 과거 시즌을 Lambda로 받지 않고, 로컬에서 받은 묶음 파일을 S3의 같은 키로 올린 뒤 `{"source": "football-data-uk-history"}`로 적재한다(학습한 바이트와 같게, `infra/runbook.md` 1절).
+
+**팀원 모델 결과** (9-a, `docs/intent/stage-9a-model-link.md`, `load_to_rds/model_predictions.py`·`model_results.py`, `tools/upload_model_outputs.py`)
+
+- 전달: 팀원이 배치 결과를 전용 브랜치 `model-outputs`(main과 이력을 나누지 않는 orphan 브랜치)에 push하면, 영훈이 `infra/aws/upload-model-outputs.ps1`(세션 시작 때는 `session-start.ps1` 6b단계)로 그 브랜치를 fetch해 원본 저장소에 올리고 적재한다. Claude Code는 fetch·push하지 않는다
+- 브랜치 구조 (파일 이름의 시각 = 계산 시각 UTC, 올린 파일은 고치거나 지우지 않는다). 다른 경로(README 등)는 무시한다
+
+```
+predictions/predictions_20261120T010203Z.csv     ← 팀원 predictions_history 사본 이름 그대로
+ratings/ratings_20261120T010203Z.json
+simulation/simulation_20261120T010203Z.json
+performance/performance_20261120T010203Z.json
+```
+
+- 키: `raw/model-{종류}/{계산 날짜}/{계산 분}.{csv|json}`. 같은 파일은 언제 올려도 같은 키다. 키가 이미 있으면 내용을 비교해 같으면 건너뛰고(`unchanged`), 다르면 덮지 않고 `conflict`로 알린다(같은 분에 배치가 두 번 돈 경우: 뒤의 것이 빠진다. 팀원이 다시 돌린 결과를 새 시각의 파일로 올리면 된다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로, 로컬은 바이트로 비교한다
+- 바이트: git 저장소의 blob을 그대로 읽는다(`git cat-file --batch`). 이 PC의 `core.autocrlf` 같은 설정과 관계없이 S3 바이트가 같다
+- 올리기 전 검사: 적재와 같은 파싱 함수(DB 없이). 형식이 틀린 파일은 올리지 않는다(`invalid`, 종료 코드 1, 적재 ERROR 알람이 나지 않게). 예측 CSV는 `predicted_at`이 파일 이름 시각과 같아야 한다
+- 예측 CSV 열: 팀원 `predictions.csv` 열 + `home_apifootball_id`·`away_apifootball_id`(API-Football 팀 ID, 11-20 요청. 답이 오면 `model_predictions.HOME_TEAM`·`AWAY_TEAM`만 바꾼다). 경기는 시즌(`kickoff_utc`로 계산) + 팀 쌍으로 찾는다. `matches.apifootball_fixture_id`는 예정 경기에 비어 있어 `fixture_id`로는 못 찾는다. 허용 모델 버전은 `model_predictions.ALLOWED_MODEL_VERSIONS`(`xg-poisson-v1`)
+- 킥오프 전 규칙: 파일의 `predicted_at`(팀원 배치가 계산한 시각)과 DB `kickoff_at`을 비교한다. 킥오프 뒤 줄은 이력에도 쓰지 않는다(`afterKickoff`). 늦게 올라와도 킥오프 전 계산이면 인정하고, 표시 행은 킥오프 전 줄 중 가장 늦은 것이다(적재마다 그 모델의 시즌 전체를 다시 고른다). 킥오프가 미뤄져 예전에 `afterKickoff`로 버린 줄을 살리려면 그 키를 `--set key=...`로 다시 적재한다
+- 이력: 팀원 파일은 모든 계산, Elo 기준선은 값이 바뀐 계산을 `prediction_history`에 남긴다. API는 확률이 바뀐 시점만 보인다
+- 결과 JSON: 최상위 `modelVersion`이 있어야 하고, 경기는 `fixtureId`(API-Football)로 적는다. 적재가 우리 `matchId`를 붙이고 팀 객체를 우리 `teams` 값으로 덮는다
+- 적재 창: 키 날짜가 계산 날짜라 며칠 늦게 올리면 기본 창(예약 2일, 세션 8일) 밖이다. 도구 결과의 `days`(브랜치에서 가장 오래된 파일부터 오늘까지, 2~60)와 `sources`(모델 원본 넷)로 pending을 부른다
+
+```powershell
+# 로컬 (data/raw): 팀원 브랜치를 fetch한 뒤
+lambdas\.venv\Scripts\python.exe lambdas\tools\upload_model_outputs.py --ref origin/model-outputs --storage local --dry-run
+lambdas\.venv\Scripts\python.exe lambdas\tools\upload_model_outputs.py --ref origin/model-outputs --storage local
+# 그다음 pending을 days·sources로 (event.json: {"mode": "pending", "days": <결과의 days>, "sources": [<결과의 sources>]})
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event-file event.json
+# fetch부터 적재까지 한 번에: .\infra\aws\upload-model-outputs.ps1 -Local
+```
 
 **적재는 한 번에 하나**: 모든 적재(원본 하나·pending·run_local)는 트랜잭션 처음에 같은 advisory 잠금 `pg_advisory_xact_lock(LOAD_LOCK_ID)`를 잡고 나서 쓴다(`load_to_rds/handler.py`). 8단계 Lambda는 예약 동시성 1이라 Lambda끼리는 겹치지 않고, 이 잠금은 Lambda 밖(run_local·psql)의 적재와 겹칠 때 DB가 줄 세우는 것이다. 트랜잭션 잠금이라 커밋·롤백하면 바로 풀리고, 클라이언트가 트랜잭션 도중 죽으면 서버가 30초(idle_in_transaction) 뒤 세션을 끝내 풀린다. 기다림은 `statement_timeout`(기본 60초)까지이고 넘으면 그 적재가 실패로 남는다(pending이면 시도 1번).
 
