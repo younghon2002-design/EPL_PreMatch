@@ -30,7 +30,7 @@
 ```
 - 쓰는 곳: 경기 상세(예상 득점·스코어 확률표·확률의 근거), 홈 주요 매치 선정(Elo), 결과 화면
 - 없으면 해당 칸만 빠지고 화면은 동작한다
-- 모델 쪽 `predictions.csv` 열 (11-20 추가 완료): `predicted_at, model_version, fixture_id, kickoff_utc, date, home, away, p_home, p_draw, p_away, xg_home, xg_away, likely_score, p_over25, odds_home, odds_draw, odds_away, elo_home, elo_away, att_home, dfn_home, att_away, dfn_away` (`odds_*`는 예전 이름 그대로 남긴 보상 배수 값. 프론트는 쓰지 않고 확률로 다시 계산)
+- 모델 쪽 `predictions.csv` 열 (11-20 추가 완료): `predicted_at, model_version, fixture_id, kickoff_utc, date, home, away, home_team_id, away_team_id, p_home, p_draw, p_away, xg_home, xg_away, likely_score, p_over25, odds_home, odds_draw, odds_away, elo_home, elo_away, att_home, dfn_home, att_away, dfn_away` (`home_team_id`·`away_team_id`는 API-Football 팀 ID. `odds_*`는 예전 이름 그대로 남긴 보상 배수 값. 프론트는 쓰지 않고 확률로 다시 계산)
 
 ### `GET /api/matches/{id}` → `predictionHistory`
 ```json
