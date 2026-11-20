@@ -243,7 +243,7 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 - 예외로 끝나는 것은 지금처럼 호출 전 오류(잘못된 event, 키·`STORAGE` 없음, collect_fpl 원본 없음, 같은 분의 두 번째 실행)와 저장소 오류, 코드 오류다. runbook 6절 실패 연습 1번(`{"season": "abc"}` → 예외 → `epl-lambda-errors`)이 이것에 기대고, 테스트가 고정한다
 - 200 응답인데 모양이 다른 경우(예: FPL live에 `elements`가 없음)는 잡지 않는다
 
-**V8 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V8 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다: 그전 코드(V7 요구)는 V8 DB에서도 돌기 때문에 이 순서면 적재가 멈추지 않는다.
+**V9 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8), Elo features 키 `eloHome`·`eloAway`와 `prediction_history`·`model_results`(V9)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V9 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. RDS는 V8까지는 backend 배포(Flyway)가 Lambda 배포보다 먼저면 됐다(옛 코드가 새 DB에서도 돌았다). **V9는 다르다**: V9 DB에서 옛 코드(V8 요구)가 Elo를 계산하면 키가 다른 features를 '바뀐 값'으로 보고 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다. 그래서 예약 적재를 끈 채 backend(V9) → Lambda를 잇달아 배포하고 다시 켠다(`infra/runbook.md` 1-b).
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
@@ -291,7 +291,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 
 - 계산은 팀원 코드 `model/evaluation.py`의 `elo_baseline_probs`를 순수 파이썬으로 옮긴 것이다(K=30, 홈 60, 시작 1500, 점수 차 가중 없음, 승격팀은 직전 시즌 강등팀 평균). 확률은 (홈 Elo − 원정 Elo)/100 하나를 넣는 다항 로지스틱이고, 계수 6개는 `tools/train_elo_baseline.py`가 `evaluation.elo_baseline_probs`를 그대로 불러 한 번 학습해 `load_to_rds/elo_baseline_v1.json`에 고정했다(zip에 함께 들어간다). 계수를 바꾸면 `model_version`도 바꾼다
 - 입력: 2011~2025는 `fduk_results`, 이번 시즌(`max(matches.season)`)은 `matches`(`FINISHED`만 반영). 두 출처는 `teams.fduk_name`으로 잇는다. 이번 시즌 팀의 `fduk_name`이 비었거나, 과거 시즌이 380경기가 아니거나, 시즌 경계마다 새 팀이 3팀이 아니면(표기 불일치) 계산하지 않고 실패한다
-- 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{homeElo, awayElo, eloDiff}`. `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
+- 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{eloHome, eloAway, eloDiff}`(팀원 모델과 같은 키 규칙: 끝에 Home/Away. V9 전의 `homeElo`·`awayElo` 행은 V9가 키만 바꿨다). `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
 - 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 10분마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
 - 기록: `collection_runs`의 `source = 'elo-baseline'`(그래서 `/api/meta/freshness`에 항목이 하나 생긴다). 실패는 ERROR 로그(`epl-failed-runs`)와 failed 행으로 남고, 같은 실행의 적재 결과·status는 그대로다. 결과에는 `"elo": {...}`로 붙는다
 

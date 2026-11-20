@@ -18,7 +18,7 @@ event (다섯 중 하나):
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
 
 collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿지 않음). source는 데이터를 만든 수집 함수 이름이다.
-연결하면 먼저 flyway_schema_history로 V8 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
+연결하면 먼저 flyway_schema_history로 V9 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
@@ -46,9 +46,11 @@ from load_to_rds import (api_football, elo_baseline, football_data, football_dat
 
 log = logging.getLogger(__name__)
 
-# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results).
-# 연결하자마자 확인한다. AWS는 V8을 RDS에 먼저 적용(백엔드 Flyway)한 뒤 이 코드를 배포한다(infra/runbook.md)
-REQUIRED_SCHEMA_VERSION = 8
+# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results),
+# V9(Elo features 키 eloHome·eloAway, prediction_history, model_results).
+# 연결하자마자 확인한다. AWS는 예약 적재를 끈 채 V9를 RDS에 적용(백엔드 Flyway)하고 곧바로 이 코드를 배포한다
+# (infra/runbook.md 1-b: V9 DB에서 옛 코드가 Elo를 돌리면 열린 경기를 옛 키로 다시 쓴다)
+REQUIRED_SCHEMA_VERSION = 9
 APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 UNDEFINED_TABLE = "42P01"  # PostgreSQL SQLSTATE: 테이블이 없다
 

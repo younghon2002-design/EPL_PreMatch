@@ -13,7 +13,8 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 부른다(handler.aft
     predictions  이번 시즌 SCHEDULED·TIMED 경기 중 쓰는 순간 kickoff_at > clock_timestamp()인 것만 넣거나 덮는다.
                  킥오프가 지났거나 연기·중단·취소된 경기는 쓰지도 덮지도 않는다(연기 전에 쓴 행은 그대로).
                  값(확률·features)이 같으면 덮지 않는다: predicted_at = 그 값을 낸 계산의 시각(트랜잭션 시작 now(),
-                 킥오프 전이 보장된다). features = {homeElo, awayElo, eloDiff} (eloDiff = 모델 입력 (홈 − 원정)/100)
+                 킥오프 전이 보장된다). features = {eloHome, eloAway, eloDiff} (eloDiff = 모델 입력 (홈 − 원정)/100,
+                 키 이름은 팀원 모델과 같은 규칙: 끝에 Home/Away. V9가 예전 homeElo·awayElo 행의 키를 바꿨다)
     team_elo     teams에 있는 팀의 2011년부터 경기일마다 '그 날짜 경기를 반영한 뒤' Elo (영국 날짜, V8 주석). 값이 같으면 그대로
 
 언제 계산하나 (decide). mode elo(수동)는 항상. 그 밖에는:
@@ -100,7 +101,7 @@ class Plan:
 
 
 def features_json(home_elo, away_elo, diff):
-    return json.dumps({"homeElo": home_elo, "awayElo": away_elo, "eloDiff": diff}, sort_keys=True)
+    return json.dumps({"eloHome": home_elo, "eloAway": away_elo, "eloDiff": diff}, sort_keys=True)
 
 
 def compute(inputs, coef):
