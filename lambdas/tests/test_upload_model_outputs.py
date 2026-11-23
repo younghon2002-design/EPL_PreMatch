@@ -106,10 +106,13 @@ def test_contents_are_checked_with_the_loader_parsers_before_upload(store):
     late = "predictions/predictions_20261120T020000Z.csv"
     files[late] = files[f"predictions/predictions_{STAMP}.csv"]                 # 이름 시각 ≠ predicted_at
     files["ratings/ratings_20261120T030000Z.json"] = json.dumps({"items": []}).encode()   # modelVersion 없음
+    moved = "simulation/simulation_20261120T040000Z.json"
+    files[moved] = files[f"simulation/simulation_{STAMP}.json"]                 # 이름 시각 ≠ asOf
     result = up.run(files, store, today=TODAY)
     errors = {i["path"]: i["error"] for i in result["invalid"]}
-    assert "does not match the file name time" in errors[late]
+    assert "does not match the file time" in errors[late]
     assert "missing or unknown" in errors["ratings/ratings_20261120T030000Z.json"]
+    assert "asOf 2026-11-20T01:02:03Z does not match the file time 2026-11-20T04:00:00" in errors[moved]
     assert len(result["uploaded"]) == 4
     assert storage.keys_of(store, "model-predictions") == ["raw/model-predictions/2026-11-20/010203.csv"]
 

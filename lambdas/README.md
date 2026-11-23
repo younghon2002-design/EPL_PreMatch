@@ -326,7 +326,7 @@ performance/performance_20261120T010203Z.json
 
 - 키: `raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.{csv|json}` (초까지. 11-19에 배치가 같은 분에 두 번 돌았다: 15:54:28·15:54:45). 같은 파일은 언제 올려도 같은 키다. 키가 이미 있으면 내용을 비교해 같으면 건너뛰고(`unchanged`), 다르면 덮지 않고 `conflict`로 알린다(같은 초에 다른 파일이 생긴 경우: 뒤의 것이 빠진다. 팀원이 다시 돌린 결과를 새 시각의 파일로 올리면 된다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로, 로컬은 바이트로 비교한다
 - 바이트: git 저장소의 blob을 그대로 읽는다(`git cat-file --batch`). 이 PC의 `core.autocrlf` 같은 설정과 관계없이 S3 바이트가 같다
-- 올리기 전 검사: 적재와 같은 파싱 함수(DB 없이). 형식이 틀린 파일은 올리지 않는다(`invalid`, 종료 코드 1, 적재 ERROR 알람이 나지 않게). 예측 CSV는 `predicted_at`이 파일 이름 시각과 같아야 한다
+- 올리기 전 검사: 적재와 같은 파싱 함수(DB 없이). 형식이 틀린 파일은 올리지 않는다(`invalid`, 종료 코드 1, 적재 ERROR 알람이 나지 않게). 파일 이름 시각 = 키 시각(초까지) = 파일 안 시각이어야 한다: 예측 CSV는 `predicted_at`, 결과 JSON은 `asOf`(필수). 적재 파싱도 키 시각과 비교하므로 다른 경로로 들어온 파일도 같은 규칙을 지킨다
 - 예측 CSV 열: 팀원 `predictions.csv` 열 + `home_apifootball_id`·`away_apifootball_id`(API-Football 팀 ID, 11-20 요청. 답이 오면 `model_predictions.HOME_TEAM`·`AWAY_TEAM`만 바꾼다). 경기는 시즌(`kickoff_utc`로 계산) + 팀 쌍으로 찾는다. `matches.apifootball_fixture_id`는 예정 경기에 비어 있어 `fixture_id`로는 못 찾는다. 허용 모델 버전은 `model_predictions.ALLOWED_MODEL_VERSIONS`(`xg-poisson-v1`)
 - 킥오프 전 규칙: 파일의 `predicted_at`(팀원 배치가 계산한 시각)과 DB `kickoff_at`을 비교한다. 킥오프 뒤 줄은 이력에도 쓰지 않는다(`afterKickoff`). 늦게 올라와도 킥오프 전 계산이면 인정하고, 표시 행은 킥오프 전 줄 중 가장 늦은 것이다(적재마다 그 모델의 시즌 전체를 다시 고른다). 킥오프가 미뤄져 예전에 `afterKickoff`로 버린 줄을 살리려면 그 키를 `--set key=...`로 다시 적재한다
 - 이력: 팀원 파일은 모든 계산, Elo 기준선은 값이 바뀐 계산을 `prediction_history`에 남긴다. API는 확률이 바뀐 시점만 보인다

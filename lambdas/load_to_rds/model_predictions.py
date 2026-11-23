@@ -4,7 +4,8 @@
 (tools/upload_model_outputs.py)가 raw/model-predictions/{계산 날짜}/{계산 시각 HHmmss}.csv로 올린다(lambdas/README '팀원 모델 결과').
 
 파싱 (DB 없이. 업로드 도구도 올리기 전에 같은 함수로 검사한다)
-    필수 열 REQUIRED. 파일 안 모든 줄의 predicted_at(UTC, 팀원 배치가 실제로 계산한 시각)이 같아야 한다.
+    필수 열 REQUIRED. 파일 안 모든 줄의 predicted_at(UTC, 팀원 배치가 실제로 계산한 시각)이 같아야 하고, 그 값이
+    키 시각(= 파일 이름 시각, 초까지)과 같아야 한다.
     model_version은 ALLOWED_MODEL_VERSIONS 안. 확률은 4자리 반올림 뒤 각각 0~1, 합 0.999~1.001(predictions_sum_check).
     시즌은 줄마다 kickoff_utc로 정한다(7월 기준, base.season_of). season 열이 있으면 같아야 한다.
     features = FEATURES의 10열을 camelCase로(끝에 Home/Away, 없으면 접미사 없음). 열이 없거나 빈칸이면 null.
@@ -172,6 +173,9 @@ def parse(raw):
     out = Rows(rows)
     out.key = key
     out.predicted_at = as_utc(predicted.pop(), f"{key} predicted_at")
+    if out.predicted_at != storage.key_time(key):
+        raise ParseError(f"{key}: predicted_at {out.predicted_at.isoformat()} does not match the file time "
+                         f"{storage.key_time(key).isoformat()}")
     out.model_version = version
     out.ignored_columns = sorted(set(columns) - set(REQUIRED) - set(FEATURES) - UNUSED)
     return out

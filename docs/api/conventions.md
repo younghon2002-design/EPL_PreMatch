@@ -110,6 +110,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 응답 모양 | 팀원 파일 jsonb를 그대로 내보내고 서버는 `generatedAt`(와 performance의 `basis`)만 더한다. 이 세 API는 '응답 객체는 record를 따로 둔다'의 예외다. 서버가 정하는 키는 파일에 있으면 서버가 넣을 값과 같아야 한다: `generatedAt`은 파일에 있으면 안 되고, `basis`는 performance 파일의 `"replay"`만 받는다(팀원 파일이 재현 성적임을 밝힌다). 다른 값이면 적재가 거절하고, 응답 값은 늘 서버가 정한다 |
 | 팀 객체 | `team`은 어디서나(`items[].team`, `titleTrend[].items[].team`, `keyMatch.team`) 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`이다. 팀원 파일은 팀을 `{apifootballId, name}`(API-Football 팀 ID)으로 적고, 팀 정보의 기준은 우리 DB라 적재가 `teams.apifootball_id`로 찾아 우리 요약으로 바꾼다 |
 | 경기 | 팀원 파일은 경기를 API-Football 경기 ID `fixtureId`로 적는다. 적재가 그 옆에 우리 경기 id `matchId`를 붙인다(`matches.apifootball_fixture_id` → 팀원 예측 이력의 `fixture_id`). 못 찾으면 `matchId`는 `null` |
+| 시각 | 팀원 파일의 `asOf`(계산 시각, 필수)는 파일 이름 시각(초까지)과 같아야 한다. 다르면 적재가 거절한다. 그래서 응답의 `asOf`(파일 그대로)와 `generatedAt`(서버가 더함)은 같은 값이다. `modelVersion`은 파일 그대로이고 저장 열 `model_results.model_version`이 된다 |
 | 없음 | 적재된 결과가 없으면 404 ProblemDetail (`detail`: `No ratings result loaded yet` 등) |
 
 **성적 두 종류**: `/api/predictions/performance`는 `basis: "replay"`다. 팀원이 1라운드부터 '그 경기 전 정보만으로' 예측을 다시 계산해 채점한 재현 성적이다. `/api/predictions/accuracy`(경기 상세 `modelScore`)는 `basis: "live"`다. DB에 실제로 킥오프 전 계산으로 인정된 예측(`predicted_at < kickoff_at`)만 채점한 실전 기록이다. 늦게 적재된 킥오프 전 계산도 실전에 들어간다(적재 시각은 `prediction_history.loaded_at`에 남는다).

@@ -215,9 +215,39 @@ def test_pending_loads_only_the_newest_result_of_each_kind(store, connect, query
     older, newer = T1, T1 + timedelta(hours=6)
     storage.save_raw(store, "model-ratings", fixture("ratings"), older)
     newest = copy.deepcopy(fixture("ratings"))
-    newest["asOf"] = "2026-11-20T07:00:00Z"
+    newest["asOf"] = "2026-11-20T07:02:03Z"
     storage.save_raw(store, "model-ratings", newest, newer)
     result = loader.handler({"mode": "pending", "days": 2, "sources": ["model-ratings"]}, None, store=store,
                             connect=connect, now=newer)
     assert result["loaded"] == 1
-    assert [(r[1], r[2]["asOf"]) for r in stored(query, "ratings")] == [(newer, "2026-11-20T07:00:00Z")]
+    assert [(r[1], r[2]["asOf"]) for r in stored(query, "ratings")] == [(newer, "2026-11-20T07:02:03Z")]
+
+
+# asOf = 파일 이름 시각 = 키 시각 (4)
+
+@pytest.mark.parametrize("as_of", ["2026-11-20T01:02:03Z", "2026-11-20T01:02:03+00:00", "2026-11-20T10:02:03+09:00"])
+def test_as_of_is_the_key_time(as_of):
+    payload = fixture("ratings")
+    payload["asOf"] = as_of
+    [result] = parse("ratings", payload)
+    assert result.generated_at == T1 == datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+
+
+@pytest.mark.parametrize(("as_of", "message"), [
+    ("2026-11-20T01:02:04Z", "does not match the file time 2026-11-20T01:02:03"),
+    ("2026-11-20T01:02:00Z", "does not match the file time"),         # 분까지만 같다
+    ("2026-11-20T01:02:03.5Z", "does not match the file time"),
+    (None, "asOf .* is missing"),
+    ("yesterday", "not ISO 8601"),
+    ("2026-11-20T01:02:03", "no time zone"),
+    (1763600523, "must be an ISO 8601 string"),
+], ids=["one-second-off", "minute-only", "fraction", "missing", "not-a-time", "no-zone", "number"])
+@pytest.mark.parametrize("kind", ["ratings", "simulation", "performance"])
+def test_as_of_must_be_the_file_time(kind, as_of, message):
+    payload = fixture(kind)
+    if as_of is None:
+        del payload["asOf"]
+    else:
+        payload["asOf"] = as_of
+    with pytest.raises(ParseError, match=message):
+        parse(kind, payload)

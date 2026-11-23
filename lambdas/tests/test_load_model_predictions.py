@@ -268,12 +268,21 @@ def test_a_kickoff_moved_earlier_falls_back_to_the_earlier_valid_row(seeded, sto
 
 
 def test_different_values_for_a_stored_computation_fail(seeded, store, connect, query):
-    load(store, connect, fixture_text())
+    # 키가 predicted_at(초까지)과 같아 정상 경로로는 생기지 않는다(같은 키에 다른 바이트는 업로드 conflict).
+    # 그래도 이력에 같은 계산 시각의 다른 값이 있으면 덮지 않고 파일 전체가 실패한다
+    query("INSERT INTO prediction_history (match_id, model_version, predicted_at, p_home, p_draw, p_away) "
+          "VALUES (:m, 'xg-poisson-v1', :t, 0.4, 0.3, 0.3)", m=ARS_CHE, t=T1)
     before = tables(query)
-    changed = with_probs(fixture_text(), 1557472, ("0.4", "0.3", "0.3"))
     with pytest.raises(ParseError, match=r"already holds different values for match\(es\) \[700002\]"):
-        load(store, connect, changed, T1 + timedelta(minutes=1))      # 다른 키, 같은 predicted_at
+        load(store, connect, fixture_text())
     assert tables(query) == before
+
+
+@pytest.mark.parametrize("seconds", [0, 4])
+def test_predicted_at_must_be_the_key_time(seconds):
+    key = storage.raw_key(mp.SOURCE, T1.replace(second=seconds), "csv")
+    with pytest.raises(ParseError, match="predicted_at 2026-11-20T01:02:03\\+00:00 does not match the file time"):
+        parse(fixture_text(), key)
 
 
 def test_a_fixture_id_or_kickoff_that_differs_is_a_warning(seeded, store, connect, query):

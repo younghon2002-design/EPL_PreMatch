@@ -1,6 +1,7 @@
 {
  "season": 2026,
  "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-20T01:02:03Z",
  "basis": "replay",
  "matchCount": 2,
  "throughRound": 11,

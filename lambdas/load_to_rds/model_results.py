@@ -14,6 +14,8 @@
     'team' 키의 객체는 팀원 형식 {apifootballId, name}이다: 정수 apifootballId(API-Football 팀 ID)가 있어야 한다.
     팀원 배치는 API-Football 데이터만 써서 우리 teams.team_id(football-data 팀 ID)를 모른다. name 등 다른 키는 보지 않는다.
     simulation titleTrend는 [{afterRound, items: [{team, p}]}] (라운드마다 팀별 우승 확률).
+    asOf(팀원 배치의 계산 시각, UTC)는 필수이고 키 시각(= 파일 이름 시각, 초까지)과 같아야 한다. 그래서 응답의
+    generatedAt(서버가 키 시각으로 더함)과 asOf(파일 그대로)가 같다. modelVersion은 model_results.model_version 열이 된다.
 
 적재 (한 트랜잭션)
     팀 정보의 기준은 우리 DB: 'team' 객체(모든 깊이: items[].team, titleTrend[].items[].team, keyMatch.team)를
@@ -32,7 +34,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from common import storage
-from load_to_rds.base import LoadResult, ParseError, Rows
+from load_to_rds.base import LoadResult, ParseError, Rows, as_utc
 from load_to_rds.model_predictions import ALLOWED_MODEL_VERSIONS, COLLECTOR
 
 SOURCES = {"model-ratings": "ratings", "model-simulation": "simulation", "model-performance": "performance"}
@@ -100,7 +102,13 @@ def parse(raw):
             raise ParseError(f"{key}: {path}.team must be an object with an integer apifootballId (API-Football team id)")
     if kind == "simulation":
         _check_title_trend(key, payload.get("titleTrend"))
-    return Rows([ResultFile(key, kind, version, storage.key_time(key), payload)])
+    generated_at = storage.key_time(key)
+    as_of = as_utc(payload.get("asOf"), f"{key}: asOf")
+    if as_of is None:
+        raise ParseError(f"{key}: asOf (the computation time, same as the file name time) is missing")
+    if as_of != generated_at:
+        raise ParseError(f"{key}: asOf {payload['asOf']} does not match the file time {generated_at.isoformat()}")
+    return Rows([ResultFile(key, kind, version, generated_at, payload)])
 
 
 def _is_number(value):
