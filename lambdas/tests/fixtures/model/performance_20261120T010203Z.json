@@ -1,6 +1,7 @@
 {
  "season": 2026,
  "modelVersion": "xg-poisson-v1",
+ "basis": "replay",
  "matchCount": 2,
  "throughRound": 11,
  "accuracy": 0.5,

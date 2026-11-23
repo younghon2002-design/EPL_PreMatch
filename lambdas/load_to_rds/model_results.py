@@ -6,8 +6,10 @@
 백엔드 GET /api/ratings·/api/simulation·/api/predictions/performance가 종류마다 generated_at이 가장 늦은 행을 준다.
 
 파싱 (DB 없이. 업로드 도구도 올리기 전에 같은 함수로 검사한다)
-    최상위는 객체이고 modelVersion이 허용 목록(model_predictions.ALLOWED_MODEL_VERSIONS) 안. 서버가 응답에 더하는 키
-    (RESERVED: generatedAt·basis)가 있으면 실패. 경기는 fixtureId(API-Football 경기 ID)로 적는다: matchId 키가 어디든
+    최상위는 객체이고 modelVersion이 허용 목록(model_predictions.ALLOWED_MODEL_VERSIONS) 안. 서버가 응답에 정하는 키
+    (RESERVED: generatedAt·basis)는 파일에 있으면 서버가 넣을 값과 같아야 한다(SERVER_VALUES): performance의
+    basis "replay"(팀원 파일이 스스로 재현 성적임을 밝힌다)만 받고, 다른 값·다른 종류의 basis·generatedAt은 실패.
+    응답 값은 그래도 서버가 정한다(backend ModelResultController.REPLAY). 경기는 fixtureId(API-Football 경기 ID)로 적는다: matchId 키가 어디든
     있으면 실패(우리 경기 ID와 뜻이 섞이지 않게). ratings·simulation은 items 목록(항목마다 team 객체)이 있어야 한다.
     'team' 키의 객체는 팀원 형식 {apifootballId, name}이다: 정수 apifootballId(API-Football 팀 ID)가 있어야 한다.
     팀원 배치는 API-Football 데이터만 써서 우리 teams.team_id(football-data 팀 ID)를 모른다. name 등 다른 키는 보지 않는다.
@@ -35,6 +37,9 @@ from load_to_rds.model_predictions import ALLOWED_MODEL_VERSIONS, COLLECTOR
 
 SOURCES = {"model-ratings": "ratings", "model-simulation": "simulation", "model-performance": "performance"}
 RESERVED = frozenset({"generatedAt", "basis"})
+# 서버가 정하는 키 중 파일에 있어도 되는 것: (종류, 키) → 서버가 넣을 값 (backend ModelResultController.REPLAY와 같다)
+SERVER_VALUES = {("performance", "basis"): "replay"}
+_NOT_ALLOWED = object()                         # SERVER_VALUES에 없는 (종류, 키): 어떤 값도 같지 않다
 WITH_ITEMS = frozenset({"ratings", "simulation"})
 
 
@@ -78,9 +83,10 @@ def parse(raw):
     if version not in ALLOWED_MODEL_VERSIONS:
         raise ParseError(f"{key}: modelVersion {version!r} is missing or unknown "
                          f"(allowed: {', '.join(sorted(ALLOWED_MODEL_VERSIONS))})")
-    reserved = sorted(RESERVED & set(payload))
+    reserved = sorted(k for k in RESERVED & set(payload) if payload[k] != SERVER_VALUES.get((kind, k), _NOT_ALLOWED))
     if reserved:
-        raise ParseError(f"{key}: {reserved} are added by the server; the file must not have them")
+        raise ParseError(f"{key}: {reserved} are added by the server; the file must not have them "
+                         f"(only performance may carry basis \"replay\")")
     if kind in WITH_ITEMS:
         items = payload.get("items")
         if not isinstance(items, list) or not items or not all(isinstance(i, dict) and "team" in i for i in items):

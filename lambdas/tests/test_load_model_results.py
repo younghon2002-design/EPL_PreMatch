@@ -88,7 +88,9 @@ def test_the_fixture_files_parse(kind):
     ("ratings", lambda p: p.pop("modelVersion"), "missing or unknown"),
     ("simulation", lambda p: p.update(modelVersion="elo-baseline-v1"), "missing or unknown"),
     ("ratings", lambda p: p.update(generatedAt="2026-11-20T00:00:00Z"), "added by the server"),
-    ("performance", lambda p: p.update(basis="replay"), "added by the server"),
+    ("performance", lambda p: p.update(basis="live"), "added by the server"),
+    ("ratings", lambda p: p.update(basis="replay"), "added by the server"),
+    ("performance", lambda p: p.update(generatedAt="2026-11-20T01:02:03Z"), "added by the server"),
     ("ratings", lambda p: p.update(items=[]), "non-empty list"),
     ("simulation", lambda p: p["items"][0].pop("team"), "non-empty list"),
     ("ratings", lambda p: p["items"][0]["team"].pop("apifootballId"), "integer apifootballId"),
@@ -103,7 +105,8 @@ def test_the_fixture_files_parse(kind):
     ("simulation", lambda p: p.pop("titleTrend"), "titleTrend must be a list"),
     ("simulation", lambda p: p["keyMatch"].update(matchId=1557472), "refer to matches by fixtureId"),
     ("performance", lambda p: p["rounds"]["11"]["matches"][0].update(fixtureId="1557461"), "must be an integer"),
-], ids=["no-version", "baseline-version", "generatedAt", "basis", "empty-items", "item-without-team",
+], ids=["no-version", "baseline-version", "generatedAt", "basis-live", "basis-on-ratings", "generatedAt-on-performance",
+        "empty-items", "item-without-team",
         "team-without-apifootballId", "old-team-with-our-id", "string-apifootballId", "team-not-object",
         "trend-team-without-apifootballId", "old-title-trend", "trend-without-items", "trend-item-without-p",
         "no-title-trend", "matchId", "string-fixtureId"])
@@ -112,6 +115,15 @@ def test_bad_files_fail_in_parse(kind, change, message):
     change(payload)
     with pytest.raises(ParseError, match=message):
         parse(kind, payload)
+
+
+def test_performance_may_say_it_is_a_replay():
+    payload = fixture("performance")
+    assert payload["basis"] == "replay"                           # 팀원 파일처럼
+    [result] = parse("performance", payload)
+    assert result.payload["basis"] == "replay"
+    del payload["basis"]
+    parse("performance", payload)                                 # 없어도 된다 (응답 값은 서버가 정한다)
 
 
 def test_a_top_level_list_fails():
