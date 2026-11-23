@@ -1,6 +1,6 @@
 # 9-a API 응답 예시
 
-9-a(팀원 모델 연동)에서 바뀌거나 새로 생긴 응답이다. 2-2b와 같은 방식으로 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 jar를 실행해 실제로 호출했다(2026-11-20). 다만 dev-seed는 로컬 개발 DB에 넣지 않으므로(CLAUDE.md) 임시 PostgreSQL 컨테이너에서 했다. 모델 결과 API는 같은 DB에 `lambdas/tests/fixtures/model/`의 합성 파일(팀원 mock 모양을 줄이고 `modelVersion`·`fixtureId`를 넣은 것)을 업로드 도구와 `run_local.py` pending으로 적재한 뒤 불렀다. 예정 경기의 킥오프·예측 시각은 시드를 넣은 시각 기준이라 실행할 때마다 다르다.
+9-a(팀원 모델 연동)에서 바뀌거나 새로 생긴 응답이다. 2-2b와 같은 방식으로 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣고 jar를 실행해 실제로 호출했다(2026-11-20). 다만 dev-seed는 로컬 개발 DB에 넣지 않으므로(CLAUDE.md) 임시 PostgreSQL 컨테이너에서 했다. 모델 결과 API(4~6절)는 같은 DB에 `lambdas/tests/fixtures/model/`의 합성 파일(팀원 브랜치 `model-outputs`의 실제 파일 모양을 줄인 것: 팀은 `{apifootballId, name}`, 경기는 `fixtureId`)을 업로드 도구와 `run_local.py` pending으로 적재한 뒤 불렀다. 4~6절은 팀원 실제 형식에 맞춘 뒤 같은 방법으로 다시 만들었다(2026-11-23). 예정 경기의 킥오프·예측 시각은 시드를 넣은 시각 기준이라 실행할 때마다 다르다.
 
 응답 규칙은 [conventions.md](conventions.md)('예측 표시와 인정 규칙', '예측 이력', '9-a API 요약')에 있다. 2-2a·2-2b 예시는 그때 호출한 기록이라 고치지 않았다. 지금은 그 예시의 `prediction`마다 `features`가, 경기 상세에는 `predictionHistory`가, 모델 성적에는 `basis`가 더 있다.
 
@@ -210,11 +210,11 @@
 
 ## 4. 팀 레이팅
 
-`GET /api/ratings` → 200. 팀원 파일 그대로에 서버가 `generatedAt`(파일 이름의 계산 시각, 분 단위)만 더했다. 팀 객체는 적재가 우리 `teams` 값으로 덮은 것이다. `items` 2개 중 앞 1개만 남겼다.
+`GET /api/ratings` → 200. 팀원 파일 그대로에 서버가 `generatedAt`(파일 이름의 계산 시각, 초까지)만 더했다. 그래서 파일의 `asOf`와 같다. 팀 객체는 팀원 파일의 `{apifootballId, name}`을 적재가 `teams.apifootball_id`로 찾아 우리 팀 요약으로 바꾼 것이다. `items` 2개 중 앞 1개만 남겼다.
 
 ```json
 {
-  "asOf": "2026-11-20T01:00:00Z",
+  "asOf": "2026-11-20T01:02:03Z",
   "items": [
     {
       "att": 1.651,
@@ -288,16 +288,17 @@
     "oddsMargin": 0.05
   },
   "modelVersion": "xg-poisson-v1",
-  "generatedAt": "2026-11-20T01:02:00Z"
+  "generatedAt": "2026-11-20T01:02:03Z"
 }
 ```
 
 ## 5. 시즌 시뮬레이션
 
-`GET /api/simulation` → 200. `keyMatch.fixtureId`(API-Football)는 이 DB에서 찾을 경기가 없어 `matchId`가 `null`이다(적재 결과 `warnings.unknownFixture`, partial).
+`GET /api/simulation` → 200. 팀 객체는 `items`, `titleTrend[].items`, `keyMatch` 모두 우리 팀 요약이다. `titleTrend`는 라운드마다 `{afterRound, items: [{team, p}]}`다. `keyMatch.fixtureId`(API-Football)는 이 DB에서 찾을 경기가 없어 `matchId`가 `null`이다(적재 결과 `warnings.unknownFixture`, partial).
 
 ```json
 {
+  "asOf": "2026-11-20T01:02:03Z",
   "items": [
     {
       "team": {
@@ -350,33 +351,75 @@
   "afterRound": 11,
   "titleTrend": [
     {
-      "title": {
-        "ARS": 0.7534,
-        "MCI": 0.1725
-      },
+      "items": [
+        {
+          "p": 0.7534,
+          "team": {
+            "id": 57,
+            "tla": "ARS",
+            "name": "Arsenal FC",
+            "nameKo": "아스널",
+            "crestUrl": "https://crests.football-data.org/57.png",
+            "shortName": "Arsenal"
+          }
+        },
+        {
+          "p": 0.1725,
+          "team": {
+            "id": 65,
+            "tla": "MCI",
+            "name": "Manchester City FC",
+            "nameKo": "맨체스터 시티",
+            "crestUrl": "https://crests.football-data.org/65.png",
+            "shortName": "Man City"
+          }
+        }
+      ],
       "afterRound": 10
     },
     {
-      "title": {
-        "ARS": 0.76,
-        "MCI": 0.17
-      },
+      "items": [
+        {
+          "p": 0.76,
+          "team": {
+            "id": 57,
+            "tla": "ARS",
+            "name": "Arsenal FC",
+            "nameKo": "아스널",
+            "crestUrl": "https://crests.football-data.org/57.png",
+            "shortName": "Arsenal"
+          }
+        },
+        {
+          "p": 0.17,
+          "team": {
+            "id": 65,
+            "tla": "MCI",
+            "name": "Manchester City FC",
+            "nameKo": "맨체스터 시티",
+            "crestUrl": "https://crests.football-data.org/65.png",
+            "shortName": "Man City"
+          }
+        }
+      ],
       "afterRound": 11
     }
   ],
   "simulations": 10000,
   "modelVersion": "xg-poisson-v1",
-  "generatedAt": "2026-11-20T01:02:00Z"
+  "generatedAt": "2026-11-20T01:02:03Z"
 }
 ```
 
 ## 6. 모델 성적 (재현)
 
-`GET /api/predictions/performance` → 200. `basis: "replay"`: 팀원이 경기 전 예측을 다시 계산한 재현 성적이다. 첫 경기는 `matches.apifootball_fixture_id`로 우리 `matchId`를 찾았고, 둘째 경기는 찾지 못해 `null`이다.
+`GET /api/predictions/performance` → 200. `basis: "replay"`: 팀원이 경기 전 예측을 다시 계산한 재현 성적이다. 팀원 파일에도 `basis: "replay"`가 있고(그 값만 받는다), 응답 값은 서버가 정한다. 첫 경기는 `matches.apifootball_fixture_id`로 우리 `matchId`를 찾았고(이 예시에서는 dev-seed 경기 990001에 API-Football 경기 ID 1557461을 넣어 두었다), 둘째 경기는 찾지 못해 `null`이다.
 
 ```json
 {
+  "asOf": "2026-11-20T01:02:03Z",
   "hits": 1,
+  "basis": "replay",
   "rounds": {
     "11": {
       "hits": 1,
@@ -450,8 +493,7 @@
   ],
   "modelVersion": "xg-poisson-v1",
   "throughRound": 11,
-  "generatedAt": "2026-11-20T01:02:00Z",
-  "basis": "replay"
+  "generatedAt": "2026-11-20T01:02:03Z"
 }
 ```
 
