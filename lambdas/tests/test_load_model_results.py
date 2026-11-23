@@ -17,7 +17,7 @@ from load_to_rds import model_results as mr
 from load_to_rds.base import ParseError
 
 T1 = datetime(2026, 11, 20, 1, 2, 3, tzinfo=timezone.utc)
-KEY_TIME = datetime(2026, 11, 20, 1, 2, tzinfo=timezone.utc)
+KEY_TIME = T1                                     # model-* 키는 초까지 (파일 이름의 계산 시각 그대로)
 ARS = {"id": 57, "name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "nameKo": "아스널",
        "crestUrl": "https://crests.football-data.org/57.png"}
 
@@ -185,5 +185,4 @@ def test_pending_loads_only_the_newest_result_of_each_kind(store, connect, query
     result = loader.handler({"mode": "pending", "days": 2, "sources": ["model-ratings"]}, None, store=store,
                             connect=connect, now=newer)
     assert result["loaded"] == 1
-    assert [(r[1], r[2]["asOf"]) for r in stored(query, "ratings")] == [(newer.replace(second=0),
-                                                                          "2026-11-20T07:00:00Z")]
+    assert [(r[1], r[2]["asOf"]) for r in stored(query, "ratings")] == [(newer, "2026-11-20T07:00:00Z")]

@@ -13,9 +13,10 @@
     performance/performance_20261120T010203Z.json
 네 폴더 밖의 파일(README 등)은 무시하고 ignored로 알린다. 네 폴더 안의 이름이 틀린 파일은 invalid다.
 
-키: raw/model-{종류}/{계산 날짜}/{계산 분}.{csv|json} (common/storage.raw_key, 초는 버린다). 같은 파일은 언제 올려도 같은 키다.
+키: raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.{csv|json} (common/storage.raw_key, model-*만 초까지).
+    같은 파일은 언제 올려도 같은 키다. 같은 분에 배치가 두 번 돌아도(11-19 15:54:28·15:54:45) 키가 다르다.
     키가 이미 있으면 내용을 비교한다: 같으면 unchanged(올리지 않음), 다르면 conflict(덮지 않고 나머지는 계속, 종료 코드 1).
-    conflict는 같은 분에 배치가 두 번 돈 경우다(뒤의 것이 빠진다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로,
+    conflict는 같은 초에 다른 파일이 생긴 경우다(뒤의 것이 빠진다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로,
     로컬은 바이트로 비교한다. 쓰기는 storage.put(S3 IfNoneMatch, 로컬 open("xb"))이라 덮어쓰기 금지는 그대로다.
 바이트: git 저장소의 blob을 그대로 읽는다(git cat-file --batch). git archive·작업 트리를 거치지 않아 이 PC의
     core.autocrlf 같은 줄바꿈 설정과 관계없이 S3 바이트가 같다.
@@ -187,7 +188,7 @@ def run(files, store, dry_run=False, today=None):
             unchanged.append(entry)
             continue
         if state == "different":
-            conflicts.append({**entry, "error": "the key already holds different bytes (two batches in one minute?)"})
+            conflicts.append({**entry, "error": "the key already holds different bytes (two batches in one second?)"})
             continue
         if not dry_run:
             try:

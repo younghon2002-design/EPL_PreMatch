@@ -1,6 +1,6 @@
-"""???紐⑤뜽 寃곌낵 ?낅줈???꾧뎄 (tools/upload_model_outputs.py, 9-a).
+"""팀원 모델 결과 업로드 도구 (tools/upload_model_outputs.py, 9-a).
 
-濡쒖뺄 ??μ냼(tmp_path)? 媛吏?S3(moto)濡?蹂몃떎. git ?뚯뒪?몃뒗 tmp_path??留뚮뱺 ?꾩떆 ??μ냼留??대떎(fetch쨌?먭꺽 ?놁쓬).
+로컬 저장소(tmp_path)와 가짜 S3(moto)로 본다. git 테스트는 tmp_path에 만든 임시 저장소만 쓴다(fetch·원격 없음).
 """
 
 import json
@@ -21,7 +21,7 @@ BUCKET = "epl-prematch-test-raw"
 
 
 def branch_files():
-    """釉뚮옖移섏? 媛숈? 援ъ“: ???대뜑 + 臾댁떆??README."""
+    """브랜치와 같은 구조: 네 폴더 + 무시할 README."""
     files = {f"predictions/predictions_{STAMP}.csv": fixture_bytes(f"model/predictions_{STAMP}.csv")}
     for kind in ("ratings", "simulation", "performance"):
         files[f"{kind}/{kind}_{STAMP}.json"] = fixture_bytes(f"model/{kind}_{STAMP}.json")
@@ -29,10 +29,10 @@ def branch_files():
     return files
 
 
-KEYS = {f"predictions/predictions_{STAMP}.csv": "raw/model-predictions/2026-11-20/0102.csv",
-        f"ratings/ratings_{STAMP}.json": "raw/model-ratings/2026-11-20/0102.json",
-        f"simulation/simulation_{STAMP}.json": "raw/model-simulation/2026-11-20/0102.json",
-        f"performance/performance_{STAMP}.json": "raw/model-performance/2026-11-20/0102.json"}
+KEYS = {f"predictions/predictions_{STAMP}.csv": "raw/model-predictions/2026-11-20/010203.csv",
+        f"ratings/ratings_{STAMP}.json": "raw/model-ratings/2026-11-20/010203.json",
+        f"simulation/simulation_{STAMP}.json": "raw/model-simulation/2026-11-20/010203.json",
+        f"performance/performance_{STAMP}.json": "raw/model-performance/2026-11-20/010203.json"}
 
 
 class NoPut(storage.LocalStorage):
@@ -47,7 +47,7 @@ def test_keys_come_from_the_file_names(store):
     assert result["oldestDate"] == date(2026, 11, 20) and result["days"] == 2
     assert result["sources"] == ["model-predictions", "model-ratings", "model-simulation", "model-performance"]
     for path, key in KEYS.items():
-        assert store.get(key) == branch_files()[path]           # 諛붿씠??洹몃?濡?
+        assert store.get(key) == branch_files()[path]           # 바이트 그대로
 
 def test_a_second_run_uploads_nothing(store):
     up.run(branch_files(), store, today=TODAY)
@@ -60,7 +60,20 @@ def test_different_bytes_at_the_same_key_are_a_conflict_and_the_rest_go_on(store
     result = up.run(branch_files(), store, today=TODAY)
     assert [c["path"] for c in result["conflicts"]] == [f"ratings/ratings_{STAMP}.json"]
     assert len(result["uploaded"]) == 3
-    assert store.get(KEYS[f"ratings/ratings_{STAMP}.json"]) == b'{"other": "batch in the same minute"}'   # ??? ?딆쓬
+    assert store.get(KEYS[f"ratings/ratings_{STAMP}.json"]) == b'{"other": "batch in the same minute"}'   # 덮지 않음
+
+
+def test_two_batches_in_the_same_minute_keep_both_files(store):
+    files = branch_files()
+    second = "predictions/predictions_20261120T010245Z.csv"                    # 같은 분, 42초 뒤 (11-19 같은 날)
+    files[second] = files[f"predictions/predictions_{STAMP}.csv"].replace(b"2026-11-20T01:02:03Z",
+                                                                           b"2026-11-20T01:02:45Z")
+    result = up.run(files, store, today=TODAY)
+    assert result["conflicts"] == [] and result["invalid"] == [] and len(result["uploaded"]) == 5
+    assert storage.keys_of(store, "model-predictions") == ["raw/model-predictions/2026-11-20/010203.csv",
+                                                           "raw/model-predictions/2026-11-20/010245.csv"]
+    again = up.run(files, NoPut(store.root), today=TODAY)
+    assert again["uploaded"] == [] and len(again["unchanged"]) == 5
 
 
 def test_a_conflict_or_invalid_file_makes_the_exit_code_1(tmp_path, capsys):
@@ -91,14 +104,14 @@ def test_bad_names_are_invalid_and_other_paths_are_ignored(store):
 def test_contents_are_checked_with_the_loader_parsers_before_upload(store):
     files = branch_files()
     late = "predictions/predictions_20261120T020000Z.csv"
-    files[late] = files[f"predictions/predictions_{STAMP}.csv"]                 # ?대쫫 ?쒓컖 ??predicted_at
-    files["ratings/ratings_20261120T030000Z.json"] = json.dumps({"items": []}).encode()   # modelVersion ?놁쓬
+    files[late] = files[f"predictions/predictions_{STAMP}.csv"]                 # 이름 시각 ≠ predicted_at
+    files["ratings/ratings_20261120T030000Z.json"] = json.dumps({"items": []}).encode()   # modelVersion 없음
     result = up.run(files, store, today=TODAY)
     errors = {i["path"]: i["error"] for i in result["invalid"]}
     assert "does not match the file name time" in errors[late]
     assert "missing or unknown" in errors["ratings/ratings_20261120T030000Z.json"]
     assert len(result["uploaded"]) == 4
-    assert storage.keys_of(store, "model-predictions") == ["raw/model-predictions/2026-11-20/0102.csv"]
+    assert storage.keys_of(store, "model-predictions") == ["raw/model-predictions/2026-11-20/010203.csv"]
 
 
 def test_dry_run_uploads_nothing(store):

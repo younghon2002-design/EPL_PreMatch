@@ -290,7 +290,7 @@ Nov 1, 2026 · @Won
 
 **규칙**
 
-- S3 키: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, 같은 키는 덮어쓰지 않고 오류, 로컬 실행은 data/raw/) — 원본을 날짜별로 남겨, 외부 API 구조가 바뀌어도 과거 데이터와 재처리 수단이 남는다
+- S3 키: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, 같은 키는 덮어쓰지 않고 오류, 로컬 실행은 data/raw/. 팀원 모델 결과 `model-*`만 `{HHmmss}`로 초까지: 같은 분에 배치가 두 번 돌 수 있어서, 11-23) — 원본을 날짜별로 남겨, 외부 API 구조가 바뀌어도 과거 데이터와 재처리 수단이 남는다
 - upsert 기준 키: 경기 = football-data.org match\_id, 선수 = FPL id, 순위 = (season, team\_id), Elo = (team\_id, date)
 - 파싱에 실패하면 RDS를 건드리지 않아 마지막 성공 데이터가 그대로 화면에 남는다(파일 전체를 파싱한 뒤 한 트랜잭션으로 upsert). 수집 함수는 VPC 밖이라 DB에 접근하지 않으므로, 실행 결과는 load-to-rds가 수집 함수 이름(예: collect-football-data)으로 `collection_runs`에 기록한다
 - football-data.org는 분당 10회 제한이 있으므로 한 번에 대회 단위 목록 조회(시즌 전체 경기 1회 호출)를 우선하고, 단건 반복 호출을 피한다

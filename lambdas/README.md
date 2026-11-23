@@ -28,7 +28,7 @@
 
 수집 함수는 모두 VPC 밖이라 DB에 접근하지 않는다.
 
-**원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다.
+**원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다. 팀원 모델 결과(`model-*`)만 `{HHmmss}`로 초까지 쓴다(아래 '팀원 모델 결과'). source마다 시각 자리 수가 하나라 다른 자리 수의 키는 목록에서 빠진다.
 
 **자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 먼저 만들고, 그다음 그 분의 원본이 이미 있는지 본다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다(자리를 먼저 잡으므로, 다른 실행이 막 저장하고 자리를 지운 경우에도 원본이 보여 멈춘다). 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. 지우기가 실패하면(예: 실행 역할에 삭제 권한이 없음) 경고 로그만 남기고 실행 결과는 바꾸지 않는다. Learner Lab은 역할을 만들 수 없고 LabRole만 쓰므로(PLAN 12절) 권한은 정하지 않고 확인만 한다: 8단계에서 LabRole이 그 버킷에 `GetObject`·`PutObject`·`ListBucket`·`DeleteObject`를 할 수 있는지 본다. 권한을 `reservations/*`로 좁힐 수 없으므로, 원본을 지우지 않는 것은 코드(지우는 것은 `reservations/`의 자리 파일뿐)가 지킨다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
 
@@ -324,7 +324,7 @@ simulation/simulation_20261120T010203Z.json
 performance/performance_20261120T010203Z.json
 ```
 
-- 키: `raw/model-{종류}/{계산 날짜}/{계산 분}.{csv|json}`. 같은 파일은 언제 올려도 같은 키다. 키가 이미 있으면 내용을 비교해 같으면 건너뛰고(`unchanged`), 다르면 덮지 않고 `conflict`로 알린다(같은 분에 배치가 두 번 돈 경우: 뒤의 것이 빠진다. 팀원이 다시 돌린 결과를 새 시각의 파일로 올리면 된다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로, 로컬은 바이트로 비교한다
+- 키: `raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.{csv|json}` (초까지. 11-19에 배치가 같은 분에 두 번 돌았다: 15:54:28·15:54:45). 같은 파일은 언제 올려도 같은 키다. 키가 이미 있으면 내용을 비교해 같으면 건너뛰고(`unchanged`), 다르면 덮지 않고 `conflict`로 알린다(같은 초에 다른 파일이 생긴 경우: 뒤의 것이 빠진다. 팀원이 다시 돌린 결과를 새 시각의 파일로 올리면 된다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로, 로컬은 바이트로 비교한다
 - 바이트: git 저장소의 blob을 그대로 읽는다(`git cat-file --batch`). 이 PC의 `core.autocrlf` 같은 설정과 관계없이 S3 바이트가 같다
 - 올리기 전 검사: 적재와 같은 파싱 함수(DB 없이). 형식이 틀린 파일은 올리지 않는다(`invalid`, 종료 코드 1, 적재 ERROR 알람이 나지 않게). 예측 CSV는 `predicted_at`이 파일 이름 시각과 같아야 한다
 - 예측 CSV 열: 팀원 `predictions.csv` 열 + `home_apifootball_id`·`away_apifootball_id`(API-Football 팀 ID, 11-20 요청. 답이 오면 `model_predictions.HOME_TEAM`·`AWAY_TEAM`만 바꾼다). 경기는 시즌(`kickoff_utc`로 계산) + 팀 쌍으로 찾는다. `matches.apifootball_fixture_id`는 예정 경기에 비어 있어 `fixture_id`로는 못 찾는다. 허용 모델 버전은 `model_predictions.ALLOWED_MODEL_VERSIONS`(`xg-poisson-v1`)

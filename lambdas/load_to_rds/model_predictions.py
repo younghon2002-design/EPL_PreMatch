@@ -1,7 +1,7 @@
 """팀원 모델 예측 CSV(model-predictions) → prediction_history, predictions (9-a, docs/intent/stage-9a-model-link.md).
 
 원본 하나 = 팀원 배치의 계산 한 번(predictions_YYYYMMDDTHHMMSSZ.csv). 전용 브랜치 model-outputs의 파일을 업로드 도구
-(tools/upload_model_outputs.py)가 raw/model-predictions/{계산 날짜}/{계산 분}.csv로 올린다(lambdas/README '팀원 모델 결과').
+(tools/upload_model_outputs.py)가 raw/model-predictions/{계산 날짜}/{계산 시각 HHmmss}.csv로 올린다(lambdas/README '팀원 모델 결과').
 
 파싱 (DB 없이. 업로드 도구도 올리기 전에 같은 함수로 검사한다)
     필수 열 REQUIRED. 파일 안 모든 줄의 predicted_at(UTC, 팀원 배치가 실제로 계산한 시각)이 같아야 한다.

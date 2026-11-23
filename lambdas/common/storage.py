@@ -1,8 +1,12 @@
 """수집 원본 저장소. 키 규칙은 PLAN 9절: raw/{source}/{YYYY-MM-DD}/{HHmm}.json (UTC).
 CSV 원본(football-data.co.uk)은 그대로 두기 위해 확장자만 .csv로 바꾼다: raw/{source}/{YYYY-MM-DD}/{HHmm}.csv
+팀원 모델 결과(source가 model-로 시작)만 초까지 쓴다: raw/model-{종류}/{YYYY-MM-DD}/{HHmmss}.{csv|json}. 팀원 배치가
+같은 분에 두 번 돌 수 있고(11-19 15:54:28·15:54:45), 키 시각이 파일 이름의 계산 시각과 같아야 하기 때문이다.
+source마다 형식이 하나다: model-*는 6자리, 나머지는 4자리만 맞는 키다(raw_key가 source로 정한다).
 
 STORAGE=local이면 LOCAL_DATA_DIR(기본: 리포 루트 data/) 아래에 같은 키 경로로, s3면 S3_BUCKET에 같은 키로 저장한다.
-키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 키가 겹친다. 원본을 잃지 않도록 덮어쓰지 않고 StorageError를 낸다.
+키가 분(model-*는 초) 단위라 같은 source를 같은 시각에 두 번 저장하면 키가 겹친다. 원본을 잃지 않도록 덮어쓰지 않고
+StorageError를 낸다.
 
 수집 함수는 외부 API를 부르기 전에 reserve()로 이번 실행의 저장 자리를 잡는다. 자리 표시는 원본이 아니라
 reservations/{source}/{날짜}/{HHmm}.{확장자}.lock 빈 파일이고(원본 목록·S3 raw/ 이벤트에 걸리지 않음), 원본과 같은 방식
@@ -28,7 +32,9 @@ DEFAULT_LOCAL_DIR = REPO_ROOT / "data"
 
 SOURCE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 EXTENSIONS = ("json", "csv")
-KEY_PATTERN = re.compile(r"^raw/(?P<source>[a-z0-9]+(?:-[a-z0-9]+)*)/\d{4}-\d{2}-\d{2}/\d{4}\.(?:json|csv)$")
+KEY_PATTERN = re.compile(r"^raw/(?P<source>[a-z0-9]+(?:-[a-z0-9]+)*)/(?P<day>\d{4}-\d{2}-\d{2})/"
+                         r"(?P<time>\d{4}|\d{6})\.(?:json|csv)$")
+SECONDS_PREFIX = "model-"   # 이 접두어의 source(팀원 모델 결과)만 키 시각이 초까지
 
 
 class StorageError(Exception):
@@ -41,9 +47,21 @@ def check_source(source):
     return source
 
 
+def _with_seconds(source):
+    return source.startswith(SECONDS_PREFIX)
+
+
+def _match(key):
+    """규칙에 맞는 키면 match, 아니면 None. 시각 자리 수는 source가 정한다(model-* 6자리, 나머지 4자리)."""
+    match = KEY_PATTERN.match(key) if isinstance(key, str) else None
+    if match is None or (len(match.group("time")) == 6) != _with_seconds(match.group("source")):
+        return None
+    return match
+
+
 def source_of(key):
     """키가 규칙에 맞는지 확인하고 source를 돌려준다 (이벤트로 받은 키로 임의 경로를 읽지 않도록)."""
-    match = KEY_PATTERN.match(key) if isinstance(key, str) else None
+    match = _match(key)
     if match is None:
         raise StorageError(f"Invalid raw key: {key!r}")
     return match.group("source")
@@ -53,7 +71,8 @@ def raw_key(source, at=None, ext="json"):
     if ext not in EXTENSIONS:
         raise StorageError(f"Unsupported raw extension: {ext!r}")
     at = (at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    return f"raw/{check_source(source)}/{at:%Y-%m-%d}/{at:%H%M}.{ext}"
+    time = at.strftime("%H%M%S" if _with_seconds(check_source(source)) else "%H%M")
+    return f"raw/{source}/{at:%Y-%m-%d}/{time}.{ext}"
 
 
 class LocalStorage:
@@ -68,7 +87,7 @@ class LocalStorage:
             with path.open("xb") as f:
                 f.write(body)
         except FileExistsError:
-            raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from None
+            raise StorageError(f"Raw file already exists: {key} (same source saved twice at the same key time)") from None
 
     def get(self, key):
         path = self.root / key
@@ -157,7 +176,7 @@ class S3Storage:
                         log.warning("Raw file %s already holds this exact body (an earlier attempt of this put was "
                                     "stored); treating it as saved", key)
                         return
-                    raise StorageError(f"Raw file already exists: {key} (same source saved twice in one minute)") from e
+                    raise StorageError(f"Raw file already exists: {key} (same source saved twice at the same key time)") from e
                 if code == "ConditionalRequestConflict":
                     if attempt < attempts:
                         log.warning("A conflicting operation hit %s during the put (409); putting it once more", key)
@@ -228,20 +247,23 @@ def load_raw_bytes(storage, key):
 
 
 def keys_of(storage, source, dates=None):
-    """그 source의 원본 키, 오래된 것부터 (키가 날짜·시각 순으로 정렬된다).
+    """그 source의 원본 키, 오래된 것부터 (키가 날짜·시각 순으로 정렬된다. source마다 시각 자리 수가 하나라
+    문자열 순서가 시각 순서다). 규칙에 맞지 않는 키(예: model-*의 4자리 키)는 뺀다.
 
     dates(date 목록)를 주면 그 날짜 폴더만 본다. 자주 도는 함수가 S3 전체 목록을 읽지 않게.
     """
     base = f"raw/{check_source(source)}/"
     prefixes = [base] if dates is None else [f"{base}{d.isoformat()}/" for d in dates]
-    return sorted({k for prefix in prefixes for k in storage.keys(prefix) if KEY_PATTERN.match(k)})
+    return sorted({k for prefix in prefixes for k in storage.keys(prefix) if _match(k)})
 
 
 def key_time(key):
-    """원본 키의 저장 시각 (UTC, 분 단위)."""
-    source_of(key)
-    day, minute = key.split("/")[2], key.split("/")[3][:4]
-    return datetime.fromisoformat(f"{day}T{minute[:2]}:{minute[2:]}:00+00:00")
+    """원본 키의 저장 시각 (UTC, 분 단위. model-*는 초까지)."""
+    match = _match(key)
+    if match is None:
+        raise StorageError(f"Invalid raw key: {key!r}")
+    time = match.group("time")
+    return datetime.fromisoformat(f"{match.group('day')}T{time[:2]}:{time[2:4]}:{time[4:6] or '00'}+00:00")
 
 
 def latest_raw_key(storage, source):

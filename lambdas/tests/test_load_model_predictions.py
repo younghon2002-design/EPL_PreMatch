@@ -50,7 +50,7 @@ def with_probs(text, fixture_id, probs):
     return "\n".join(out) + "\n"
 
 
-def parse(text, key="raw/model-predictions/2026-11-20/0102.csv"):
+def parse(text, key="raw/model-predictions/2026-11-20/010203.csv"):
     return mp.parse({"key": key, "text": text})
 
 
@@ -166,7 +166,7 @@ def test_a_file_writes_history_and_display_rows(seeded, store, connect, query):
     rows = history(query)
     assert set(rows) == {(m, T1) for m in MATCHES}
     assert {m: (r[4], r[5]) for (m, _), r in rows.items()} == {
-        m: (MATCHES[m][3], "raw/model-predictions/2026-11-20/0102.csv") for m in MATCHES}
+        m: (MATCHES[m][3], "raw/model-predictions/2026-11-20/010203.csv") for m in MATCHES}
     shown = display(query)
     assert shown[MCI_FUL][:4] == (T1, Decimal("0.6123"), Decimal("0.2235"), Decimal("0.1642"))
     assert set(shown[MCI_FUL][4]) == FEATURE_KEYS
@@ -234,7 +234,7 @@ def test_an_older_late_file_only_adds_history(seeded, store, connect, query):
 def test_the_same_file_twice_gives_the_same_tables(seeded, store, connect, query):
     load(store, connect, fixture_text())
     before = tables(query)
-    key = "raw/model-predictions/2026-11-20/0102.csv"
+    key = "raw/model-predictions/2026-11-20/010203.csv"
     second = loader.handler({"source": mp.SOURCE, "key": key}, None, store=store, connect=connect)
     assert second["status"] == "success" and second["upserted"] == 0
     assert second["history"] == {"inserted": 0, "unchanged": 3} and second["predictions"] == {"written": 0}

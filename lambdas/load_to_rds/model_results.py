@@ -1,7 +1,7 @@
 """팀원 모델 결과 JSON(model-ratings·model-simulation·model-performance) → model_results (9-a).
 
 원본 하나 = 팀원 배치가 만든 레이팅·시즌 시뮬레이션·재현 성적 파일 하나(모양은 frontend/API_PROPOSAL.md 3절).
-업로드 도구가 raw/model-{종류}/{계산 날짜}/{계산 분}.json으로 올린다. generated_at = 키의 분(파일 이름의 계산 시각, 초는 버림).
+업로드 도구가 raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.json으로 올린다. generated_at = 키 시각(파일 이름의 계산 시각, 초까지).
 백엔드 GET /api/ratings·/api/simulation·/api/predictions/performance가 종류마다 generated_at이 가장 늦은 행을 준다.
 
 파싱 (DB 없이. 업로드 도구도 올리기 전에 같은 함수로 검사한다)

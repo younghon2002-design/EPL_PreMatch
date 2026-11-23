@@ -10,7 +10,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 팀원 모델 결과 (9-a, frontend/API_PROPOSAL.md 3절 모양). 종류마다 적재된 가장 늦은 결과의 payload를 그대로 주고
- * generatedAt(파일 계산 시각, 분 단위)을 더한다. 성적은 basis "replay"(팀원이 경기 전 예측을 다시 계산한 재현 성적)도 더한다.
+ * generatedAt(파일 이름의 계산 시각, 초까지)을 더한다. 성적은 basis "replay"(팀원이 경기 전 예측을 다시 계산한 재현 성적)도 더한다.
  * 실전 성적은 /api/predictions/accuracy(basis "live"). 적재된 것이 없으면 404.
  * conventions의 '응답 record를 따로 둔다'의 예외: 모양을 팀원 파일이 정하므로 jsonb를 그대로 내보낸다.
  */
