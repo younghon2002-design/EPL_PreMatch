@@ -6,12 +6,8 @@
  "items": [
   {
    "team": {
-    "id": 57,
-    "name": "Arsenal FC",
-    "shortName": "Arsenal",
-    "tla": "ARS",
-    "nameKo": "아스널",
-    "crestUrl": "https://crests.football-data.org/57.png"
+    "apifootballId": 42,
+    "name": "Arsenal"
    },
    "points": 27,
    "expectedPoints": 84.0,
@@ -21,12 +17,8 @@
   },
   {
    "team": {
-    "id": 65,
-    "name": "Manchester City FC",
-    "shortName": "Man City",
-    "tla": "MCI",
-    "nameKo": "맨체스터 시티",
-    "crestUrl": "https://crests.football-data.org/65.png"
+    "apifootballId": 50,
+    "name": "Manchester City"
    },
    "points": 21,
    "expectedPoints": 75.4,
@@ -38,28 +30,48 @@
  "titleTrend": [
   {
    "afterRound": 10,
-   "title": {
-    "ARS": 0.7534,
-    "MCI": 0.1725
-   }
+   "items": [
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.7534
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.1725
+    }
+   ]
   },
   {
    "afterRound": 11,
-   "title": {
-    "ARS": 0.76,
-    "MCI": 0.17
-   }
+   "items": [
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.76
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.17
+    }
+   ]
   }
  ],
  "keyMatch": {
   "fixtureId": 1557472,
   "team": {
-   "id": 57,
-   "name": "Arsenal FC",
-   "shortName": "Arsenal",
-   "tla": "ARS",
-   "nameKo": "아스널",
-   "crestUrl": "https://crests.football-data.org/57.png"
+   "apifootballId": 42,
+   "name": "Arsenal"
   },
   "base": 0.7534,
   "ifWin": 0.7944,

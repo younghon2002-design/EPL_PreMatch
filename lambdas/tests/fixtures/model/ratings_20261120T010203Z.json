@@ -4,12 +4,8 @@
  "items": [
   {
    "team": {
-    "id": 57,
-    "name": "Arsenal FC",
-    "shortName": "Arsenal",
-    "tla": "ARS",
-    "nameKo": "아스널",
-    "crestUrl": "https://crests.football-data.org/57.png"
+    "apifootballId": 42,
+    "name": "Arsenal"
    },
    "att": 1.651,
    "dfn": 0.846,
@@ -34,12 +30,8 @@
   },
   {
    "team": {
-    "id": 65,
-    "name": "Manchester City FC",
-    "shortName": "Man City",
-    "tla": "MCI",
-    "nameKo": "맨체스터 시티",
-    "crestUrl": "https://crests.football-data.org/65.png"
+    "apifootballId": 50,
+    "name": "Manchester City"
    },
    "att": 1.978,
    "dfn": 1.244,

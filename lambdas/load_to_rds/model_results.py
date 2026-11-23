@@ -1,6 +1,7 @@
 """팀원 모델 결과 JSON(model-ratings·model-simulation·model-performance) → model_results (9-a).
 
-원본 하나 = 팀원 배치가 만든 레이팅·시즌 시뮬레이션·재현 성적 파일 하나(모양은 frontend/API_PROPOSAL.md 3절).
+원본 하나 = 팀원 배치가 만든 레이팅·시즌 시뮬레이션·재현 성적 파일 하나(브랜치 model-outputs의 실제 파일 모양.
+팀원 README는 frontend/API_PROPOSAL.md 6절을 가리킨다).
 업로드 도구가 raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.json으로 올린다. generated_at = 키 시각(파일 이름의 계산 시각, 초까지).
 백엔드 GET /api/ratings·/api/simulation·/api/predictions/performance가 종류마다 generated_at이 가장 늦은 행을 준다.
 
@@ -8,12 +9,15 @@
     최상위는 객체이고 modelVersion이 허용 목록(model_predictions.ALLOWED_MODEL_VERSIONS) 안. 서버가 응답에 더하는 키
     (RESERVED: generatedAt·basis)가 있으면 실패. 경기는 fixtureId(API-Football 경기 ID)로 적는다: matchId 키가 어디든
     있으면 실패(우리 경기 ID와 뜻이 섞이지 않게). ratings·simulation은 items 목록(항목마다 team 객체)이 있어야 한다.
-    'team' 키의 객체는 정수 id가 있어야 한다.
+    'team' 키의 객체는 팀원 형식 {apifootballId, name}이다: 정수 apifootballId(API-Football 팀 ID)가 있어야 한다.
+    팀원 배치는 API-Football 데이터만 써서 우리 teams.team_id(football-data 팀 ID)를 모른다. name 등 다른 키는 보지 않는다.
+    simulation titleTrend는 [{afterRound, items: [{team, p}]}] (라운드마다 팀별 우승 확률).
 
 적재 (한 트랜잭션)
-    팀 정보의 기준은 우리 DB: 'team' 객체는 id가 teams에 있는지만 보고(없으면 실패) 우리 teams 행으로 통째로 덮는다
-    {id, name, shortName, tla, nameKo, crestUrl}(backend TeamSummary와 같은 열). 원래 값이 달랐으면 warnings.teamReplaced.
-    simulation titleTrend의 TLA 키는 덮을 수 없어 teams에서 정확히 한 팀이어야 한다(아니면 실패).
+    팀 정보의 기준은 우리 DB: 'team' 객체(모든 깊이: items[].team, titleTrend[].items[].team, keyMatch.team)를
+    teams.apifootball_id로 찾아(없으면 파일 전체 실패) 우리 teams 행으로 통째로 바꾼다
+    {id, name, shortName, tla, nameKo, crestUrl}(backend TeamSummary와 같은 열, 응답 모양). 바꾼 객체 수는 details.teams.
+    파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이므로 경고로 남기지 않는다.
     fixtureId가 있는 모든 객체에 우리 matchId를 붙인다: matches.apifootball_fixture_id → 없으면 prediction_history.fixture_id
     (팀원 예측 CSV에서 팀 쌍으로 찾은 경기). 못 찾으면 null + warnings.unknownFixture, 이력이 두 경기를 가리키면
     null + warnings.ambiguousFixture.
@@ -86,43 +90,48 @@ def parse(raw):
             raise ParseError(f"{key}: {path} has matchId; files refer to matches by fixtureId (API-Football)")
         if "fixtureId" in node and not _is_int(node["fixtureId"]):
             raise ParseError(f"{key}: {path}.fixtureId must be an integer, got {node['fixtureId']!r}")
-        if "team" in node and not (isinstance(node["team"], dict) and _is_int(node["team"].get("id"))):
-            raise ParseError(f"{key}: {path}.team must be an object with an integer id")
+        if "team" in node and not (isinstance(node["team"], dict) and _is_int(node["team"].get("apifootballId"))):
+            raise ParseError(f"{key}: {path}.team must be an object with an integer apifootballId (API-Football team id)")
+    if kind == "simulation":
+        _check_title_trend(key, payload.get("titleTrend"))
     return Rows([ResultFile(key, kind, version, storage.key_time(key), payload)])
 
 
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_title_trend(key, trend):
+    """[{afterRound: 정수, items: [{team, p}] (비지 않음)}]. 옛 모양 {afterRound, title: {TLA: p}}는 실패."""
+    if not isinstance(trend, list):
+        raise ParseError(f"{key}: $.titleTrend must be a list of {{afterRound, items}}")
+    for i, point in enumerate(trend):
+        items = point.get("items") if isinstance(point, dict) else None
+        if not (isinstance(point, dict) and _is_int(point.get("afterRound")) and isinstance(items, list) and items
+                and all(isinstance(it, dict) and "team" in it and _is_number(it.get("p")) for it in items)):
+            raise ParseError(f"{key}: $.titleTrend[{i}] must be {{afterRound: integer, items: [{{team, p}}] (non-empty)}}")
+
+
 def _team_summaries(con):
-    return {r[0]: {"id": r[0], "name": r[1], "shortName": r[2], "tla": r[3], "nameKo": r[4], "crestUrl": r[5]}
-            for r in con.run("SELECT team_id, name, short_name, tla, name_ko, crest_url FROM teams")}
+    """API-Football 팀 ID → 우리 팀 요약."""
+    return {r[0]: {"id": r[1], "name": r[2], "shortName": r[3], "tla": r[4], "nameKo": r[5], "crestUrl": r[6]}
+            for r in con.run("SELECT apifootball_id, team_id, name, short_name, tla, name_ko, crest_url FROM teams "
+                             "WHERE apifootball_id IS NOT NULL")}
 
 
 def _replace_teams(payload, teams, key):
-    """'team' 객체를 우리 teams 행으로 덮는다. 원래 값이 달랐던 객체 수."""
+    """'team' 객체(팀원 형식)를 우리 teams 행으로 바꾼다. 바꾼 객체 수."""
     replaced = 0
     for path, node in list(_walk(payload)):
         team = node.get("team")
         if not isinstance(team, dict):
             continue
-        summary = teams.get(team["id"])
+        summary = teams.get(team["apifootballId"])
         if summary is None:
-            raise ParseError(f"{key}: {path}.team id {team['id']} is not in teams")
-        if team != summary:
-            replaced += 1
+            raise ParseError(f"{key}: {path}.team apifootballId {team['apifootballId']} is not in teams")
         node["team"] = dict(summary)
+        replaced += 1
     return replaced
-
-
-def _check_tlas(payload, teams, key):
-    by_tla = {}
-    for summary in teams.values():
-        by_tla.setdefault((summary["tla"] or "").strip(), []).append(summary["id"])
-    for i, point in enumerate(payload.get("titleTrend") or []):
-        title = point.get("title") if isinstance(point, dict) else None
-        if not isinstance(title, dict):
-            raise ParseError(f"{key}: $.titleTrend[{i}].title must be an object of TLA → probability")
-        bad = sorted(t for t in title if len(by_tla.get(t, [])) != 1)
-        if bad:
-            raise ParseError(f"{key}: $.titleTrend[{i}].title has TLA(s) {bad} that are not exactly one team")
 
 
 def _attach_match_ids(con, payload):
@@ -168,13 +177,10 @@ def upsert(con, rows):
     payload = json.loads(json.dumps(result.payload))          # 파싱 결과를 고치지 않게 복사
     teams = _team_summaries(con)
     replaced = _replace_teams(payload, teams, result.key)
-    if result.kind == "simulation":
-        _check_tlas(payload, teams, result.key)
     resolved, unknown, ambiguous = _attach_match_ids(con, payload)
     written = len(con.run(UPSERT, kind=result.kind, version=result.model_version, generated_at=result.generated_at,
                           payload=json.dumps(payload, ensure_ascii=False), key=result.key))
-    warnings = {k: v for k, v in (("teamReplaced", replaced), ("unknownFixture", unknown),
-                                  ("ambiguousFixture", ambiguous)) if v}
+    warnings = {k: v for k, v in (("unknownFixture", unknown), ("ambiguousFixture", ambiguous)) if v}
     return LoadResult(written, {}, warnings,
                       {"kind": result.kind, "modelVersion": result.model_version,
-                       "generatedAt": result.generated_at.isoformat(), "matchIds": resolved})
+                       "generatedAt": result.generated_at.isoformat(), "teams": replaced, "matchIds": resolved})

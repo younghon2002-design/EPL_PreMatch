@@ -159,7 +159,7 @@ SELECT run_id, status, item_count, details->'skippedBy', details->'warnings', le
 FROM collection_runs WHERE source = 'model-batch' ORDER BY run_id DESC LIMIT 10;
 ```
 
-`model-batch`가 partial이면 `warnings`를 본다. `kickoffDiffers`(팀원 CSV 킥오프 ≠ DB, DB 기준으로 판단), `fixtureIdMismatch`, `teamReplaced`(팀원 팀 객체를 우리 `teams` 값으로 덮음), `unknownFixture`(결과 JSON 경기를 못 찾아 `matchId` null)는 적재는 된 것이다. failed면 `error`에 팀 ID·경기·확률 문제가 적혀 있다. 그 파일은 3번 시도 뒤 포기하므로 팀원이 고친 새 파일을 올린다.
+`model-batch`가 partial이면 `warnings`를 본다. `kickoffDiffers`(팀원 CSV 킥오프 ≠ DB, DB 기준으로 판단), `fixtureIdMismatch`, `unknownFixture`(결과 JSON 경기를 못 찾아 `matchId` null)는 적재는 된 것이다. failed면 `error`에 팀 ID·경기·확률 문제가 적혀 있다. 그 파일은 3번 시도 뒤 포기하므로 팀원이 고친 새 파일을 올린다.
 
 7. API를 확인한다(PC, `<EC2_IP>`는 session-start 3단계 출력)
 

@@ -100,15 +100,15 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 | API | 응답 | 세부 |
 | --- | --- | --- |
-| `GET /api/ratings` | 팀원 파일 그대로 + `generatedAt`. 모양은 `frontend/API_PROPOSAL.md` 3절 `{modelVersion, asOf, items[{team, att, dfn, elo, attRank, dfnRank, eloRank, trend}], model}` | 팀 레이팅 |
-| `GET /api/simulation` | 팀원 파일 그대로 + `generatedAt`. `{modelVersion, afterRound, simulations, remaining, items[{team, points, expectedPoints, title, top4, relegation}], titleTrend, keyMatch{fixtureId, matchId, team, ...}}` | 시즌 시뮬레이션 |
+| `GET /api/ratings` | 팀원 파일 그대로 + `generatedAt`. 모양은 팀원 브랜치 `model-outputs`의 파일(팀원 README는 `frontend/API_PROPOSAL.md` 6절을 가리킨다) `{modelVersion, asOf, items[{team, att, dfn, elo, attRank, dfnRank, eloRank, trend}], model}` | 팀 레이팅 |
+| `GET /api/simulation` | 팀원 파일 그대로 + `generatedAt`. `{modelVersion, afterRound, simulations, remaining, items[{team, points, expectedPoints, title, top4, relegation}], titleTrend[{afterRound, items[{team, p}]}], keyMatch{fixtureId, matchId, team, ...}}` | 시즌 시뮬레이션 |
 | `GET /api/predictions/performance` | 팀원 파일 그대로 + `generatedAt`, `basis: "replay"`. `{modelVersion, season, matchCount, throughRound, accuracy, hits, logLoss, bootstrap, cumulative, calibration, walkForward, rounds{"N": {matches[{fixtureId, matchId, ...}], ...}}}` | 재현 성적 (아래 '성적 두 종류') |
 
 | 규칙 | 내용 |
 | --- | --- |
 | 어느 결과 | 종류마다 적재된 결과 중 `generatedAt`(파일 이름의 계산 시각, 초까지)이 가장 늦은 것. 같으면 모델 버전 순. 표시 모델(`app.prediction.model-version`)로 거르지 않는다(전환 전에도 팀원 결과가 보인다) |
 | 응답 모양 | 팀원 파일 jsonb를 그대로 내보내고 서버는 `generatedAt`(와 performance의 `basis`)만 더한다. 이 세 API는 '응답 객체는 record를 따로 둔다'의 예외다. 파일에 `generatedAt`·`basis` 키가 있으면 적재가 거절한다 |
-| 팀 객체 | `team`은 어디서나 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`이다. 팀 정보의 기준은 우리 DB라, 적재가 팀원 파일의 팀 객체를 id로 찾아 `teams` 값으로 덮는다 |
+| 팀 객체 | `team`은 어디서나(`items[].team`, `titleTrend[].items[].team`, `keyMatch.team`) 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`이다. 팀원 파일은 팀을 `{apifootballId, name}`(API-Football 팀 ID)으로 적고, 팀 정보의 기준은 우리 DB라 적재가 `teams.apifootball_id`로 찾아 우리 요약으로 바꾼다 |
 | 경기 | 팀원 파일은 경기를 API-Football 경기 ID `fixtureId`로 적는다. 적재가 그 옆에 우리 경기 id `matchId`를 붙인다(`matches.apifootball_fixture_id` → 팀원 예측 이력의 `fixture_id`). 못 찾으면 `matchId`는 `null` |
 | 없음 | 적재된 결과가 없으면 404 ProblemDetail (`detail`: `No ratings result loaded yet` 등) |
 

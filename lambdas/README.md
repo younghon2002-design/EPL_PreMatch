@@ -75,7 +75,7 @@
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 | `model-predictions` (.csv) | model-batch (팀원 모델 배치, 업로드 도구가 올림) | prediction_history(모든 계산), predictions(`xg-poisson-v1` 표시 행). 경기는 시즌 + 홈·원정 API-Football 팀 ID로 찾는다(아래 '팀원 모델 결과') |
-| `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀 객체는 우리 `teams` 값으로 덮고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
+| `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀원 팀 객체 `{apifootballId, name}`을 `teams.apifootball_id`로 찾아 우리 팀 요약으로 바꾸고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
 
 **적재 결과 모양 (모든 source 같음)**: `{source, key, collector, runId, upserted, skipped, skippedBy, warnings, ...source별 정보}`. `skippedBy`는 DB에 넣지 않은 입력 단위(API-Football은 경기, FPL bootstrap은 선수, history는 선수×경기, CSV는 줄, football-data는 경기·순위 행)의 이유별 건수이고 `skipped`는 그 합이다. `warnings`는 넣었지만 일부가 빠진 것(선발 한 명, 통계, 라인업 한 팀)의 이유별 건수다. 키가 없거나 타입이 다른 원본은 지금처럼 파일 전체가 실패하고, 키·타입은 맞는데 값이 이상한 행은 그 행만 건너뛴다(모든 행을 건너뛰면 실패).
 
@@ -89,7 +89,7 @@
 | api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다 |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
 | model-predictions | 킥오프 뒤에 계산한 줄 `afterKickoff`(예상된 건너뛰기, 이력에도 쓰지 않음). warnings: CSV 킥오프가 DB와 다름 `kickoffDiffers`, `matches.apifootball_fixture_id`가 CSV `fixture_id`와 다름 `fixtureIdMismatch`(둘 다 partial, 적재는 함). 팀 ID를 모름·경기가 없음·같은 쌍이 둘·같은 계산에 다른 값이면 파일 전체가 실패한다 |
-| model-ratings·simulation·performance | warnings: 팀 객체 값이 우리 `teams`와 달라 덮음 `teamReplaced`, `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). `modelVersion`이 없거나 모름, 팀 id가 `teams`에 없음, `titleTrend`의 TLA가 한 팀이 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
+| model-ratings·simulation·performance | warnings: `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). 결과의 `teams`는 우리 팀 요약으로 바꾼 팀 객체 수다(파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이라 경고가 아니다). `modelVersion`이 없거나 모름, 팀 객체에 정수 `apifootballId`가 없음, 그 ID가 `teams.apifootball_id`에 없음, simulation `titleTrend`가 `[{afterRound, items: [{team, p}]}]`가 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
 
 V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Football) 수집에서 채운다'는 사실과 다르다. `matches.home_xg`·`away_xg`는 football-data.co.uk만 채우고, API-Football 통계의 `expected_goals`는 match_stats 원본에만 있다(적용된 마이그레이션이라 주석은 고치지 않는다).
 
@@ -330,7 +330,7 @@ performance/performance_20261120T010203Z.json
 - 예측 CSV 열: 팀원 `predictions.csv` 열 + `home_apifootball_id`·`away_apifootball_id`(API-Football 팀 ID, 11-20 요청. 답이 오면 `model_predictions.HOME_TEAM`·`AWAY_TEAM`만 바꾼다). 경기는 시즌(`kickoff_utc`로 계산) + 팀 쌍으로 찾는다. `matches.apifootball_fixture_id`는 예정 경기에 비어 있어 `fixture_id`로는 못 찾는다. 허용 모델 버전은 `model_predictions.ALLOWED_MODEL_VERSIONS`(`xg-poisson-v1`)
 - 킥오프 전 규칙: 파일의 `predicted_at`(팀원 배치가 계산한 시각)과 DB `kickoff_at`을 비교한다. 킥오프 뒤 줄은 이력에도 쓰지 않는다(`afterKickoff`). 늦게 올라와도 킥오프 전 계산이면 인정하고, 표시 행은 킥오프 전 줄 중 가장 늦은 것이다(적재마다 그 모델의 시즌 전체를 다시 고른다). 킥오프가 미뤄져 예전에 `afterKickoff`로 버린 줄을 살리려면 그 키를 `--set key=...`로 다시 적재한다
 - 이력: 팀원 파일은 모든 계산, Elo 기준선은 값이 바뀐 계산을 `prediction_history`에 남긴다. API는 확률이 바뀐 시점만 보인다
-- 결과 JSON: 최상위 `modelVersion`이 있어야 하고, 경기는 `fixtureId`(API-Football)로 적는다. 적재가 우리 `matchId`를 붙이고 팀 객체를 우리 `teams` 값으로 덮는다
+- 결과 JSON: 최상위 `modelVersion`이 있어야 하고, 경기는 `fixtureId`(API-Football), 팀은 `{apifootballId, name}`(API-Football 팀 ID)으로 적는다. 팀원 배치는 API-Football 데이터만 써서 우리 `teams.team_id`(football-data 팀 ID)를 모르기 때문이다. 적재가 우리 `matchId`를 붙이고, 팀 객체를 `teams.apifootball_id`로 찾아 우리 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`으로 바꾼다(모든 깊이: `items[].team`, `titleTrend[].items[].team`, `keyMatch.team`)
 - 적재 창: 키 날짜가 계산 날짜라 며칠 늦게 올리면 기본 창(예약 2일, 세션 8일) 밖이다. 도구 결과의 `days`(브랜치에서 가장 오래된 파일부터 오늘까지, 2~60)와 `sources`(모델 원본 넷)로 pending을 부른다
 
 ```powershell
