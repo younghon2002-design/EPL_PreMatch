@@ -18,7 +18,7 @@
 | `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
-| `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 60분 안의 경기만, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
+| `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 35분 안의 경기만, 5분마다, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
 | `tools/upload_model_outputs.py` | 9-a: 팀원 모델 결과(전용 브랜치 `model-outputs`)를 원본 저장소(S3 또는 `data/raw/`)에 올린다. 보통은 `infra/aws/upload-model-outputs.ps1`이 부른다(아래 '팀원 모델 결과') |
 | `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
@@ -187,9 +187,9 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 끄기: `--set backfillDays=0`. `fixtureIds`·`refetch` 실행에는 백필이 없다. 기간은 `--set backfillDays=3`처럼 줄일 수 있다(최대 7).
   - 세션을 며칠 만에 켰으면: 먼저 `collect_football_data`를 돌리고(원본이 없으면 `noFootballData`로 실패), 한 번에 다 받도록 `--set limit=40 --set estimateLimit=30`으로 돌린다. ID를 모르는 경기(저장된 날짜 조회가 없는 경기)는 실행 상한 `limit`과 따로 `estimateLimit`(기본 10 = 한 라운드 블록)까지만 추정하므로, `limit`만 올리면 두 라운드 이상 빈 경우 한 번에 받지 못한다(나머지는 `estimateOverLimit`). 필요한 호출은 대략 `날짜 조회 2 + ID를 아는 경기 수 + 비어 있는 라운드 수 × 10`이고, 하루 100회(collect_lineups 몫 포함)를 넘지 않게 정한다. 남은 하루 호출 수는 결과의 `quota.dayRemaining`이다. 다 못 받은 경기는 다음 실행이 이어 받는다(창 끝 24시간 안이면 `expiresSoon`으로 실패).
 
-`collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
+`collect_lineups`는 킥오프 전 공식 선발을 받는다. AWS에서는 EventBridge로 5분마다 실행한다(`infra/aws/app.yaml` `cron(0/5)`). 적재 예약은 같은 간격으로 3분 뒤(`cron(3/5)`)라 찾은 선발은 3분 뒤 적재된다.
 
-- **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 60분' 안인 EPL 경기다. 창은 `--set windowMinutes=75`로 바꾼다. PLAN 9절은 75분 전부터 15분마다인데, 구단 발표가 보통 1시간 전이라 60분으로 시작한다. 실측 도구 결과를 보고 확정한다.
+- **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 35분' 안인 EPL 경기다. 창은 `--set windowMinutes=60`처럼 바꾼다. PL 공식 발표는 킥오프 75분 전이지만 API-Football에는 더 늦게 들어온다: 11-21·22 실측에서 로컬 2경기는 30분 전엔 없고 25분 전 처음 보였고, AWS 7경기는 30분 전 확인 땐 없고 20분 전 실행에서 저장됐다(API-Football 문서는 20~40분 전). 그래서 35분으로 확정했다(PLAN 9절, 11-23).
 - **경기 목록**:
   - UTC 날짜 조회로 받되, 창이 걸친 날짜만 본다(보통 오늘만, 창이 자정을 넘으면 내일도).
   - 저장해 둔 그 날짜 조회가 6시간 안이면 다시 부르지 않는다(`--set reuseHours=0`이면 매번 부른다).
@@ -199,7 +199,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 두 팀 선발 11명씩이 다 온 경기만 저장한다. 라인업이 비었거나 한 팀만 있으면 저장하지 않고 다음 실행 때 다시 확인한다.
   - 이미 공식 선발을 저장한 경기는 다시 부르지 않는다.
   - 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 없는 실행은 원본을 만들지 않는다.
-- **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 60분 ÷ 간격 10분이라 킥오프 60분 전부터 0분 전까지 6~7회이고, 공식 선발이 오면 그 뒤로는 부르지 않는다.
+- **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 35분 ÷ 간격 5분이라 킥오프 35·30·…·5분 전 7회이고(킥오프 정각 실행은 몇 초 늦게 돌아 창에서 빠진다), 공식 선발이 오면 그 뒤로는 부르지 않는다. 실측대로면 경기당 3~4회다(`tests/test_infra_app_template.py`가 창 ÷ 간격 = 7을 확인한다).
 - **이번 실행의 최대 호출 수**: 날짜 조회를 포함해 `limit` 기본 12회다(같은 시각 경기 최대 10개 + 날짜 조회 2회, 호출 간격 6.5초라 약 72초). 넘친 경기는 다음 실행에서 확인한다.
 - **실패 처리** (`collect_match_stats`도 같다):
   - 경기별 호출이 실패하면(API `errors`, HTTP 오류, 시간 초과, 응답 형식) 그 경기만 결과의 `failed`에 이유와 함께 남기고 다음 경기로 간다.
@@ -279,7 +279,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=a
 
 load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래) 중 하나다.
 
-**밀린 원본 적재 (`pending` 모드, 8단계 예약 실행·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
+**밀린 원본 적재 (`pending` 모드, 5분마다 예약 실행(`cron(3/5)`, 라인업 수집 3분 뒤)·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
 
 ```powershell
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pending --set days=8
@@ -299,7 +299,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 - 계산은 팀원 코드 `model/evaluation.py`의 `elo_baseline_probs`를 순수 파이썬으로 옮긴 것이다(K=30, 홈 60, 시작 1500, 점수 차 가중 없음, 승격팀은 직전 시즌 강등팀 평균). 확률은 (홈 Elo − 원정 Elo)/100 하나를 넣는 다항 로지스틱이고, 계수 6개는 `tools/train_elo_baseline.py`가 `evaluation.elo_baseline_probs`를 그대로 불러 한 번 학습해 `load_to_rds/elo_baseline_v1.json`에 고정했다(zip에 함께 들어간다). 계수를 바꾸면 `model_version`도 바꾼다
 - 입력: 2011~2025는 `fduk_results`, 이번 시즌(`max(matches.season)`)은 `matches`(`FINISHED`만 반영). 두 출처는 `teams.fduk_name`으로 잇는다. 이번 시즌 팀의 `fduk_name`이 비었거나, 과거 시즌이 380경기가 아니거나, 시즌 경계마다 새 팀이 3팀이 아니면(표기 불일치) 계산하지 않고 실패한다
 - 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{eloHome, eloAway, eloDiff}`(팀원 모델과 같은 키 규칙: 끝에 Home/Away. V9 전의 `homeElo`·`awayElo` 행은 V9가 키만 바꿨다). 넣거나 바꾼 행은 같은 문장에서 `prediction_history`에도 같은 값·`predicted_at`으로 남는다(값이 바뀐 시점만). `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
-- 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 10분마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
+- 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 예약 실행(5분)마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
 - 기록: `collection_runs`의 `source = 'elo-baseline'`(그래서 `/api/meta/freshness`에 항목이 하나 생긴다). 실패는 ERROR 로그(`epl-failed-runs`)와 failed 행으로 남고, 같은 실행의 적재 결과·status는 그대로다. 결과에는 `"elo": {...}`로 붙는다
 
 ```powershell

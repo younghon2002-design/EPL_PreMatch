@@ -255,18 +255,20 @@ Resources:
       ScheduleExpression: cron(25 0/2 * * ? *)
       State: !Ref CollectorScheduleState
       Targets: [{Id: fn, Arn: !GetAtt CollectMatchStats.Arn, Input: "{}"}]
+  # 공식 선발: 5분마다, 창은 handler 기본 35분 (API-Football에는 킥오프 20~25분 전에 들어온다, 11-21·22 실측)
   RuleCollectLineups:
     Type: AWS::Events::Rule
     Properties:
       Name: epl-collect-lineups
-      ScheduleExpression: cron(0/10 * * * ? *)
+      ScheduleExpression: cron(0/5 * * * ? *)
       State: !Ref CollectorScheduleState
       Targets: [{Id: fn, Arn: !GetAtt CollectLineups.Arn, Input: "{}"}]
+  # 적재: 라인업 수집과 같은 5분 간격, 3분 뒤 (수집 시각이 :00·:10 그대로 포함되고 3분 간격도 같아 화면 반영이 늦어지지 않는다)
   RuleLoadToRds:
     Type: AWS::Events::Rule
     Properties:
       Name: epl-load-to-rds
-      ScheduleExpression: cron(3/10 * * * ? *)
+      ScheduleExpression: cron(3/5 * * * ? *)
       State: !Ref LoaderScheduleState
       Targets: [{Id: fn, Arn: !GetAtt LoadToRds.Arn, Input: '{"mode": "pending", "days": 2, "entryPoint": "schedule"}'}]
 

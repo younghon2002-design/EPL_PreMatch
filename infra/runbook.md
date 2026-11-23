@@ -119,7 +119,7 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 ## 1-b. 9-a 배포와 모델 연동 (V9, 팀원 모델 `xg-poisson-v1`)
 
 **이 절을 하는 조건**
-- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1 -SkipModelOutputs`만 돌린다(옛 코드 그대로, 2절). 아래 2(예약 끄기)~9(예약 켜기) 동안 10분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
+- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1 -SkipModelOutputs`만 돌린다(옛 코드 그대로, 2절). 아래 2(예약 끄기)~9(예약 켜기) 동안 5분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
 - **5(업로드·적재)~8(표시 모델 전환)은 팀원 브랜치 `model-outputs`가 생긴 뒤에 한다.** 확인: `git ls-remote origin model-outputs`(아무것도 안 나오면 아직이다). 브랜치가 있으면 아래 1~9를 한 세션에 한다. 아직 없으면 9 뒤의 '나눠서 할 때'대로 코드만 먼저 배포하고(세션 A), 브랜치가 생기면 나머지를 한다(세션 B)
 - 처음 채우기에 쓸 11-19~ 이력 사본에 팀 ID 열(`home_apifootball_id`·`away_apifootball_id`)과 `model_version`이 들어 있어야 한다(없으면 업로드 도구가 `invalid`로 올리지 않는다)
 - 로컬에서 `lambdas` pytest 전체와 `.\gradlew.bat test --rerun-tasks`가 통과한 커밋이다
@@ -134,7 +134,7 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 ```
 
 3. jar 빌드와 EC2 재배포: `infra/ec2-deploy.md` ③. `journalctl`에 `Migrating schema "public" to version "9 - prediction history model results elo keys"`, ④의 Flyway 확인이 `9`
-4. 곧바로 `.\infra\aws\deploy-app.ps1`. 예약은 꺼진 상태로 남는다(스크립트가 지금 상태를 그대로 둔다). 출력의 `load_to_rds.zip` 크기를 적어 둔다
+4. 곧바로 `.\infra\aws\deploy-app.ps1`. 예약은 꺼진 상태로 남는다(스크립트가 지금 상태를 그대로 둔다). 출력의 `load_to_rds.zip` 크기를 적어 둔다. 이 배포로 공식 선발 수집(킥오프 35분 전부터 5분마다)과 적재 예약(5분마다, 수집 3분 뒤)도 바뀐다(`app.yaml`, 11-23). `deploy-app.ps1`은 main의 모든 Lambda를 올리므로 9-a 전에 이것만 따로 돌리지 않는다(V8 RDS에서 새 load_to_rds는 적재를 멈춘다)
 5. 팀원 결과를 올리고 적재한다. 결과의 `uploaded`·`unchanged`·`conflicts`·`invalid`와 적재 요약을 본다. 처음에는 11-19부터의 파일이 모두 `uploaded`다
 
 ```powershell
@@ -206,10 +206,10 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 
 - **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
 - **9-a 배포 전에는 `-SkipModelOutputs`를 붙인다**(예: 11-22 경기일 `.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -SkipModelOutputs`). 브랜치가 있으면 옛 load_to_rds가 6b 적재 호출의 `sources` 필드를 거절해(DB는 그대로) 경고로 끝나고 `epl-lambda-errors` 알람이 울린다. 브랜치가 없으면 붙이지 않아도 경고 한 줄로 끝나지만, 붙이면 fetch도 하지 않는다
-- 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(10분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
+- 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(5분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
 - **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
-- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회)을 남긴다
+- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회: 킥오프 35분 전부터 5분마다)을 남긴다. API-Football 하루 100회 ≈ 세션 시작 백필(`-MatchStatsLimit`) + 공식 선발(세션 안 경기 수 × 7 + 날짜 조회 2~4) + 예약 경기 통계(2시간마다 날짜 2 + 끝난 경기 1회씩). 4시간 세션에 드는 경기는 많아야 7경기 정도라 100 − 20 − 53 = 27이 남고 예약 경기 통계는 16회 안팎이다. 그래서 20을 쓴다. 실측대로(킥오프 20~25분 전 등장)면 공식 선발은 경기당 3~4회다
 - 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
 - 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
