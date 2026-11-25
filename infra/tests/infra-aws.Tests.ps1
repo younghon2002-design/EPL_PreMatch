@@ -20,6 +20,30 @@ Describe 'infra/aws scripts' {
     }
 }
 
+Describe 'session order (no web server boots without the DB)' {
+    $start = Get-Content -LiteralPath (Join-Path $awsDir 'session-start.ps1') -Raw
+    $end = Get-Content -LiteralPath (Join-Path $awsDir 'session-end.ps1') -Raw
+    It 'session-start scales epl-asg up only after RDS is available' {
+        $start.IndexOf('wait db-instance-available') | Should BeGreaterThan 0
+        $start.IndexOf('Set-AsgSize $MinSize') | Should BeGreaterThan $start.IndexOf('wait db-instance-available')
+        $start.IndexOf('Set-AsgAutoStop') | Should BeGreaterThan $start.IndexOf('Set-AsgSize $MinSize')
+    }
+    It 'session-start starts the ALB before waiting for RDS (it builds meanwhile)' {
+        $start.IndexOf('Start-StackChange $AlbStack') | Should BeLessThan $start.IndexOf('wait db-instance-available')
+    }
+    It 'session-end empties epl-asg and deletes epl-alb before stopping RDS' {
+        $stopDb = $end.IndexOf('stop-db-instance')
+        $end.IndexOf('Set-AsgSize 0 0') | Should BeLessThan $stopDb
+        $end.IndexOf('Wait-AsgEmpty') | Should BeLessThan $stopDb
+        $end.IndexOf('delete-stack --stack-name $AlbStack') | Should BeLessThan $stopDb
+        $end.IndexOf('Remove-AsgAutoStop') | Should BeLessThan $stopDb
+    }
+    It 'session-end ends with the leftover check and fails when something is left' {
+        $end.IndexOf('Test-BilledLeftovers') | Should BeGreaterThan $end.IndexOf('wait instance-stopped')
+        $end | Should Match 'if \(-not \$clean\) \{ exit 1 \}'
+    }
+}
+
 Describe 'Get-ArtifactKey' {
     $sha = '0123456789abcdef' * 4
     It 'uses the first 12 hex characters' { Get-ArtifactKey 'app' $sha 'jar' | Should Be 'artifacts/web/app-0123456789ab.jar' }

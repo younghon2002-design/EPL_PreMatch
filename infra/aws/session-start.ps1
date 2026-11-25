@@ -1,9 +1,16 @@
 # Learner Lab session start (infra/runbook.md section 2). Order:
-#   1 credentials check  2 credit reminder  3 EC2 start + SSH/8080 only from this PC's IP  4 RDS start
+#   1 credentials check  2 credit reminder
+#   3 -Web ec2 (default): spare EC2 epl-web start + SSH/8080 only from this PC's IP
+#   3 -Web asg (8-b): leftovers from the last session, the stack's S3 artifacts still there (30-day expiry),
+#     epl-alb creation started (it builds while RDS starts)
+#   4 RDS start
+#   4w -Web asg: wait for epl-alb, then epl-asg min/desired = -MinSize (only now: an instance that boots without the
+#      DB keeps failing), and the one-shot epl-asg-autostop action (0 instances after -AutoStopMinutes)
 #   5 catch-up collection (sync invokes, one at a time)  6 pending load until nothing is left
 #   6b teammate model outputs: fetch branch model-outputs, upload new files, load the model sources
 #      (upload-model-outputs.ps1; after 6 so new matches are there for the team-pair lookup; a failure is only a warning)
-#   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap)  8 checks
+#   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap)
+#   8 checks (-Web asg: healthy targets, then the ALB address)
 # Do not run collectors locally on the same UTC day (API-Football 100 calls/day).
 # Before the app stack exists (no loader rule, as on the 8-a2 day) steps 5-7 are skipped: EC2 and RDS only.
 param(
@@ -13,7 +20,10 @@ param(
     [int]$LoaderDays = 8,
     [switch]$SkipCollect,
     [switch]$SkipModelOutputs,  # skip 6b (the 9-a deploy day: the old loader rejects the pending "sources" field)
-    [switch]$RemoveOpenRules    # also revoke 0.0.0.0/0 rules on ports 22/8080 of the backend security group
+    [switch]$RemoveOpenRules,   # also revoke 0.0.0.0/0 rules on ports 22/8080 of the backend security group
+    [ValidateSet('ec2', 'asg')][string]$Web = 'ec2',   # asg: ALB + Auto Scaling (8-b) instead of the spare epl-web
+    [ValidateRange(1, 2)][int]$MinSize = 1,            # 2 on recording / presentation days (one per AZ)
+    [ValidateRange(30, 240)][int]$AutoStopMinutes = 220 # the Learner Lab session is 4 hours
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 $cfg = Read-EnvAws
@@ -26,37 +36,82 @@ Write-Host "1. Credentials OK (account ...$($account.Substring($account.Length -
 Write-Host '2. Write the Learner Lab credit amount into the runbook credit table now (it lags 8-12 hours).'
 
 # 3
-$ec2State = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].State.Name' --output text
-if ($ec2State -ne 'running') {
-    Invoke-Aws ec2 start-instances --instance-ids $instanceId | Out-Null
-    Invoke-Aws ec2 wait instance-running --instance-ids $instanceId | Out-Null
-}
-$ec2Ip = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
-$sg = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].SecurityGroups[0].GroupId' --output text
-$myIp = (Invoke-RestMethod -Uri 'https://checkip.amazonaws.com' -TimeoutSec 10).ToString().Trim()
-if ($myIp -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { throw 'Could not read this PC''s public IPv4' }
-$rules = Invoke-Aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$sg" --output json | ConvertFrom-Json
-foreach ($rule in $rules.SecurityGroupRules) {
-    if ($rule.IsEgress) { continue }
-    $isSession = $rule.Description -eq $SessionRuleDescription
-    $isOpen = $rule.CidrIpv4 -eq '0.0.0.0/0' -and @(22, 8080) -contains $rule.FromPort
-    if ($isSession -or ($isOpen -and $RemoveOpenRules)) {
-        Invoke-Aws ec2 revoke-security-group-ingress --group-id $sg --security-group-rule-ids $rule.SecurityGroupRuleId | Out-Null
-    } elseif ($isOpen) {
-        Write-Warning "Port $($rule.FromPort) of $sg is open to 0.0.0.0/0; run again with -RemoveOpenRules to close it"
+if ($Web -eq 'asg') {
+    if (-not (Get-StackStatus $AsgStack)) { throw "$AsgStack is not deployed: run .\infra\aws\deploy-asg.ps1 first (runbook 1-c), or use -Web ec2" }
+    $asgOut = Get-StackOutputs $AsgStack
+    $asgParams = Get-StackParameters $AsgStack
+    $bucket = $asgParams['BucketName']
+    foreach ($k in 'JarKey', 'BootstrapKey', 'UnitKey', 'CaKey') {
+        $r = Invoke-AwsCapture s3api head-object --bucket $bucket --key $asgParams[$k] --query ContentLength --output text
+        if ($r.Code -ne 0) {
+            throw "$($asgParams[$k]) is gone from S3 (artifacts/ expire after 30 days): run .\infra\aws\deploy-asg.ps1 to upload it again"
+        }
     }
+    $state = Get-AsgState
+    if ($state.Desired -gt 0 -or $state.Instances.Count -gt 0) {
+        Write-Warning "$AsgName already has $($state.Instances.Count) instance(s) (desired $($state.Desired)): the last session-end.ps1 was skipped?"
+    }
+    $ec2State = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].State.Name' --output text
+    if ($ec2State -ne 'stopped') { Write-Warning "Spare EC2 epl-web is $ec2State (not needed with -Web asg; session-end.ps1 stops it)" }
+    $albStatus = Get-StackStatus $AlbStack
+    if ($albStatus -match 'FAILED$|^ROLLBACK_COMPLETE$|^DELETE_') {
+        throw "$AlbStack is $($albStatus): aws cloudformation delete-stack --stack-name $AlbStack, wait, then run this again"
+    }
+    if ($albStatus) {
+        Write-Warning "$AlbStack is left from an earlier session ($albStatus): reusing it (it was billed while the lab was off)"
+    } else {
+        $albParams = @{ SubnetIds = $asgOut['SubnetIds']; AlbSecurityGroupId = $asgOut['AlbSecurityGroupId']
+                        TargetGroupArn = $asgOut['TargetGroupArn']; TargetGroupFullName = $asgOut['TargetGroupFullName']; AsgName = $AsgName }
+        Start-StackChange $AlbStack (Join-Path $PSScriptRoot 'alb.yaml') $albParams -Create | Out-Null
+    }
+    Write-Host "3. Web: $AlbStack $(if ($albStatus) { 'exists' } else { 'creation started (3-5 min, while RDS starts)' }); artifacts in S3; epl-web left as it is"
+} else {
+    $ec2State = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].State.Name' --output text
+    if ($ec2State -ne 'running') {
+        Invoke-Aws ec2 start-instances --instance-ids $instanceId | Out-Null
+        Invoke-Aws ec2 wait instance-running --instance-ids $instanceId | Out-Null
+    }
+    $ec2Ip = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
+    $sg = Invoke-Aws ec2 describe-instances --instance-ids $instanceId --query 'Reservations[0].Instances[0].SecurityGroups[0].GroupId' --output text
+    $myIp = (Invoke-RestMethod -Uri 'https://checkip.amazonaws.com' -TimeoutSec 10).ToString().Trim()
+    if ($myIp -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { throw 'Could not read this PC''s public IPv4' }
+    $rules = Invoke-Aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$sg" --output json | ConvertFrom-Json
+    foreach ($rule in $rules.SecurityGroupRules) {
+        if ($rule.IsEgress) { continue }
+        $isSession = $rule.Description -eq $SessionRuleDescription
+        $isOpen = $rule.CidrIpv4 -eq '0.0.0.0/0' -and @(22, 8080) -contains $rule.FromPort
+        if ($isSession -or ($isOpen -and $RemoveOpenRules)) {
+            Invoke-Aws ec2 revoke-security-group-ingress --group-id $sg --security-group-rule-ids $rule.SecurityGroupRuleId | Out-Null
+        } elseif ($isOpen) {
+            Write-Warning "Port $($rule.FromPort) of $sg is open to 0.0.0.0/0; run again with -RemoveOpenRules to close it"
+        }
+    }
+    foreach ($port in 22, 8080) {
+        Invoke-Aws ec2 authorize-security-group-ingress --group-id $sg --ip-permissions `
+            "IpProtocol=tcp,FromPort=$port,ToPort=$port,IpRanges=[{CidrIp=$myIp/32,Description=$SessionRuleDescription}]" | Out-Null
+    }
+    Write-Host "3. EC2 running at $ec2Ip; ports 22 and 8080 open to $myIp/32 only"
+    $webBase = "http://${ec2Ip}:8080"
 }
-foreach ($port in 22, 8080) {
-    Invoke-Aws ec2 authorize-security-group-ingress --group-id $sg --ip-permissions `
-        "IpProtocol=tcp,FromPort=$port,ToPort=$port,IpRanges=[{CidrIp=$myIp/32,Description=$SessionRuleDescription}]" | Out-Null
-}
-Write-Host "3. EC2 running at $ec2Ip; ports 22 and 8080 open to $myIp/32 only"
 
 # 4
 $dbState = Invoke-Aws rds describe-db-instances --db-instance-identifier $DbInstanceId --query 'DBInstances[0].DBInstanceStatus' --output text
 if ($dbState -eq 'stopped') { Invoke-Aws rds start-db-instance --db-instance-identifier $DbInstanceId | Out-Null }
 Write-Host "4. Waiting for RDS ($dbState) ..."
 Invoke-Aws rds wait db-instance-available --db-instance-identifier $DbInstanceId | Out-Null
+
+# 4w (after RDS is available, never before)
+if ($Web -eq 'asg') {
+    $albFinal = Wait-StackStable $AlbStack 15
+    if (@('CREATE_COMPLETE', 'UPDATE_COMPLETE') -notcontains $albFinal) {
+        Show-StackFailures $AlbStack
+        throw "$AlbStack ended as $albFinal (RDS is up; run session-end.ps1 before stopping)"
+    }
+    $webBase = "http://$((Get-StackOutputs $AlbStack)['DnsName'])"
+    Set-AsgSize $MinSize $MinSize
+    $stopAt = Set-AsgAutoStop $AutoStopMinutes
+    Write-Host "4w. $AlbStack ready; $AsgName min/desired $MinSize (booting about 3 min); autostop to 0 at $stopAt"
+}
 
 # 5
 function Show-Result([string]$Name, $Result) {
@@ -132,8 +187,22 @@ if ($appDeployed) {
 
 # 8
 Write-Host '8. Checks'
+if ($Web -eq 'asg') {
+    if (Wait-TargetsHealthy $asgOut['TargetGroupArn'] $MinSize 12) {
+        try {
+            $health = Invoke-RestMethod -Uri "$webBase/actuator/health" -TimeoutSec 15
+            Write-Host "   $MinSize healthy target(s); $webBase/actuator/health $($health.status)"
+        } catch {
+            Write-Warning "ALB health not reachable yet: $($_.Exception.Message)"
+        }
+    } else {
+        Write-Warning "Fewer than $MinSize healthy target(s) after 12 min. Boot log: aws ec2 get-console-output --instance-id <id> --latest --output text (runbook section 5)"
+    }
+    Write-Host "   Site: $webBase   Dashboard: $DashboardUrl"
+    Write-Host "   Session longer than $AutoStopMinutes min (lab timer extended)? . .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>"
+}
 try {
-    $fresh = Invoke-RestMethod -Uri "http://${ec2Ip}:8080/api/meta/freshness" -TimeoutSec 15
+    $fresh = Invoke-RestMethod -Uri "$webBase/api/meta/freshness" -TimeoutSec 15
     $fresh | ConvertTo-Json -Depth 6 | Write-Host
 } catch {
     Write-Warning "freshness not reachable yet: $($_.Exception.Message)"
