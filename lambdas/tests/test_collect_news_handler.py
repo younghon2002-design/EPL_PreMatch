@@ -101,8 +101,8 @@ def test_first_run_saves_new_articles_with_korean_titles(store):
     assert "problem" not in run_info
     assert run_info["ai"] | {"model": None} == {
         "model": None, "requests": 1, "batchSize": 10, "candidates": 10, "summarized": 10, "titleOnly": 1,
-        "failed": 0, "deferred": 0, "gaveUp": 0, "stoppedBy": None, "error": None, "used24h": 0,
-        "dailyLimit": 400, "maxRequests": 12}
+        "failed": 0, "deferred": 0, "serverDeferred": 0, "isolated": 0, "gaveUp": 0, "stoppedBy": None,
+        "error": None, "used24h": 0, "dailyLimit": 400, "maxRequests": 12}
     # 최신 발행 순으로 보낸다
     assert sent_titles(gemini)[0][0] == "Made-up: Saka fitness boost before Chelsea clash"
 
@@ -186,12 +186,14 @@ def test_deferrals_never_count_as_attempts(store):
     assert result["ai"]["summarized"] == ALL_TITLES and result["ai"]["gaveUp"] == 0
 
 
+NOT_JSON = {"candidates": [{"content": {"parts": [{"text": "not json"}]}, "finishReason": "STOP"}]}
+
+
 def test_an_article_deferred_first_still_gets_three_real_attempts(store):
     event = {"feeds": ["sky-pl"]}
     run(store, gemini=FakeGemini(quota_error()), event=event)  # 새 기사 2건이 미룸으로 원본에 남는다
-    down = http.HttpError("u", 500, "internal", "POST")
     for hour in (1, 2, 3):
-        gemini = FakeGemini(down, down)
+        gemini = FakeGemini(NOT_JSON, NOT_JSON)  # 응답 형식 실패는 시도로 센다
         result, _ = run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=hour))
         assert len(gemini.calls) == 2 and result["ai"]["failed"] == 2
     result, _ = run(store, gemini=FakeGemini(), event=event, now=NOW + timedelta(hours=4))
@@ -244,17 +246,34 @@ def test_missing_key_keeps_the_articles(store, monkeypatch, caplog):
 
 # 실패와 포기
 
-def test_call_failure_is_retried_once_then_counts_and_gives_up_after_three(store):
+def test_bad_output_is_retried_once_then_counts_and_gives_up_after_three(store):
     event = {"feeds": ["sky-pl"]}  # 기사 2건, 묶음 1개
-    down = http.HttpError("u", 500, "internal", "POST")
     for hour in range(3):
-        gemini = FakeGemini(down, down)
-        result, _ = run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=hour))
+        gemini = FakeGemini(NOT_JSON, NOT_JSON)
+        result, sleeps = run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=hour))
         assert len(gemini.calls) == 2 and result["status"] == "partial" and result["ai"]["failed"] == 2
         assert result["problem"] == "summaries failed: 2"
+        assert sleeps == [5]  # 다시 보내기 전에 요청 간격만큼 기다린다 (7-1 리뷰 변형 D)
     gemini = FakeGemini()
     result, _ = run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=3))
     assert gemini.calls == [] and result["ai"]["gaveUp"] == 2 and result["status"] == "success"
+
+
+@pytest.mark.parametrize("error", [
+    http.HttpError("u", 500, "internal", "POST"), http.HttpError("u", 502, "bad gateway", "POST"),
+    http.HttpError("u", 408, "timeout", "POST"), http.NetworkError("POST u failed: TimeoutError: timed out"),
+])
+def test_server_errors_are_retried_once_then_deferred_and_never_count(store, error):
+    # 7-1 리뷰 M7: 몇 시간 이어지는 500에도 기사가 영구 포기되지 않는다
+    event = {"feeds": ["sky-pl"]}
+    for hour in range(4):
+        gemini = FakeGemini(error, error)
+        result, sleeps = run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=hour))
+        assert len(gemini.calls) == 2 and sleeps == [5] and result["status"] == "partial"
+        assert (result["ai"]["failed"], result["ai"]["serverDeferred"], result["ai"]["deferred"]) == (0, 2, 2)
+        assert result["problem"].startswith("summaries deferred after server errors: 2 (")
+    result, _ = run(store, event=event, now=NOW + timedelta(hours=4))
+    assert result["ai"]["summarized"] == 2 and result["ai"]["gaveUp"] == 0
 
 
 def test_three_failed_batches_in_a_row_stop_the_summaries(store, monkeypatch):
@@ -262,8 +281,87 @@ def test_three_failed_batches_in_a_row_stop_the_summaries(store, monkeypatch):
     down = http.HttpError("u", 500, "internal", "POST")
     gemini = FakeGemini(*[down] * 6)
     result, _ = run(store, gemini=gemini)
-    assert len(gemini.calls) == 6 and result["ai"]["stoppedBy"] == "callFailed"
-    assert (result["ai"]["failed"], result["ai"]["deferred"]) == (6, 4) and result["status"] == "partial"
+    assert len(gemini.calls) == 6 and result["ai"]["stoppedBy"] == "callFailed" and result["status"] == "partial"
+    assert (result["ai"]["failed"], result["ai"]["serverDeferred"], result["ai"]["deferred"]) == (0, 6, 10)
+    result, _ = run(store, gemini=FakeGemini(*[NOT_JSON] * 6), now=NOW + timedelta(hours=1))
+    assert result["ai"]["stoppedBy"] == "callFailed" and (result["ai"]["failed"], result["ai"]["deferred"]) == (6, 4)
+
+
+def test_other_400_is_a_setup_error(store, caplog):
+    error = http.HttpError("u", 400, json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT"}}), "POST")
+    gemini = FakeGemini(error)
+    with caplog.at_level("WARNING"):
+        result, _ = run(store, gemini=gemini)
+    assert len(gemini.calls) == 1 and result["ai"]["stoppedBy"] == "badRequest" and result["status"] == "partial"
+    assert (result["ai"]["failed"], result["ai"]["deferred"]) == (0, ALL_TITLES)
+    assert result["problem"] == "summaries stopped: badRequest (HTTP 400 INVALID_ARGUMENT)"
+    assert len([r for r in caplog.records if r.levelname == "ERROR"]) == 1
+    result, _ = run(store, now=NOW + timedelta(hours=1))  # 시도로 세지 않았다
+    assert result["ai"]["summarized"] == ALL_TITLES
+
+
+BLOCKED = {"promptFeedback": {"blockReason": "SAFETY"}}
+
+
+def blocking(bad_title):
+    """bad_title이 든 요청은 차단, 나머지는 번역."""
+    def answer(articles):
+        return BLOCKED if any(a["title"] == bad_title for a in articles) else translate(articles)
+    return answer
+
+
+@pytest.mark.parametrize("bad", [BLOCKED, {"candidates": [{"finishReason": "SAFETY"}]},
+                                 gemini_response([{"id": "1", "titleKo": "가짜"}, {"id": "1", "titleKo": "진짜"}])])
+def test_a_blocked_batch_is_sent_one_by_one_next_run(store, monkeypatch, bad):
+    # 7-1 리뷰 M7: 차단(또는 번호 중복) 묶음의 죄 없는 기사가 벌받지 않는다
+    monkeypatch.setenv("NEWS_AI_MAX_REQUESTS", "20")
+    gemini = FakeGemini(bad)
+    first, _ = run(store, gemini=gemini)
+    assert len(gemini.calls) == 1 and first["status"] == "partial"
+    assert (first["ai"]["failed"], first["ai"]["isolated"], first["ai"]["deferred"]) == (0, ALL_TITLES, ALL_TITLES)
+    assert first["problem"] == f"blocked batches, one by one next run: {ALL_TITLES}"
+    reason = "repeatedId" if "candidates" in bad and "content" in bad["candidates"][0] else "blocked"
+    assert {a["ai"]["reason"] for a in raw(store, first)["articles"]} == {reason}
+    bad_title = "Made-up: Saka fitness boost before Chelsea clash"
+    gemini = FakeGemini(blocking(bad_title))
+    second, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=1))
+    assert [len(t) for t in sent_titles(gemini)] == [1] * ALL_TITLES  # 한 건씩
+    assert (second["ai"]["summarized"], second["ai"]["failed"]) == (ALL_TITLES - 1, 1)
+    failed = [a for a in raw(store, second)["articles"] if a["ai"]["status"] == "failed"]
+    assert [(a["title"], a["ai"]["reason"]) for a in failed] == [(bad_title, "blocked")]
+    for hour in (2, 3):  # 그 기사만 한 건씩 3번까지
+        gemini = FakeGemini(blocking(bad_title))
+        result, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=hour))
+        assert sent_titles(gemini) == [[bad_title]]
+    result, _ = run(store, gemini=FakeGemini(), now=NOW + timedelta(hours=4))
+    assert result["ai"]["gaveUp"] == 1 and result["ai"]["candidates"] == 0
+
+
+def test_already_seen_articles_in_a_blocked_batch_are_saved_so_the_next_run_isolates_them(store):
+    event = {"feeds": ["sky-pl"]}
+    run(store, gemini=FakeGemini(NOT_JSON, NOT_JSON), event=event)  # 2건 실패 1번 (이미 본 기사가 된다)
+    second, _ = run(store, gemini=FakeGemini(BLOCKED), event=event, now=NOW + timedelta(hours=1))
+    assert second["articles"] == 2 and second["new"] == 0  # 미룸이어도 원본에 남는다
+    gemini = FakeGemini()
+    run(store, gemini=gemini, event=event, now=NOW + timedelta(hours=2))
+    assert [len(t) for t in sent_titles(gemini)] == [1, 1]
+
+
+def test_an_article_blocked_alone_stays_alone_next_to_new_articles(store):
+    bad_title = "Made-up: Saka fitness boost before Chelsea clash"
+    run(store, gemini=FakeGemini(BLOCKED), event={"feeds": ["sky-pl"]})            # 2건 묶음 차단
+    run(store, gemini=FakeGemini(blocking(bad_title)), event={"feeds": ["sky-pl"]}, now=NOW + timedelta(hours=1))
+    gemini = FakeGemini(blocking(bad_title))
+    result, _ = run(store, gemini=gemini, event={"feeds": ["sky-pl", "bbc-pl"]}, now=NOW + timedelta(hours=2))
+    assert [bad_title] in sent_titles(gemini) and len(sent_titles(gemini)) == 2  # 그 기사 따로 + BBC 새 기사 4건 묶음
+    assert result["ai"]["isolated"] == 0 and result["ai"]["summarized"] == 4
+
+
+def test_a_blocked_batch_does_not_count_toward_the_stop(store, monkeypatch):
+    monkeypatch.setenv("NEWS_AI_BATCH_SIZE", "2")
+    gemini = FakeGemini(BLOCKED, BLOCKED, BLOCKED, BLOCKED)
+    result, _ = run(store, gemini=gemini)
+    assert result["ai"]["stoppedBy"] is None and len(gemini.calls) == 5 and result["ai"]["isolated"] == 8
 
 
 def test_one_bad_article_output_is_a_failed_attempt(store):

@@ -21,17 +21,23 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
   6. 원본에는 새 기사, 이번에 요약을 시도한 기사, 팀이 바뀐 기사만 넣는다. 같은 기사를 다시 받으면 넣지 않는다.
      넣을 기사가 없어도 원본은 남긴다(실행 기록이 collection_runs에 생기게)
 
-요약 다시 시도 (11-25 결정):
+요약 다시 시도 (11-25 결정, 같은 날 7-1 리뷰 M7로 바꿈: 묶음 전체의 실패는 기사 탓으로 세지 않는다):
   미룸       우리 한 실행 상한(requestLimit), 하루 예산(dailyBudget), 429(rateLimited, 분당이고 retryDelay가 60초 안이면 한 번
-             기다려 다시), 503 과부하(overloaded), 요약 끔(off): 시도로 세지 않고, 72시간 안이면 다음 실행에서 이어서
-  실패       그 밖의 5xx·시간 초과·응답 형식(한 번 다시 보낸 뒤), 기사별 출력 검사 실패: 시도 +1. ATTEMPT_LIMIT번이면 포기
-             (영어 제목만 보인다). 묶음 FAILED_BATCHES_STOP개가 잇따라 통째로 실패하면 남은 요약을 멈춘다(callFailed)
-  설정 오류  키 없음(missingKey), 키 오류(auth: 401·403·400 API_KEY_INVALID), 모델 없음·종료(model: 404): 요약을 멈추고
-             남은 기사는 미룸, ERROR 한 줄(알람)
+             기다려 다시), 503 과부하(overloaded), 그 밖의 5xx·408·연결·시간 초과(serverError, 간격 뒤 한 번 다시 보낸 뒤),
+             요약 끔(off): 시도로 세지 않고, 72시간 안이면 다음 실행에서 이어서
+  하나씩     안전 필터에 막힌 묶음(blocked)·같은 기사 번호가 두 번 나온 묶음(repeatedId, 인젝션일 수 있다): 시도로 세지
+             않고 원본에 deferred로 남겨 다음 실행에서 한 건씩 보낸다(죄 없는 기사가 벌받지 않게). 한 건만 보낸 요청이
+             그렇게 끝나면 그 기사만 실패
+  실패       응답 형식(후보 없음·JSON 아님·배열 아님·본문 상한 초과, 간격 뒤 한 번 다시 보낸 뒤), 기사별 출력 검사 실패:
+             시도 +1. ATTEMPT_LIMIT번이면 포기(영어 제목만 보인다)
+  멈춤       묶음 FAILED_BATCHES_STOP개가 잇따라 통째로 실패하거나 서버 오류로 미뤄지면 남은 요약을 멈춘다(callFailed)
+  설정 오류  키 없음·공백 섞인 키(missingKey), 키 오류(auth: 401·403·400 API_KEY_INVALID), 모델 없음·종료(model: 404),
+             그 밖의 400·4xx와 보내기 전에 거절된 요청(badRequest): 요약을 멈추고 남은 기사는 미룸, ERROR 한 줄(알람)
 
 status (11-25 결정, 피드는 서로 독립):
   failed   성공한 피드 0개 / 공통 피드(BBC PL·Sky 11661)가 받은 것 모두 실패 / 시간 부족(피드·요약) → ERROR 한 줄
-  partial  피드 일부 실패 / 429·503·AI 실패·설정 오류로 요약 못 한 기사 → WARNING 한 줄(설정 오류는 ERROR)
+  partial  피드 일부 실패 / 429·503·서버 오류로 미룸·차단 묶음·AI 실패·설정 오류로 요약 못 한 기사 → WARNING 한 줄
+           (설정 오류는 ERROR)
   success  그 밖. 우리 상한·하루 예산·요약 끔으로 미룬 것만 있어도 success(다음 실행이 이어서)
   run.problem: partial·failed의 한 줄. 실패한 피드와 연속 실패 횟수(예: sky-57 (6 runs), 11-25 결정: 피드 일부 실패는
   알람이 없으므로 오래 죽은 피드가 error에 드러나게), 요약을 멈춘 이유, 실패 건수.
@@ -48,11 +54,14 @@ status (11-25 결정, 피드는 서로 독립):
                    "aliasTeamIds", "teamIds",
                    "ai": {"status": "ok", "titleKo", "summaryKo", "reason", "model"}
                        | {"status": "failed" | "deferred", "reason"} | null(이번에 시도하지 않음)}],
+                  deferred의 reason이 blocked·repeatedId면 이미 본 기사여도 넣는다(다음 실행이 한 건씩 보내게)
      "run": {"collector": "collect-news", "status": "success" | "partial" | "failed", "calls": 피드 호출 수,
              "failed": [{"feed", "error", "at", "runs": 연속 실패 횟수}], "failedDates": [], "stoppedBy": null,
              "skipped": {"overTime": [피드 id]}, "problem": 한 줄 | 없음,
              "ai": {"model", "requests": 보낸 요청 수, "batchSize", "candidates", "summarized", "titleOnly", "failed",
-                    "deferred", "gaveUp", "stoppedBy", "error", "used24h", "dailyLimit", "maxRequests"}}}
+                    "deferred", "serverDeferred", "isolated", "gaveUp", "stoppedBy", "error", "used24h", "dailyLimit",
+                    "maxRequests"}}}
+             serverDeferred·isolated: deferred 가운데 서버 오류로 미룬 기사·한 건씩 보내려고 미룬 기사
 
 event:
     {}                          기본: feeds.json의 피드 전부, 요약 함
@@ -96,8 +105,10 @@ AI_SETTINGS = {
     "NEWS_AI_INTERVAL_SECONDS": (5, 0, 120),
 }
 # 요약 미룸 중 실행을 partial로 만드는 것 (우리가 정한 상한 requestLimit·dailyBudget·off는 success)
-PARTIAL_STOPS = frozenset({"rateLimited", "overloaded", "auth", "model", "missingKey", "callFailed"})
-SETUP_STOPS = frozenset({"auth", "model", "missingKey"})
+PARTIAL_STOPS = frozenset({"rateLimited", "overloaded", "auth", "model", "missingKey", "badRequest", "callFailed"})
+SETUP_STOPS = frozenset({"auth", "model", "missingKey", "badRequest"})
+# 이 이유로 미룬 기사는 다음 실행에서 한 건씩 보낸다 (Known.solo)
+ISOLATE_REASONS = frozenset({"blocked", "repeatedId"})
 # 요약 요청은 HTTP 대기가 기본(30초)보다 길다
 AI_EXTRA_WAIT = summarize.TIMEOUT_SECONDS - http.DEFAULT_TIMEOUT_SECONDS
 
@@ -170,6 +181,7 @@ class Known:
     feed_team_ids: frozenset = frozenset()
     alias_team_ids: frozenset = frozenset()
     team_ids: tuple = ()
+    solo: bool = False     # 마지막으로 차단·번호 중복 묶음에 있었다 → 다음에는 한 건씩 보낸다
 
 
 @dataclass
@@ -220,11 +232,14 @@ def fold(state, bundle, saved_at, now):
         known.feed_team_ids |= frozenset(article.get("feedTeamIds") or [])
         known.alias_team_ids |= frozenset(article.get("aliasTeamIds") or [])
         known.team_ids = tuple(article.get("teamIds") or [])
-        status = (article.get("ai") or {}).get("status")
+        ai = article.get("ai") or {}
+        status = ai.get("status")
         if status == "ok":
-            known.ok = True
-        elif status == "failed":
-            known.attempts += 1
+            known.ok, known.solo = True, False
+        elif status == "failed":  # 한 건으로 보내 차단된 기사는 계속 한 건씩 (새 기사와 묶어 또 막히지 않게)
+            known.attempts, known.solo = known.attempts + 1, ai.get("reason") in ISOLATE_REASONS
+        elif status == "deferred" and ai.get("reason") in ISOLATE_REASONS:
+            known.solo = True
 
 
 # 한 실행
@@ -243,9 +258,13 @@ class Record:
         return self.known is None or (not self.known.ok and self.known.attempts < ATTEMPT_LIMIT)
 
     @property
+    def solo(self):
+        return self.known is not None and self.known.solo
+
+    @property
     def emitted(self):
-        return (self.known is None or (self.ai is not None and self.ai["status"] != "deferred")
-                or tuple(self.team_ids) != self.known.team_ids)
+        tried = self.ai is not None and (self.ai["status"] != "deferred" or self.ai["reason"] in ISOLATE_REASONS)
+        return self.known is None or tried or tuple(self.team_ids) != self.known.team_ids
 
 
 class _Run:
@@ -257,7 +276,8 @@ class _Run:
         self.feed_meta, self.failed, self.over_time, self.items_skipped = {}, [], [], {}
         self.calls = 0
         self.ai = {"model": settings.model, "requests": 0, "batchSize": settings.batch_size, "candidates": 0,
-                   "summarized": 0, "titleOnly": 0, "failed": 0, "deferred": 0, "gaveUp": 0, "stoppedBy": None,
+                   "summarized": 0, "titleOnly": 0, "failed": 0, "deferred": 0, "serverDeferred": 0, "isolated": 0,
+                   "gaveUp": 0, "stoppedBy": None,
                    "error": None, "used24h": state.used_24h, "dailyLimit": settings.daily_requests,
                    "maxRequests": self.max_requests()}
 
@@ -333,24 +353,35 @@ class _Run:
         self.ai["candidates"] = len(candidates)
         if not candidates:
             return
-        size = self.settings.batch_size
-        batches = [candidates[i:i + size] for i in range(0, len(candidates), size)]
         stop = None if self.options.summarize else "off"
         failed_in_row, key = 0, None
-        for batch in batches:
+        for batch in self.batches(candidates):
             if stop is None:
-                result, stop, key = self.send(batch, key)
+                result, stop, key, whole_failed = self.send(batch, key)
             if stop is not None:  # 이 묶음은 보내지 못했다 (미룸·설정 오류·시간 부족)
                 self.defer(batch, stop)
                 continue
             if result is not None:
                 self.apply(batch, result)
                 failed_in_row = 0 if any(o.ok for o in result.outcomes.values()) else failed_in_row + 1
-            else:  # 다시 보낸 뒤에도 통째로 실패 (기사는 '실패'로 남겼다)
+            elif whole_failed:  # 다시 보낸 뒤에도 통째로 실패했거나 서버 오류로 미뤘다 (차단 묶음은 세지 않는다)
                 failed_in_row += 1
             if failed_in_row >= FAILED_BATCHES_STOP:
                 stop = "callFailed"
         self.ai["stoppedBy"] = stop
+
+    def batches(self, candidates):
+        """최신 발행 순 묶음. 차단·번호 중복 묶음에 있던 기사(solo)는 한 건짜리 묶음으로 보낸다."""
+        batches, current = [], []
+        for record in candidates:
+            if record.solo:
+                batches.append([record])
+                continue
+            current.append(record)
+            if len(current) == self.settings.batch_size:
+                batches.append(current)
+                current = []
+        return batches + ([current] if current else [])
 
     def defer(self, batch, reason):
         for record in batch:
@@ -366,49 +397,69 @@ class _Run:
         return "requestLimit"
 
     def send(self, batch, key):
-        """묶음 하나를 보낸다(필요하면 한 번 다시). (BatchResult 또는 None, 멈춤 이유 또는 None, 키)."""
+        """묶음 하나를 보낸다(필요하면 한 번 다시). (BatchResult 또는 None, 멈춤 이유 또는 None, 키,
+        묶음이 통째로 실패했거나 서버 오류로 미뤘는가). 결과가 없으면 기사의 ai는 여기서 정한다(모양은 이 모듈 맨 위)."""
         inputs = [summarize.Input(str(n), r.article.title, r.article.summary_src) for n, r in enumerate(batch, 1)]
         wait = self.settings.interval if self.ai["requests"] else 0
         minute_waited = retried = False
         while True:
             if self.ai["requests"] >= self.allowed_requests():
-                return None, self.budget_stop(), key
+                return None, self.budget_stop(), key, False
             if not self.deadline.allows(wait + AI_EXTRA_WAIT):
-                return None, "overTime", key
+                return None, "overTime", key, False
             if key is None:
                 try:
                     key = config.secret("GEMINI_API_KEY")
                 except ConfigError as e:  # 문장에는 설정 이름·비밀 이름만 (값 없음)
                     self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
-                    return None, "missingKey", key
+                    return None, "missingKey", key, False
             if wait:
                 self.sleep(wait)
             self.ai["requests"] += 1  # 보낸 요청은 결과와 관계없이 센다 (하루 예산)
             try:
-                return summarize.summarize(self.post, key, self.settings.model, inputs, self.table.teams), None, key
+                return (summarize.summarize(self.post, key, self.settings.model, inputs, self.table.teams), None, key,
+                        False)
             except summarize.RateLimited as e:
                 retry_after = 60 if e.retry_after is None else e.retry_after
                 if e.kind == "minute" and not minute_waited and retry_after <= MINUTE_RETRY_MAX_SECONDS:
                     minute_waited, wait = True, retry_after
                     continue
                 self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
-                return None, "rateLimited", key
+                return None, "rateLimited", key, False
             except summarize.Overloaded as e:
                 self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
-                return None, "overloaded", key
+                return None, "overloaded", key, False
             except summarize.SETUP_ERRORS as e:
                 self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
-                return None, "auth" if isinstance(e, summarize.AuthFailed) else "model", key
-            except summarize.CallFailed as e:
-                if not retried:
+                return None, "auth" if isinstance(e, summarize.AuthFailed) else "model", key, False
+            except summarize.BadRequest as e:  # 요청 모양·설정이 거절됐다: 다음 묶음도 같다
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                return None, "badRequest", key, False
+            except (summarize.Blocked, summarize.RepeatedId) as e:
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                reason = "blocked" if isinstance(e, summarize.Blocked) else "repeatedId"
+                if len(batch) > 1:  # 어느 기사 탓인지 모른다: 시도로 세지 않고 다음 실행에서 한 건씩
+                    self.defer(batch, reason)
+                    self.ai["isolated"] += len(batch)
+                    return None, None, key, False
+                self.fail_batch(batch, reason)  # 한 건만 보냈으니 그 기사 탓이다
+                return None, None, key, True
+            except summarize.CallFailed as e:  # Transient(서버 쪽) 또는 BadOutput(응답 형식)
+                if not retried:  # 간격 뒤 한 번 다시
                     retried, wait = True, self.settings.interval
                     continue
-                reason = str(e)[:MAX_ERROR_LENGTH]
-                for record in batch:
-                    record.ai = {"status": "failed", "reason": reason}
-                self.ai["failed"] += len(batch)
-                self.ai["error"] = reason
-                return None, None, key
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                if isinstance(e, summarize.Transient):  # 서버 쪽 일시 오류일 수 있다: 기사 탓이 아니라 미룸
+                    self.defer(batch, "serverError")
+                    self.ai["serverDeferred"] += len(batch)
+                else:  # 응답 형식 (후보 없음·JSON 아님·본문 상한 초과)
+                    self.fail_batch(batch, self.ai["error"])
+                return None, None, key, True
+
+    def fail_batch(self, batch, reason):
+        for record in batch:
+            record.ai = {"status": "failed", "reason": reason}
+        self.ai["failed"] += len(batch)
 
     def apply(self, batch, result):
         for n, record in enumerate(batch, 1):
@@ -432,7 +483,8 @@ class _Run:
         if (self.calls and not ok) or (commons and set(commons) <= failed_ids) or self.over_time \
                 or self.ai["stoppedBy"] == "overTime":
             return "failed"
-        if self.failed or self.ai["stoppedBy"] in PARTIAL_STOPS or self.ai["failed"]:
+        if (self.failed or self.ai["stoppedBy"] in PARTIAL_STOPS or self.ai["failed"] or self.ai["serverDeferred"]
+                or self.ai["isolated"]):
             return "partial"
         return "success"
 
@@ -443,9 +495,15 @@ class _Run:
                 f"{f['feed']} ({f['runs']} runs)" if f["runs"] > 1 else f["feed"] for f in self.failed))
         if self.over_time:
             parts.append(f"over time: {len(self.over_time)} feeds not fetched")
-        stop = self.ai["stoppedBy"]
-        if stop == "overTime" or stop in PARTIAL_STOPS:
-            parts.append(f"summaries stopped: {stop}" + (f" ({self.ai['error']})" if self.ai["error"] else ""))
+        stop, error = self.ai["stoppedBy"], self.ai["error"]
+        stopped = stop == "overTime" or stop in PARTIAL_STOPS
+        if stopped:
+            parts.append(f"summaries stopped: {stop}" + (f" ({error})" if error else ""))
+        if self.ai["serverDeferred"]:
+            parts.append(f"summaries deferred after server errors: {self.ai['serverDeferred']}"
+                         + (f" ({error})" if error and not stopped else ""))
+        if self.ai["isolated"]:
+            parts.append(f"blocked batches, one by one next run: {self.ai['isolated']}")
         if self.ai["failed"]:
             parts.append(f"summaries failed: {self.ai['failed']}")
         return "; ".join(parts)[:MAX_PROBLEM_LENGTH]

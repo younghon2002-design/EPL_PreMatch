@@ -15,7 +15,7 @@
     ok=True    한국어 제목이 검사를 통과 (요약은 통과했을 때만, 아니면 None과 이유)
     ok=False   이 기사의 출력이 검사를 통과하지 못함 → 다시 시도 규칙에서 '실패'(시도로 센다)
     출력은 믿을 수 없는 입력으로 본다(7-1 리뷰 H1·M5): 제어 문자·서로게이트·<>·URL은 거부, 서식 문자는 지운다(check).
-    보낸 기사 번호가 출력에 두 번 나오면 묶음 전체를 읽을 수 없는 것으로 본다(CallFailed)
+    보낸 기사 번호가 출력에 두 번 나오면 묶음 전체를 읽을 수 없는 것으로 본다(RepeatedId)
 묶음 전체의 오류 (SummaryError):
     RateLimited       429. kind "minute" | "day", retry_after 초. 시도로 세지 않는다(미룸). 못 읽으면 하루 한도로 본다
     Overloaded        503 UNAVAILABLE(모델 과부하, 11-25 확인 'high demand… temporary'). 기사 탓이 아니라 미룸
@@ -26,6 +26,9 @@
       BadRequest      요청이 거절됨: 키 문제가 아닌 400·그 밖의 4xx, 보내기 전에 거절된 요청(헤더 값)
       BadOutput       응답은 왔지만 묶음 출력을 읽을 수 없다: 후보 없음·JSON 아님·배열 아님·같은 번호 두 번·본문 상한 초과
         Blocked       그중 안전 필터에 막힌 것: promptFeedback.blockReason, finishReason SAFETY 등에 출력이 없음
+        RepeatedId    그중 보낸 기사 번호가 출력에 두 번 나온 것 (끼워 넣은 가짜 항목일 수 있다)
+handler가 하는 일 (handler.py 맨 위 '요약 다시 시도'): Transient는 미룸, BadRequest는 설정 오류, Blocked·RepeatedId는
+다음 실행에서 한 건씩, 그 밖의 BadOutput은 묶음 기사 모두 실패.
 DEFERRALS·SETUP_ERRORS는 handler가 묶어 잡는 튜플이다.
 """
 
@@ -117,6 +120,10 @@ class BadOutput(CallFailed):
 
 
 class Blocked(BadOutput):
+    pass
+
+
+class RepeatedId(BadOutput):
     pass
 
 
@@ -218,7 +225,7 @@ def parse_response(response, inputs):
         if isinstance(item, dict) and isinstance(item.get("id"), str):
             if item["id"] in by_key and item["id"] in sent:
                 # 같은 기사 번호가 두 번: 어느 쪽이 진짜인지 모른다(끼워 넣은 가짜 제목이 먼저 올 수 있다, 7-1 리뷰 M5)
-                raise BadOutput(f"output repeats article id {item['id']}")
+                raise RepeatedId(f"output repeats article id {item['id']}")
             by_key.setdefault(item["id"], item)
     usage = response.get("usageMetadata") if isinstance(response.get("usageMetadata"), dict) else {}
     version = response.get("modelVersion") if isinstance(response.get("modelVersion"), str) else None
