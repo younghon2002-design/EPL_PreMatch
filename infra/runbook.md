@@ -1,11 +1,11 @@
 # 8-a·8-b 운영 런북 (Learner Lab)
 
-수집 6개 + 적재 1개 Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
+수집 7개(7-1부터 collect-news) + 적재 1개 Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
 
 | 스크립트 | 하는 일 |
 | --- | --- |
 | `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
-| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 7개, 예약 실행, 알람 |
+| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개, 예약 실행, 알람 |
 | `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 바뀐 버전은 instance refresh로 교체 (1-c, 10절) |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절). `-Web asg`면 `epl-alb` 스택(ALB·확장 정책·대시보드)을 만들고 ASG를 1대로 |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절). ASG 0대, `epl-alb` 삭제, 남은 과금 리소스 확인 |
@@ -21,6 +21,7 @@
   - 쓰기 전에 새 내용으로 `sts get-caller-identity`를 해 본다. 실패하면 기존 파일은 그대로다. 출력은 계정 끝 4자리뿐이고 키는 나오지 않는다
   - 끝나면 클립보드를 비운다. Windows 클립보드 기록(Win+V)이나 클라우드 동기화를 켜 두었다면 거기에 남으니 지운다
   - 메모장에 붙였다가 옮기지 않는다(11-17: 순서·공백 문제로 실패했다)
+- 리포 루트의 `.env`: 로컬 실행·확인 스크립트용 API 키(`FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY`, 7-1부터 `GEMINI_API_KEY`). `.env.example` 참고, gitignore
 - 리포 루트의 `.env.aws`: `infra/aws/env-aws.example`을 복사해 채운다(`.env.*`라 gitignore). 비밀번호 두 개와 EC2 인스턴스 ID
 - RDS CA 파일: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 `infra/certs/global-bundle.pem`에 받는다(`*.pem`이라 gitignore)
 - `lambdas\.venv` (lambdas/README '로컬 실행')
@@ -36,7 +37,7 @@ Lambda를 직접 부를 때는 공통 함수를 쓴다(값을 파일로 넘겨 P
 ## 1. 처음 한 번
 
 1. **확인 명령** (11-16 완료): CloudFormation 사용 가능, Lambda 동시 실행 1000(설계는 이용 규칙 10개 안), LabRole 권한(Secrets Manager·S3·Logs·ENI allowed), 기본 VPC·S3 프리픽스 리스트, PostgreSQL 16.15
-2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY` → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY`(7-1부터 `GEMINI_API_KEY`, 1-d) → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
 3. **base 스택**: `.\infra\aws\deploy-base.ps1` (RDS 10~20분). 확인: 버킷 퍼블릭 차단 4개 켜짐, RDS `PubliclyAccessible` false, 파라미터 그룹 `rds.force_ssl` 1
 4. **백엔드를 RDS로**: `infra/ec2-deploy.md` 'RDS로 옮기기' ①~④ (Flyway V1~V8, verify-full, 평문 거절 확인)
 5. **적재용 DB 사용자**: 같은 문서 ⑤ (`infra/sql/loader-role.sql`, `\password epl_loader`)
@@ -244,6 +245,48 @@ infra\.venv\Scripts\cfn-lint.exe infra\aws\asg.yaml infra\aws\alb.yaml     # 11-
 
 **부트스트랩 테스트** (Docker Desktop): `docker run --rm -v "${PWD}:/repo:ro" amazonlinux:2023 bash /repo/infra/tests/test_web_bootstrap.sh`, `docker run --rm -v "${PWD}:/repo:ro" koalaman/shellcheck:stable /repo/infra/aws/web-bootstrap.sh /repo/infra/tests/test_web_bootstrap.sh`
 
+## 1-d. 7-1 뉴스 배포 (collect-news, Gemini 키)
+
+**이 절을 하는 조건**: 리포가 7-1 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks` 통과). 스키마 변경이 없어(V10 없음) `deploy-asg.ps1`은 쓰지 않는다. 백엔드 jar도 바뀌지 않았다.
+
+**왜 이 순서인가**: 옛 적재는 `news` 원본을 모르고(적재 순서에 없음) 옛 스택에는 `epl-collect-news`가 없어, 무엇을 먼저 배포해도 깨지는 것이 없다. 적재 예약은 그대로 둬도 된다.
+
+1. 세션 전: AI Studio 키(새 프로젝트, 결제 연결 안 함)는 리포 루트 `.env`의 `GEMINI_API_KEY`에 이미 있다(11-25 확인 스크립트). 피드 표를 다시 보려면 `check_news_feeds.py`(lambdas/README '뉴스 수집')
+2. 콘솔 Secrets Manager → `epl/api-keys` → 보안 암호 값 검색 → 편집 → 키 `GEMINI_API_KEY` 추가(값은 콘솔에만). 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+3. 평소처럼 `set-credentials.ps1` → `session-start.ps1`(5단계 catch-up은 `epl-collect-news`가 아직 없다고 출력한다)
+4. 배포 (zip 8개, `epl-app` 갱신):
+
+```powershell
+.\infra\aws\deploy-app.ps1
+aws lambda get-function-configuration --function-name epl-collect-news --query "[Timeout, MemorySize, Environment.Variables.GEMINI_MODEL]" --output text   # 420 256 gemini-3.5-flash-lite
+aws events describe-rule --name epl-collect-news --query "[ScheduleExpression, State]" --output text                                                # cron(20 * * * ? *) ENABLED
+```
+
+5. 첫 실행(동기, 3~4분, 매시 :20 예약 실행과 같은 분은 피한다: 같은 분의 두 번째 실행은 호출 전에 멈춘다): 결과의 `status`, `feedsOk`, `ai.summarized`·`ai.requests`·`ai.stoppedBy`, `problem`을 적는다. 72시간치 기사(11-25 확인 109건)가 12번 × 10건 안이면 한 번에 요약된다
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn epl-collect-news '{}'; $r.Body | Select-Object status, feedsOk, articles, problem; $r.Body.ai
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "sources": ["news"], "days": 2, "entryPoint": "manual"}').Body
+```
+
+6. 확인 (EC2 psql 또는 `infra/ec2-deploy.md` ④):
+
+```sql
+SELECT count(*) AS rows, count(title_ko) AS korean_titles, count(summary_ko) AS korean_summaries FROM news_articles;
+SELECT title_ko, summary_ko, source, published_at FROM news_articles WHERE team_ids @> ARRAY[57] ORDER BY published_at DESC LIMIT 5;
+SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 'collect-news' ORDER BY run_id DESC LIMIT 3;
+```
+
+   그리고 ALB로 `/api/news?team=57&size=5`(한국어 `titleKo`), `/api/meta/freshness`(collect-news `lastStatus` success), 알람 두 개 OK
+
+7. 다음 :20 예약 실행이 같은 기사를 다시 요약하지 않는지 본다: 두 번째 실행의 `ai.candidates`가 새 기사 수만큼이고 `articles`가 0에 가깝다
+8. 비용(8절): Gemini는 무료 티어라 0원(AI Studio 사용량 화면에서 요청 수가 하루 400 안인지), Lambda는 1시간마다 최대 7분 × 256MB(세션 중만)
+
+**대안**: Secrets Manager에서 키를 못 읽으면(`summaries stopped: missingKey (... SECRET_ID ...)`, ERROR) 7절 `deploy-app.ps1 -ApiKeySource env`(`.env`의 `GEMINI_API_KEY`도 넘긴다). 모델을 바꿀 때는 `deploy-app.ps1 -GeminiModel <이름>`(404면 `summaries stopped: model`).
+
+**되돌리기**: `aws events disable-rule --name epl-collect-news`로 예약만 끈다(이미 넣은 기사는 그대로, 30일 뒤 지워진다).
+
 ## 2. 세션 시작
 
 ```powershell
@@ -330,8 +373,8 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
-| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
-| `epl-lambda-errors` | 우리 함수 7개 중 하나가 예외·시간 초과로 끝남(7개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
+| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
+| `epl-lambda-errors` | 우리 함수 8개 중 하나가 예외·시간 초과로 끝남(8개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
 
 **먼저 볼 것 순서**
 
@@ -365,6 +408,17 @@ FROM collection_runs WHERE status = 'running' AND started_at < now() - interval 
     ```sql
     SELECT max(finished_at) FROM collection_runs WHERE details->>'key' LIKE 'raw/fpl-bootstrap/%' AND status IN ('success', 'partial');
     ```
+
+- **뉴스 (collect-news, 7-1)**: 피드는 서로 독립이라 일부만 실패하면 `partial`(알람 없음, WARNING)이고 나머지 피드 기사는 평소대로 들어간다. `failed`(알람)는 성공한 피드 0개, 공통 피드 둘 다 실패, 시간 부족일 때다. 어느 경우든 이유는 collection_runs `error`에 있다
+
+    ```sql
+    SELECT finished_at, status, left(error, 300) FROM collection_runs WHERE source = 'collect-news' ORDER BY run_id DESC LIMIT 5;
+    ```
+
+  - `failed feeds: sky-57 (6 runs)`: 그 피드가 6번 잇따라 실패했다. 하루 넘게 이어지면 주소가 바뀐 것이다 → 영훈 PC에서 `check_news_feeds.py feeds --only sky-57`로 보고 `feeds.json`을 고친다
+  - `summaries stopped: rateLimited`·`overloaded`: Gemini 무료 한도·과부하. 할 일 없음(다음 실행이 이어서 요약하고 시도로 세지 않는다). 자주 나면 AI Studio 사용량을 보고 `NEWS_AI_*`를 낮춘다
+  - `summaries stopped: missingKey`·`auth`·`model`(ERROR): 키·모델 설정 문제. 1-d '대안'
+  - 공통 피드 둘 다 실패·성공 피드 0개: BBC·Sky가 함께 안 되면 대개 일시 장애다. 다음 :20 실행을 본다
 
 - **적재 예약 실행이 RDS 중지 중에 돎**: 세션 종료 때 `session-end.ps1`을 빠뜨렸다. 적재 규칙을 끈다: `aws events disable-rule --name epl-load-to-rds`
 
@@ -402,7 +456,7 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 .\infra\aws\deploy-app.ps1 -ApiKeySource env
 ```
 
-리포 루트 `.env`의 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`를 NoEcho 파라미터로 넘겨 환경변수로 넣는다. `aws lambda update-function-configuration --environment`는 쓰지 않는다(키가 셸 기록에 남고 다른 변수를 통째로 덮어쓴다). 이때는 Lambda 콘솔 구성 화면에 키가 보이므로 그 화면을 캡처하지 않는다. 돌아오려면 `-ApiKeySource secrets`로 다시 배포한다.
+리포 루트 `.env`의 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`·`GEMINI_API_KEY`(7-1)를 NoEcho 파라미터로 넘겨 환경변수로 넣는다. `aws lambda update-function-configuration --environment`는 쓰지 않는다(키가 셸 기록에 남고 다른 변수를 통째로 덮어쓴다). 이때는 Lambda 콘솔 구성 화면에 키가 보이므로 그 화면을 캡처하지 않는다. 돌아오려면 `-ApiKeySource secrets`로 다시 배포한다.
 
 ## 8. 크레딧 기록
 
