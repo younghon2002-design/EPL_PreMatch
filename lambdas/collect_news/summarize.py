@@ -21,7 +21,11 @@
     Overloaded        503 UNAVAILABLE(모델 과부하, 11-25 확인 'high demand… temporary'). 기사 탓이 아니라 미룸
     AuthFailed        키 문제(401·403, 400 API_KEY_INVALID). 설정 오류라 요약을 멈춘다
     ModelUnavailable  404 NOT_FOUND(모델 없음·종료, 11-25 확인: 2.5 계열 'no longer available to new users'). 설정 오류
-    CallFailed        그 밖의 5xx·연결·시간 초과·응답 형식·차단 등. 묶음 기사 모두 '실패'
+    CallFailed        묶음 전체를 쓸 수 없다. 묶음 기사 모두 '실패'. 무엇 때문인지에 따라 셋으로 나눈다:
+      Transient       일시 오류일 수 있는 것: 그 밖의 5xx·408·연결·시간 초과·JSON 아닌 응답 본문
+      BadRequest      요청이 거절됨: 키 문제가 아닌 400·그 밖의 4xx, 보내기 전에 거절된 요청(헤더 값)
+      BadOutput       응답은 왔지만 묶음 출력을 읽을 수 없다: 후보 없음·JSON 아님·배열 아님·같은 번호 두 번·본문 상한 초과
+        Blocked       그중 안전 필터에 막힌 것: promptFeedback.blockReason, finishReason SAFETY 등에 출력이 없음
 DEFERRALS·SETUP_ERRORS는 handler가 묶어 잡는 튜플이다.
 """
 
@@ -100,6 +104,22 @@ class CallFailed(SummaryError):
     pass
 
 
+class Transient(CallFailed):
+    pass
+
+
+class BadRequest(CallFailed):
+    pass
+
+
+class BadOutput(CallFailed):
+    pass
+
+
+class Blocked(BadOutput):
+    pass
+
+
 class Overloaded(SummaryError):
     pass
 
@@ -110,6 +130,8 @@ class ModelUnavailable(SummaryError):
 
 DEFERRALS = (RateLimited, Overloaded)        # 시도로 세지 않고 다음 실행으로 미룬다
 SETUP_ERRORS = (AuthFailed, ModelUnavailable)  # 키·모델 설정 오류: 요약을 멈추고 ERROR 한 줄
+# 출력 없이 이 이유로 끝나면 안전 필터에 막힌 것 (Blocked)
+BLOCK_FINISH_REASONS = frozenset({"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"})
 
 
 @dataclass(frozen=True)
@@ -163,7 +185,8 @@ def summarize(post, key, model, inputs, teams, timeout=TIMEOUT_SECONDS):
     except http.HttpError as e:
         raise classify(e) from None
     except http.FetchError as e:  # 연결·시간 초과·JSON 아님·본문 상한 초과 (문장에 URL뿐, 키 없음)
-        raise CallFailed(http.failure_text(e)) from None
+        kind = BadOutput if isinstance(e, http.TooLarge) else BadRequest if isinstance(e, http.RequestRejected)             else Transient
+        raise kind(http.failure_text(e)) from None
     return parse_response(response, inputs)
 
 
@@ -172,13 +195,13 @@ def summarize(post, key, model, inputs, teams, timeout=TIMEOUT_SECONDS):
 def parse_response(response, inputs):
     """generateContent 응답 → BatchResult. 묶음 전체를 읽을 수 없으면 CallFailed."""
     if not isinstance(response, dict):
-        raise CallFailed("response is not a JSON object")
+        raise BadOutput("response is not a JSON object")
     feedback = response.get("promptFeedback") or {}
     if isinstance(feedback, dict) and feedback.get("blockReason"):
-        raise CallFailed(f"blocked: {feedback['blockReason']}")
+        raise Blocked(f"blocked: {feedback['blockReason']}")
     candidates = response.get("candidates") or []
     if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
-        raise CallFailed("no candidates")
+        raise BadOutput("no candidates")
     candidate = candidates[0]
     finish = candidate.get("finishReason")
     parts = (candidate.get("content") or {}).get("parts") or []
@@ -186,15 +209,16 @@ def parse_response(response, inputs):
     try:
         items = json.loads(text)
     except json.JSONDecodeError:
-        raise CallFailed(f"output is not JSON (finishReason {finish})") from None
+        kind = Blocked if finish in BLOCK_FINISH_REASONS else BadOutput
+        raise kind(f"output is not JSON (finishReason {finish})") from None
     if not isinstance(items, list):
-        raise CallFailed(f"output is not a JSON array (finishReason {finish})")
+        raise BadOutput(f"output is not a JSON array (finishReason {finish})")
     by_key, sent = {}, {i.key for i in inputs}
     for item in items:
         if isinstance(item, dict) and isinstance(item.get("id"), str):
             if item["id"] in by_key and item["id"] in sent:
                 # 같은 기사 번호가 두 번: 어느 쪽이 진짜인지 모른다(끼워 넣은 가짜 제목이 먼저 올 수 있다, 7-1 리뷰 M5)
-                raise CallFailed(f"output repeats article id {item['id']}")
+                raise BadOutput(f"output repeats article id {item['id']}")
             by_key.setdefault(item["id"], item)
     usage = response.get("usageMetadata") if isinstance(response.get("usageMetadata"), dict) else {}
     version = response.get("modelVersion") if isinstance(response.get("modelVersion"), str) else None
@@ -309,4 +333,6 @@ def classify(error):
         return ModelUnavailable(f"HTTP 404 {status_name} (model not found or retired)".strip())
     if error.status == 503:
         return Overloaded(f"HTTP 503 {status_name} (model overloaded)".strip())
-    return CallFailed(f"HTTP {error.status} {status_name}".strip())
+    if 400 <= error.status < 500 and error.status != 408:
+        return BadRequest(f"HTTP {error.status} {status_name}{f' {reasons[:3]}' if reasons else ''}".strip())
+    return Transient(f"HTTP {error.status} {status_name}".strip())

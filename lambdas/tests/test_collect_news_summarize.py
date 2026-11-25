@@ -250,6 +250,39 @@ def test_http_errors(status, body, kind):
     assert KEY not in str(e.value)
 
 
+@pytest.mark.parametrize("error, kind", [
+    (http.HttpError("u", 400, json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT"}}), "POST"),
+     summarize.BadRequest),
+    (http.HttpError("u", 413, "too large", "POST"), summarize.BadRequest),
+    (http.HttpError("u", 408, "timeout", "POST"), summarize.Transient),
+    (http.HttpError("u", 500, "internal", "POST"), summarize.Transient),
+    (http.HttpError("u", 504, "gateway", "POST"), summarize.Transient),
+    (http.NetworkError("POST u failed: TimeoutError: timed out"), summarize.Transient),
+    (http.BadResponse("POST u returned non-JSON"), summarize.Transient),
+    (http.TooLarge("POST u failed: response is larger than 1000000 bytes"), summarize.BadOutput),
+    (http.RequestRejected("POST u failed: ValueError before sending"), summarize.BadRequest),
+])
+def test_batch_failures_are_told_apart(error, kind):
+    # 7-1 리뷰 M7을 위한 구분 (이 커밋에서는 모두 CallFailed로 지금처럼 처리한다)
+    with pytest.raises(summarize.CallFailed) as e:
+        summarize.summarize(FakeGemini(error), KEY, MODEL, inputs(("t", "d")), TEAMS)
+    assert type(e.value) is kind
+
+
+@pytest.mark.parametrize("response, kind", [
+    ({"promptFeedback": {"blockReason": "SAFETY"}}, summarize.Blocked),
+    ({"candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]}, summarize.Blocked),
+    ({"candidates": [{"finishReason": "PROHIBITED_CONTENT"}]}, summarize.Blocked),
+    ({"candidates": [{"content": {"parts": [{"text": "[{\"id"}]}, "finishReason": "RECITATION"}]}, summarize.Blocked),
+    ({"candidates": [{"content": {"parts": [{"text": "[{\"id"}]}, "finishReason": "MAX_TOKENS"}]}, summarize.BadOutput),
+    ({"candidates": []}, summarize.BadOutput),
+])
+def test_blocked_output_is_told_apart(response, kind):
+    with pytest.raises(summarize.BadOutput) as e:
+        summarize.parse_response(response, inputs(("t", "d")))
+    assert type(e.value) is kind
+
+
 def test_error_groups():
     assert summarize.DEFERRALS == (summarize.RateLimited, summarize.Overloaded)
     assert summarize.SETUP_ERRORS == (summarize.AuthFailed, summarize.ModelUnavailable)
