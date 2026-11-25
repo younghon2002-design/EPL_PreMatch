@@ -293,6 +293,24 @@ def test_some_feeds_failing_is_partial_and_the_rest_is_summarized(store, caplog)
     assert bundle["feeds"]["athletic-61"] == {"status": 404, "error": result["failed"][0]["error"]}
 
 
+@pytest.mark.parametrize("encoding", ["EUC-KR", "x-bogus"])
+def test_one_feed_with_an_unreadable_encoding_fails_only_that_feed(store, encoding):
+    # 7-1 리뷰 H2: 인코딩 하나로 62개 피드 실행 전체가 예외로 끝나지 않는다
+    body = f'<?xml version="1.0" encoding="{encoding}"?><rss><channel><title>t</title></channel></rss>'.encode()
+    result, _ = run(store, FakeFeeds(**{"athletic-61": body}))
+    assert result["status"] == "partial" and result["feedsOk"] == 4 and result["ai"]["summarized"] == ALL_TITLES - 1
+    assert [f["feed"] for f in result["failed"]] == ["athletic-61"] and "encoding" in result["failed"][0]["error"]
+    assert raw(store, result)["run"]["status"] == "partial"
+
+
+def test_one_out_of_range_publish_time_skips_only_that_item(store):
+    body = (b'<rss><channel><title>t</title><item><title>x</title><link>https://www.nytimes.com/athletic/1/x/</link>'
+            b'<pubDate>Fri, 31 Dec 9999 23:59:00 -0100</pubDate></item></channel></rss>')
+    result, _ = run(store, FakeFeeds(**{"athletic-61": body}))
+    assert result["status"] == "success" and result["feedsOk"] == 5 and result["ai"]["summarized"] == ALL_TITLES - 1
+    assert result["itemsSkipped"]["noDate"] == 2  # bbc_pl.xml의 날짜 없는 항목 + 이 항목
+
+
 def test_consecutive_feed_failures_are_counted_in_the_problem(store):
     broken = {"athletic-61": http.NetworkError("GET u failed: TimeoutError: timed out"),
               "sky-57": fixture_bytes("news/doctype.xml")}

@@ -8,7 +8,8 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
      최근 24시간에 보낸 Gemini 요청 수, 피드별 연속 실패 횟수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
      (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게)
   3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS). 피드 하나가 실패하면(HTTP 오류·연결·크기 초과·XML 아님·
-     DOCTYPE) 그 피드만 run.failed에 남기고 다음 피드로 간다
+     DOCTYPE·읽을 수 없는 인코딩·항목을 읽다 난 예외, rss.parse_feed가 모두 FeedError로) 그 피드만 run.failed에 남기고
+     다음 피드로 간다
   4. 기사 정리(rss.py): 발행 72시간 안, 같은 기사(정규화 주소)는 합치고, 팀을 태깅한다. 구단 피드 팀·별칭 팀은
      이전 원본과 합친다(다른 구단 피드에 나중에 나와도)
   5. 요약 후보: 이번 피드에 있고, 요약에 성공한 적 없고, 실패가 ATTEMPT_LIMIT번 미만인 기사, 최신 발행 순.

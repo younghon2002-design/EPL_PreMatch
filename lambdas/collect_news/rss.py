@@ -33,6 +33,7 @@ USER_AGENT = "EPL-PreMatch-student-project"  # 다른 수집 함수(common/fpl.p
 MAX_FEED_BYTES = 3_000_000  # 11-03 가장 큰 피드(Athletic 구단 200건)가 약 160KB
 MAX_TITLE = 300
 MAX_SUMMARY_SRC = 1000
+MAX_REASON = 120  # FeedError 문장에 넣는 예외 문장 길이
 WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실행에 Athletic 200건×20을 다 요약하지 않게)
 FUTURE_TOLERANCE = timedelta(hours=1)
 LEAGUE_WIDE_TEAMS = 5
@@ -171,21 +172,27 @@ def clean_text(value, limit):
 
 
 def parse_date(value):
-    """RFC 822 발행 시각 → UTC. 없거나 형식이 다르면 None."""
+    """RFC 822 발행 시각 → UTC. 없거나 형식이 다르거나 UTC로 옮길 수 없으면(9999-12-31 -0100 같은 범위 밖) None."""
     if not value or not value.strip():
         return None
     try:
         at = parsedate_to_datetime(value.strip())
-    except (TypeError, ValueError, IndexError):
+        if at is None:
+            return None
+        return (at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
-    if at is None:
-        return None
-    return (at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def _reason(error):
+    """FeedError 문장에 넣는 예외 설명 (종류 + 앞부분, 피드가 보낸 글자라 짧게)."""
+    return f"{type(error).__name__}: {str(error)[:MAX_REASON]}"
 
 
 def parse_feed(body):
-    """RSS 2.0 바이트 → Parsed. 쓸 수 없는 피드는 FeedError.
-    DOCTYPE·ENTITY가 있으면 읽지 않는다(엔티티 확장 공격을 표준 라이브러리 파서에 넘기지 않게)."""
+    """RSS 2.0 바이트 → Parsed. 쓸 수 없는 피드는 FeedError (그 피드만 실패, 실행은 계속).
+    DOCTYPE·ENTITY가 있으면 읽지 않는다(엔티티 확장 공격을 표준 라이브러리 파서에 넘기지 않게).
+    선언한 인코딩을 읽을 수 없거나(EUC-KR 같은 멀티바이트·모르는 이름) 항목을 읽다 어떤 예외가 나도 FeedError다."""
     if len(body) > MAX_FEED_BYTES:
         raise FeedError(f"feed too large: {len(body)} bytes (max {MAX_FEED_BYTES})")
     if _DOCTYPE.search(body):
@@ -194,14 +201,20 @@ def parse_feed(body):
         root = ElementTree.fromstring(body)
     except ElementTree.ParseError as e:
         raise FeedError(f"feed is not XML: {e}") from None
+    except (ValueError, LookupError) as e:  # pyexpat: multi-byte encodings are not supported / unknown encoding
+        raise FeedError(f"feed encoding is not readable: {_reason(e)}") from None
     channel = root.find("channel")
     if root.tag != "rss" or channel is None:
         raise FeedError(f"not an RSS 2.0 feed (root {root.tag!r})")
-    items = tuple(Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
-                       clean_text(node.findtext("description"), MAX_SUMMARY_SRC), parse_date(node.findtext("pubDate")))
-                  for node in channel.findall("item"))
-    return Parsed(clean_text(channel.findtext("title"), MAX_TITLE),
-                  clean_text(channel.findtext("description"), MAX_TITLE), items)
+    try:
+        items = tuple(Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
+                           clean_text(node.findtext("description"), MAX_SUMMARY_SRC),
+                           parse_date(node.findtext("pubDate")))
+                      for node in channel.findall("item"))
+        return Parsed(clean_text(channel.findtext("title"), MAX_TITLE),
+                      clean_text(channel.findtext("description"), MAX_TITLE), items)
+    except Exception as e:  # noqa: BLE001 - 피드 내용이 어떤 예외를 내도 그 피드만 실패로 남긴다 (피드는 서로 독립)
+        raise FeedError(f"feed items are not readable: {_reason(e)}") from None
 
 
 # 주소

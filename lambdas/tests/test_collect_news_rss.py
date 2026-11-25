@@ -96,6 +96,39 @@ def test_unusable_feeds_are_feed_errors(body, message):
         rss.parse_feed(body)
 
 
+@pytest.mark.parametrize("encoding, message", [
+    ("EUC-KR", "multi-byte encodings are not supported"), ("utf-32", "multi-byte"), ("Shift_JIS", "multi-byte"),
+    ("x-bogus", "LookupError: unknown encoding"),
+])
+def test_unreadable_declared_encoding_is_a_feed_error(encoding, message):
+    # 7-1 리뷰 H2: pyexpat의 ValueError·LookupError가 FeedError가 아니어서 실행 전체가 끝났다
+    body = f'<?xml version="1.0" encoding="{encoding}"?><rss><channel><title>t</title></channel></rss>'.encode("ascii")
+    with pytest.raises(rss.FeedError, match=f"encoding is not readable: .*{message}"):
+        rss.parse_feed(body)
+
+
+def test_single_byte_declared_encoding_still_parses():
+    body = '<?xml version="1.0" encoding="windows-1252"?><rss><channel><title>Café</title></channel></rss>'
+    assert rss.parse_feed(body.encode("cp1252")).title == "Café"
+
+
+def test_any_error_while_reading_items_is_a_feed_error(monkeypatch):
+    def boom(value, limit):
+        raise RuntimeError("unexpected")
+    monkeypatch.setattr(rss, "clean_text", boom)
+    with pytest.raises(rss.FeedError, match="items are not readable: RuntimeError: unexpected"):
+        rss.parse_feed(fixture_bytes("news/bbc_pl.xml"))
+
+
+def test_out_of_range_publish_time_is_no_date():
+    # 7-1 리뷰 H2: UTC로 옮기면 10000년이 되는 시각은 OverflowError였다 → 그 항목만 noDate
+    body = (b'<rss><channel><title>t</title><item><title>x</title><link>https://www.bbc.co.uk/sport/football/'
+            b'articles/x</link><pubDate>Fri, 31 Dec 9999 23:59:00 -0100</pubDate></item></channel></rss>')
+    parsed = rss.parse_feed(body)
+    assert parsed.items[0].published is None
+    assert rss.articles_of(feed("bbc-pl", "bbc"), parsed, TABLE, NOW)[1] == {"noDate": 1}
+
+
 def test_long_text_is_cut():
     long = "word " * 400
     body = (f'<rss version="2.0"><channel><item><title>{long}</title><description>{long}</description>'
@@ -109,6 +142,8 @@ def test_long_text_is_cut():
     ("Wed, 25 Nov 2026 10:00:00 +0100", datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)),
     ("Wed, 25 Nov 2026 09:00:00 -0000", datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)),
     ("not a date", None), ("", None), (None, None),
+    ("Fri, 31 Dec 9999 23:59:00 -0100", None),  # UTC로 옮기면 범위 밖 (OverflowError)
+    ("Mon, 01 Jan 99999 00:00:00 +0000", None), ("Wed, 25 Nov 2026 09:00:00 +9999", None),
 ])
 def test_parse_date(value, expected):
     assert rss.parse_date(value) == expected
