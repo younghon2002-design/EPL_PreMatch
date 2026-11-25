@@ -303,6 +303,7 @@ class StoredFixture:
     kickoff: datetime | None = None           # 시도에 남은 킥오프 (저장된 응답·저장하지 않은 응답의 요약, 나중 것이 먼저)
     last_complete_at: datetime | None = None  # 다 온 응답을 마지막으로 받은 시각
     attempts_at: tuple = ()                   # 모든 시도 시각, 오래된 것부터 (len == attempts)
+    last_complete_has_xg: bool = False        # 마지막으로 받은 다 온 응답에 두 팀 xG가 있었다 (has_xg)
 
 
 @dataclass(frozen=True)
@@ -313,6 +314,19 @@ class Attempt:
     complete: bool
     at: datetime
     kickoff: datetime | None = None
+    has_xg: bool = False
+
+
+def has_xg(fixture):
+    """두 팀 통계에 모두 xG(type expected_goals, 값이 비어 있지 않음)가 있는가. 모양이 다르면 False."""
+    try:
+        teams = {fixture["teams"]["home"]["id"], fixture["teams"]["away"]["id"]}
+        with_xg = {s["team"]["id"] for s in fixture.get("statistics") or []
+                   if any(isinstance(v, dict) and v.get("type") == "expected_goals" and v.get("value") not in (None, "")
+                          for v in s.get("statistics") or [])}
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return teams <= with_xg
 
 
 def _kickoff_or_none(fixture):
@@ -339,7 +353,8 @@ def _attempts_in(bundle, saved_at):
         fixture = fixture_of(envelope)
         yield Attempt(int(fixture_id), SAVED, fixture is not None and not missing_parts(fixture),
                       _time_or(fetched.get(fixture_id), saved_at),
-                      None if fixture is None else _kickoff_or_none(fixture))
+                      None if fixture is None else _kickoff_or_none(fixture),
+                      fixture is not None and has_xg(fixture))
     for failed in (bundle.get("run") or {}).get("failed") or []:
         if not isinstance(failed, dict) or failed.get("stoppedRun"):
             continue
@@ -380,13 +395,17 @@ def records_of(keyed_bundles):
             complete_at = a.at if a.complete else None
             if before is None:
                 records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}),
-                                                      a.kickoff, complete_at, (a.at,))
+                                                      a.kickoff, complete_at, (a.at,), a.complete and a.has_xg)
             else:
+                # 가장 나중에 받은 다 온 응답의 xG 여부 (같은 시각이면 나중 묶음)
+                newest = complete_at is not None and (before.last_complete_at is None
+                                                      or complete_at >= before.last_complete_at)
                 records[a.fixture_id] = StoredFixture(
                     before.complete or a.complete, before.attempts + 1, max(a.at, before.last_at),
                     before.saved or a.result == SAVED, before.results | {a.result},
                     a.kickoff or before.kickoff, _latest(before.last_complete_at, complete_at),
-                    tuple(sorted(before.attempts_at + (a.at,))))
+                    tuple(sorted(before.attempts_at + (a.at,))),
+                    a.has_xg if newest else before.last_complete_has_xg)
     return records
 
 

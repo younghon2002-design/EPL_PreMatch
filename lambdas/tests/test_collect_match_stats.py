@@ -650,6 +650,41 @@ def test_late_refetch_due_boundaries(rec, hours, due):
     assert collector.late_refetch_due(rec, KICKOFF + timedelta(hours=hours)) is due
 
 
+def with_xg(f, home="1.20", away="0.85"):
+    """fixture()에 두 팀 xG를 넣는다 (값 None·""이면 그 팀은 xG 없음)."""
+    for stats, value in zip(f["statistics"], (home, away)):
+        stats["statistics"].append({"type": "expected_goals", "value": value})
+    return f
+
+
+@pytest.mark.parametrize("make, expected", [
+    (lambda: with_xg(fixture(1)), True),
+    (lambda: fixture(1), False),
+    (lambda: with_xg(fixture(1), away=None), False),
+    (lambda: with_xg(fixture(1), home=""), False),
+    (lambda: with_xg(fixture(1, stats_teams=(42,))), False),        # 한 팀 통계만
+    (lambda: {"teams": "x"}, False),
+])
+def test_has_xg(make, expected):
+    assert af.has_xg(make()) is expected
+
+
+def test_records_remember_whether_the_last_complete_response_had_xg():
+    early, late, later = (KICKOFF + timedelta(hours=h) for h in (3, 26, 27))
+
+    def bundle(f, at):
+        return (storage.raw_key(af.SOURCE, at), {"fixtures": {"1": envelope(f)}, "fetchedAt": {"1": at.isoformat()}})
+    assert af.records_of([bundle(with_xg(fixture(1)), early)])[1].last_complete_has_xg is True
+    assert af.records_of([bundle(fixture(1), early)])[1].last_complete_has_xg is False
+    # 나중의 다 온 응답이 정한다. 모자란 응답은 바꾸지 않는다
+    records = af.records_of([bundle(with_xg(fixture(1)), early), bundle(fixture(1), late)])
+    assert records[1].last_complete_has_xg is False
+    records = af.records_of([bundle(with_xg(fixture(1)), early), bundle(fixture(1, starters=5), late)])
+    assert records[1].last_complete_has_xg is True and records[1].last_complete_at == early
+    records = af.records_of([bundle(fixture(1), early), bundle(with_xg(fixture(1)), later), bundle(fixture(1), late)])
+    assert records[1].last_complete_has_xg is True  # 시각으로 본다 (묶음 순서가 아니라)
+
+
 def test_late_refetch_due_needs_a_kickoff():
     rec = af.StoredFixture(True, 1, KICKOFF, saved=True, last_complete_at=KICKOFF, attempts_at=(KICKOFF,))
     assert collector.late_refetch_due(rec, KICKOFF + timedelta(days=2)) is False
