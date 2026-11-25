@@ -44,8 +44,9 @@ class FakeGemini:
         self.answers = list(answers)
         self.calls = []
 
-    def __call__(self, url, payload, headers=None, timeout=None):
-        self.calls.append({"url": url, "payload": payload, "headers": headers, "timeout": timeout})
+    def __call__(self, url, payload, headers=None, timeout=None, max_bytes=None):
+        self.calls.append({"url": url, "payload": payload, "headers": headers, "timeout": timeout,
+                           "maxBytes": max_bytes})
         answer = self.answers.pop(0) if self.answers else translate
         if isinstance(answer, Exception):
             raise answer
@@ -76,6 +77,7 @@ def test_request_sends_only_titles_descriptions_and_the_glossary():
     result = summarize.summarize(fake, KEY, MODEL, batch, TEAMS)
     call = fake.calls[0]
     assert call["url"] == f"{summarize.BASE_URL}/models/{MODEL}:generateContent"
+    assert call["maxBytes"] == summarize.MAX_RESPONSE_BYTES
     assert KEY not in call["url"] and call["headers"] == {summarize.KEY_HEADER: KEY}
     payload = call["payload"]
     assert payload["systemInstruction"]["parts"][0]["text"] == summarize.SYSTEM_PROMPT
@@ -200,7 +202,8 @@ def test_error_groups():
 
 
 @pytest.mark.parametrize("error", [http.NetworkError("POST u failed: TimeoutError: timed out"),
-                                   http.BadResponse("POST u returned non-JSON")])
+                                   http.BadResponse("POST u returned non-JSON"),
+                                   http.TooLarge("POST u failed: response is larger than 1000000 bytes")])
 def test_network_and_shape_errors_fail_the_batch(error):
     with pytest.raises(summarize.CallFailed):
         summarize.summarize(FakeGemini(error), KEY, MODEL, inputs(("t", "d")), TEAMS)

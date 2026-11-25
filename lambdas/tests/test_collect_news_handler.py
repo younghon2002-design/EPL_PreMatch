@@ -33,9 +33,10 @@ class FakeFeeds:
         self.answers.update(overrides)
         self.calls = []
 
-    def __call__(self, url, headers=None, timeout=None):
+    def __call__(self, url, headers=None, timeout=None, max_bytes=None, total_seconds=None):
         feed_id = url.rsplit("/", 1)[1]
         self.calls.append((feed_id, headers, timeout))
+        self.limits = (max_bytes, total_seconds)
         answer = self.answers[feed_id]
         if isinstance(answer, Exception):
             raise answer
@@ -79,6 +80,7 @@ def test_first_run_saves_new_articles_with_korean_titles(store):
     assert result["status"] == "success" and result["articles"] == ALL_TITLES == result["new"]
     assert [c[0] for c in feeds.calls] == [f.id for f in FEEDS]
     assert all(h == collector.REQUEST_HEADERS and t == collector.FEED_TIMEOUT_SECONDS for _, h, t in feeds.calls)
+    assert feeds.limits == (rss.MAX_FEED_BYTES, collector.FEED_TOTAL_SECONDS)  # 7-1 리뷰 M2: 다 받기 전에 멈춘다
     assert sleeps == [collector.FEED_INTERVAL_SECONDS] * 4  # 요청 1번이라 요약 간격은 없다
     assert len(gemini.calls) == 1 and gemini.calls[0]["headers"] == {summarize.KEY_HEADER: KEY}
     assert gemini.calls[0]["url"].endswith(f"/{summarize.DEFAULT_MODEL}:generateContent")
@@ -301,6 +303,16 @@ def test_one_feed_with_an_unreadable_encoding_fails_only_that_feed(store, encodi
     assert result["status"] == "partial" and result["feedsOk"] == 4 and result["ai"]["summarized"] == ALL_TITLES - 1
     assert [f["feed"] for f in result["failed"]] == ["athletic-61"] and "encoding" in result["failed"][0]["error"]
     assert raw(store, result)["run"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("error, status", [
+    (http.TooLarge("GET u failed: response is larger than 3000000 bytes (not read further)"), 200),
+    (http.NetworkError("GET u failed: response took longer than 20s in total"), "network"),
+])
+def test_too_large_or_too_slow_feed_fails_only_that_feed(store, error, status):
+    result, _ = run(store, FakeFeeds(**{"athletic-61": error}))
+    assert result["status"] == "partial" and [f["feed"] for f in result["failed"]] == ["athletic-61"]
+    assert raw(store, result)["feeds"]["athletic-61"]["status"] == status
 
 
 def test_one_out_of_range_publish_time_skips_only_that_item(store):

@@ -33,6 +33,8 @@ BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 KEY_HEADER = "x-goog-api-key"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"  # 11-25 확인. GEMINI_MODEL 환경변수가 먼저
 TIMEOUT_SECONDS = 45
+# 응답 본문 상한 (7-1 리뷰 M2). 11-25 확인한 응답은 3건에 출력 267토큰이라 10건이어도 수십 KB다
+MAX_RESPONSE_BYTES = 1_000_000
 MAX_TITLE_KO = 80
 MAX_SUMMARY_SENTENCES = 2
 MAX_OUTPUT_TOKENS = 4096
@@ -142,10 +144,11 @@ def request_body(inputs, teams):
 def summarize(post, key, model, inputs, teams, timeout=TIMEOUT_SECONDS):
     """묶음 하나를 요약한다. post는 http.post_json 모양(테스트는 가짜). SummaryError를 던질 수 있다."""
     try:
-        response, _ = post(endpoint(model), request_body(inputs, teams), {KEY_HEADER: key}, timeout)
+        response, _ = post(endpoint(model), request_body(inputs, teams), {KEY_HEADER: key}, timeout,
+                           max_bytes=MAX_RESPONSE_BYTES)
     except http.HttpError as e:
         raise classify(e) from None
-    except http.FetchError as e:  # 연결·시간 초과·JSON 아님 (문장에 URL뿐, 키 없음)
+    except http.FetchError as e:  # 연결·시간 초과·JSON 아님·본문 상한 초과 (문장에 URL뿐, 키 없음)
         raise CallFailed(http.failure_text(e)) from None
     return parse_response(response, inputs)
 

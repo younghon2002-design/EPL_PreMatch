@@ -7,7 +7,8 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
   2. 상태: 최근 STATE_HOURS시간의 자기 원본(news)을 읽어 기사별로 접는다(본 적 있음, 요약 성공, 실패 횟수, 팀),
      최근 24시간에 보낸 Gemini 요청 수, 피드별 연속 실패 횟수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
      (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게)
-  3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS). 피드 하나가 실패하면(HTTP 오류·연결·크기 초과·XML 아님·
+  3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS, 본문 크기·읽기 시간 상한은 FEED_TOTAL_SECONDS 위 설명).
+     피드 하나가 실패하면(HTTP 오류·연결·크기 초과·읽기 시간 초과·XML 아님·
      DOCTYPE·읽을 수 없는 인코딩·항목을 읽다 난 예외, rss.parse_feed가 모두 FeedError로) 그 피드만 run.failed에 남기고
      다음 피드로 간다
   4. 기사 정리(rss.py): 발행 72시간 안, 같은 기사(정규화 주소)는 합치고, 팀을 태깅한다. 구단 피드 팀·별칭 팀은
@@ -74,7 +75,10 @@ from common.deadline import Deadline
 COLLECTOR = "collect-news"
 SOURCE = "news"
 FEED_INTERVAL_SECONDS = 1.0
-FEED_TIMEOUT_SECONDS = 20
+# 피드 1개: 소켓 연결·읽기 한 번 10초, 본문 읽기 전체 20초, 본문 rss.MAX_FEED_BYTES까지 (7-1 리뷰 M2, common/http 맨 위).
+# 크게 보아 전체 20초 + 읽기 한 번 10초 = 30초 안이라 Deadline이 보는 호출 1회 최악(http.DEFAULT_TIMEOUT_SECONDS)과 같다
+FEED_TIMEOUT_SECONDS = 10
+FEED_TOTAL_SECONDS = 20
 REQUEST_HEADERS = {"User-Agent": rss.USER_AGENT, "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.5"}
 STATE_HOURS = 73          # 72시간 창 + 1시간
 DAY = timedelta(hours=24)
@@ -280,10 +284,14 @@ class _Run:
                 self.sleep(FEED_INTERVAL_SECONDS)
             self.calls += 1
             try:
-                body, _ = self.fetch(feed.url, REQUEST_HEADERS, FEED_TIMEOUT_SECONDS)
+                body, _ = self.fetch(feed.url, REQUEST_HEADERS, FEED_TIMEOUT_SECONDS, max_bytes=rss.MAX_FEED_BYTES,
+                                     total_seconds=FEED_TOTAL_SECONDS)
                 parsed = rss.parse_feed(body)
             except http.HttpError as e:
                 self.fail(feed, e.status, http.failure_text(e))
+                continue
+            except http.TooLarge as e:  # 200이지만 상한보다 커서 다 받기 전에 멈췄다
+                self.fail(feed, 200, http.failure_text(e))
                 continue
             except http.FetchError as e:
                 self.fail(feed, "network", http.failure_text(e))
