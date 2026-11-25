@@ -130,6 +130,19 @@ def test_news_timeout_covers_a_normal_run(resources):
     assert needed < resources["CollectNews"]["Properties"]["Timeout"] <= 900
 
 
+def test_news_runs_one_at_a_time_and_drops_a_throttled_schedule_event(resources):
+    # 7-1 리뷰 M6: 두 실행이 같은 상태를 읽고 같은 기사를 요약하지 않게 (Gemini 요청 두 배, 분당 24번 > RPM 15)
+    assert resources["CollectNews"]["Properties"]["ReservedConcurrentExecutions"] == 1
+    news_async = resources["AsyncCollectNews"]["Properties"]
+    assert news_async["MaximumRetryAttempts"] == 0 and news_async["MaximumEventAgeInSeconds"] == 60
+    # 다른 함수는 그대로 (적재만 예약 동시성 1, 나이 600초)
+    for name, r in resources.items():
+        if r["Type"] == "AWS::Lambda::Function" and name not in ("CollectNews", "LoadToRds"):
+            assert "ReservedConcurrentExecutions" not in r["Properties"], name
+        if r["Type"] == "AWS::Lambda::EventInvokeConfig" and name != "AsyncCollectNews":
+            assert r["Properties"]["MaximumEventAgeInSeconds"] == 600, name
+
+
 def test_news_budget_window_covers_the_whole_run(resources):
     # 하루 예산은 원본 키 시각(실행 시작, 분 내림) 뒤 RUN_SPAN 동안 나간 요청까지 센다 (7-1 리뷰 L4)
     timeout = resources["CollectNews"]["Properties"]["Timeout"]

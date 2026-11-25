@@ -76,6 +76,26 @@ Describe 'Get-JarMigrations and Compare-Migrations' {
     }
 }
 
+Describe 'Test-LambdaThrottled (7-1 review M6: epl-collect-news has reserved concurrency 1)' {
+    $throttled = 'An error occurred (TooManyRequestsException) when calling the Invoke operation (reached max retries: 2): Rate Exceeded.'
+    It 'sees a throttled invoke' { Test-LambdaThrottled $throttled | Should Be $true }
+    It 'sees the short form' { Test-LambdaThrottled 'Rate Exceeded.' | Should Be $true }
+    It 'does not take other errors for busy' {
+        Test-LambdaThrottled 'An error occurred (ResourceNotFoundException) when calling the Invoke operation' | Should Be $false
+        Test-LambdaThrottled 'Unable to locate credentials' | Should Be $false
+        Test-LambdaThrottled '' | Should Be $false
+    }
+}
+
+Describe 'session-start news step' {
+    $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+    It 'calls epl-collect-news through Invoke-FnUnlessBusy and goes on when it is busy' {
+        $start | Should Match "Invoke-FnUnlessBusy 'epl-collect-news'"
+        $start | Should Match 'skipped: already running'
+        $start | Should Not Match "Invoke-Fn 'epl-collect-news'"
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

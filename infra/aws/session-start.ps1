@@ -158,9 +158,15 @@ if ($appDeployed -and -not $SkipCollect) {
                         @('epl-collect-match-stats', $stats))) {
         Show-Result $step[0] (Invoke-Fn $step[0] $step[1])
     }
-    # 7-1 news: exists only after deploy-app.ps1 with collect_news (runbook 1-d). Up to ~4 min, summaries included
+    # 7-1 news: exists only after deploy-app.ps1 with collect_news (runbook 1-d). Up to ~4 min, summaries included.
+    # Reserved concurrency 1 (7-1 review M6): if the :20 run is still going, this call is throttled; skip it and go on
     if (Test-LambdaExists 'epl-collect-news') {
-        Show-Result 'epl-collect-news' (Invoke-Fn 'epl-collect-news' '{}')
+        $news = Invoke-FnUnlessBusy 'epl-collect-news' '{}'
+        if ($news.Busy) {
+            Write-Host '   epl-collect-news             skipped: already running (that run collects the same news)'
+        } else {
+            Show-Result 'epl-collect-news' $news
+        }
     } else {
         Write-Host '   epl-collect-news             not deployed yet (deploy-app.ps1, runbook 1-d)'
     }

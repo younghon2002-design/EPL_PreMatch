@@ -358,3 +358,34 @@ function Invoke-Fn([string]$Name, [string]$PayloadJson) {
         Remove-Item -LiteralPath $in, $out -ErrorAction SilentlyContinue
     }
 }
+
+# True when the aws CLI error text says the function is busy: its reserved concurrency (1 for epl-collect-news,
+# 7-1 review M6) is taken by a run that has not finished. The CLI has already retried the throttle by then.
+function Test-LambdaThrottled([string]$ErrText) {
+    return ($ErrText -match 'TooManyRequestsException|Rate Exceeded')
+}
+
+# Like Invoke-Fn, but a throttled call (the function is already running) returns @{ Busy = $true } instead of throwing.
+# Other failures throw with the first 200 characters of the CLI error (the payload is in a file, never in the text).
+function Invoke-FnUnlessBusy([string]$Name, [string]$PayloadJson) {
+    $in = [IO.Path]::GetTempFileName()
+    $out = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($in, $PayloadJson, (New-Object Text.UTF8Encoding $false))
+        $r = Invoke-AwsCapture lambda invoke --function-name $Name --payload "fileb://$in" --cli-read-timeout 900 `
+            --query '{fe: FunctionError, code: StatusCode}' --output json $out
+        if ($r.Code -ne 0) {
+            if (Test-LambdaThrottled $r.Err) { return @{ Busy = $true } }
+            $err = "$($r.Err)"
+            if ($err.Length -gt 200) { $err = $err.Substring(0, 200) }
+            throw "aws lambda invoke $Name failed (exit $($r.Code)): $err"
+        }
+        $meta = $r.Out | ConvertFrom-Json
+        $raw = Get-Content -LiteralPath $out -Raw -Encoding UTF8
+        $body = $null
+        if ($raw) { $body = $raw | ConvertFrom-Json }
+        return @{ Busy = $false; FunctionError = $meta.fe; Body = $body }
+    } finally {
+        Remove-Item -LiteralPath $in, $out -ErrorAction SilentlyContinue
+    }
+}
