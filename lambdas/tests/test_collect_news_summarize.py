@@ -269,6 +269,14 @@ def test_batch_failures_are_told_apart(error, kind):
     assert type(e.value) is kind
 
 
+@pytest.mark.parametrize("candidate", [{"content": ["x"]}, {"content": "x"}, {"content": {"parts": {"text": "[]"}}},
+                                       {"content": {"parts": "[]"}}])
+def test_odd_candidate_shapes_are_bad_output(candidate):
+    # 7-1 리뷰 M9: content가 리스트면 AttributeError로 요청을 보낸 뒤 실행 전체가 끝났다
+    with pytest.raises(summarize.BadOutput, match="content is not an object with a parts list"):
+        summarize.parse_response({"candidates": [candidate]}, inputs(("t", "d")))
+
+
 @pytest.mark.parametrize("response, kind", [
     ({"promptFeedback": {"blockReason": "SAFETY"}}, summarize.Blocked),
     ({"candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]}, summarize.Blocked),

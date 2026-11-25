@@ -211,7 +211,10 @@ def parse_response(response, inputs):
         raise BadOutput("no candidates")
     candidate = candidates[0]
     finish = candidate.get("finishReason")
-    parts = (candidate.get("content") or {}).get("parts") or []
+    content = candidate.get("content") or {}
+    parts = (content.get("parts") or []) if isinstance(content, dict) else None
+    if not isinstance(parts, list):  # 응답 모양이 다르다 (예전에는 AttributeError로 실행 전체가 끝났다, 7-1 리뷰 M9)
+        raise BadOutput("candidate content is not an object with a parts list")
     text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str))
     try:
         items = json.loads(text)

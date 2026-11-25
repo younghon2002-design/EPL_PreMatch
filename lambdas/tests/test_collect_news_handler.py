@@ -513,6 +513,55 @@ def test_club_feed_teams_add_up_across_runs(store):
     assert sent_titles(gemini)[1] == ["Made-up: Chelsea injury update"]
 
 
+# 요청 뒤 예외 (7-1 리뷰 M9)
+
+def test_an_exception_after_gemini_requests_saves_the_request_count(store, monkeypatch, caplog):
+    monkeypatch.setenv("NEWS_AI_BATCH_SIZE", "4")
+    gemini = FakeGemini(translate, RuntimeError("unexpected"))  # 두 번째 요청에서 예상 밖 예외
+    with caplog.at_level("ERROR"), pytest.raises(RuntimeError, match="unexpected"):
+        run(store, gemini=gemini)
+    keys = storage.keys_of(store, collector.SOURCE)
+    assert len(keys) == 1
+    bundle = storage.load_raw(store, keys[0])
+    assert bundle["articles"] == [] and bundle["run"]["status"] == "failed"
+    assert bundle["run"]["ai"]["requests"] == 2 and bundle["run"]["problem"] == \
+        "raised RuntimeError after 2 Gemini request(s)"
+    assert len(bundle["feeds"]) == len(FEEDS)
+    assert [r.levelname for r in caplog.records] == ["ERROR"]
+    # 다음 실행은 그 요청을 하루 예산에 센다 (기사는 원본에 없으니 다시 요약한다)
+    result, _ = run(store, now=NOW + timedelta(hours=1))
+    assert result["ai"]["used24h"] == 2 and result["new"] == ALL_TITLES
+
+
+def test_an_exception_while_saving_still_keeps_the_request_count(store, monkeypatch):
+    monkeypatch.setattr(collector, "article_of", lambda record: (_ for _ in ()).throw(TypeError("bad record")))
+    with pytest.raises(TypeError):
+        run(store)
+    bundle = storage.load_raw(store, storage.keys_of(store, collector.SOURCE)[0])
+    assert bundle["run"]["ai"]["requests"] == 1 and bundle["run"]["problem"].startswith("raised TypeError after 1")
+
+
+def test_no_request_count_raw_when_nothing_was_sent(store, monkeypatch):
+    monkeypatch.setattr(collector._Run, "batches", lambda self, candidates: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        run(store)
+    assert storage.keys_of(store, collector.SOURCE) == []  # 요청이 없었으니 남길 것이 없다 (Lambda 오류로 보인다)
+
+
+def test_if_the_request_count_cannot_be_saved_the_first_error_is_raised(store, monkeypatch, caplog):
+    gemini = FakeGemini(RuntimeError("first"))
+    monkeypatch.setattr(storage, "save_raw", lambda *a, **k: (_ for _ in ()).throw(storage.StorageError("disk")))
+    with caplog.at_level("ERROR"), pytest.raises(RuntimeError, match="first"):
+        run(store, gemini=gemini)
+    assert "could not be saved (StorageError)" in caplog.text
+
+
+def test_an_odd_candidate_shape_is_a_failed_batch_not_an_exception(store):
+    odd = {"candidates": [{"content": ["x"]}]}
+    result, _ = run(store, gemini=FakeGemini(odd, odd), event={"feeds": ["sky-pl"]})
+    assert result["ai"]["failed"] == 2 and result["status"] == "partial"
+
+
 @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b'"text"', b"\xff\xfe"])
 def test_unreadable_raw_is_skipped_and_counted_as_a_full_run(store, caplog, body):
     # 7-1 리뷰 M8: 조용히 건너뛰면 그 원본의 요청 수가 빠져 하루 예산을 넘는다 → 실행 상한(12)만큼 보냈다고 센다

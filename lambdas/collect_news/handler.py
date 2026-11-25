@@ -20,7 +20,8 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
      (11-25 확인: 실패한 요청도 AI Studio 사용량으로 잡힌다). 하루 한도가 태평양 시간 자정에 초기화돼도 '최근 24시간'은
      그보다 넉넉하게 센다
   6. 원본에는 새 기사, 이번에 요약을 시도한 기사, 팀이 바뀐 기사만 넣는다. 같은 기사를 다시 받으면 넣지 않는다.
-     넣을 기사가 없어도 원본은 남긴다(실행 기록이 collection_runs에 생기게)
+     넣을 기사가 없어도 원본은 남긴다(실행 기록이 collection_runs에 생기게). Gemini에 요청을 보낸 뒤 예상 밖 예외가 나면
+     보낸 요청 수만 담은 최소 원본(status failed, 기사 없음)을 남기고 예외를 다시 던진다(save_request_count, 7-1 리뷰 M9)
 
 요약 다시 시도 (11-25 결정, 같은 날 7-1 리뷰 M7로 바꿈: 묶음 전체의 실패는 기사 탓으로 세지 않는다):
   미룸       우리 한 실행 상한(requestLimit), 하루 예산(dailyBudget), 429(rateLimited, 분당이고 retryDelay가 60초 안이면 한 번
@@ -339,8 +340,30 @@ class _Run:
     def collect(self):
         groups = self.fetch_feeds()
         records = self.records(rss.merge_all(groups))
-        self.summarize_candidates(records)
-        return self.finish(records)
+        try:
+            self.summarize_candidates(records)
+            return self.finish(records)
+        except Exception as e:
+            if self.ai["requests"]:
+                self.save_request_count(e)
+            raise
+
+    def save_request_count(self, error):
+        """Gemini에 요청을 보낸 뒤 예외가 났다: 보낸 요청 수만 담은 최소 원본(status failed, 기사 없음)을 남긴다
+        (7-1 리뷰 M9). 남기지 않으면 다음 실행이 이 요청을 하루 예산에서 빼고 세고 같은 기사를 다시 보낸다.
+        예외는 그대로 다시 던진다(Lambda 오류로 보이게). 이 저장도 실패하면 로그만 남긴다."""
+        problem = f"raised {type(error).__name__} after {self.ai['requests']} Gemini request(s)"
+        run = {"collector": COLLECTOR, "status": "failed", "calls": self.calls, "failed": self.failed, "failedDates": [],
+               "stoppedBy": None, "skipped": {}, "problem": problem, "ai": self.ai}
+        payload = {"fetchedAt": self.now.isoformat(), "windowHours": int(rss.WINDOW.total_seconds() // 3600),
+                   "feeds": self.feed_meta, "itemsSkipped": self.items_skipped, "articles": [], "run": run}
+        try:
+            key = storage.save_raw(self.store, SOURCE, payload, self.now)
+        except Exception as save_error:  # noqa: BLE001 - 원래 예외를 가리지 않는다
+            log.error("collect-news %s and the request count could not be saved (%s)", problem,
+                      type(save_error).__name__)
+            return
+        log.error("collect-news %s; saved the request count to %s", problem, key)
 
     # 피드
 
