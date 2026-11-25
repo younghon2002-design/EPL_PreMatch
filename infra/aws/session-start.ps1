@@ -130,10 +130,18 @@ function Show-Result([string]$Name, $Result) {
         if (-not $what) { $what = $f.path }
         if (-not $what) { $what = $f.id }
         if (-not $what) { $what = $f.date }
+        if (-not $what) { $what = $f.feed }
         $err = "$($f.error)"
         if ($err.Length -gt 120) { $err = $err.Substring(0, 120) }
         Write-Host "      failed $what : $err"
     }
+    # collect-news: partial/failed reason in one line (failed feeds with their consecutive runs, summaries stopped by)
+    if ($b.problem) { Write-Host "      problem: $($b.problem)" }
+}
+
+function Test-LambdaExists([string]$Name) {
+    & aws lambda get-function --function-name $Name --query 'Configuration.FunctionName' --output text 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
 }
 $appDeployed = $null -ne (Get-RuleState $LoaderRule)
 if (-not $appDeployed) {
@@ -149,6 +157,12 @@ if ($appDeployed -and -not $SkipCollect) {
                         @('epl-collect-fpl-history', $history), @('epl-collect-football-data-uk', '{}'),
                         @('epl-collect-match-stats', $stats))) {
         Show-Result $step[0] (Invoke-Fn $step[0] $step[1])
+    }
+    # 7-1 news: exists only after deploy-app.ps1 with collect_news (runbook 1-d). Up to ~4 min, summaries included
+    if (Test-LambdaExists 'epl-collect-news') {
+        Show-Result 'epl-collect-news' (Invoke-Fn 'epl-collect-news' '{}')
+    } else {
+        Write-Host '   epl-collect-news             not deployed yet (deploy-app.ps1, runbook 1-d)'
     }
 }
 

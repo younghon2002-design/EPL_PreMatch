@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  EPL PreMatch 8-a app (stack epl-app): 6 collectors + load_to_rds, log groups, async settings, schedules,
+  EPL PreMatch 8-a app (stack epl-app): 7 collectors (7-1 collect_news) + load_to_rds, log groups, async settings, schedules,
   ERROR metric filters and 2 alarms. No IAM resources (LabRole). Deployed by infra/aws/deploy-app.ps1.
 
 Parameters:
@@ -16,6 +16,7 @@ Parameters:
   CodeKeyCollectFplHistory: {Type: String}
   CodeKeyCollectMatchStats: {Type: String}
   CodeKeyCollectLineups: {Type: String}
+  CodeKeyCollectNews: {Type: String}
   CodeKeyLoadToRds: {Type: String}
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
@@ -49,6 +50,15 @@ Parameters:
     NoEcho: true
     Default: ""
     Description: Only with ApiKeySource=env
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Only with ApiKeySource=env (collect_news; with secrets the key GEMINI_API_KEY is in SecretId)
+  GeminiModel:
+    Type: String
+    Default: gemini-3.5-flash-lite
+    Description: collect_news GEMINI_MODEL (11-25 check; 2.5 models are 404 for new users)
   CollectorScheduleState:
     Type: String
     AllowedValues: [ENABLED, DISABLED]
@@ -75,6 +85,7 @@ Resources:
   LogCollectFplHistory: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-fpl-history, RetentionInDays: 14}}
   LogCollectMatchStats: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-match-stats, RetentionInDays: 14}}
   LogCollectLineups: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-lineups, RetentionInDays: 14}}
+  LogCollectNews: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-news, RetentionInDays: 14}}
   LogLoadToRds: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-load-to-rds, RetentionInDays: 14}}
 
   # ---------- functions ----------
@@ -182,6 +193,28 @@ Resources:
           SECRET_ID: !If [UseSecrets, !Ref SecretId, !Ref "AWS::NoValue"]
           APIFOOTBALL_KEY: !If [UseSecrets, !Ref "AWS::NoValue", !Ref ApiFootballKey]
 
+  # 7-1 뉴스 (VPC 밖): 피드 57개(1초 간격) + Gemini 요청 최대 12번(5초 간격, 응답 최대 45초 대기).
+  # 보통 피드 약 1.5분 + 요약 약 1.5분. 남은 시간이 모자라면 handler가 멈추고 받은 것을 저장한다(failed, 알람)
+  CollectNews:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: epl-collect-news
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: collect_news.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectNews}
+      MemorySize: 256
+      Timeout: 420
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectNews}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          SECRET_ID: !If [UseSecrets, !Ref SecretId, !Ref "AWS::NoValue"]
+          GEMINI_API_KEY: !If [UseSecrets, !Ref "AWS::NoValue", !Ref GeminiApiKey]
+          GEMINI_MODEL: !Ref GeminiModel
+
   LoadToRds:
     Type: AWS::Lambda::Function
     Properties:
@@ -216,6 +249,7 @@ Resources:
   AsyncCollectFplHistory: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFplHistory, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
   AsyncCollectMatchStats: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectMatchStats, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
   AsyncCollectLineups: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectLineups, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncCollectNews: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectNews, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
   # 예약 동시성 1이라 앞 실행이 끝나지 않았으면 밀린 이벤트는 600초 안에서 다시 시도된다 (함수 오류 재시도는 0)
   AsyncLoadToRds: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref LoadToRds, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
 
@@ -263,6 +297,14 @@ Resources:
       ScheduleExpression: cron(0/5 * * * ? *)
       State: !Ref CollectorScheduleState
       Targets: [{Id: fn, Arn: !GetAtt CollectLineups.Arn, Input: "{}"}]
+  # 뉴스 (7-1, 11-25 결정): 1시간마다 :20 (다른 예약과 겹치지 않는 분, 3분 뒤 적재 :23·:28이 받는다)
+  RuleCollectNews:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-news
+      ScheduleExpression: cron(20 * * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectNews.Arn, Input: "{}"}]
   # 적재: 라인업 수집과 같은 5분 간격, 3분 뒤 (수집 시각이 :00·:10 그대로 포함되고 3분 간격도 같아 화면 반영이 늦어지지 않는다)
   RuleLoadToRds:
     Type: AWS::Events::Rule
@@ -278,6 +320,7 @@ Resources:
   PermCollectFootballDataUk: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFootballDataUk, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFootballDataUk.Arn}}
   PermCollectMatchStats: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectMatchStats, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectMatchStats.Arn}}
   PermCollectLineups: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectLineups, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectLineups.Arn}}
+  PermCollectNews: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectNews, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectNews.Arn}}
   PermLoadToRds: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref LoadToRds, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleLoadToRds.Arn}}
 
   # ---------- ERROR log lines -> EplPreMatch/FailedRuns (collectors log ERROR when their run fails; load_batch logs ERROR on load exceptions) ----------
@@ -287,6 +330,8 @@ Resources:
   FailCollectFplHistory: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFplHistory, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
   FailCollectMatchStats: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectMatchStats, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
   FailCollectLineups: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectLineups, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  # collect_news: failed 실행과 설정 오류(키·모델)만 ERROR. 피드 일부 실패·429·503은 partial(WARNING)이라 세지 않는다
+  FailCollectNews: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectNews, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
   FailLoadToRds: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogLoadToRds, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
 
   AlarmTopic:
@@ -312,13 +357,13 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
 
-  # 우리 함수 7개의 Errors 합 (계정 전체 지표는 같은 Learner Lab 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다).
-  # 수식 알람은 넣은 지표마다 과금된다: 7 × $0.10/월. 함수를 더하면 m8을 더한다(수식은 지표 10개까지)
+  # 우리 함수 8개의 Errors 합 (계정 전체 지표는 같은 Learner Lab 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다).
+  # 수식 알람은 넣은 지표마다 과금된다: 8 × $0.10/월. 함수를 더하면 m9를 더한다(수식은 지표 10개까지)
   LambdaErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: epl-lambda-errors
-      AlarmDescription: One of the 7 epl Lambdas ended with an exception or timeout. Runbook infra/runbook.md section 5
+      AlarmDescription: One of the 8 epl Lambdas ended with an exception or timeout. Runbook infra/runbook.md section 5
       EvaluationPeriods: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
@@ -371,13 +416,19 @@ Resources:
             Metric: {Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{Name: FunctionName, Value: !Ref LoadToRds}]}
             Period: 300
             Stat: Sum
+        - Id: m8
+          ReturnData: false
+          MetricStat:
+            Metric: {Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{Name: FunctionName, Value: !Ref CollectNews}]}
+            Period: 300
+            Stat: Sum
 
   # ---------- Logs Insights saved queries ----------
   QueryErrors:
     Type: AWS::Logs::QueryDefinition
     Properties:
       Name: epl/errors
-      LogGroupNames: [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogLoadToRds]
+      LogGroupNames: [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogCollectNews, !Ref LogLoadToRds]
       QueryString: |
         fields @timestamp, @log, level, message
         | filter level = "ERROR" or level = "WARN" or level = "WARNING"

@@ -1,6 +1,6 @@
 """infra/aws/app.yaml 구조 확인 (AWS를 부르지 않는다. cfn-lint는 따로 돌린다).
 
-epl-lambda-errors 알람은 우리 함수 7개의 AWS/Lambda Errors 합만 본다: 계정 전체 지표(차원 없음)는 같은 Learner Lab
+epl-lambda-errors 알람은 우리 함수 8개의 AWS/Lambda Errors 합만 본다: 계정 전체 지표(차원 없음)는 같은 Learner Lab
 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다. 수식 알람은 ReturnData true가 정확히 하나여야 배포된다.
 """
 
@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 from collect_lineups import handler as lineups
+from collect_news import handler as news
+from collect_news import rss, summarize
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "infra" / "aws" / "app.yaml"
 
@@ -59,7 +61,7 @@ def test_the_errors_alarm_sums_exactly_our_functions(resources):
         dims = metric["Dimensions"]
         assert len(dims) == 1 and dims[0]["Name"] == "FunctionName"
         refs.append(dims[0]["Value"]["!Ref"])
-    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 7
+    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 8
     assert len(metrics) <= 10  # 수식 알람의 지표 상한
     assert alarm["TreatMissingData"] == "notBreaching"
     assert alarm["Threshold"] == 1 and alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
@@ -96,3 +98,40 @@ def test_the_loader_runs_3_minutes_after_each_lineups_run(resources):
     # 같은 간격이라 수집마다 적재가 한 번 따라오고, 3분 뒤라 지금(10분 간격·3분 뒤)보다 화면 반영이 늦어지는 경우가 없다
     assert every_minutes(rule["ScheduleExpression"]) == (start + 3, interval)
     assert json.loads(rule["Targets"][0]["Input"]) == {"mode": "pending", "days": 2, "entryPoint": "schedule"}
+
+
+# 7-1 뉴스 (11-25 결정): 1시간마다 :20, VPC 밖, 키는 다른 수집 함수와 같은 방식, 모델은 파라미터
+
+def test_news_runs_hourly_outside_the_vpc(resources):
+    rule = resources["RuleCollectNews"]["Properties"]
+    assert rule["ScheduleExpression"] == "cron(20 * * * ? *)" and rule["Targets"][0]["Input"] == "{}"
+    assert rule["State"] == {"!Ref": "CollectorScheduleState"}
+    fn = resources["CollectNews"]["Properties"]
+    assert fn["FunctionName"] == "epl-collect-news" and fn["Handler"] == "collect_news.handler.handler"
+    assert "VpcConfig" not in fn and fn["Runtime"] == "python3.13"
+    env = fn["Environment"]["Variables"]
+    assert env["SECRET_ID"] == {"!If": ["UseSecrets", {"!Ref": "SecretId"}, {"!Ref": "AWS::NoValue"}]}
+    assert env["GEMINI_API_KEY"] == {"!If": ["UseSecrets", {"!Ref": "AWS::NoValue"}, {"!Ref": "GeminiApiKey"}]}
+    assert env["GEMINI_MODEL"] == {"!Ref": "GeminiModel"}
+    for name in news.AI_SETTINGS:  # 요약 상한은 코드 기본값 (바꿀 때만 환경변수)
+        assert name not in env
+    params = yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=CfnLoader)["Parameters"]
+    assert params["GeminiModel"]["Default"] == summarize.DEFAULT_MODEL
+    assert params["GeminiApiKey"]["NoEcho"] is True and params["GeminiApiKey"]["Default"] == ""
+
+
+def test_news_timeout_covers_a_normal_run(resources):
+    # 피드 57개 × (간격 1초 + 응답 1초) + 요청 12번 × (간격 5초 + 응답 10초) + 저장 여유 45초 < 제한 시간
+    feeds = len(rss.load_table().feeds)
+    settings = {name: bounds[0] for name, bounds in news.AI_SETTINGS.items()}
+    needed = feeds * (news.FEED_INTERVAL_SECONDS + 1) + settings["NEWS_AI_MAX_REQUESTS"] * (
+        settings["NEWS_AI_INTERVAL_SECONDS"] + 10) + 45
+    assert needed < resources["CollectNews"]["Properties"]["Timeout"] <= 900
+
+
+def test_news_has_the_same_companions_as_every_function(resources):
+    refs = [r["Properties"]["FunctionName"] for r in resources.values()
+            if r["Type"] in ("AWS::Lambda::EventInvokeConfig", "AWS::Lambda::Permission")]
+    assert refs.count({"!Ref": "CollectNews"}) == 2
+    groups = resources["QueryErrors"]["Properties"]["LogGroupNames"]
+    assert {"!Ref": "LogCollectNews"} in groups and len(groups) == len(lambda_functions(resources))
