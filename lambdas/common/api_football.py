@@ -27,7 +27,8 @@
      "run": {...}}
 
 run (두 묶음 공통, run_info): 이 묶음을 만든 실행의 결과. 적재 쪽이 collection_runs에 실패를 남길 때 쓴다.
-    {"collector": "collect-match-stats", "status": "success" | "failed", "calls": 호출 수,
+    {"collector": "collect-match-stats", "status": "success" | "partial" | "failed", "calls": 호출 수,
+     (partial: collect-match-stats의 늦은 재수집 호출만 실패. 그때 "problem": 한 줄 이유가 붙는다)
      "quota": {dayLimit, dayRemaining, minuteLimit, minuteRemaining} (없으면 null),
      "failed": [{"id": 경기 ID, "error": 이유, "at": ISO 시각}],  경기별 호출 실패. 그 실패로 실행 전체가 멈췄으면
                                                               "stoppedRun": true도 붙는다(그 경기 탓이 아니라 시도로 세지 않음)

@@ -575,16 +575,55 @@ def test_incomplete_late_response_is_not_saved_and_tried_once_more(key, tmp_path
     assert ids_called(api) == [] and result["skipped"] == {"alreadyStored": [1]}  # 2번이면 먼저 받은 통계로 둔다
 
 
-def test_failed_late_call_counts_as_a_late_attempt(key, tmp_path):
+def test_failed_late_call_is_partial_and_counts_as_a_late_attempt(key, tmp_path, caplog):
+    # 이미 완전한 통계가 있으므로 늦은 재수집 실패만으로는 failed(알람)가 아니라 partial(WARNING)이다 (11-25 결정)
     store = storage.LocalStorage(tmp_path)
     stored_complete(store)
     api = FakeApi(by_id={1: http.HttpError("u", 500, "down")})
-    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
-    assert result["status"] == "failed" and [f["id"] for f in result["failed"]] == [1]
+    with caplog.at_level("WARNING"):
+        result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert result["status"] == "partial" and [f["id"] for f in result["failed"]] == [1]
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    assert any("late re-fetch failed: [1]" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+    bundle = storage.load_raw(store, result["key"])  # 실행을 남겨야 늦은 시도로 센다
+    assert bundle["run"]["status"] == "partial"
+    assert bundle["run"]["problem"] == "late re-fetch failed: [1] (complete stats already stored)"
     ids_called(api)
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(minutes=30))
+    assert ids_called(api) == [] and result["status"] == "success"  # 1시간 간격
     api.by_id[1] = envelope(fixture(1))
     result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=1))
-    assert ids_called(api) == ["/fixtures?id=1"] and result["refetchedLate"] == [1]
+    assert ids_called(api) == ["/fixtures?id=1"] and result["refetchedLate"] == [1] and result["status"] == "success"
+
+
+def test_late_failure_with_another_failed_call_is_still_failed(key, tmp_path, caplog):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1), fixture(5))},
+                  by_id={1: http.HttpError("u", 500, "down"), 5: http.HttpError("u", 503, "busy")})
+    with caplog.at_level("ERROR"):
+        result, _ = run(api, store, {"backfillDays": 0}, now=LATE_NOW)
+    assert result["status"] == "failed" and sorted(f["id"] for f in result["failed"]) == [1, 5]
+    assert [r for r in caplog.records if r.levelname == "ERROR"]
+    assert "problem" not in storage.load_raw(store, result["key"])["run"]
+
+
+def test_late_call_that_stops_the_run_is_failed(key, tmp_path):
+    # 하루 한도·키 오류처럼 남은 호출을 멈추는 실패는 그 경기 탓이 아니라 실행 실패다
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_id={1: envelope(errors={"requests": "limit reached"})})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert result["status"] == "failed" and result["stoppedBy"]
+
+
+def test_late_failure_with_a_date_query_failure_is_failed(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1)), "2026-11-09": http.HttpError("u", 500, "down")},
+                  by_id={1: http.HttpError("u", 500, "down")})
+    result, _ = run(api, store, {"backfillDays": 0}, now=LATE_NOW)
+    assert result["status"] == "failed" and len(result["failedDates"]) == 1
 
 
 def record(last_complete_hours=3, late_hours=(), complete=True):

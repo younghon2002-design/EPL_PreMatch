@@ -21,7 +21,9 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
   킥오프 24시간 뒤 다시 받기(late_refetch_due, 팀원 요청 11-25): 다 온 통계를 킥오프 6시간 안에 받은 경기는 킥오프
   24시간~7일 사이에 한 번 더 받는다(xG 사후 수정). 처음 받는 경기 뒤에 부르고, 모자란 응답은 저장하지 않으며(unsaved
-  lateIncomplete), 늦은 시도는 2번까지 1시간 간격. 날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다
+  lateIncomplete), 늦은 시도는 2번까지 1시간 간격. 날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다.
+  늦은 재수집 호출만 실패했으면(이미 완전한 통계가 있다) 실행은 failed가 아니라 partial(WARNING 로그, 알람 없음, run.problem).
+  같은 실행의 다른 호출 실패·멈춤·시간 부족·백필 문제가 있으면 지금처럼 failed
   저장된 원본은 UTC 오늘부터 STORED_DAYS_BACK일 전까지의 날짜 폴더만 읽는다(S3 전체를 매번 읽지 않게). 그 기간의 경기는
   날짜 조회·받기·실패가 모두 그 폴더들에 있다. fixtureIds·refetch(옛 경기 수동 재수집)일 때만 전체를 읽는다
 
@@ -199,6 +201,7 @@ class _Run:
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates, self.unsaved = {}, []
         self.refetched_late = []  # 킥오프 24시간 뒤 다시 받아 저장한 경기
+        self.late_failed = []     # 킥오프 24시간 뒤 다시 받기 호출이 실패한 경기 (실행을 partial로)
         self.known = None
         self.stored_ids = None  # 백필 실행이면 저장된 두 원본에서 정체를 아는 경기 ID (날짜 조회만 남길지 정할 때)
         self.called = set()  # 이번 실행에서 부른 경기 ID
@@ -303,6 +306,8 @@ class _Run:
             return
         got = self.fetch(fixture_id, lambda f: None if f is None else (af.is_finished(f), af.summary(f)))
         if got is None:
+            if late:
+                self.late_failed.append(fixture_id)
             return
         body, fixture, at, outcome = got
         # 빈 응답·끝나지 않은 응답도 시도로 남긴다 (실행마다 같은 ID를 다시 부르지 않게, 1시간·3번)
@@ -531,6 +536,8 @@ class _Run:
         payload = {"fixtures": self.fixtures, "fetchedAt": self.fetched_at, "incomplete": self.incomplete,
                    "dateQueries": self.date_queries,
                    "run": af.run_info(COLLECTOR, status, self.caller, self.failed, self.failed_dates, self.skipped)}
+        if status == "partial":
+            payload["run"]["problem"] = self.partial_problem()
         if self.estimates:
             payload["estimates"] = self.estimates
         if self.unsaved:
@@ -547,8 +554,16 @@ class _Run:
             return set()
         return {s["id"] for rows in self.date_queries.values() for s in rows} - self.stored_ids
 
+    def partial_problem(self):
+        return f"late re-fetch failed: {sorted(set(self.late_failed))} (complete stats already stored)"
+
     def finish(self, info):
-        status = af.run_status(self.failed + self.failed_dates, self.caller.stopped, self.skipped)
+        # 늦은 재수집 호출의 실패만으로는 failed가 아니다: 그 경기는 이미 다 온 통계가 있다
+        late = set(self.late_failed)
+        others = [f for f in self.failed if f.get("id") not in late]
+        status = af.run_status(others + self.failed_dates, self.caller.stopped, self.skipped)
+        if status == "success" and late:
+            status = "partial"
         if info is not None and (info["problems"] or any(m["reason"] in FAILING_MISSING for m in info["missing"])):
             status = "failed"
         skipped = {k: v for k, v in self.skipped.items() if v}
@@ -557,7 +572,9 @@ class _Run:
         # 추정으로 알게 된 경기(estimates)나 저장하지 않은 응답의 시도(unsaved)만 있어도 남긴다
         # (다음 실행이 같은 ID를 다시 부르지 않게). 백필 실행은 날짜 조회에 저장소에 없던 경기 ID가 있어도 남긴다
         # (며칠 뒤 백필이 그 ID를 안다. load-to-rds는 0행 success로 적재한다)
-        if self.fixtures or self.estimates or self.unsaved or self.new_date_query_ids() or status == "failed":
+        # partial(늦은 재수집 실패)도 남긴다: 그 실패를 늦은 시도로 세야 1시간 간격·2번 상한이 걸린다
+        if (self.fixtures or self.estimates or self.unsaved or self.new_date_query_ids()
+                or status in ("failed", "partial")):
             key = storage.save_raw(self.store, af.SOURCE, self.payload(status, info), self.now)
         result = {"collector": COLLECTOR, "status": status, "key": key,
                   "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),
@@ -577,4 +594,6 @@ class _Run:
                       "%s); saved what was fetched to %s", self.failed, self.failed_dates, self.caller.stopped,
                       self.skipped["overTime"] + self.skipped["dateQueryOverTime"],
                       info["problems"] if info else None, key)
+        elif status == "partial":
+            log.warning("collect-match-stats partial: %s; saved to %s", self.partial_problem(), key)
         return result
