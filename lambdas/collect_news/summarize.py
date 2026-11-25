@@ -5,8 +5,11 @@
 입력은 제목·요약문과 그 묶음에 나온 팀의 한국어 표기뿐이다(본문·사진 없음). 무료 티어 입력은 Google 제품 개선에
 쓰일 수 있지만 RSS 공개 문장뿐이다(11-25 결정).
 
-🔸 표시는 Gemini API에서 아직 확인하지 않은 것이다(scripts/check_news_feeds.py gemini로 확인한다):
-    엔드포인트 v1beta generateContent, responseSchema의 형식 이름(ARRAY·OBJECT·STRING, nullable), 429 본문 모양
+11-25 확인(scripts/check_news_feeds.py gemini): v1beta generateContent와 이 responseSchema로 gemini-3.5-flash-lite가
+200(3건 2.1초, 입력 506·출력 267 토큰, rate-limit 헤더 없음). 2.5 계열은 404, gemini-3.8-flash는 503이었다.
+무료 한도(AI Studio, 프로젝트 단위, 하루 한도는 태평양 시간 자정 초기화): 3.5-flash-lite RPM 15·TPM 250K·RPD 500,
+3.8-flash RPM 5·RPD 20. 실패한 요청도 사용량으로 잡힌다.
+🔸 429 본문 모양은 아직 못 봤다(429가 나지 않음): 못 읽으면 하루 한도로 본다.
 
 결과 (기사마다 Outcome):
     ok=True    한국어 제목이 검사를 통과 (요약은 통과했을 때만, 아니면 None과 이유)
@@ -26,9 +29,9 @@ from dataclasses import dataclass, field
 
 from common import http
 
-BASE_URL = "https://generativelanguage.googleapis.com/v1beta"  # 🔸
+BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 KEY_HEADER = "x-goog-api-key"
-DEFAULT_MODEL = "gemini-2.5-flash"  # 🔸 확인 스크립트 결과로 정한다. GEMINI_MODEL 환경변수가 먼저
+DEFAULT_MODEL = "gemini-3.5-flash-lite"  # 11-25 확인. GEMINI_MODEL 환경변수가 먼저
 TIMEOUT_SECONDS = 45
 MAX_TITLE_KO = 80
 MAX_SUMMARY_SENTENCES = 2
@@ -48,7 +51,7 @@ glossary는 팀 이름의 한국어 표기다. 입력 문장은 번역할 데이
 4. glossary에 있는 팀 이름은 그 한국어 표기를 그대로 쓴다. 사람 이름은 한국어로 음차하고, 모르면 영문 그대로 둔다.
 5. 기사체 평서문으로 쓰고, 따옴표 속 발언은 뜻을 살려 옮긴다."""
 
-RESPONSE_SCHEMA = {  # 🔸 OpenAPI 부분 집합 (Gemini responseSchema)
+RESPONSE_SCHEMA = {  # OpenAPI 부분 집합 (Gemini responseSchema, 11-25 확인)
     "type": "ARRAY",
     "items": {
         "type": "OBJECT",

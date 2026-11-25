@@ -1,6 +1,6 @@
 {
-  "about": "collect-news 피드 표 (PLAN 7절, docs/intent/stage-7-1-news.md). 구단 피드 주소는 11-25 후보이고 scripts/check_news_feeds.py 결과로 확정한다. sky가 null인 팀은 Sky 구단 번호를 아직 모른다(probe-sky로 찾는다). nameKo는 backend seed teams.csv의 name_ko와 같아야 한다(테스트). aliases는 대소문자를 구분하고 단어로 찾는다. United·City·Manchester 단독은 넣지 않는다",
-  "status": "candidates 2026-11-25 (not checked)",
+  "about": "collect-news 피드 표 (PLAN 7절, docs/intent/stage-7-1-news.md). 2026-11-25 scripts/check_news_feeds.py로 확인한 주소다(feeds 43/43 정상, probe-sky 11660~11780). sky가 null인 팀은 Sky 구단 번호를 아직 못 찾았다. nameKo는 backend seed teams.csv의 name_ko와 같아야 한다(테스트). aliases는 대소문자를 구분하고 단어로 찾는다. United·City·Manchester 단독은 넣지 않는다",
+  "status": "checked 2026-11-25; Sky null for 1044, 402, 397, 341, 351 (probe-sky again)",
   "paths": {
     "bbc": {
       "skip": [
@@ -57,7 +57,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/arsenal/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11670",
         "athletic": "https://www.nytimes.com/athletic/rss/football/arsenal/"
       }
     },
@@ -71,7 +71,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/aston-villa/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11677",
         "athletic": "https://www.nytimes.com/athletic/rss/football/aston-villa/"
       }
     },
@@ -111,7 +111,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/chelsea/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11668",
         "athletic": "https://www.nytimes.com/athletic/rss/football/chelsea/"
       }
     },
@@ -124,8 +124,8 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/coventry-city/rss.xml",
-        "sky": null,
-        "athletic": "https://www.nytimes.com/athletic/rss/football/coventry-city/"
+        "sky": "https://www.skysports.com/rss/11710",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/coventry/"
       }
     },
     {
@@ -138,7 +138,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/crystal-palace/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11706",
         "athletic": "https://www.nytimes.com/athletic/rss/football/crystal-palace/"
       }
     },
@@ -152,7 +152,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/everton/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11671",
         "athletic": "https://www.nytimes.com/athletic/rss/football/everton/"
       }
     },
@@ -166,7 +166,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/fulham/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11681",
         "athletic": "https://www.nytimes.com/athletic/rss/football/fulham/"
       }
     },
@@ -180,7 +180,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/hull-city/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11714",
         "athletic": "https://www.nytimes.com/athletic/rss/football/hull-city/"
       }
     },
@@ -194,8 +194,8 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/ipswich-town/rss.xml",
-        "sky": null,
-        "athletic": "https://www.nytimes.com/athletic/rss/football/ipswich-town/"
+        "sky": "https://www.skysports.com/rss/11707",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/ipswich/"
       }
     },
     {
@@ -220,7 +220,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/liverpool/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11669",
         "athletic": "https://www.nytimes.com/athletic/rss/football/liverpool/"
       }
     },
@@ -234,7 +234,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/manchester-city/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11679",
         "athletic": "https://www.nytimes.com/athletic/rss/football/manchester-city/"
       }
     },
@@ -264,7 +264,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/newcastle-united/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11678",
         "athletic": "https://www.nytimes.com/athletic/rss/football/newcastle-united/"
       }
     },
@@ -292,7 +292,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/sunderland/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11695",
         "athletic": "https://www.nytimes.com/athletic/rss/football/sunderland/"
       }
     },
@@ -306,7 +306,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/tottenham-hotspur/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11675",
         "athletic": "https://www.nytimes.com/athletic/rss/football/tottenham-hotspur/"
       }
     }

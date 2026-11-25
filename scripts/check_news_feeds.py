@@ -41,10 +41,10 @@ HEADERS = {"User-Agent": rss.USER_AGENT, "Accept": "application/rss+xml, applica
 ATHLETIC = "https://www.nytimes.com/athletic/rss/football/{}/"
 BBC = "https://feeds.bbci.co.uk/sport/football/teams/{}/rss.xml"
 SKY = "https://www.skysports.com/rss/{}"
-# 구단 피드가 안 될 때 차례로 시도하는 slug (feeds.json의 첫 후보 다음)
+# 구단 피드가 안 될 때 차례로 시도하는 slug (feeds.json 주소 다음. 11-25 Athletic 코번트리·입스위치는 대안이 통과해 바꿨다)
 ALTERNATIVES = {
     ("athletic", 1044): ["afc-bournemouth"], ("athletic", 397): ["brighton-hove-albion", "brighton"],
-    ("athletic", 1076): ["coventry"], ("athletic", 322): ["hull"], ("athletic", 349): ["ipswich"],
+    ("athletic", 1076): ["coventry-city"], ("athletic", 322): ["hull"], ("athletic", 349): ["ipswich-town"],
     ("athletic", 341): ["leeds"], ("athletic", 65): ["man-city"], ("athletic", 66): ["man-united"],
     ("athletic", 67): ["newcastle"], ("athletic", 351): ["nottm-forest"], ("athletic", 73): ["tottenham", "spurs"],
     ("bbc", 1044): ["bournemouth"], ("bbc", 397): ["brighton"], ("bbc", 1076): ["coventry"], ("bbc", 322): ["hull"],
