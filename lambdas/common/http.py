@@ -1,4 +1,5 @@
-"""외부 API GET (표준 라이브러리만). 요청 헤더(키 포함)는 예외 메시지·로그에 넣지 않는다.
+"""외부 API GET·POST (표준 라이브러리만). 요청 헤더(키 포함)는 예외 메시지·로그에 넣지 않는다.
+POST는 Gemini 요약(collect_news)이 쓴다. 키는 헤더로만 보내고 URL에 넣지 않는다(오류 문장에 URL이 들어가므로).
 
 리디렉션은 따라가지 않는다: urllib은 리디렉션할 때 요청 헤더(API 키)를 다른 호스트에도 그대로 보내기 때문이다.
 3xx 응답은 HttpError가 되고, 메시지에 Location을 남겨 URL을 고칠 수 있게 한다.
@@ -11,6 +12,8 @@ import urllib.request
 
 DEFAULT_TIMEOUT_SECONDS = 30
 MAX_BODY_IN_ERROR = 300
+# HttpError.body로 남기는 오류 본문의 상한 (Gemini 429 본문의 quota 종류·retryDelay를 읽는다. 키는 요청 헤더에만 있다)
+MAX_BODY_KEPT = 4000
 # 수집 결과 failed 항목·로그에 남기는 오류 문장의 상한 (API-Football의 MAX_ERROR_LENGTH와 같다)
 MAX_FAILURE_TEXT = 300
 
@@ -21,9 +24,10 @@ class FetchError(Exception):
 
 class HttpError(FetchError):
 
-    def __init__(self, url, status, body):
-        super().__init__(f"GET {url} failed with HTTP {status}: {body[:MAX_BODY_IN_ERROR]}")
+    def __init__(self, url, status, body, method="GET"):
+        super().__init__(f"{method} {url} failed with HTTP {status}: {body[:MAX_BODY_IN_ERROR]}")
         self.status = status
+        self.body = body[:MAX_BODY_KEPT]
 
 
 class NetworkError(FetchError):
@@ -45,18 +49,21 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 def get_response(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
     """(본문 바이트, 응답 헤더 {소문자 이름: 값})."""
-    request = urllib.request.Request(url, headers=headers or {})
+    return _open(urllib.request.Request(url, headers=headers or {}), url, "GET", timeout)
+
+
+def _open(request, url, method, timeout):
     try:
         with _OPENER.open(request, timeout=timeout) as response:
             return response.read(), {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as e:
         if 300 <= e.code < 400:
-            raise HttpError(url, e.code, f"redirect to {e.headers.get('Location')} (not followed)") from None
-        raise HttpError(url, e.code, _error_body(e)) from None
+            raise HttpError(url, e.code, f"redirect to {e.headers.get('Location')} (not followed)", method) from None
+        raise HttpError(url, e.code, _error_body(e), method) from None
     except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
         # IncompleteRead·BadStatusLine은 OSError가 아니라 따로 잡는다 (빠뜨리면 수집 함수의 경기별 실패 처리를 지나친다)
         reason = getattr(e, "reason", e)
-        raise NetworkError(f"GET {url} failed: {type(reason).__name__}: {reason}") from None
+        raise NetworkError(f"{method} {url} failed: {type(reason).__name__}: {reason}") from None
 
 
 def _error_body(error):
@@ -77,11 +84,11 @@ def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
     return get_response(url, headers, timeout)[0]
 
 
-def _json(url, body):
+def _json(url, body, method="GET"):
     try:
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise BadResponse(f"GET {url} returned non-JSON: {e}") from None
+        raise BadResponse(f"{method} {url} returned non-JSON: {e}") from None
 
 
 def get_json(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
@@ -93,3 +100,12 @@ def get_json_with_headers(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
     """(JSON, 응답 헤더). API-Football 남은 호출 수 헤더를 읽을 때 쓴다."""
     body, response_headers = get_response(url, {"Accept": "application/json", **(headers or {})}, timeout)
     return _json(url, body), response_headers
+
+
+def post_json(url, payload, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+    """JSON을 POST하고 (JSON, 응답 헤더 {소문자 이름: 값}). 키는 headers로만 준다(URL에 넣지 않는다)."""
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method="POST", headers={
+        "Content-Type": "application/json; charset=utf-8", "Accept": "application/json", **(headers or {})})
+    body, response_headers = _open(request, url, "POST", timeout)
+    return _json(url, body, "POST"), response_headers

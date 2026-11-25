@@ -9,6 +9,10 @@ import pytest
 from common import http
 
 SECRET = "secret-key-value"
+# Gemini 429 본문 모양 (google.rpc 오류). 값은 테스트용
+RATE_LIMITED = {"error": {"code": 429, "message": "Resource has been exhausted " + "x" * 400,
+                          "status": "RESOURCE_EXHAUSTED",
+                          "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "21s"}]}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -46,6 +50,24 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"NOT-HTTP\r\n\r\n")
         else:
             self._send(503, b"busy")
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        Handler.seen.append((self.path, self.headers.get("x-goog-api-key"), self.headers.get("Content-Type"),
+                             json.loads(body.decode("utf-8"))))
+        if self.path == "/echo":
+            self._send(200, json.dumps({"got": json.loads(body.decode("utf-8"))}, ensure_ascii=False).encode("utf-8"),
+                       {"X-Quota-Note": "none"})
+        elif self.path == "/limited":
+            self._send(429, json.dumps(RATE_LIMITED).encode("utf-8"))
+        elif self.path == "/redirect":
+            self.send_response(307)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/echo")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self._send(200, b"<html>not json</html>")
 
     def _send(self, status, body, extra=None):
         self.send_response(status)
@@ -114,3 +136,41 @@ def test_error_response_with_a_cut_body_keeps_its_status(server):
 
 def test_bytes_are_returned_as_is(server):
     assert json.loads(http.get_bytes(server + "/target")) == {"reached": True}
+
+
+def test_post_json_sends_json_and_the_key_header_only(server):
+    body, headers = http.post_json(server + "/echo", {"text": "아스널"}, {"x-goog-api-key": SECRET})
+    assert body == {"got": {"text": "아스널"}} and headers["x-quota-note"] == "none"
+    path, key, content_type, sent = Handler.seen[0]
+    assert (path, key, sent) == ("/echo", SECRET, {"text": "아스널"})
+    assert content_type.startswith("application/json")
+
+
+def test_post_error_keeps_the_status_and_the_whole_body(server):
+    with pytest.raises(http.HttpError) as e:
+        http.post_json(server + "/limited", {"q": 1}, {"x-goog-api-key": SECRET})
+    assert e.value.status == 429 and str(e.value).startswith("POST ")
+    assert json.loads(e.value.body) == RATE_LIMITED  # 메시지(300자)보다 긴 본문도 남는다
+    assert SECRET not in str(e.value) and SECRET not in e.value.body
+
+
+def test_post_redirect_is_not_followed(server):
+    with pytest.raises(http.HttpError, match="HTTP 307.*not followed") as e:
+        http.post_json(server + "/redirect", {"q": 1}, {"x-goog-api-key": SECRET})
+    assert [p for p, *_ in Handler.seen] == ["/redirect"] and SECRET not in str(e.value)
+
+
+def test_post_non_json_answer_is_a_bad_response(server):
+    with pytest.raises(http.BadResponse, match="^POST "):
+        http.post_json(server + "/other", {"q": 1})
+
+
+def test_post_connection_failure_is_a_network_error():
+    with pytest.raises(http.NetworkError, match="^POST "):
+        http.post_json("http://127.0.0.1:9/never", {"q": 1}, timeout=2)
+
+
+def test_get_error_message_is_unchanged(server):
+    with pytest.raises(http.HttpError) as e:
+        http.get_json(server + "/down")
+    assert str(e.value).startswith(f"GET {server}/down failed with HTTP 503: busy") and e.value.body == "busy"
