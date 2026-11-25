@@ -1,34 +1,34 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api } from '../api/endpoints.js'
+import { api, NEWS_MAX_SIZE } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { pickFeatured } from '../lib/featured.js'
 import { formatRelative, formatShortDateTime, kstDateKey } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
-import Segmented from '../components/common/Segmented.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import Icon from '../components/common/Icon.jsx'
+import { externalHref, plainText } from '../lib/safe.js'
 import styles from './NewsPage.module.css'
 
 const SOURCE = { bbc: 'BBC Sport', sky: 'Sky Sports', athletic: 'The Athletic' }
 const SIZE = 8
 
-// 리그 › 뉴스 (PLAN 7절): 팀 필터 · 정렬, 한국어 제목·AI 요약 + 원문 링크. 기사 이미지는 쓰지 않는다
+// 리그 › 뉴스 (PLAN 7절): 팀 필터, 최신순. 한국어 제목·AI 요약 + 원문 링크. 기사 이미지는 쓰지 않는다
+// 제목·요약은 AI 출력이라 텍스트로만 그리고(plainText), 원문 링크는 http(s) 주소일 때만 건다(externalHref)
 function NewsPage() {
   const [team, setTeam] = useState('')
-  const [sort, setSort] = useState('latest')
   const [pages, setPages] = useState(1)
   const [items, setItems] = useState([])
   const [hasNext, setHasNext] = useState(false)
   const teams = useApi((signal) => api.teams(signal), [])
   const season = useSeason()
-  const all = useApi((signal) => api.news({ size: 100 }, signal), [])
-  const { data, error, loading, reload } = useApi((signal) => api.news({ team, sort, page: pages - 1, size: SIZE }, signal), [team, sort, pages])
+  const all = useApi((signal) => api.news({ size: NEWS_MAX_SIZE }, signal), [])   // 오른쪽 '경기 뉴스' 건수용 (최근 50건 기준)
+  const { data, error, loading, reload } = useApi((signal) => api.news({ team, page: pages - 1, size: SIZE }, signal), [team, pages])
 
   useEffect(() => {
     setPages(1)
-  }, [team, sort])
+  }, [team])
 
   useEffect(() => {
     if (!data) return
@@ -42,13 +42,9 @@ function NewsPage() {
 
   return (
     <div className="page">
-      <div className="head-row">
-        <div>
-          <h1 className="page-title">뉴스</h1>
-          <p className="page-sub">30분마다 갱신 · 기사를 누르면 언론사 원문으로 이동해요</p>
-        </div>
-        <Segmented label="정렬" value={sort} onChange={setSort}
-          options={[{ value: 'latest', label: '최신순' }, { value: 'relevance', label: '관련도순' }]} />
+      <div>
+        <h1 className="page-title">뉴스</h1>
+        <p className="page-sub">1시간마다 갱신 · 최신순 · 기사를 누르면 언론사 원문으로 이동해요</p>
       </div>
 
       <div className="chips" role="group" aria-label="팀 필터">
@@ -96,7 +92,7 @@ function NewsPage() {
                     <li key={m.id}>
                       <button type="button" onClick={() => setTeam(String(m.home.id))}>
                         <strong>{shortName(m.home)} vs {shortName(m.away)}</strong>
-                        <span>기사 {n}건</span>
+                        <span>최근 기사 {n}건</span>
                       </button>
                     </li>
                   )
@@ -116,38 +112,56 @@ function NewsPage() {
   )
 }
 
+/** 기사 한 건의 글·링크를 안전한 값으로 (제목은 한국어 제목 → 원문 제목 순) */
+function view(n) {
+  const title = plainText(n.title)
+  const titleKo = plainText(n.titleKo)
+  return { headline: titleKo || title, orig: titleKo ? title : '', summary: plainText(n.summaryKo), href: externalHref(n.url),
+    source: SOURCE[n.source] ?? plainText(n.source) }
+}
+
+/** 원문 링크가 안전하면 링크, 아니면 글만 */
+function TitleLink({ href, children }) {
+  if (!href) return children
+  return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+}
+
 function LeadArticle({ n }) {
+  const v = view(n)
   return (
     <article className={`panel ${styles.lead}`}>
       <p className={styles.meta}>
-        <span className="badge badge-accent">주요 뉴스</span> {SOURCE[n.source] ?? n.source} · {formatRelative(n.publishedAt)}
+        <span className="badge badge-accent">주요 뉴스</span> {v.source} · {formatRelative(n.publishedAt)}
       </p>
       <h2 className={styles.leadTitle}>
-        <a href={n.url} target="_blank" rel="noopener noreferrer">{n.titleKo ?? n.title}</a>
+        <TitleLink href={v.href}>{v.headline}</TitleLink>
       </h2>
-      {n.titleKo && <p className={styles.orig}>{n.title}</p>}
-      {n.summaryKo && <p className={styles.desc}>{n.summaryKo}</p>}
+      {v.orig && <p className={styles.orig}>{v.orig}</p>}
+      {v.summary && <p className={styles.desc}>{v.summary}</p>}
       <div className={styles.leadFoot}>
         <Tags teams={n.teams} />
-        <a href={n.url} target="_blank" rel="noopener noreferrer" className="link-btn">
-          원문 보기 <Icon name="external" size={14} />
-        </a>
+        {v.href && (
+          <a href={v.href} target="_blank" rel="noopener noreferrer" className="link-btn">
+            원문 보기 <Icon name="external" size={14} />
+          </a>
+        )}
       </div>
     </article>
   )
 }
 
 function Article({ n }) {
+  const v = view(n)
   const recent = Date.now() - new Date(n.publishedAt).getTime() < 86400000
   return (
     <article>
       <p className={styles.meta}>
-        {SOURCE[n.source] ?? n.source} · {recent ? formatRelative(n.publishedAt) : formatShortDateTime(n.publishedAt)}
+        {v.source} · {recent ? formatRelative(n.publishedAt) : formatShortDateTime(n.publishedAt)}
       </p>
       <h3 className={styles.title}>
-        <a href={n.url} target="_blank" rel="noopener noreferrer">{n.titleKo ?? n.title}</a>
+        <TitleLink href={v.href}>{v.headline}</TitleLink>
       </h3>
-      {n.summaryKo && <p className={styles.desc}>{n.summaryKo}</p>}
+      {v.summary && <p className={styles.desc}>{v.summary}</p>}
       <Tags teams={n.teams} />
     </article>
   )

@@ -157,9 +157,9 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   if (p === '/api/news') {
     let items = newsSample(TEAM_BY_TLA)
     if (q.get('team')) items = items.filter((n) => n.teams.some((t) => t.id === Number(q.get('team'))))
-    if (q.get('sort') === 'relevance') items = [...items].sort((a, b) => b.teams.length - a.teams.length)
     const page = Number(q.get('page') ?? 0)
     const size = Number(q.get('size') ?? 8)
+    if (size > 50) return fail(400, 'Bad Request', 'size must be <= 50')   // 백엔드와 같게
     return ok({ items: items.slice(page * size, page * size + size), page, size, hasNext: (page + 1) * size < items.length })
   }
 

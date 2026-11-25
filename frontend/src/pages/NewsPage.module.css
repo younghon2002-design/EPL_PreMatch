@@ -116,3 +116,9 @@
   font-size: 13.5px;
   color: var(--text-3);
 }
+
+/* 외부 글(AI 번역·요약, RSS 제목)에 띄어쓰기 없는 긴 문자열이 와도 모바일에서 가로로 넘치지 않게 */
+.lead,
+.main article {
+  overflow-wrap: anywhere;
+}

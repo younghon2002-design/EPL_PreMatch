@@ -8,6 +8,9 @@ const qs = (params) => {
   return s.toString() ? `?${s}` : ''
 }
 
+/** /api/news 한 번에 받을 수 있는 최대 기사 수 (백엔드 7-1) */
+export const NEWS_MAX_SIZE = 50
+
 export const api = {
   /** 경기 목록 {items}. 인자: team, matchday */
   matches: (params = {}, signal) => request(`/api/matches${qs(params)}`, { signal }),
@@ -18,8 +21,9 @@ export const api = {
   standings: (signal) => request('/api/standings', { signal }),
   teams: (signal) => request('/api/teams', { signal }),
   team: (id, signal) => request(`/api/teams/${id}`, { signal }),
-  /** 뉴스 {items, page, size, hasNext}. 인자: team, sort(latest·relevance), page(0부터) */
-  news: (params = {}, signal) => request(`/api/news${qs(params)}`, { signal }),
+  /** 뉴스 {items, page, size, hasNext}. 최신순만. 인자: team, page(0부터), size(최대 NEWS_MAX_SIZE, 넘으면 서버 400) */
+  news: (params = {}, signal) =>
+    request(`/api/news${qs({ ...params, size: params.size && Math.min(params.size, NEWS_MAX_SIZE) })}`, { signal }),
   accuracy: (signal) => request('/api/predictions/accuracy', { signal }),
   freshness: (signal) => request('/api/meta/freshness', { signal }),
 
