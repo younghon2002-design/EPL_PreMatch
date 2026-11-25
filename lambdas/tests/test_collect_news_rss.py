@@ -47,6 +47,9 @@ def test_feed_table_shape():
         assert {f.source for f in TABLE.feeds if f.team_id == team.team_id} == set(rss.SOURCES)
     sky = [f.url.rsplit("/", 1)[1] for f in TABLE.feeds if f.source == "sky"]
     assert len(sky) == len(set(sky)) == 21  # 공통 11661 + 구단 20, 번호가 겹치지 않는다
+    # 기사 링크 호스트 (7-1 리뷰 M3, 11-03·11-25 실제 피드의 링크는 이 세 호스트뿐이었다)
+    assert {s: TABLE.paths[s]["hosts"] for s in rss.SOURCES} == {
+        "bbc": ["www.bbc.co.uk", "www.bbc.com"], "sky": ["www.skysports.com"], "athletic": ["www.nytimes.com"]}
 
 
 @pytest.mark.parametrize("change, message", [
@@ -55,6 +58,10 @@ def test_feed_table_shape():
     (lambda d: d["teams"][0]["feeds"].update(bbc="http://insecure.invalid/rss"), "https://"),
     (lambda d: d["teams"][1].update(teamId=d["teams"][0]["teamId"]), "duplicate teamId"),
     (lambda d: d["teams"][0].update(aliases=[]), "aliases"),
+    (lambda d: d["paths"]["sky"].pop("hosts"), "paths.sky.hosts"),
+    (lambda d: d["paths"]["bbc"].update(hosts=[]), "paths.bbc.hosts"),
+    (lambda d: d["paths"]["athletic"].update(hosts=["WWW.NYTIMES.COM"]), "lower-case"),
+    (lambda d: d["paths"]["athletic"].update(hosts=["nytimes"]), "host names"),
 ])
 def test_bad_feed_table_is_a_value_error(tmp_path, change, message):
     data = json.loads(rss.FEEDS_FILE.read_text(encoding="utf-8"))
@@ -192,9 +199,38 @@ def test_parse_date(value, expected):
      "https://www.nytimes.com/athletic/7700001/2026/11/25/x/"),
     ("https://www.skysports.com/watch/video/13600003/x", "https://www.skysports.com/watch/video/13600003/x"),
     ("ftp://example.invalid/x", None), ("not a url", None), ("", None),
+    # 7-1 리뷰 M3: javascript:·data: 같은 주소는 기사가 아니다. 경로의 따옴표·<>·공백은 %XX
+    ("javascript:alert(1)", None), ("JaVaScRiPt:alert(1)", None), (" javascript:alert(1)", None),
+    ("data:text/html,x", None),
+    ('https://www.bbc.co.uk/sport/"><script>x</script>', "https://www.bbc.co.uk/sport/%22%3E%3Cscript%3Ex%3C/script%3E"),
+    ("https://www.bbc.co.uk/sport/a b'c`d", "https://www.bbc.co.uk/sport/a%20b%27c%60d"),
+    ("https://www.bbc.co.uk/sport/already%20encoded", "https://www.bbc.co.uk/sport/already%20encoded"),
+    ("https://user:pw@www.bbc.co.uk:8443/sport/x", "https://www.bbc.co.uk/sport/x"),
 ])
 def test_normalize_url(link, expected):
     assert rss.normalize_url(link) == expected
+
+
+@pytest.mark.parametrize("source, link, reason", [
+    ("bbc", "https://www.bbc.co.uk/sport/football/articles/x", None),
+    ("bbc", "https://www.bbc.com/sport/football/articles/x", None),
+    ("bbc", "https://evil.example/sport/football/articles/x", "badHost"),
+    ("bbc", "https://www.bbc.co.uk.evil.example/sport/football/articles/x", "badHost"),
+    ("bbc", "http://user:pw@www.bbc.co.uk@evil.example/x", "badHost"),       # userinfo 뒤가 진짜 호스트
+    ("bbc", r"https://www.bbc.co.uk\@evil.example/sport/x", "badHost"),
+    ("bbc", "https://www.skysports.com/football/news/1/x", "badHost"),        # 다른 매체 호스트
+    ("sky", "https://skysports.com/football/news/1/x", "badHost"),            # 정확한 이름만
+    ("sky", "https://www.skysports.com/football/news/1/x", None),
+    ("athletic", "https://www.nytimes.com/athletic/7700001/2026/11/25/x/", None),
+    ("athletic", "https://www.nytimes.com/2026/11/25/world/x.html", "skippedPath"),  # NYT 기사는 Athletic이 아니다
+    ("athletic", "https://www.nytimes.com/athletic/live-blogs/x/", "skippedPath"),
+    ("bbc", "javascript:alert(1)", "badUrl"),
+])
+def test_only_the_source_hosts_are_kept(source, link, reason):
+    body = (f'<rss><channel><title>t</title><item><title>t</title><link><![CDATA[{link}]]></link>'
+            f'<pubDate>Wed, 25 Nov 2026 10:00:00 GMT</pubDate></item></channel></rss>').encode()
+    found, skipped = rss.articles_of(feed(f"{source}-pl", source), rss.parse_feed(body), TABLE, NOW)
+    assert (skipped, len(found)) == (({reason: 1}, 0) if reason else ({}, 1))
 
 
 def test_article_id_is_the_sha256_of_the_stored_url():

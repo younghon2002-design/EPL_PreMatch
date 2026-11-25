@@ -8,18 +8,26 @@
 원본의 fetchedAt 기준 30일이 지난 행을 지운다(details.deleted). 기준을 DB 시각이 아니라 원본 시각으로 두어 같은 원본을
 다시 적재해도 결과가 같다.
 teams에 없는 팀 ID는 빼고 warnings unknownTeam(→ partial). 원본 모양이 다르면 ParseError로 아무것도 쓰지 않는다.
+url은 https이고 그 매체의 호스트(HOSTS)이며 따옴표·<>·공백이 없어야 한다(7-1 리뷰 M3, 화면의 '원문 보기' 링크).
 수집 실행의 status·problem(run)은 적재 쪽 run_status가 collection_runs에 남긴다(partial이면 'collector run partial: …').
 """
 
 import hashlib
+import re
 from dataclasses import asdict, dataclass
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_utc, counters_of
 
 COLLECTOR = "collect-news"
 SOURCE = "news"
 SOURCES = ("bbc", "sky", "athletic")  # news_articles.source CHECK (V1)
+# 매체별 기사 링크 호스트 (7-1 리뷰 M3). collect_news/feeds.json paths.*.hosts와 같아야 한다(테스트). 적재 zip에는
+# feeds.json이 없어 여기 다시 적는다. 수집 함수가 이미 걸렀으므로 다르면 버그·변조라 원본 전체를 멈춘다(ParseError)
+HOSTS = {"bbc": ("www.bbc.co.uk", "www.bbc.com"), "sky": ("www.skysports.com",), "athletic": ("www.nytimes.com",)}
+# 수집 함수가 %XX로 바꾸는 문자 (collect_news/rss.PATH_SAFE 밖): 화면 링크의 속성을 깨는 따옴표·<>·공백·백틱
+URL_UNSAFE = re.compile(r"[\"'<>`\s\\]")
 RETENTION = timedelta(days=30)
 EXPECTED_SKIPS = frozenset({"olderThanRetention"})
 
@@ -72,6 +80,8 @@ def parse(payload):
             raise ParseError(f"{what}.articleId is not sha256(url)")
         if article.get("source") not in SOURCES:
             raise ParseError(f"{what}.source must be one of {SOURCES}")
+        if urlsplit(url).hostname not in HOSTS[article["source"]] or URL_UNSAFE.search(url):
+            raise ParseError(f"{what}.url is not a {article['source']} article link")
         published = as_utc(article.get("publishedAt"), f"{what}.publishedAt")
         if published is None:
             raise ParseError(f"{what}.publishedAt is missing")

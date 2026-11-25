@@ -5,7 +5,8 @@
 쓰는 것은 제목·링크·요약문(description)·발행 시각뿐이다. 본문·사진(enclosure·media:content)은 읽지 않는다.
 
 기사 키(article_id)는 정규화한 주소의 SHA-256(64자 hex, news_articles.article_id)이고, 저장하는 url도 정규화한 주소라
-article_id = sha256(url)이 유지된다. 정규화: https, 호스트 소문자, 쿼리·조각 제거(BBC ?at_medium=RSS…),
+article_id = sha256(url)이 유지된다. 정규화: https, 호스트 소문자, 쿼리·조각·userinfo·포트 제거(BBC ?at_medium=RSS…),
+경로의 따옴표·<>·공백은 %XX(PATH_SAFE), 그리고 매체별 호스트(feeds.json paths.*.hosts)가 아니면 기사에서 뺀다(7-1 리뷰 M3),
 Sky /football/news/{구역}/{번호}/{slug}에서 구역 번호를 뺀 /football/news/{번호}/{slug}(같은 기사가 피드마다 구역 번호만
 달라서, 11-03 샘플. 11-25 확인: 구역을 바꾼 주소는 301이고 Location이 구역 없는 이 형태다).
 
@@ -24,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 from xml.etree import ElementTree
 from xml.parsers import expat
 
@@ -39,6 +40,9 @@ WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실
 FUTURE_TOLERANCE = timedelta(hours=1)
 LEAGUE_WIDE_TEAMS = 5
 SKY_NEWS_PATH = re.compile(r"^/football/news/\d+/(\d+)/(.*)$")  # 구역 번호가 있는 Sky 기사 경로
+HOST = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")  # feeds.json paths.*.hosts
+# 경로에서 그대로 두는 문자 (RFC 3986 pchar와 '/'·이미 인코딩된 '%'). 따옴표·<>·공백·백틱 등은 %XX로 바꾼다
+PATH_SAFE = "/%:@!$&()*+,;=-._~"
 # 별칭 바로 뒤에 오면 그 팀이 아니다 (여자 팀)
 NOT_THE_CLUB_AFTER = r"(?!\s+(?:Women|WFC|Ladies)\b)"
 
@@ -141,8 +145,14 @@ def load_table(path=FEEDS_FILE):
             url = entry["feeds"].get(source)
             if url is not None:  # null = 아직 주소를 모름 (확인 스크립트로 채운다)
                 add(f"{source}-{team_id}", source, url, team_id)
-    paths = {s: {"keep": list(data["paths"].get(s, {}).get("keep", [])),
-                 "skip": list(data["paths"].get(s, {}).get("skip", []))} for s in SOURCES}
+    paths = {}
+    for s in SOURCES:
+        rule = data["paths"].get(s, {})
+        hosts = rule.get("hosts")
+        if (not isinstance(hosts, list) or not hosts
+                or not all(isinstance(h, str) and HOST.match(h) for h in hosts)):
+            raise ValueError(f"paths.{s}.hosts must be a non-empty list of lower-case host names")
+        paths[s] = {"hosts": list(hosts), "keep": list(rule.get("keep", [])), "skip": list(rule.get("skip", []))}
     return FeedTable(tuple(feeds), tuple(teams), paths)
 
 
@@ -235,7 +245,8 @@ def parse_feed(body):
 # 주소
 
 def normalize_url(link):
-    """기사 주소를 정규화한다 (모양은 이 모듈 맨 위). http(s)가 아니거나 호스트가 없으면 None."""
+    """기사 주소를 정규화한다 (모양은 이 모듈 맨 위). http(s)가 아니거나 호스트가 없으면 None.
+    경로의 따옴표·<>·공백 같은 문자는 %XX로 바꾼다(PATH_SAFE, 화면의 '원문 보기' 링크에 그대로 나가지 않게)."""
     try:
         parts = urlsplit((link or "").strip())
     except ValueError:
@@ -243,7 +254,7 @@ def normalize_url(link):
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
     host = parts.hostname.lower()
-    path = parts.path or "/"
+    path = quote(parts.path or "/", safe=PATH_SAFE)
     if host == "skysports.com" or host.endswith(".skysports.com"):
         match = SKY_NEWS_PATH.match(path)
         if match:
@@ -255,8 +266,14 @@ def article_id(url):
     return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
+def host_allowed(source, url, paths):
+    """그 매체의 호스트인가 (feeds.json paths.*.hosts, 정확히 같은 이름만. 7-1 리뷰 M3).
+    정규화한 주소의 호스트라 userinfo(user@)·포트·백슬래시로 다른 호스트를 가리키는 주소도 여기서 걸린다."""
+    return urlsplit(url).hostname in (paths.get(source) or {}).get("hosts", ())
+
+
 def path_allowed(source, url, paths):
-    """매체별로 쓰는 경로인가 (Sky는 /football/news/만, BBC·Athletic은 라이브·영상을 뺀다)."""
+    """매체별로 쓰는 경로인가 (Sky는 /football/news/만, Athletic은 /athletic/만, BBC·Athletic은 라이브·영상을 뺀다)."""
     path = urlsplit(url).path
     rule = paths.get(source) or {}
     if rule.get("keep") and not any(path.startswith(p) for p in rule["keep"]):
@@ -281,7 +298,8 @@ def final_team_ids(feed_team_ids, alias_team_ids):
 
 def articles_of(feed, parsed, table, now, window=WINDOW):
     """피드 하나의 기사 [Article]와 뺀 항목 수 {이유: 건수}.
-    이유: noTitle·noLink·badUrl·skippedPath(라이브·영상 등)·noDate·future(1시간 넘게 미래)·old(window 밖)."""
+    이유: noTitle·noLink·badUrl·badHost(그 매체 호스트가 아님)·skippedPath(라이브·영상 등)·noDate·future(1시간 넘게
+    미래)·old(window 밖)."""
     articles, skipped = {}, {}
 
     def skip(reason):
@@ -297,6 +315,9 @@ def articles_of(feed, parsed, table, now, window=WINDOW):
         url = normalize_url(item.link)
         if url is None:
             skip("badUrl")
+            continue
+        if not host_allowed(feed.source, url, table.paths):
+            skip("badHost")
             continue
         if not path_allowed(feed.source, url, table.paths):
             skip("skippedPath")

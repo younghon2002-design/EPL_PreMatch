@@ -10,6 +10,7 @@ from datetime import timedelta
 import pytest
 
 from collect_news import handler as collector
+from collect_news import rss
 from common import http, storage
 from load_to_rds import handler as loader
 from load_to_rds import news, pending
@@ -118,8 +119,7 @@ def test_thirty_day_retention(store, connect, query):
     collected, _ = collect(store)
     bundle = storage.load_raw(store, collected["key"])
     old = copy.deepcopy(bundle["articles"][0])
-    old["url"] = "https://www.bbc.co.uk/sport/football/articles/very-old"
-    old["articleId"] = hashlib.sha256(old["url"].encode()).hexdigest()
+    relink(old, "https://www.bbc.co.uk/sport/football/articles/very-old", "bbc")
     old["publishedAt"] = (NOW - timedelta(days=31)).isoformat()
     bundle["articles"].append(old)
     key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
@@ -158,10 +158,20 @@ def test_every_feed_failing_loads_as_failed(store, connect, query):
     assert error.startswith("collector run failed: failed calls 5, failed feeds: bbc-pl, sky-pl, sky-57")
 
 
+def relink(article, url, source=None):
+    article.update(url=url, articleId=hashlib.sha256(url.encode()).hexdigest(), **({"source": source} if source else {}))
+
+
 @pytest.mark.parametrize("change, message", [
     (lambda a: a.update(articleId="0" * 64), "sha256"),
     (lambda a: a.update(source="guardian"), "source"),
     (lambda a: a.update(url="http://insecure.invalid/x"), "https"),
+    # 7-1 리뷰 M3: 그 매체의 호스트가 아니거나 링크 속성을 깨는 문자가 있는 주소
+    (lambda a: relink(a, "https://evil.example/football/news/1/x"), "not a sky article link"),
+    (lambda a: relink(a, "https://www.bbc.co.uk/sport/football/articles/x"), "not a sky article link"),
+    (lambda a: relink(a, "https://www.skysports.com.evil.example/football/news/1/x"), "not a sky article link"),
+    (lambda a: relink(a, 'https://www.skysports.com/football/news/1/"><script>x</script>'), "not a sky article link"),
+    (lambda a: relink(a, "https://www.skysports.com/football/news/1/a b"), "not a sky article link"),
     (lambda a: a.update(teamIds="57"), "teamIds"),
     (lambda a: a.update(publishedAt="2026-11-25T09:00:00"), "time zone"),
     (lambda a: a.update(title=""), "title"),
@@ -176,6 +186,12 @@ def test_bad_articles_fail_the_whole_load(store, connect, query, change, message
     with pytest.raises(ParseError):  # 적재는 실패를 남기고 원래 오류를 올린다
         load(store, connect, key)
     assert runs(query)[0][1] == "failed" and query("SELECT count(*) FROM news_articles") == [[0]]
+
+
+def test_loader_hosts_match_the_feed_table():
+    # 적재 zip에는 feeds.json이 없어 news.HOSTS에 다시 적었다: 둘이 같아야 한다
+    table = rss.load_table()
+    assert {s: tuple(table.paths[s]["hosts"]) for s in rss.SOURCES} == news.HOSTS
 
 
 def test_news_is_registered_before_the_model_sources():

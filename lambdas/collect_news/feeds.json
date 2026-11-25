@@ -3,6 +3,10 @@
   "status": "checked 2026-11-25; Sky 1044·402·397·341·351 chosen by item titles (11743, 11748, 11741, 11715, 11727); not used: 11772 (old Bournemouth channel), 11725 (Scunthorpe)",
   "paths": {
     "bbc": {
+      "hosts": [
+        "www.bbc.co.uk",
+        "www.bbc.com"
+      ],
       "skip": [
         "/sport/football/live/",
         "/sport/av/",
@@ -10,11 +14,20 @@
       ]
     },
     "sky": {
+      "hosts": [
+        "www.skysports.com"
+      ],
       "keep": [
         "/football/news/"
       ]
     },
     "athletic": {
+      "hosts": [
+        "www.nytimes.com"
+      ],
+      "keep": [
+        "/athletic/"
+      ],
       "skip": [
         "/athletic/live-blogs/"
       ]
