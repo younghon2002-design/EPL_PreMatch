@@ -41,6 +41,12 @@ def test_feed_table_shape():
     assert all(f.id == f"{f.source}-{f.team_id}" for f in TABLE.feeds if f.team_id is not None)
     for team in TABLE.teams:  # 공통 단어 단독 별칭은 없다
         assert not {"United", "City", "Manchester"} & set(team.aliases)
+    # 11-25 확인으로 20팀 모두 BBC·Sky·Athletic 구단 피드가 있다 (공통 2개 + 60개)
+    assert len(TABLE.feeds) == 62
+    for team in TABLE.teams:
+        assert {f.source for f in TABLE.feeds if f.team_id == team.team_id} == set(rss.SOURCES)
+    sky = [f.url.rsplit("/", 1)[1] for f in TABLE.feeds if f.source == "sky"]
+    assert len(sky) == len(set(sky)) == 21  # 공통 11661 + 구단 20, 번호가 겹치지 않는다
 
 
 @pytest.mark.parametrize("change, message", [

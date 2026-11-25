@@ -19,7 +19,7 @@
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
 | `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 35분 안의 경기만, 5분마다, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
-| `collect_news/` | 7-1 뉴스: BBC·Sky·Athletic RSS 57개(`feeds.json`) → 새 기사만 Gemini 한국어 제목·요약 → 원본 `news`. 아래 '뉴스 수집'. PLAN 7절·9절 collect-news |
+| `collect_news/` | 7-1 뉴스: BBC·Sky·Athletic RSS 62개(`feeds.json`) → 새 기사만 Gemini 한국어 제목·요약 → 원본 `news`. 아래 '뉴스 수집'. PLAN 7절·9절 collect-news |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
 | `tools/upload_model_outputs.py` | 9-a: 팀원 모델 결과(전용 브랜치 `model-outputs`)를 원본 저장소(S3 또는 `data/raw/`)에 올린다. 보통은 `infra/aws/upload-model-outputs.ps1`이 부른다(아래 '팀원 모델 결과') |
 | `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
@@ -262,7 +262,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_news
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=news
 ```
 
-- **피드 표** `collect_news/feeds.json`: 팀마다 BBC·Athletic·Sky 구단 피드 + 공통 피드 BBC 프리미어리그·Sky 11661, 모두 57개(11-25 `scripts/check_news_feeds.py`로 확인. Sky 구단 번호를 못 찾은 1044·402·397·341·351은 Sky 없음). 팀 한국어 표기(`nameKo`)는 backend seed의 `name_ko`와 같아야 한다(테스트). 피드를 다시 확인할 때는 영훈 PC에서 `check_news_feeds.py feeds`·`probe-sky`·`gemini`
+- **피드 표** `collect_news/feeds.json`: 팀마다 BBC·Athletic·Sky 구단 피드 + 공통 피드 BBC 프리미어리그·Sky 11661, 모두 62개(11-25 `scripts/check_news_feeds.py`로 확인. Sky 구단 번호는 15팀이 채널 이름으로, 본머스 11743·브렌트퍼드 11748·브라이턴 11741·리즈 11715·노팅엄 11727은 채널 이름이 'SkySports'뿐이라 항목 제목의 팀 횟수로 골랐다. 같은 팀의 옛 채널 11772와 스컨소프 11725는 쓰지 않는다). 팀 한국어 표기(`nameKo`)는 backend seed의 `name_ko`와 같아야 한다(테스트). 피드를 다시 확인할 때는 영훈 PC에서 `check_news_feeds.py feeds`·`probe-sky`·`gemini`
 - **기사**: 제목·링크·요약문(description)·발행 시각만 쓴다(본문·사진 없음). 발행 72시간 안만. 주소는 정규화해(https, 쿼리·조각 제거, Sky는 구역 번호를 뺀 `/football/news/{번호}/{slug}`) `article_id = sha256(url)`. 라이브 블로그·영상·Sky 경기 페이지는 뺀다
 - **팀 태깅**(11-25 결정): 구단 피드에 나온 기사는 그 팀(여러 구단 피드면 모두, 이전 원본과도 합친다), 공통 피드는 제목·요약문의 팀 이름·별칭(대소문자 구분, 단어 경계, `United`·`City`·`Manchester` 단독은 쓰지 않음, 뒤에 Women이면 제외). 5팀 이상이거나 없으면 리그 전체 `[]`
 - **상태**: DB에 닿지 않으므로 최근 73시간 자기 원본을 읽어 기사별로 접는다(본 적 있음·요약 성공·실패 횟수·팀), 최근 24시간 보낸 요청 수와 피드별 연속 실패 횟수도 여기서 센다. 원본에는 새 기사·이번에 요약을 시도한 기사·팀이 바뀐 기사만 넣고, 같은 기사를 다시 받으면 넣지 않는다(원본 자체는 매번 남긴다)

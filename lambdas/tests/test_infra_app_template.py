@@ -121,7 +121,7 @@ def test_news_runs_hourly_outside_the_vpc(resources):
 
 
 def test_news_timeout_covers_a_normal_run(resources):
-    # 피드 57개 × (간격 1초 + 응답 1초) + 요청 12번 × (간격 5초 + 응답 10초) + 저장 여유 45초 < 제한 시간
+    # 피드 62개 × (간격 1초 + 응답 1초) + 요청 12번 × (간격 5초 + 응답 10초) + 저장 여유 45초 < 제한 시간
     feeds = len(rss.load_table().feeds)
     settings = {name: bounds[0] for name, bounds in news.AI_SETTINGS.items()}
     needed = feeds * (news.FEED_INTERVAL_SECONDS + 1) + settings["NEWS_AI_MAX_REQUESTS"] * (

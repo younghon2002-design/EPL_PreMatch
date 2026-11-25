@@ -260,4 +260,4 @@ def test_the_unzipped_news_collector_reads_its_feed_table(built, tmp_path):
     result = subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=root, capture_output=True, text=True,
                             timeout=60)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["57", "20", "collect-news"]
+    assert result.stdout.split() == ["62", "20", "collect-news"]

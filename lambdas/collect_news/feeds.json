@@ -1,6 +1,6 @@
 {
-  "about": "collect-news 피드 표 (PLAN 7절, docs/intent/stage-7-1-news.md). 2026-11-25 scripts/check_news_feeds.py로 확인한 주소다(feeds 43/43 정상, probe-sky 11660~11780). sky가 null인 팀은 Sky 구단 번호를 아직 못 찾았다. nameKo는 backend seed teams.csv의 name_ko와 같아야 한다(테스트). aliases는 대소문자를 구분하고 단어로 찾는다. United·City·Manchester 단독은 넣지 않는다",
-  "status": "checked 2026-11-25; Sky null for 1044, 402, 397, 341, 351 (probe-sky again)",
+  "about": "collect-news 피드 표 (PLAN 7절, docs/intent/stage-7-1-news.md). 2026-11-25 scripts/check_news_feeds.py로 확인한 주소다(feeds 43/43 정상, probe-sky 11660~11780: 채널 이름이 팀인 15팀 + 이름이 'SkySports'뿐이라 항목 제목의 팀 횟수로 고른 5팀). nameKo는 backend seed teams.csv의 name_ko와 같아야 한다(테스트). aliases는 대소문자를 구분하고 단어로 찾는다. United·City·Manchester 단독은 넣지 않는다",
+  "status": "checked 2026-11-25; Sky 1044·402·397·341·351 chosen by item titles (11743, 11748, 11741, 11715, 11727); not used: 11772 (old Bournemouth channel), 11725 (Scunthorpe)",
   "paths": {
     "bbc": {
       "skip": [
@@ -43,7 +43,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/afc-bournemouth/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11743",
         "athletic": "https://www.nytimes.com/athletic/rss/football/bournemouth/"
       }
     },
@@ -84,7 +84,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/brentford/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11748",
         "athletic": "https://www.nytimes.com/athletic/rss/football/brentford/"
       }
     },
@@ -98,7 +98,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/brighton-and-hove-albion/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11741",
         "athletic": "https://www.nytimes.com/athletic/rss/football/brighton-and-hove-albion/"
       }
     },
@@ -207,7 +207,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/leeds-united/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11715",
         "athletic": "https://www.nytimes.com/athletic/rss/football/leeds-united/"
       }
     },
@@ -278,7 +278,7 @@
       ],
       "feeds": {
         "bbc": "https://feeds.bbci.co.uk/sport/football/teams/nottingham-forest/rss.xml",
-        "sky": null,
+        "sky": "https://www.skysports.com/rss/11727",
         "athletic": "https://www.nytimes.com/athletic/rss/football/nottingham-forest/"
       }
     },
