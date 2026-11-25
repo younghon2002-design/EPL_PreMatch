@@ -124,19 +124,73 @@ def test_check(item, expected):
     assert summarize.check(item, SOURCE) == expected
 
 
+@pytest.mark.parametrize("title, reason", [
+    # 7-1 리뷰 H1: NUL은 적재 전체를, 짝 없는 서로게이트는 원본 저장(UTF-8)을 막았다
+    ("\x00아스널 승리", "titleBadChars"), ("아스널\x07 승리", "titleBadChars"), ("\ud800아스널 승리", "titleBadChars"),
+    ("아스널 승리\x7f", "titleBadChars"),
+    # 7-1 리뷰 M5: 화면이 HTML로 그리면 스크립트, 원문에 없는 링크
+    ("<img src=x onerror=alert(1)>아스널", "titleMarkup"), ("아스널 > 첼시", "titleMarkup"),
+    ("아스널 승리 http://evil.example", "titleUrl"), ("아스널 승리 HTTPS://x", "titleUrl"),
+    ("아스널 승리 www.evil.invalid", "titleUrl"), ("무료 중계는 evil.com에서", "titleUrl"),
+    ("아스널 소식 bit.ly/x", "titleUrl"), ("중계는evil.co.uk/live", "titleUrl"),
+])
+def test_unsafe_titles_fail_the_article(title, reason):
+    assert summarize.check({"id": "1", "titleKo": title}, SOURCE) == summarize.Outcome(False, reason=reason)
+
+
+@pytest.mark.parametrize("summary, reason", [
+    ("<script>alert(1)</script>아스널이 이겼다.", "summaryMarkup"), ("아스널이 이겼다.\x00", "summaryBadChars"),
+    ("자세한 내용은 www.evil.invalid 참고.", "summaryUrl"), ("\udfff아스널이 이겼다.", "summaryBadChars"),
+])
+def test_unsafe_summaries_are_dropped_and_the_title_stays(summary, reason):
+    assert summarize.check({"id": "1", "titleKo": "아스널 승리", "summaryKo": summary}, SOURCE) == \
+        summarize.Outcome(True, "아스널 승리", reason=reason)
+
+
+@pytest.mark.parametrize("title, kept", [
+    ("‮아스널 승리", "아스널 승리"), ("아스널​ 승리", "아스널 승리"), ("아스널⁦ 승리⁩", "아스널 승리"),
+    ("﻿아스널 승리", "아스널 승리"),
+])
+def test_format_characters_are_removed(title, kept):
+    # 양방향 제어·폭 없는 문자는 보이지 않게 글을 바꾸므로 지운다 (거부하지 않는다)
+    assert summarize.check({"id": "1", "titleKo": title}, SOURCE) == summarize.Outcome(True, kept, reason="noSummary")
+
+
+@pytest.mark.parametrize("title", ["아스널, 첼시에 2-0 승리", "손흥민 1.5골 기대", "'아스널 대 첼시' 경기 앞두고", "U-21 대표팀 소집",
+                                   "아스널 3.5점 차 선두", "맨유 감독 \"우승 가능\""])
+def test_ordinary_korean_titles_pass(title):
+    assert summarize.check({"id": "1", "titleKo": title}, SOURCE).ok
+
+
 def test_summary_is_dropped_when_the_article_had_no_description():
     source = summarize.Input("1", "Arsenal beat Chelsea", "")
     assert summarize.check({"id": "1", "titleKo": "아스널 승리", "summaryKo": "지어낸 요약이다."}, source) == \
         summarize.Outcome(True, "아스널 승리")
 
 
-def test_ids_are_matched_and_extra_or_repeated_ids_are_ignored():
+def test_ids_are_matched_and_extra_ids_are_ignored():
     batch = inputs(("Arsenal beat Chelsea", "Made-up text."), ("Spurs lose", "Made-up text."))
     response = gemini_response([{"id": "2", "titleKo": "토트넘 패배"}, {"id": "9", "titleKo": "엉뚱한 기사"},
-                                {"id": "2", "titleKo": "두 번째 같은 번호"}])
+                                {"id": "9", "titleKo": "보내지 않은 번호는 두 번이어도 무시"}])
     result = summarize.parse_response(response, batch)
     assert result.outcomes == {"1": summarize.Outcome(False, reason="missing"),
                                "2": summarize.Outcome(True, "토트넘 패배", reason="noSummary")}
+
+
+def test_a_repeated_article_id_fails_the_batch():
+    # 7-1 리뷰 M5: 끼워 넣은 가짜 항목이 먼저 오면 진짜 대신 쓰였다(setdefault). 어느 쪽이 진짜인지 모르므로 묶음 실패
+    batch = inputs(("Arsenal win", ""), ("Spurs lose", ""))
+    response = gemini_response([{"id": "1", "titleKo": "가짜 제목"}, {"id": "1", "titleKo": "아스널 승리"},
+                                {"id": "2", "titleKo": "토트넘 패배"}])
+    with pytest.raises(summarize.CallFailed, match="repeats article id 1"):
+        summarize.parse_response(response, batch)
+
+
+def test_lone_surrogates_from_json_escapes_fail_the_article():
+    # 출력 JSON의 "\ud800" 이스케이프는 json.loads가 짝 없는 서로게이트로 푼다
+    response = {"candidates": [{"content": {"parts": [{"text": '[{"id": "1", "titleKo": "\\ud800아스널"}]'}]}}]}
+    result = summarize.parse_response(response, inputs(("Arsenal win", "")))
+    assert result.outcomes["1"] == summarize.Outcome(False, reason="titleBadChars")
 
 
 @pytest.mark.parametrize("response, message", [

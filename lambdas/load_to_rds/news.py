@@ -14,6 +14,7 @@ url은 https이고 그 매체의 호스트(HOSTS)이며 따옴표·<>·공백이
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from urllib.parse import urlsplit
@@ -48,8 +49,8 @@ class NewsRow:
 class NewsRows(Rows):
     """parse 결과. cutoff: 이 시각보다 먼저 발행된 행을 지운다 (원본 fetchedAt - RETENTION)."""
 
-    def __init__(self, rows, skipped, collector_run, cutoff):
-        super().__init__(rows, skipped, collector_run=collector_run)
+    def __init__(self, rows, skipped, collector_run, cutoff, warnings=None):
+        super().__init__(rows, skipped, warnings, collector_run=collector_run)
         self.cutoff = cutoff
 
 
@@ -68,7 +69,7 @@ def parse(payload):
     if fetched is None:
         raise ParseError("news bundle has no fetchedAt")
     cutoff = fetched - RETENTION
-    rows, skipped = [], SkipCounter()
+    rows, skipped, warnings = [], SkipCounter(), SkipCounter()
     for i, article in enumerate(payload["articles"]):
         what = f"articles[{i}]"
         if not isinstance(article, dict):
@@ -95,11 +96,21 @@ def parse(payload):
         ok = ai.get("status") == "ok"
         rows.append(NewsRow(article["articleId"], article["source"], sorted(set(team_ids)),
                             _text(article.get("title"), f"{what}.title", required=True),
-                            _text(ai.get("titleKo"), f"{what}.ai.titleKo") if ok else None,
+                            _ai_text(ai.get("titleKo"), f"{what}.ai.titleKo", warnings) if ok else None,
                             _text(article.get("summarySrc"), f"{what}.summarySrc") or None,
-                            _text(ai.get("summaryKo"), f"{what}.ai.summaryKo") if ok else None,
+                            _ai_text(ai.get("summaryKo"), f"{what}.ai.summaryKo", warnings) if ok else None,
                             url, published))
-    return NewsRows(rows, skipped.counts, payload.get("run"), cutoff)
+    return NewsRows(rows, skipped.counts, payload.get("run"), cutoff, warnings.counts)
+
+
+def _ai_text(value, what, warnings):
+    """AI 한국어 제목·요약. 제어 문자(NUL 등)·짝 없는 서로게이트가 있으면 PostgreSQL text가 받지 않아 원본 적재 전체가
+    실패하므로(7-1 리뷰 H1), 그 값만 null로 두고 badAiText 경고(→ partial)를 남긴다. 수집 함수의 검사를 지나온 것이라 드물다."""
+    text = _text(value, what)
+    if text is not None and any(unicodedata.category(c) in ("Cc", "Cs") for c in text):
+        warnings.add("badAiText")
+        return None
+    return text
 
 
 UPSERT = """

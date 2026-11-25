@@ -5,6 +5,7 @@
 
 import copy
 import hashlib
+import json
 from datetime import timedelta
 
 import pytest
@@ -186,6 +187,23 @@ def test_bad_articles_fail_the_whole_load(store, connect, query, change, message
     with pytest.raises(ParseError):  # 적재는 실패를 남기고 원래 오류를 올린다
         load(store, connect, key)
     assert runs(query)[0][1] == "failed" and query("SELECT count(*) FROM news_articles") == [[0]]
+
+
+@pytest.mark.parametrize("field, value", [("titleKo", "\x00아스널"), ("summaryKo", "아스널\x00이겼다"),
+                                          ("titleKo", "\ud800아스널")])
+def test_bad_ai_text_is_left_empty_with_a_warning(store, connect, query, field, value):
+    # 7-1 리뷰 H1: PostgreSQL text는 NUL을 받지 않아 그 원본 적재 전체(새 기사 모두)가 실패했다. 그 값만 비운다
+    collected, _ = collect(store, event={"feeds": ["sky-pl"]})
+    bundle = storage.load_raw(store, collected["key"])
+    target = next(a for a in bundle["articles"] if a["summarySrc"])
+    target["ai"][field] = value
+    key = storage.raw_key(news.SOURCE, NOW + timedelta(minutes=1))
+    store.put(key, json.dumps(bundle, ensure_ascii=True).encode("ascii"))  # 서로게이트는 \ud800 이스케이프로만 저장된다
+    result = load(store, connect, key)
+    assert result["status"] == "partial" and result["warnings"] == {"badAiText": 1}
+    assert result["upserted"] == len(bundle["articles"])  # 다른 기사는 그대로 들어간다
+    column = {"titleKo": "title_ko", "summaryKo": "summary_ko"}[field]
+    assert query(f"SELECT {column} FROM news_articles WHERE article_id = :a", a=target["articleId"]) == [[None]]
 
 
 def test_loader_hosts_match_the_feed_table():

@@ -9,7 +9,7 @@ from collect_news import handler as collector
 from collect_news import rss, summarize
 from common import http, storage
 from conftest import LambdaContext, fixture_bytes
-from test_collect_news_summarize import FakeGemini, gemini_response, quota_error, translate
+from test_collect_news_summarize import FakeGemini, gemini_response, quota_error, translate  # noqa: F401
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
 KEY = "fake-gemini-key-for-handler"
@@ -278,6 +278,20 @@ def test_one_bad_article_output_is_a_failed_attempt(store):
     gemini = FakeGemini()
     run(store, gemini=gemini, now=NOW + timedelta(hours=1))
     assert sent_titles(gemini) == [[failed[0]["title"]]]  # 실패한 기사만 다시
+
+
+def test_unsafe_outputs_fail_only_their_articles_and_the_raw_is_saved(store):
+    # 7-1 리뷰 H1: 서로게이트가 든 제목은 원본을 UTF-8로 저장하지 못해 실행 전체가 끝났다
+    bad = {"1": "\ud800아스널", "2": "\x00아스널", "3": "<b>아스널</b>"}
+
+    def answer(articles):
+        return gemini_response([{"id": a["id"], "titleKo": bad.get(a["id"], "한국어 제목")} for a in articles])
+    result, _ = run(store, gemini=FakeGemini(answer))
+    assert (result["ai"]["summarized"], result["ai"]["failed"]) == (ALL_TITLES - 3, 3) and result["status"] == "partial"
+    bundle = raw(store, result)  # 저장됐다
+    reasons = sorted(a["ai"]["reason"] for a in bundle["articles"] if a["ai"]["status"] == "failed")
+    assert reasons == ["titleBadChars", "titleBadChars", "titleMarkup"]
+    assert "\x00" not in json.dumps(bundle, ensure_ascii=False)
 
 
 # 피드 실패 (11-25 결정: 일부 실패는 partial)

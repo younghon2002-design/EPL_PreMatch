@@ -14,6 +14,8 @@
 결과 (기사마다 Outcome):
     ok=True    한국어 제목이 검사를 통과 (요약은 통과했을 때만, 아니면 None과 이유)
     ok=False   이 기사의 출력이 검사를 통과하지 못함 → 다시 시도 규칙에서 '실패'(시도로 센다)
+    출력은 믿을 수 없는 입력으로 본다(7-1 리뷰 H1·M5): 제어 문자·서로게이트·<>·URL은 거부, 서식 문자는 지운다(check).
+    보낸 기사 번호가 출력에 두 번 나오면 묶음 전체를 읽을 수 없는 것으로 본다(CallFailed)
 묶음 전체의 오류 (SummaryError):
     RateLimited       429. kind "minute" | "day", retry_after 초. 시도로 세지 않는다(미룸). 못 읽으면 하루 한도로 본다
     Overloaded        503 UNAVAILABLE(모델 과부하, 11-25 확인 'high demand… temporary'). 기사 탓이 아니라 미룸
@@ -25,6 +27,7 @@ DEFERRALS·SETUP_ERRORS는 handler가 묶어 잡는 튜플이다.
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from common import http
@@ -40,6 +43,17 @@ MAX_SUMMARY_SENTENCES = 2
 MAX_OUTPUT_TOKENS = 4096
 HANGUL = re.compile("[가-힣]")
 SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+# 출력에 있으면 안 되는 것 (7-1 리뷰 H1·M5). 출력은 믿을 수 없는 입력이다(RSS 문장에 지시가 섞일 수 있다)
+#   제어 문자(Cc)·짝 없는 서로게이트(Cs): NUL은 PostgreSQL text가 받지 않아 원본 적재 전체가 실패하고, 서로게이트는
+#     원본을 UTF-8로 저장할 수 없어 실행 전체가 끝났다
+#   <·>: 화면이 HTML로 그리면 스크립트가 된다. URL: 원문에 없는 링크·광고
+# 서식 문자(Cf: 양방향 제어 U+202E·폭 없는 공백 등)는 보이지 않게 글을 바꾸므로 지운다
+BAD_CATEGORIES = frozenset({"Cc", "Cs"})
+MARKUP = re.compile(r"[<>]")
+# 경계는 ASCII로만 본다: 한글도 단어 문자라 \b는 'evil.com에서'의 com 뒤를 경계로 보지 않는다
+URL_LIKE = re.compile(r"(?i)(?:https?://|(?<![a-z0-9-])www\.|(?<![a-z0-9-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\."
+                      r"(?:com|net|org|io|co|kr|uk|ly|me|tv|xyz|info|app|site|link|gg|us|biz|top|online|shop|club)"
+                      r"(?![a-z0-9-]))")
 
 SYSTEM_PROMPT = """너는 영어 축구 기사 제목과 RSS 요약문을 한국어로 옮기는 번역가다.
 입력은 JSON이다. articles의 각 항목은 id, title(영어 제목), description(영어 요약문, 없으면 null)이다.
@@ -175,23 +189,46 @@ def parse_response(response, inputs):
         raise CallFailed(f"output is not JSON (finishReason {finish})") from None
     if not isinstance(items, list):
         raise CallFailed(f"output is not a JSON array (finishReason {finish})")
-    by_key = {}
+    by_key, sent = {}, {i.key for i in inputs}
     for item in items:
         if isinstance(item, dict) and isinstance(item.get("id"), str):
+            if item["id"] in by_key and item["id"] in sent:
+                # 같은 기사 번호가 두 번: 어느 쪽이 진짜인지 모른다(끼워 넣은 가짜 제목이 먼저 올 수 있다, 7-1 리뷰 M5)
+                raise CallFailed(f"output repeats article id {item['id']}")
             by_key.setdefault(item["id"], item)
     usage = response.get("usageMetadata") if isinstance(response.get("usageMetadata"), dict) else {}
     version = response.get("modelVersion") if isinstance(response.get("modelVersion"), str) else None
     return BatchResult({i.key: check(by_key.get(i.key), i) for i in inputs}, usage, version)
 
 
+def clean_output(text):
+    """서식 문자(Cf)를 지우고 공백을 하나로."""
+    return " ".join("".join(c for c in text if unicodedata.category(c) != "Cf").split())
+
+
+def unsafe(text):
+    """출력에 있으면 안 되는 것의 이유(BadChars·Markup·Url) 또는 None. 모양은 BAD_CATEGORIES 위 설명."""
+    if any(unicodedata.category(c) in BAD_CATEGORIES for c in text):
+        return "BadChars"
+    if MARKUP.search(text):
+        return "Markup"
+    if URL_LIKE.search(text):
+        return "Url"
+    return None
+
+
 def check(item, source):
-    """한 기사의 출력 검사 (PLAN 7절: 한국어 제목 1줄, 요약 1~2문장, 원문 요약문보다 길지 않게)."""
+    """한 기사의 출력 검사 (PLAN 7절: 한국어 제목 1줄, 요약 1~2문장, 원문 요약문보다 길지 않게).
+    제목에 제어 문자·서로게이트·<>·URL이 있으면 그 기사 실패(titleBadChars·titleMarkup·titleUrl), 요약에 있으면 요약만 버린다."""
     if item is None:
         return Outcome(False, reason="missing")
     title = item.get("titleKo")
     if not isinstance(title, str):
         return Outcome(False, reason="noTitle")
-    title = " ".join(title.split())
+    title = clean_output(title)
+    problem = unsafe(title)
+    if problem:
+        return Outcome(False, reason=f"title{problem}")
     if not title or not HANGUL.search(title):
         return Outcome(False, reason="titleNotKorean")
     if len(title) > MAX_TITLE_KO:
@@ -201,7 +238,10 @@ def check(item, source):
     summary = item.get("summaryKo")
     if not isinstance(summary, str) or not summary.strip():
         return Outcome(True, title, reason="noSummary")
-    summary = " ".join(summary.split())
+    summary = clean_output(summary)
+    problem = unsafe(summary)
+    if problem:
+        return Outcome(True, title, reason=f"summary{problem}")
     if not HANGUL.search(summary):
         return Outcome(True, title, reason="summaryNotKorean")
     if len(summary) > len(source.description):
