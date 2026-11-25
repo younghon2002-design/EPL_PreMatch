@@ -21,7 +21,9 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
   킥오프 24시간 뒤 다시 받기(late_refetch_due, 팀원 요청 11-25): 다 온 통계를 킥오프 6시간 안에 받은 경기는 킥오프
   24시간~7일 사이에 한 번 더 받는다(xG 사후 수정). 처음 받는 경기 뒤에 부르고, 모자란 응답은 저장하지 않으며(unsaved
-  lateIncomplete), 늦은 시도는 2번까지 1시간 간격. 날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다.
+  lateIncomplete), 앞에 받은 다 온 응답에 두 팀 xG가 있었는데 늦은 응답에 없어도 저장하지 않는다(unsaved lateNoXg,
+  7-1 리뷰 L1: 통계 목록은 있고 xG만 빠진 응답이 xG를 지우지 않게). 늦은 시도는 2번까지 1시간 간격.
+  날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다.
   늦은 재수집 호출만 실패했으면(이미 완전한 통계가 있다) 실행은 failed가 아니라 partial(WARNING 로그, 알람 없음, run.problem).
   같은 실행의 다른 호출 실패·멈춤·시간 부족·백필 문제가 있으면 지금처럼 failed
   저장된 원본은 UTC 오늘부터 STORED_DAYS_BACK일 전까지의 날짜 폴더만 읽는다(S3 전체를 매번 읽지 않게). 그 기간의 경기는
@@ -196,7 +198,8 @@ class _Run:
                         "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
                         "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [],
                         "dateQueryAfterStop": [], "estimateOther": [], "estimateMismatch": [], "estimateBroken": [],
-                        "estimateWaiting": [], "estimateGaveUp": [], "lateIncomplete": []}
+                        "estimateWaiting": [], "estimateGaveUp": [], "lateIncomplete": [],
+                        "lateNoXg": []}
         self.date_queries, self.failed_dates = {}, []
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates, self.unsaved = {}, []
@@ -297,10 +300,10 @@ class _Run:
                 continue
             self.fetch_finished(fixture_id)
         for fixture_id in late:
-            self.fetch_finished(fixture_id, late=True)
+            self.fetch_finished(fixture_id, late=True, had_xg=records[fixture_id].last_complete_has_xg)
 
-    def fetch_finished(self, fixture_id, late=False):
-        """끝난 경기 하나를 부른다. late: 킥오프 24시간 뒤 다시 받기(모자란 응답은 저장하지 않는다)."""
+    def fetch_finished(self, fixture_id, late=False, had_xg=False):
+        """끝난 경기 하나를 부른다. late: 킥오프 24시간 뒤 다시 받기(모자란 응답, had_xg인데 xG가 빠진 응답은 저장하지 않는다)."""
         if self.caller.budget() <= 0:
             self.skipped[self.caller.skip_reason()].append(fixture_id)
             return
@@ -321,6 +324,10 @@ class _Run:
             # 먼저 받은 완전한 통계를 모자란 응답이 덮지 않게 저장하지 않는다 (시도로는 센다: 1시간 뒤 한 번 더)
             self.skipped["lateIncomplete"].append(fixture_id)
             self.unsave(fixture_id, af.LATE_INCOMPLETE, at, outcome[1])
+        elif late and had_xg and not af.has_xg(fixture):
+            # 먼저 받은 xG를 xG 없는 응답이 덮지 않게 저장하지 않는다 (시도로는 센다)
+            self.skipped["lateNoXg"].append(fixture_id)
+            self.unsave(fixture_id, af.LATE_NO_XG, at, outcome[1])
         else:
             self.keep(fixture_id, body, fixture, at)
             if late:

@@ -12,7 +12,8 @@
      "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, kickoff, home, away}]}, (수집 함수만, 찾는 데 쓴 요약)
      "unsaved": [{"id", "result", "at", 경기 요약}],                              (수집 함수만, 있을 때만)
                 받았지만 저장하지 않은 응답: result = notFinished | notFound | estimateBroken | estimateMismatch |
-                lateIncomplete(킥오프 24시간 뒤 다시 받은 응답이 모자람). 받기·호출 실패와 함께 다시 받기 시도로 센다
+                lateIncomplete(킥오프 24시간 뒤 다시 받은 응답이 모자람) | lateNoXg(그 응답에 앞에 있던 xG가 없음).
+                받기·호출 실패와 함께 다시 받기 시도로 센다
      "refetchedLate": [경기 ID],                                                  (수집 함수만, 있을 때만)
                 킥오프 24시간 뒤 다시 받아 저장한 경기 (xG 사후 수정 대응, collect_match_stats의 late_refetch_due)
      "estimates": {"<경기 ID>": 요약 + round}, "backfill": {...}                  (수집 함수만, 7일 백필의 기록)
@@ -284,7 +285,9 @@ ESTIMATE_BROKEN = "estimateBroken"      # 추정 ID의 리그·시즌·라운드
 ESTIMATE_MISMATCH = "estimateMismatch"  # 추정 ID의 두 팀은 맞는데 킥오프가 football-data와 다름
 # 킥오프 24시간 뒤 다시 받은 응답이 모자람: 먼저 받은 완전한 통계를 덮지 않게 저장하지 않는다 (collect_match_stats)
 LATE_INCOMPLETE = "lateIncomplete"
-UNSAVED_RESULTS = frozenset({NOT_FINISHED, NOT_FOUND, ESTIMATE_BROKEN, ESTIMATE_MISMATCH, LATE_INCOMPLETE})
+# 킥오프 24시간 뒤 다시 받은 응답에 앞에 받은 xG가 없음: 먼저 받은 xG를 지우지 않게 저장하지 않는다 (7-1 리뷰 L1)
+LATE_NO_XG = "lateNoXg"
+UNSAVED_RESULTS = frozenset({NOT_FINISHED, NOT_FOUND, ESTIMATE_BROKEN, ESTIMATE_MISMATCH, LATE_INCOMPLETE, LATE_NO_XG})
 
 
 def unsaved_entry(fixture_id, result, at, summary=None):

@@ -575,6 +575,63 @@ def test_incomplete_late_response_is_not_saved_and_tried_once_more(key, tmp_path
     assert ids_called(api) == [] and result["skipped"] == {"alreadyStored": [1]}  # 2번이면 먼저 받은 통계로 둔다
 
 
+def stored_complete_with_xg(store, fid=1, hours_after_kickoff=3):
+    at = KICKOFF + timedelta(hours=hours_after_kickoff)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {str(fid): envelope(with_xg(fixture(fid)))},
+                                        "fetchedAt": {str(fid): at.isoformat()}}, at)
+
+
+@pytest.mark.parametrize("late_response", [
+    lambda: fixture(1),                       # 통계는 있고 xG만 빠짐 (예전에는 '다 온 응답'이라 xG를 지웠다)
+    lambda: with_xg(fixture(1), away=None),   # 한 팀 xG가 null
+])
+def test_late_response_without_the_xg_we_had_is_not_saved(key, tmp_path, late_response):
+    # 7-1 리뷰 L1
+    store = storage.LocalStorage(tmp_path)
+    stored_complete_with_xg(store)
+    api = FakeApi(by_id={1: envelope(late_response())})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert ids_called(api) == ["/fixtures?id=1"] and result["status"] == "success"
+    assert result["saved"] == [] and result["skipped"] == {"lateNoXg": [1]} and result["refetchedLate"] == []
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["fixtures"] == {} and [u["result"] for u in bundle["unsaved"]] == [af.LATE_NO_XG]
+    # 늦은 시도로 센다: 1시간 안에는 다시 부르지 않고, 1시간 뒤 한 번 더, xG가 오면 저장
+    ids_called(api)
+    run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(minutes=30))
+    assert ids_called(api) == []
+    api.by_id[1] = envelope(with_xg(fixture(1), home="1.31"))
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=1))
+    assert result["refetchedLate"] == [1] and result["saved"] == [1]
+
+
+def test_two_late_responses_without_xg_leave_the_earlier_stats(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete_with_xg(store)
+    api = FakeApi(by_id={1: envelope(fixture(1))})
+    for hours in (0, 1):
+        run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=hours))
+    ids_called(api)
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=3))
+    assert ids_called(api) == [] and result["skipped"] == {"alreadyStored": [1]}  # 늦은 시도 2번이면 그만
+
+
+def test_late_response_with_xg_replaces_the_earlier_xg(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete_with_xg(store)
+    api = FakeApi(by_id={1: envelope(with_xg(fixture(1), home="1.45"))})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert result["refetchedLate"] == [1] and result["saved"] == [1]
+
+
+def test_late_response_without_xg_is_saved_when_we_never_had_xg(key, tmp_path):
+    # 처음부터 xG가 없던 경기(저장된 응답에 xG 없음)는 지금처럼 저장한다
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_id={1: envelope(fixture(1))})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert result["refetchedLate"] == [1] and result["saved"] == [1]
+
+
 def test_failed_late_call_is_partial_and_counts_as_a_late_attempt(key, tmp_path, caplog):
     # 이미 완전한 통계가 있으므로 늦은 재수집 실패만으로는 failed(알람)가 아니라 partial(WARNING)이다 (11-25 결정)
     store = storage.LocalStorage(tmp_path)
