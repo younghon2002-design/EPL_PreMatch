@@ -6,6 +6,7 @@ epl-lambda-errors 알람은 우리 함수 8개의 AWS/Lambda Errors 합만 본�
 
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,12 @@ def test_news_timeout_covers_a_normal_run(resources):
     needed = feeds * (news.FEED_INTERVAL_SECONDS + 1) + settings["NEWS_AI_MAX_REQUESTS"] * (
         settings["NEWS_AI_INTERVAL_SECONDS"] + 10) + 45
     assert needed < resources["CollectNews"]["Properties"]["Timeout"] <= 900
+
+
+def test_news_budget_window_covers_the_whole_run(resources):
+    # 하루 예산은 원본 키 시각(실행 시작, 분 내림) 뒤 RUN_SPAN 동안 나간 요청까지 센다 (7-1 리뷰 L4)
+    timeout = resources["CollectNews"]["Properties"]["Timeout"]
+    assert news.RUN_SPAN >= timedelta(seconds=timeout + 60)
 
 
 def test_news_has_the_same_companions_as_every_function(resources):

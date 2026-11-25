@@ -158,3 +158,10 @@ def test_a_collector_uses_the_key_from_the_secret(secret, tmp_path):
                                    store=storage.LocalStorage(tmp_path))
     assert result["status"] == "success"
     assert {h["X-Auth-Token"] for h in calls} == {FAKE_TOKEN}
+
+
+def test_the_worst_secret_read_matches_the_client_settings(aws):
+    # collect_news가 첫 요약 요청 전에 남겨 두는 시간 (7-1 리뷰 L5)
+    cfg = config.secrets_client().meta.config
+    attempts = cfg.retries["total_max_attempts"]
+    assert config.secret_worst_seconds() == attempts * (cfg.connect_timeout + cfg.read_timeout) + (attempts - 1) == 13

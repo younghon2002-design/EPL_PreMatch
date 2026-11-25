@@ -44,6 +44,14 @@ def require(name):
 SECRET_CONNECT_TIMEOUT = 2
 SECRET_READ_TIMEOUT = 4
 SECRET_MAX_ATTEMPTS = 2
+SECRET_MAX_BACKOFF = 1  # 표준 재시도의 첫 대기 상한 (common/storage.S3_MAX_BACKOFF와 같은 근거)
+
+
+def secret_worst_seconds():
+    """Secrets Manager 호출 하나의 최악 시간 (storage.s3_worst_call_seconds와 같은 식): 2 × (2 + 4) + 1 = 13초.
+    collect_news는 키를 처음 읽는 요청 전에 이만큼 더 남았는지 본다(7-1 리뷰 L5)."""
+    return SECRET_MAX_ATTEMPTS * (SECRET_CONNECT_TIMEOUT + SECRET_READ_TIMEOUT) + (SECRET_MAX_ATTEMPTS - 1) * \
+        SECRET_MAX_BACKOFF
 
 # (SECRET_ID, {이름: 값}). Lambda 컨테이너가 살아 있는 동안 한 번만 읽는다. 실패는 담지 않는다(다음 호출이 다시 읽는다)
 _secret_cache = None

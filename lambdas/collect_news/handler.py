@@ -93,18 +93,24 @@ FEED_TOTAL_SECONDS = 20
 REQUEST_HEADERS = {"User-Agent": rss.USER_AGENT, "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.5"}
 STATE_HOURS = 73          # 72시간 창 + 1시간
 DAY = timedelta(hours=24)
+# 원본 키 시각(실행 시작, 분 단위로 내림) 뒤 요청을 보낼 수 있는 시간: Lambda 제한 420초(app.yaml CollectNews) + 내림 1분.
+# 하루 예산은 키 시각이 '지금 - 24시간 - RUN_SPAN'보다 뒤인 원본의 요청을 센다(7-1 리뷰 L4: 정확히 24시간 전에 시작한
+# 실행의 요청은 그 뒤 몇 분 동안 나갔는데 빠졌다)
+RUN_SPAN = timedelta(minutes=8)
 ATTEMPT_LIMIT = 3
 FAILED_BATCHES_STOP = 3
 MINUTE_RETRY_MAX_SECONDS = 60
 MAX_PROBLEM_LENGTH = 300
 MAX_ERROR_LENGTH = 200
 # 요약 설정: 환경변수 이름 → (기본, 최소, 최대). 11-25 AI Studio의 gemini-3.5-flash-lite 무료 한도 RPM 15·RPD 500에서:
-# 하루 400 = RPD의 80%, 간격 5초 = 60/RPM + 1, 실행당 12번 × 10건 = 첫 실행에 72시간치(11-25 확인 109건)를 한 번에
+# 하루 400 = RPD의 80%, 간격 5초 = 60/RPM + 1, 실행당 12번 × 10건 = 첫 실행에 72시간치(11-25 확인 109건)를 한 번에.
+# 범위도 무료 한도를 넘지 않게 둔다(7-1 리뷰 L6): 간격 5초 이상이면 분당 12번 이하, 하루 상한은 RPD 500까지.
+# 분당 429 뒤 기다림·다시 보내기 전 기다림도 간격보다 짧지 않다(send)
 AI_SETTINGS = {
     "NEWS_AI_BATCH_SIZE": (10, 1, 20),
     "NEWS_AI_MAX_REQUESTS": (12, 0, 60),
-    "NEWS_AI_DAILY_REQUESTS": (400, 0, 5000),
-    "NEWS_AI_INTERVAL_SECONDS": (5, 0, 120),
+    "NEWS_AI_DAILY_REQUESTS": (400, 0, 500),
+    "NEWS_AI_INTERVAL_SECONDS": (5, 5, 120),
 }
 # 요약 미룸 중 실행을 partial로 만드는 것 (우리가 정한 상한 requestLimit·dailyBudget·off는 success)
 PARTIAL_STOPS = frozenset({"rateLimited", "overloaded", "auth", "model", "missingKey", "badRequest", "callFailed"})
@@ -169,9 +175,10 @@ def handler(event, context, *, fetch=http.get_response, post=http.post_json, sle
     options = parse_event(event, table)
     settings = ai_settings()
     store = store or storage.from_env()
+    deadline = Deadline(context)
     with storage.reserve(store, [storage.raw_key(SOURCE, now)]):
-        state = read_state(store, now, settings.max_requests)
-        return _Run(table, options, settings, state, store, now, fetch, post, sleep, Deadline(context)).collect()
+        state = read_state(store, now, settings.max_requests, deadline)
+        return _Run(table, options, settings, state, store, now, fetch, post, sleep, deadline).collect()
 
 
 # 상태 (자기 원본)
@@ -205,13 +212,21 @@ def state_keys(store, now):
     return [k for k in storage.keys_of(store, SOURCE, days) if since <= storage.key_time(k) <= now]
 
 
-def read_state(store, now, max_requests):
+class StateTooSlow(Exception):
+    """원본을 다 읽기 전에 남은 시간이 모자란다 (외부 호출 전이라 잃은 것이 없다)."""
+
+
+def read_state(store, now, max_requests, deadline=None):
     """최근 STATE_HOURS시간의 원본을 접는다 (모양은 이 모듈 맨 위). 저장소 오류는 그대로 올린다.
     깨진 원본·모양이 틀린 항목은 건너뛰고 State.skipped로 센다(7-1 리뷰 M8): 예외로 끝내면 그 원본이 창 안에 있는 73시간
     동안 모든 실행이 실패하고, 조용히 건너뛰면 그 원본의 요청 수를 빼고 세어 하루 예산을 넘는다. 그래서 요청 수를 읽을 수
-    없는 원본은 최근 24시간 안이면 한 실행 상한(max_requests)만큼 보냈다고 본다."""
+    없는 원본은 최근 24시간 안이면 한 실행 상한(max_requests)만큼 보냈다고 본다.
+    원본마다 남은 시간을 본다(7-1 리뷰 L5): S3 호출 1회 최악 + 피드 호출 1회 + 저장 여유가 남지 않으면 StateTooSlow로
+    끝난다(상태를 반만 읽고 이어 가면 이미 요약한 기사를 다시 요약한다)."""
     state = State({}, 0)
     for key in state_keys(store, now):
+        if deadline is not None and not deadline.allows(storage.s3_worst_call_seconds()):
+            raise StateTooSlow(f"not enough time left to read the {STATE_HOURS}-hour state before any call")
         saved_at = storage.key_time(key)
         try:
             bundle = storage.load_raw(store, key)
@@ -227,7 +242,8 @@ def read_state(store, now, max_requests):
 
 
 def in_budget_window(saved_at, now):
-    return saved_at >= now - DAY
+    """이 원본의 요청이 최근 24시간 안에 나갔을 수 있는가 (RUN_SPAN 위 설명)."""
+    return saved_at >= now - DAY - RUN_SPAN
 
 
 def _team_list(value):
@@ -478,7 +494,9 @@ class _Run:
         while True:
             if self.ai["requests"] >= self.allowed_requests():
                 return None, self.budget_stop(), key, False
-            if not self.deadline.allows(wait + AI_EXTRA_WAIT):
+            # 키를 처음 읽는 요청은 Secrets Manager 호출 최악 시간도 남아야 한다 (7-1 리뷰 L5)
+            secret_wait = config.secret_worst_seconds() if key is None else 0
+            if not self.deadline.allows(wait + AI_EXTRA_WAIT + secret_wait):
                 return None, "overTime", key, False
             if key is None:
                 try:
@@ -495,7 +513,7 @@ class _Run:
             except summarize.RateLimited as e:
                 retry_after = 60 if e.retry_after is None else e.retry_after
                 if e.kind == "minute" and not minute_waited and retry_after <= MINUTE_RETRY_MAX_SECONDS:
-                    minute_waited, wait = True, retry_after
+                    minute_waited, wait = True, max(retry_after, self.settings.interval)
                     continue
                 self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
                 return None, "rateLimited", key, False

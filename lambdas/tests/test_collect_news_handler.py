@@ -145,8 +145,17 @@ def test_daily_budget_counts_every_sent_request_including_failures(store, monkey
     assert first["status"] == "success"  # 우리가 정한 예산이라 실패가 아니다
     second, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=23))
     assert len(gemini.calls) == 3 and second["ai"]["used24h"] == 3 and second["ai"]["stoppedBy"] == "dailyBudget"
-    third, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=24, minutes=1))  # 첫 실행이 24시간 밖
+    third, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=24, minutes=9))  # 첫 실행이 24시간 + 8분 밖
     assert third["ai"]["used24h"] == 0 and third["ai"]["requests"] == 3
+
+
+@pytest.mark.parametrize("minutes, counted", [(0, True), (8, True), (9, False)])
+def test_a_run_that_started_24_hours_ago_is_counted_while_it_could_still_send(store, minutes, counted):
+    # 7-1 리뷰 L4: 키 시각은 실행 시작(분 내림)이고 요청은 그 뒤 최대 7분(제한 420초)에 나간다
+    run(store)  # 요청 1번
+    result, _ = run(store, gemini=FakeGemini(), event={"summarize": False},
+                    now=NOW + timedelta(hours=24, minutes=minutes))
+    assert result["ai"]["used24h"] == (1 if counted else 0)
 
 
 def test_event_request_limit_and_summarize_off(store):
@@ -204,6 +213,13 @@ def test_per_minute_429_waits_once_then_continues(store):
     gemini = FakeGemini(quota_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "7s"))
     result, sleeps = run(store, gemini=gemini)
     assert sleeps[-1] == 7.0 and result["ai"]["requests"] == 2 and result["status"] == "success"
+
+
+def test_per_minute_429_waits_at_least_the_request_interval(store):
+    # 7-1 리뷰 L6: retryDelay가 짧아도 요청 간격(5초)보다 빨리 다시 보내지 않는다
+    gemini = FakeGemini(quota_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "1s"))
+    result, sleeps = run(store, gemini=gemini)
+    assert sleeps[-1] == 5 and result["ai"]["requests"] == 2
 
 
 def test_second_per_minute_429_stops(store):
@@ -493,6 +509,35 @@ def test_running_out_of_time_is_failed(store):
     assert result["problem"] == "over time: 5 feeds not fetched"
 
 
+def test_the_first_request_also_leaves_time_for_reading_the_key(store):
+    # 7-1 리뷰 L5: 첫 요청은 Secrets Manager 최악 13초까지 남아야 보낸다 (100초: 요청만이면 90초로 되지만 103초가 필요)
+    context = LambdaContext(100)
+    gemini = FakeGemini()
+    result, _ = run(store, context.timed(FakeFeeds(), 0), gemini, context=context)
+    assert gemini.calls == [] and result["ai"]["stoppedBy"] == "overTime"
+    context = LambdaContext(103)
+    result, _ = run(store, context.timed(FakeFeeds(), 0), FakeGemini(), context=context, now=NOW + timedelta(hours=1))
+    assert result["ai"]["requests"] == 1
+
+
+def test_later_requests_do_not_wait_for_the_key_again(store, monkeypatch):
+    # 두 번째 요청은 키를 이미 읽었다: 간격 5 + 45 + 저장 45 = 95초면 보낸다 (키 시간까지 보면 108초)
+    monkeypatch.setenv("NEWS_AI_BATCH_SIZE", "5")
+    context = LambdaContext(103)
+    result, _ = run(store, context.timed(FakeFeeds(), 0), context.timed(FakeGemini(), 3), context=context)
+    assert result["ai"]["requests"] == 2 and result["ai"]["stoppedBy"] is None
+
+
+def test_not_enough_time_to_read_the_state_stops_before_any_call(store):
+    run(store, now=NOW - timedelta(hours=1))
+    feeds = FakeFeeds()
+    with pytest.raises(collector.StateTooSlow):
+        run(store, feeds, context=LambdaContext(87))  # S3 13 + HTTP 30 + 저장 45 = 88초가 안 남았다
+    assert feeds.calls == []
+    result, _ = run(store, FakeFeeds(), context=LambdaContext(400), now=NOW + timedelta(minutes=1))
+    assert result["status"] == "success"
+
+
 def test_running_out_of_time_before_summaries_is_failed(store):
     context = LambdaContext(200)
     gemini = FakeGemini()
@@ -675,12 +720,24 @@ def test_bad_events_fail_before_any_call(store, event):
     assert feeds.calls == []
 
 
-def test_bad_settings_fail_before_any_call(store, monkeypatch):
-    monkeypatch.setenv("NEWS_AI_BATCH_SIZE", "50")
+@pytest.mark.parametrize("name, value, message", [
+    ("NEWS_AI_BATCH_SIZE", "50", "NEWS_AI_BATCH_SIZE must be an integer 1..20"),
+    # 7-1 리뷰 L6: 무료 한도(RPM 15·RPD 500)를 넘는 값은 받지 않는다
+    ("NEWS_AI_INTERVAL_SECONDS", "4", "NEWS_AI_INTERVAL_SECONDS must be an integer 5..120"),
+    ("NEWS_AI_INTERVAL_SECONDS", "0", "5..120"),
+    ("NEWS_AI_DAILY_REQUESTS", "501", "NEWS_AI_DAILY_REQUESTS must be an integer 0..500"),
+])
+def test_bad_settings_fail_before_any_call(store, monkeypatch, name, value, message):
+    monkeypatch.setenv(name, value)
     feeds = FakeFeeds()
-    with pytest.raises(Exception, match="NEWS_AI_BATCH_SIZE must be an integer 1..20"):
+    with pytest.raises(Exception, match=message):
         run(store, feeds)
     assert feeds.calls == []
+
+
+def test_ai_settings_cannot_exceed_the_free_tier():
+    low_interval = collector.AI_SETTINGS["NEWS_AI_INTERVAL_SECONDS"][1]
+    assert 60 / low_interval <= 15 and collector.AI_SETTINGS["NEWS_AI_DAILY_REQUESTS"][2] <= 500
 
 
 def test_model_comes_from_gemini_model(store, monkeypatch):
