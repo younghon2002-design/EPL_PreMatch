@@ -440,7 +440,27 @@ def test_attempts_from_old_and_new_bundles_are_counted_together(key, tmp_path):
         {"error": "no id"}]}}, old + timedelta(hours=1, minutes=1))
     records = af.stored_fixtures(store)
     assert records == {1: af.StoredFixture(False, 2, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc), saved=True,
-                                           results=frozenset({af.SAVED, af.FAILED}))}
+                                           results=frozenset({af.SAVED, af.FAILED}),
+                                           kickoff=datetime(2026, 11, 8, 14, 0, tzinfo=timezone.utc),
+                                           attempts_at=(old, datetime(2026, 11, 8, 21, 0, tzinfo=timezone.utc)))}
+
+
+def test_records_keep_kickoff_and_the_last_complete_fetch():
+    # 킥오프 24시간 뒤 다시 받기(팀원 요청 11-25)가 쓰는 기록: 킥오프, 다 온 응답의 마지막 시각, 모든 시도 시각
+    at = datetime(2026, 11, 8, 17, 0, tzinfo=timezone.utc)
+    bundles = [
+        (storage.raw_key(af.SOURCE, at), {"fixtures": {"1": envelope(fixture(1))}}),
+        (storage.raw_key(af.SOURCE, at + timedelta(hours=2)), {
+            "fixtures": {"1": envelope(fixture(1, stats_teams=()))},  # 나중의 모자란 응답은 '마지막 다 온 시각'을 바꾸지 않는다
+            "unsaved": [{"id": 2, "result": af.NOT_FINISHED, "at": "2026-11-08T19:00:00+00:00",
+                         "kickoff": "2026-11-08T20:00:00+00:00"}]}),
+    ]
+    records = af.records_of(bundles)
+    assert records[1].kickoff == datetime(2026, 11, 8, 14, 0, tzinfo=timezone.utc)
+    assert records[1].last_complete_at == at and records[1].complete
+    assert records[1].attempts_at == (at, at + timedelta(hours=2))
+    assert records[2].kickoff == datetime(2026, 11, 8, 20, 0, tzinfo=timezone.utc)
+    assert records[2].last_complete_at is None and records[2].attempts_at == (at + timedelta(hours=2),)
 
 
 def test_last_attempt_is_the_latest_time_even_if_an_older_bundle_has_it(key, tmp_path):

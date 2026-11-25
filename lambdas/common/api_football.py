@@ -295,6 +295,9 @@ class StoredFixture:
     last_at: datetime    # 마지막으로 시도한 시각 (받은 시각 또는 실패한 시각)
     saved: bool = False  # 저장된 응답(모자란 응답 포함)이 하나라도 있다
     results: frozenset = frozenset()  # 시도 결과 종류들 (SAVED, FAILED, ...)
+    kickoff: datetime | None = None           # 시도에 남은 킥오프 (저장된 응답·저장하지 않은 응답의 요약, 나중 것이 먼저)
+    last_complete_at: datetime | None = None  # 다 온 응답을 마지막으로 받은 시각
+    attempts_at: tuple = ()                   # 모든 시도 시각, 오래된 것부터 (len == attempts)
 
 
 @dataclass(frozen=True)
@@ -304,6 +307,15 @@ class Attempt:
     result: str
     complete: bool
     at: datetime
+    kickoff: datetime | None = None
+
+
+def _kickoff_or_none(fixture):
+    try:
+        at = kickoff_of(fixture)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
 
 
 def _time_or(value, default):
@@ -321,7 +333,8 @@ def _attempts_in(bundle, saved_at):
     for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
         fixture = fixture_of(envelope)
         yield Attempt(int(fixture_id), SAVED, fixture is not None and not missing_parts(fixture),
-                      _time_or(fetched.get(fixture_id), saved_at))
+                      _time_or(fetched.get(fixture_id), saved_at),
+                      None if fixture is None else _kickoff_or_none(fixture))
     for failed in (bundle.get("run") or {}).get("failed") or []:
         if not isinstance(failed, dict) or failed.get("stoppedRun"):
             continue
@@ -337,7 +350,8 @@ def _attempts_in(bundle, saved_at):
             fixture_id = int(entry["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        yield Attempt(fixture_id, entry["result"], False, _time_or(entry.get("at"), saved_at))
+        yield Attempt(fixture_id, entry["result"], False, _time_or(entry.get("at"), saved_at),
+                      _time_or(entry.get("kickoff"), None))
 
 
 def stored_fixtures(store, source=SOURCE, dates=None):
@@ -358,13 +372,22 @@ def records_of(keyed_bundles):
     for key, bundle in keyed_bundles:
         for a in _attempts_in(bundle, storage.key_time(key)):
             before = records.get(a.fixture_id)
+            complete_at = a.at if a.complete else None
             if before is None:
-                records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}))
+                records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}),
+                                                      a.kickoff, complete_at, (a.at,))
             else:
-                records[a.fixture_id] = StoredFixture(before.complete or a.complete, before.attempts + 1,
-                                                      max(a.at, before.last_at), before.saved or a.result == SAVED,
-                                                      before.results | {a.result})
+                records[a.fixture_id] = StoredFixture(
+                    before.complete or a.complete, before.attempts + 1, max(a.at, before.last_at),
+                    before.saved or a.result == SAVED, before.results | {a.result},
+                    a.kickoff or before.kickoff, _latest(before.last_complete_at, complete_at),
+                    tuple(sorted(before.attempts_at + (a.at,))))
     return records
+
+
+def _latest(*times):
+    present = [t for t in times if t is not None]
+    return max(present) if present else None
 
 
 def stored_fixture_ids(store, source=SOURCE, dates=None):
