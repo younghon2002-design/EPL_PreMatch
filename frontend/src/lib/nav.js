@@ -9,7 +9,7 @@ export const MAIN_MENU = [
     to: '/',
     // 이 주소들에 있으면 '리그'가 켜진다
     paths: ['/', '/news', '/fixtures', '/results', '/standings', '/simulation', '/matches'],
-    hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true, action: 'alerts' },
+    hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true }, // 알림 받기 버튼은 발송이 생길 때까지 숨김
     tabs: [
       { label: '이번 라운드', to: '/' },
       { label: '뉴스', to: '/news' },

@@ -10,7 +10,7 @@ import styles from './Account.module.css'
 const TERMS = [
   { id: 'age', label: '만 14세 이상이에요', required: true },
   { id: 'terms', label: '이용약관·포인트 규칙 동의', required: true, link: '/legal#terms' },
-  { id: 'alerts', label: '경기·이벤트 알림 받기', required: false },
+  { id: 'alerts', label: '경기·이벤트 알림 받기 (알림 보내기는 준비 중)', required: false },
 ]
 
 // 프로필 만들기 (시안 Signup 자리): 이메일·비밀번호 없이 닉네임 + 응원 팀

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { errorMessage } from '../api/client.js'
 import { useSeason } from '../hooks/useSeason.js'
-import { derbyName, pickFeatured } from '../lib/featured.js'
+import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
 import { formatKstDate, formatKstTime } from '../lib/time.js'
 import MatchCard from '../components/common/MatchCard.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
@@ -62,6 +62,13 @@ function HomePage() {
 }
 
 // 주요 매치: 왼쪽 큰 카드 + 오른쪽 목록(누르면 큰 카드가 바뀜). 모바일은 큰 카드 + 가로로 넘기는 칩
+function featuredNote(matches) {
+  const n = rankedByElo(matches)
+  if (n === matches.length) return `두 팀 Elo 합 상위 ${n}경기`
+  if (n === 0) return `킥오프 순 ${matches.length}경기`
+  return `Elo 합 상위 ${n}경기 + 킥오프 순`
+}
+
 function Featured({ matches, matchday }) {
   const [selectedId, setSelectedId] = useState(matches[0].id)
   const m = matches.find((x) => x.id === selectedId) ?? matches[0]
@@ -100,7 +107,7 @@ function Featured({ matches, matchday }) {
       <div className={styles.list}>
         <div className={styles.listHead}>
           <span>이번 라운드 주요 매치</span>
-          <span className={styles.listNote}>두 팀 Elo 합 상위 {matches.length}경기</span>
+          <span className={styles.listNote}>{featuredNote(matches)}</span>
         </div>
         <ul className={styles.items}>
           {matches.map((x) => (

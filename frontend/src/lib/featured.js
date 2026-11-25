@@ -9,6 +9,9 @@ export const PREFERRED_MODEL = 'xg-poisson-v1'
 
 export const eloSum = (m) => (m.prediction?.features?.eloHome ?? 0) + (m.prediction?.features?.eloAway ?? 0)
 
+/** 고른 경기 중 Elo 합으로 고른 수 (나머지는 킥오프 순) */
+export const rankedByElo = (matches) => matches.filter((m) => m.prediction?.features?.eloHome && m.prediction?.features?.eloAway).length
+
 export function pickFeatured(round, count = FEATURED_COUNT) {
   if (!round) return []
   const open = round.matches.filter((m) => !isFinished(m))
@@ -18,8 +21,8 @@ export function pickFeatured(round, count = FEATURED_COUNT) {
   const version = counts[PREFERRED_MODEL] ? PREFERRED_MODEL : Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
   const byKickoff = (a, b) => a.kickoffAt.localeCompare(b.kickoffAt)
   const ranked = rated.filter((m) => m.prediction.modelVersion === version).sort((a, b) => eloSum(b) - eloSum(a) || byKickoff(a, b))
-  // 같은 모델 경기가 모자라면 남은 경기를 킥오프 순으로 채운다 (다른 모델 Elo와 섞어 순위를 매기지 않음)
-  const rest = open.filter((m) => m.prediction && !ranked.includes(m)).sort(byKickoff)
+  // 같은 모델 경기가 모자라거나 Elo 값이 없으면 남은 경기를 킥오프 순으로 채운다 (다른 모델 Elo와 섞어 순위를 매기지 않음)
+  const rest = open.filter((m) => !ranked.includes(m)).sort(byKickoff)
   return [...ranked, ...rest].slice(0, count)
 }
 

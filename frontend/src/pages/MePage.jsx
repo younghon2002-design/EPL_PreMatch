@@ -215,8 +215,7 @@ function MyPage({ user }) {
               <li><span>닉네임</span><span className="muted">{user.nickname}</span></li>
               <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
               <li><Link to="/game/me">내 예측 게임 기록 <Icon name="chevron" size={16} /></Link></li>
-              <li><Link to="/alerts">알림 설정 <Icon name="chevron" size={16} /></Link></li>
-              {user.admin && <li><Link to="/admin">관리자 화면 <Icon name="chevron" size={16} /></Link></li>}
+              <li><Link to="/alerts">알림 설정 <span className="badge">준비 중</span> <Icon name="chevron" size={16} /></Link></li>
               <li>
                 <button type="button" className={styles.linkRow} onClick={async () => { await logout(); navigate('/login') }}>
                   다른 프로필로 바꾸기

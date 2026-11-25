@@ -39,6 +39,9 @@ function AlertsPage() {
           <p className="small">다음 경기 승리 확률 46% → [반영 후 확률]</p>
         </div>
       </div>
+      <p className="note" role="status">
+        <span className="badge">준비 중</span> 알림 보내기는 아직 준비 중이에요. 지금은 받을 알림만 골라 저장해 둘 수 있어요
+      </p>
       {user ? <AlertsForm /> : <LoginGate>프로필을 만들면 응원 팀 알림을 설정할 수 있어요</LoginGate>}
     </div>
   )
