@@ -19,6 +19,9 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   다음 호출도 실패할 오류면 남은 호출을 멈춘다(stoppedBy). 받은 것은 저장하고, 실패가 있으면 결과의 status가 failed다.
   날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜의 경기는 그대로 받는다
   묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
+  킥오프 24시간 뒤 다시 받기(late_refetch_due, 팀원 요청 11-25): 다 온 통계를 킥오프 6시간 안에 받은 경기는 킥오프
+  24시간~7일 사이에 한 번 더 받는다(xG 사후 수정). 처음 받는 경기 뒤에 부르고, 모자란 응답은 저장하지 않으며(unsaved
+  lateIncomplete), 늦은 시도는 2번까지 1시간 간격. 날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다
   저장된 원본은 UTC 오늘부터 STORED_DAYS_BACK일 전까지의 날짜 폴더만 읽는다(S3 전체를 매번 읽지 않게). 그 기간의 경기는
   날짜 조회·받기·실패가 모두 그 폴더들에 있다. fixtureIds·refetch(옛 경기 수동 재수집)일 때만 전체를 읽는다
 
@@ -49,6 +52,13 @@ MAX_LIMIT = 90  # 하루 100회 중 수동 확인·공식 라인업 몫을 남�
 # 처음 포함 3번(최대 추가 호출 2회), 1시간 간격. 3번 받아도 모자라면 API에 없는 것으로 보고 멈춘다(수동은 refetch)
 REFETCH_LIMIT = 3
 REFETCH_AFTER = timedelta(hours=1)
+# 킥오프 24시간 뒤 한 번 더 받기 (팀원 요청 11-25): API-Football이 xG를 나중에 고치는 경우가 있다(11-07 아스널-헐·
+# 풀럼-뉴캐슬, 예측 차이 최대 0.3%p). 다 온 통계를 킥오프 6시간 안에 받았고 그 뒤로 다 온 응답이 없는 경기를
+# 킥오프 24시간~7일 사이에 부른다. 늦은 시도(받기·실패·모자란 응답)는 2번까지, 1시간 간격. 처음 받는 경기보다 뒤에 부른다
+LATE_AFTER = timedelta(hours=24)
+LATE_EARLY_WITHIN = timedelta(hours=6)
+LATE_UNTIL = timedelta(days=backfill.DEFAULT_DAYS)
+LATE_LIMIT = 2
 # 저장된 원본을 읽는 기간: 백필 7일 + 1일('내일' 날짜 조회는 경기 전날 폴더에 저장된다)
 BACKFILL_DAYS = backfill.DEFAULT_DAYS
 STORED_DAYS_BACK = BACKFILL_DAYS + 1
@@ -132,6 +142,21 @@ def retry_state(record, now):
     return None
 
 
+def late_refetch_due(record, now):
+    """다 온 응답이 있는 경기를 지금 한 번 더 받을지 (킥오프 24시간 뒤, 규칙은 LATE_AFTER 위 설명)."""
+    if record is None or not record.complete or record.kickoff is None or record.last_complete_at is None:
+        return False
+    kickoff = record.kickoff
+    if not kickoff + LATE_AFTER <= now <= kickoff + LATE_UNTIL:
+        return False
+    if record.last_complete_at >= kickoff + LATE_EARLY_WITHIN:
+        return False  # 6시간 뒤에 받은 다 온 응답이 있다 (처음부터 늦게 받았거나 이미 다시 받음)
+    late = [at for at in record.attempts_at if at >= kickoff + LATE_AFTER]
+    if len(late) >= LATE_LIMIT:
+        return False  # 늦은 시도가 실패·모자란 응답뿐이었다: 먼저 받은 통계로 둔다
+    return not late or now - max(late) >= REFETCH_AFTER
+
+
 # retry_state 결과 → 날짜 조회·ID를 아는 경기에서 건너뛴 이유 (지금까지와 같은 이름)
 WANTED_SKIP = {"alreadyStored": "alreadyStored", "gaveUp": "incompleteGaveUp", "waiting": "incompleteWaiting"}
 
@@ -169,10 +194,11 @@ class _Run:
                         "overLimit": [], "overQuota": [], "overTime": [], "afterStop": [], "notFound": [],
                         "dateQueryOverLimit": [], "dateQueryOverQuota": [], "dateQueryOverTime": [],
                         "dateQueryAfterStop": [], "estimateOther": [], "estimateMismatch": [], "estimateBroken": [],
-                        "estimateWaiting": [], "estimateGaveUp": []}
+                        "estimateWaiting": [], "estimateGaveUp": [], "lateIncomplete": []}
         self.date_queries, self.failed_dates = {}, []
         self.fixtures, self.fetched_at, self.incomplete, self.failed = {}, {}, {}, []
         self.estimates, self.unsaved = {}, []
+        self.refetched_late = []  # 킥오프 24시간 뒤 다시 받아 저장한 경기
         self.known = None
         self.stored_ids = None  # 백필 실행이면 저장된 두 원본에서 정체를 아는 경기 ID (날짜 조회만 남길지 정할 때)
         self.called = set()  # 이번 실행에서 부른 경기 ID
@@ -256,27 +282,44 @@ class _Run:
             self.incomplete[str(fixture_id)] = missing
 
     def fetch_wanted(self, wanted, records, refetch):
+        late = []
         for fixture_id in wanted:
-            state = None if refetch else retry_state(records.get(fixture_id), self.now)
+            record = records.get(fixture_id)
+            if not refetch and late_refetch_due(record, self.now):
+                late.append(fixture_id)  # 처음 받는 경기를 먼저 부르고, 남은 호출로 뒤에 부른다
+                continue
+            state = None if refetch else retry_state(record, self.now)
             if state is not None:
                 self.skipped[WANTED_SKIP[state]].append(fixture_id)
                 continue
-            if self.caller.budget() <= 0:
-                self.skipped[self.caller.skip_reason()].append(fixture_id)
-                continue
-            got = self.fetch(fixture_id, lambda f: None if f is None else (af.is_finished(f), af.summary(f)))
-            if got is None:
-                continue
-            body, fixture, at, outcome = got
-            # 빈 응답·끝나지 않은 응답도 시도로 남긴다 (실행마다 같은 ID를 다시 부르지 않게, 1시간·3번)
-            if fixture is None:
-                self.skipped["notFound"].append(fixture_id)
-                self.unsave(fixture_id, af.NOT_FOUND, at)
-            elif not outcome[0]:
-                self.skipped["notFinished"].append(fixture_id)
-                self.unsave(fixture_id, af.NOT_FINISHED, at, outcome[1])
-            else:
-                self.keep(fixture_id, body, fixture, at)
+            self.fetch_finished(fixture_id)
+        for fixture_id in late:
+            self.fetch_finished(fixture_id, late=True)
+
+    def fetch_finished(self, fixture_id, late=False):
+        """끝난 경기 하나를 부른다. late: 킥오프 24시간 뒤 다시 받기(모자란 응답은 저장하지 않는다)."""
+        if self.caller.budget() <= 0:
+            self.skipped[self.caller.skip_reason()].append(fixture_id)
+            return
+        got = self.fetch(fixture_id, lambda f: None if f is None else (af.is_finished(f), af.summary(f)))
+        if got is None:
+            return
+        body, fixture, at, outcome = got
+        # 빈 응답·끝나지 않은 응답도 시도로 남긴다 (실행마다 같은 ID를 다시 부르지 않게, 1시간·3번)
+        if fixture is None:
+            self.skipped["notFound"].append(fixture_id)
+            self.unsave(fixture_id, af.NOT_FOUND, at)
+        elif not outcome[0]:
+            self.skipped["notFinished"].append(fixture_id)
+            self.unsave(fixture_id, af.NOT_FINISHED, at, outcome[1])
+        elif late and af.missing_parts(fixture):
+            # 먼저 받은 완전한 통계를 모자란 응답이 덮지 않게 저장하지 않는다 (시도로는 센다: 1시간 뒤 한 번 더)
+            self.skipped["lateIncomplete"].append(fixture_id)
+            self.unsave(fixture_id, af.LATE_INCOMPLETE, at, outcome[1])
+        else:
+            self.keep(fixture_id, body, fixture, at)
+            if late:
+                self.refetched_late.append(fixture_id)
 
     def plan_backfill(self, days, window, records, wanted, known):
         """놓친 경기를 정하고, ID를 아는 경기는 wanted에 더한다. known은 저장된 두 원본 + 이번 실행의 날짜 조회.
@@ -318,6 +361,9 @@ class _Run:
             record = records.get(fixture_id)
             if record is not None and record.complete:
                 info["stored"].append(fixture_id)
+                # 세션이 꺼져 있어 날짜 조회 범위(어제·오늘)를 지난 경기도 킥오프 24시간 뒤 다시 받기를 한다
+                if late_refetch_due(record, self.now) and fixture_id not in wanted:
+                    wanted.append(fixture_id)
             elif fixture_id not in wanted:
                 wanted.append(fixture_id)
         return info, with_id, waiting
@@ -489,6 +535,8 @@ class _Run:
             payload["estimates"] = self.estimates
         if self.unsaved:
             payload["unsaved"] = self.unsaved
+        if self.refetched_late:
+            payload["refetchedLate"] = self.refetched_late
         if info is not None:
             payload["backfill"] = info
         return payload
@@ -515,9 +563,9 @@ class _Run:
                   "calls": self.caller.calls, "quota": self.caller.quota, "saved": sorted(int(i) for i in self.fixtures),
                   "incomplete": {int(k): v for k, v in self.incomplete.items()}, "failed": self.failed,
                   "failedDates": self.failed_dates, "stoppedBy": self.caller.stopped, "skipped": skipped,
-                  "dateQueries": self.date_queries, "backfill": info}
-        log.info("collect-match-stats: %d call(s), saved %s, skipped %s, quota %s", self.caller.calls,
-                 result["saved"], skipped, self.caller.quota)
+                  "refetchedLate": self.refetched_late, "dateQueries": self.date_queries, "backfill": info}
+        log.info("collect-match-stats: %d call(s), saved %s (late re-fetch %s), skipped %s, quota %s",
+                 self.caller.calls, result["saved"], self.refetched_late, skipped, self.caller.quota)
         if info is not None and (info["missing"] or info["problems"]):
             log.warning("collect-match-stats backfill: missing %s, problems %s", info["missing"], info["problems"])
             for m in info["missing"]:

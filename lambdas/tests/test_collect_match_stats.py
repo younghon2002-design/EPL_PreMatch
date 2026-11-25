@@ -8,7 +8,7 @@ import pytest
 
 from collect_match_stats import handler as collector
 from common import api_football as af
-from common import storage
+from common import http, storage
 from common.config import ConfigError
 from conftest import LambdaContext, fixture_json
 
@@ -518,3 +518,109 @@ def test_fixture_ids_read_every_stored_bundle(key, tmp_path):
     api = FakeApi()
     result, _ = run(api, store, {"fixtureIds": [1]})
     assert api.calls == [] and result["skipped"] == {"alreadyStored": [1]}
+
+
+# 킥오프 24시간 뒤 다시 받기 (팀원 요청 11-25: API-Football이 xG를 나중에 고치는 경우)
+
+KICKOFF = datetime(2026, 11, 8, 14, 0, tzinfo=timezone.utc)  # fixture()의 킥오프
+LATE_NOW = KICKOFF + timedelta(hours=25)  # 11-09 15:00: 날짜 조회(11-08·11-09)가 그 경기를 아직 잡는다
+
+
+def stored_complete(store, fid=1, hours_after_kickoff=3):
+    at = KICKOFF + timedelta(hours=hours_after_kickoff)
+    storage.save_raw(store, af.SOURCE, {"fixtures": {str(fid): envelope(fixture(fid))},
+                                        "fetchedAt": {str(fid): at.isoformat()}}, at)
+
+
+def test_match_stored_within_6h_is_fetched_again_after_new_matches(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1), fixture(5))},
+                  by_id={1: envelope(fixture(1)), 5: envelope(fixture(5))})
+    result, _ = run(api, store, {"backfillDays": 0}, now=LATE_NOW)
+    # 처음 받는 경기(5)를 먼저, 다시 받기(1)는 뒤에
+    assert ids_called(api) == ["/fixtures?date=2026-11-08", "/fixtures?date=2026-11-09",
+                               "/fixtures?id=5", "/fixtures?id=1"]
+    assert result["saved"] == [1, 5] and result["refetchedLate"] == [1] and result["status"] == "success"
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["refetchedLate"] == [1] and bundle["fetchedAt"]["1"] == LATE_NOW.isoformat()
+    result, _ = run(api, store, {"backfillDays": 0}, now=LATE_NOW + timedelta(hours=2))
+    assert ids_called(api) == ["/fixtures?date=2026-11-08", "/fixtures?date=2026-11-09"]
+    assert result["skipped"] == {"alreadyStored": [1, 5]}
+
+
+def test_late_refetch_waits_for_new_matches_within_the_limit(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_date={"2026-11-08": envelope(fixture(1), fixture(5))}, by_id={5: envelope(fixture(5))})
+    result, _ = run(api, store, {"limit": 3, "backfillDays": 0}, now=LATE_NOW)
+    assert ids_called(api)[-1] == "/fixtures?id=5"
+    assert result["skipped"] == {"overLimit": [1]} and result["status"] == "success"
+
+
+def test_incomplete_late_response_is_not_saved_and_tried_once_more(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_id={1: envelope(fixture(1, stats_teams=(42,)))})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert ids_called(api) == ["/fixtures?id=1"]
+    assert result["saved"] == [] and result["skipped"] == {"lateIncomplete": [1]} and result["refetchedLate"] == []
+    bundle = storage.load_raw(store, result["key"])
+    assert bundle["fixtures"] == {} and [u["result"] for u in bundle["unsaved"]] == [af.LATE_INCOMPLETE]
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(minutes=59))
+    assert ids_called(api) == [] and result["skipped"] == {"alreadyStored": [1]}
+    run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=1))
+    assert ids_called(api) == ["/fixtures?id=1"]  # 두 번째 늦은 시도
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=3))
+    assert ids_called(api) == [] and result["skipped"] == {"alreadyStored": [1]}  # 2번이면 먼저 받은 통계로 둔다
+
+
+def test_failed_late_call_counts_as_a_late_attempt(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_id={1: http.HttpError("u", 500, "down")})
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW)
+    assert result["status"] == "failed" and [f["id"] for f in result["failed"]] == [1]
+    ids_called(api)
+    api.by_id[1] = envelope(fixture(1))
+    result, _ = run(api, store, {"fixtureIds": [1]}, now=LATE_NOW + timedelta(hours=1))
+    assert ids_called(api) == ["/fixtures?id=1"] and result["refetchedLate"] == [1]
+
+
+def record(last_complete_hours=3, late_hours=(), complete=True):
+    """킥오프 기준 시각(시간)으로 만든 시도 기록."""
+    first = KICKOFF + timedelta(hours=last_complete_hours)
+    late = tuple(KICKOFF + timedelta(hours=h) for h in late_hours)
+    return af.StoredFixture(complete, 1 + len(late), max((first,) + late), saved=True, kickoff=KICKOFF,
+                            last_complete_at=first if complete else None, attempts_at=(first,) + late)
+
+
+@pytest.mark.parametrize("rec, hours, due", [
+    (record(), 24, True),                                      # 킥오프 24시간 정각부터
+    (record(), 24 - 1 / 60, False),                            # 1분 전
+    (record(), 24 * 7, True),                                  # 7일 정각까지
+    (record(), 24 * 7 + 1 / 60, False),                        # 앞으로 경기와 최근 7일만
+    (record(last_complete_hours=6 - 1 / 60), 30, True),        # 킥오프 6시간 안에 받음
+    (record(last_complete_hours=6), 30, False),                # 6시간 정각에 받은 것은 '안'이 아니다
+    (record(complete=False), 30, False),                       # 다 온 응답이 없으면 원래 다시 받기 규칙을 따른다
+    (record(late_hours=(25,)), 25.5, False),                   # 늦은 시도 뒤 1시간 전
+    (record(late_hours=(25,)), 26, True),                      # 1시간 뒤 한 번 더
+    (record(late_hours=(25, 26)), 30, False),                  # 늦은 시도 2번이면 그만
+])
+def test_late_refetch_due_boundaries(rec, hours, due):
+    assert collector.late_refetch_due(rec, KICKOFF + timedelta(hours=hours)) is due
+
+
+def test_late_refetch_due_needs_a_kickoff():
+    rec = af.StoredFixture(True, 1, KICKOFF, saved=True, last_complete_at=KICKOFF, attempts_at=(KICKOFF,))
+    assert collector.late_refetch_due(rec, KICKOFF + timedelta(days=2)) is False
+    assert collector.late_refetch_due(None, KICKOFF + timedelta(days=2)) is False
+
+
+def test_manual_refetch_is_unchanged_by_the_late_rule(key, tmp_path):
+    store = storage.LocalStorage(tmp_path)
+    stored_complete(store)
+    api = FakeApi(by_id={1: envelope(fixture(1, stats_teams=(42,)))})
+    result, _ = run(api, store, {"fixtureIds": [1], "refetch": True}, now=LATE_NOW)
+    # refetch=true는 지금처럼 무엇이든 저장한다 (늦은 다시 받기의 '모자라면 저장 안 함'은 자동 실행에만)
+    assert result["saved"] == [1] and result["refetchedLate"] == [] and result["incomplete"] == {1: ["statistics"]}
