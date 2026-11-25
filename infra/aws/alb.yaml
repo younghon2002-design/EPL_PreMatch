@@ -1,0 +1,172 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  EPL PreMatch 8-b ALB (stack epl-alb): internet-facing ALB, HTTP 80 listener, the requests-per-target scaling policy
+  of epl-asg and the demo dashboard epl-demo. Billed by the hour, so session-start.ps1 creates it and session-end.ps1
+  deletes it. Everything here names the ALB (whose name suffix changes on every create), so it lives and dies with it.
+
+Parameters:
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: The same two subnets as epl-asg (epl-base SubnetIds). Other AZs would leave targets "unused"
+  AlbSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: epl-asg AlbSecurityGroupId
+  TargetGroupArn:
+    Type: String
+    Description: epl-asg TargetGroupArn
+  TargetGroupFullName:
+    Type: String
+    AllowedPattern: "^targetgroup/.+$"
+    Description: epl-asg TargetGroupFullName (scaling policy ResourceLabel and dashboard)
+  AsgName:
+    Type: String
+    Default: epl-asg
+  RequestsPerTarget:
+    Type: Number
+    MinValue: 50
+    MaxValue: 5000
+    Default: 600
+    Description: Target tracking value, ALB requests per target per minute (k6 demo peak about 1700/min -> 3 instances)
+  DbInstanceId:
+    Type: String
+    Default: epl-prematch-db
+
+Resources:
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: epl-alb
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets: !Ref SubnetIds
+      SecurityGroups: [!Ref AlbSecurityGroupId]
+      LoadBalancerAttributes:
+        - Key: idle_timeout.timeout_seconds
+          Value: "60"
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: "true"
+        - Key: deletion_protection.enabled
+          Value: "false"
+
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroupArn
+
+  # ResourceLabel needs the target group attached to this ALB, hence DependsOn the listener
+  # (it is also deleted before the listener when the stack goes away)
+  RequestsPerTargetPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    DependsOn: Listener
+    Properties:
+      AutoScalingGroupName: !Ref AsgName
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ALBRequestCountPerTarget
+          ResourceLabel: !Sub "${LoadBalancer.LoadBalancerFullName}/${TargetGroupFullName}"
+        TargetValue: !Ref RequestsPerTarget
+        DisableScaleIn: false
+
+  # Demo video dashboard (intent 7): instances, healthy targets, requests, response time, CPU. 1-minute periods
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: epl-demo
+      DashboardBody: !Sub |
+        {
+          "start": "-PT1H",
+          "periodOverride": "inherit",
+          "widgets": [
+            {
+              "type": "metric", "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "ASG instances (epl-asg)",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  ["AWS/AutoScaling", "GroupDesiredCapacity", "AutoScalingGroupName", "${AsgName}", {"stat": "Maximum", "label": "desired"}],
+                  [".", "GroupInServiceInstances", ".", ".", {"stat": "Maximum", "label": "in service"}],
+                  [".", "GroupPendingInstances", ".", ".", {"stat": "Maximum", "label": "pending"}]
+                ],
+                "yAxis": {"left": {"min": 0, "max": 4}}
+              }
+            },
+            {
+              "type": "metric", "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Healthy targets",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${TargetGroupFullName}", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", {"stat": "Minimum", "label": "healthy"}],
+                  [".", "UnHealthyHostCount", ".", ".", ".", ".", {"stat": "Maximum", "label": "unhealthy"}]
+                ],
+                "yAxis": {"left": {"min": 0, "max": 4}}
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "Requests (per minute)",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", {"stat": "Sum", "label": "ALB total"}],
+                  [".", "RequestCountPerTarget", "TargetGroup", "${TargetGroupFullName}", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", {"stat": "Sum", "label": "per target"}]
+                ],
+                "annotations": {"horizontal": [{"label": "scaling target", "value": ${RequestsPerTarget}}]},
+                "yAxis": {"left": {"min": 0}}
+              }
+            },
+            {
+              "type": "metric", "x": 12, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "Response time (s) and 5xx",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", {"stat": "p50", "label": "p50"}],
+                  ["...", {"stat": "p95", "label": "p95"}],
+                  [".", "HTTPCode_Target_5XX_Count", ".", ".", {"stat": "Sum", "label": "target 5xx", "yAxis": "right"}],
+                  [".", "HTTPCode_ELB_5XX_Count", ".", ".", {"stat": "Sum", "label": "ALB 5xx", "yAxis": "right"}]
+                ],
+                "yAxis": {"left": {"min": 0}, "right": {"min": 0}}
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 12, "width": 12, "height": 6,
+              "properties": {
+                "title": "CPU (%) per instance",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  [{"expression": "SEARCH('{AWS/EC2,InstanceId} MetricName=\"CPUUtilization\"', 'Average', 60)", "id": "perinstance", "label": ""}],
+                  ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${AsgName}", {"stat": "Average", "label": "epl-asg average"}]
+                ],
+                "yAxis": {"left": {"min": 0, "max": 100}}
+              }
+            },
+            {
+              "type": "metric", "x": 12, "y": 12, "width": 12, "height": 6,
+              "properties": {
+                "title": "RDS CPU (%) and connections",
+                "view": "timeSeries", "stacked": false, "region": "${AWS::Region}", "period": 60,
+                "metrics": [
+                  ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "${DbInstanceId}", {"stat": "Average", "label": "RDS CPU"}],
+                  [".", "DatabaseConnections", ".", ".", {"stat": "Maximum", "label": "connections", "yAxis": "right"}]
+                ],
+                "yAxis": {"left": {"min": 0, "max": 100}, "right": {"min": 0}}
+              }
+            }
+          ]
+        }
+
+Outputs:
+  DnsName:
+    Value: !GetAtt LoadBalancer.DNSName
+  LoadBalancerFullName:
+    Value: !GetAtt LoadBalancer.LoadBalancerFullName
+  DashboardName:
+    Value: !Ref Dashboard
