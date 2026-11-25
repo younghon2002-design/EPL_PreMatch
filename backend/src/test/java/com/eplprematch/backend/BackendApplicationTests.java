@@ -39,7 +39,7 @@ class BackendApplicationTests {
 				""", String.class);
 		assertThat(tables).containsExactlyInAnyOrder("teams", "players", "matches", "standings", "team_elo",
 				"player_match_stats", "lineups", "predictions", "vote_counts", "match_stats", "collection_runs",
-				"news_articles", "fduk_results");
+				"news_articles", "fduk_results", "prediction_history", "model_results");
 	}
 
 	@Test
@@ -55,7 +55,7 @@ class BackendApplicationTests {
 	@Test
 	void flywayAppliedAllMigrations() {
 		assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-				String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+				String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 	}
 
 	// V3: 출처 없는 기사와 상태 없는 수집 기록은 넣을 수 없다

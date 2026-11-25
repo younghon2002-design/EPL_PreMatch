@@ -111,7 +111,7 @@ public class AccuracyService {
 		Double modelMean = (count > 0) ? modelLoss / count : null;
 		Double baselineMean = (count > 0) ? baselineLoss / count : null;
 		Boolean better = (count > 0 && !modelIsBaseline) ? modelMean < baselineMean : null;
-		return new Accuracy(model, BASELINE, season, new Hits(count, hits, rate(hits, count)),
+		return new Accuracy(model, BASELINE, season, Accuracy.LIVE, new Hits(count, hits, rate(hits, count)),
 				new LogLoss(modelMean, baselineMean, better),
 				new VsFans(fanCount, aiHitsVsFans, rate(aiHitsVsFans, fanCount), fanHits, rate(fanHits, fanCount)));
 	}

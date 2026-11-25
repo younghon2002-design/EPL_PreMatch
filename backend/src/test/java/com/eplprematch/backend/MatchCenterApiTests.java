@@ -93,6 +93,17 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.prediction").doesNotExist())
 			.andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
 			.andExpect(jsonPath("$.match.prediction.pAway").value(0.2))
+			// 9-a 확률 변화 기록: 표시 모델(elo)의 인정되는 이력, 같은 값이 이어진 10-29는 접히고 킥오프 뒤 16:00은 빠진다
+			.andExpect(jsonPath("$.predictionHistory", hasSize(2)))
+			.andExpect(jsonPath("$.predictionHistory[0].predictedAt").value("2026-10-28T09:00:00Z"))
+			.andExpect(jsonPath("$.predictionHistory[0].pHome").value(0.52))
+			.andExpect(jsonPath("$.predictionHistory[0].reason").value("FIRST"))
+			.andExpect(jsonPath("$.predictionHistory[1].predictedAt").value("2026-10-31T13:30:00Z"))
+			.andExpect(jsonPath("$.predictionHistory[1].reason").value("UPDATE"))
+			// 마지막 기록의 확률 = 화면 확률
+			.andExpect(jsonPath("$.predictionHistory[1].pHome").value(0.55))
+			.andExpect(jsonPath("$.predictionHistory[1].pDraw").value(0.25))
+			.andExpect(jsonPath("$.predictionHistory[1].pAway").value(0.2))
 			.andExpect(jsonPath("$.modelScore.accuracy.matchCount").value(6))
 			.andExpect(jsonPath("$.vote.home").value(12))
 			.andExpect(jsonPath("$.vote.total").value(20))
@@ -134,6 +145,9 @@ class MatchCenterApiTests {
 		// 990002의 elo·logreg는 둘 다 킥오프 뒤에 계산돼 인정되지 않는다
 		call("/api/matches/990002").andExpect(status().isOk())
 			.andExpect(jsonPath("$.match.prediction").value(nullValue()))
+			// 9-a: 보인 확률이 없으면 확률 변화 기록도 [] (이력 행은 있지만 킥오프 뒤 계산이라 인정되지 않는다)
+			.andExpect(jsonPath("$.predictionHistory", hasSize(0)))
+			.andExpect(content().string(containsString("\"predictionHistory\":[]")))
 			.andExpect(jsonPath("$.stats").value(nullValue()))
 			.andExpect(jsonPath("$.headToHead.matches", hasSize(0)))
 			.andExpect(jsonPath("$.headToHead.homeWins").value(0))
@@ -159,6 +173,12 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.vote.total").value(0))
 			.andExpect(jsonPath("$.match.prediction.modelVersion").value("elo-baseline-v1"))
 			.andExpect(jsonPath("$.match.prediction.pHome").value(0.31))
+			// 9-a: 상세의 match.prediction에도 features (목록과 같은 표시용 예측)
+			.andExpect(jsonPath("$.match.prediction.features.eloHome").value(1712.3))
+			// 기본 설정(elo)이면 기록도 elo 이력이다. 990005에 있는 xg-poisson-v1 이력은 섞이지 않는다
+			.andExpect(jsonPath("$.predictionHistory", hasSize(1)))
+			.andExpect(jsonPath("$.predictionHistory[0].pHome").value(0.31))
+			.andExpect(jsonPath("$.predictionHistory[0].reason").value("FIRST"))
 			.andExpect(jsonPath("$.scorers.home", hasSize(0)))
 			.andExpect(content().string(containsString("\"stats\":null")));
 		call("/api/matches/990015").andExpect(jsonPath("$.vote.open").value(false));

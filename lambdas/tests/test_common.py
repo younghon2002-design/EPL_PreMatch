@@ -190,6 +190,32 @@ def test_raw_key_uses_utc_date_and_minute():
         "raw/football-data-matches/2026-11-07/2305.json"
 
 
+def test_model_output_keys_keep_seconds_and_other_keys_do_not():
+    at = datetime(2026, 11, 19, 15, 54, 28, tzinfo=timezone.utc)
+    later = at.replace(second=45)                               # 팀원 배치가 같은 분에 두 번 돈 날(11-19)
+    assert storage.raw_key("model-predictions", at, "csv") == "raw/model-predictions/2026-11-19/155428.csv"
+    assert storage.raw_key("model-predictions", later, "csv") != storage.raw_key("model-predictions", at, "csv")
+    assert storage.raw_key("api-football-lineups", at) == "raw/api-football-lineups/2026-11-19/1554.json"
+    assert storage.key_time("raw/model-ratings/2026-11-19/155428.json") == at
+    assert storage.key_time("raw/api-football-lineups/2026-11-19/1554.json") == at.replace(second=0)
+
+
+@pytest.mark.parametrize("key", ["raw/model-ratings/2026-11-19/1554.json",          # model-*는 6자리만
+                                 "raw/api-football-lineups/2026-11-19/155428.json",  # 나머지는 4자리만
+                                 "raw/model-ratings/2026-11-19/15542.json"])
+def test_each_source_has_one_time_format(tmp_path, key):
+    with pytest.raises(storage.StorageError):
+        storage.source_of(key)
+    with pytest.raises(storage.StorageError):
+        storage.key_time(key)
+    st = storage.LocalStorage(tmp_path)
+    st.put(key, b"{}")
+    source = key.split("/")[1]
+    good = storage.raw_key(source, datetime(2026, 11, 19, 16, 0, 1, tzinfo=timezone.utc))
+    st.put(good, b"{}")
+    assert storage.keys_of(st, source) == [good]                # 규칙에 맞지 않는 키는 목록에서 빠진다
+
+
 @pytest.mark.parametrize("source", ["../etc", "Football", "a/b", "", "x--y"])
 def test_invalid_source_names_are_rejected(source):
     with pytest.raises(storage.StorageError):

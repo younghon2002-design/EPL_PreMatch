@@ -1,14 +1,18 @@
-# 8-a 운영 런북 (Learner Lab)
+# 8-a·8-b 운영 런북 (Learner Lab)
 
-수집 6개 + 적재 1개 Lambda, S3, RDS, 백엔드 EC2를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다.
+수집 7개(7-1부터 collect-news) + 적재 1개 Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
 
 | 스크립트 | 하는 일 |
 | --- | --- |
 | `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
-| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 7개, 예약 실행, 알람 |
-| `infra/aws/session-start.ps1` | 세션 시작 (2절) |
-| `infra/aws/session-end.ps1` | 세션 종료 (3절) |
+| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개, 예약 실행, 알람 |
+| `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 바뀐 버전은 instance refresh로 교체 (1-c, 10절) |
+| `infra/aws/session-start.ps1` | 세션 시작 (2절). `-Web asg`면 `epl-alb` 스택(ALB·확장 정책·대시보드)을 만들고 ASG를 1대로 |
+| `infra/aws/session-end.ps1` | 세션 종료 (3절). ASG 0대, `epl-alb` 삭제, 남은 과금 리소스 확인 |
+| `infra/aws/check-leftovers.ps1` | 시간 과금 리소스가 남았는지 확인만 (3절) |
+| `infra/aws/upload-model-outputs.ps1` | 팀원 모델 결과(브랜치 `model-outputs`) fetch → S3 업로드 → 모델 원본 적재 (1-b, 2절 6b) |
 | `infra/aws/set-credentials.ps1` | Learner Lab 자격 증명을 `~/.aws/credentials`에 (0절) |
+| `infra/loadtest/demo.js` | (8-b) k6 부하 '킥오프 35분 전 라인업 공개 → 접속 폭주' (11절) |
 
 ## 0. 준비물
 
@@ -17,6 +21,7 @@
   - 쓰기 전에 새 내용으로 `sts get-caller-identity`를 해 본다. 실패하면 기존 파일은 그대로다. 출력은 계정 끝 4자리뿐이고 키는 나오지 않는다
   - 끝나면 클립보드를 비운다. Windows 클립보드 기록(Win+V)이나 클라우드 동기화를 켜 두었다면 거기에 남으니 지운다
   - 메모장에 붙였다가 옮기지 않는다(11-17: 순서·공백 문제로 실패했다)
+- 리포 루트의 `.env`: 로컬 실행·확인 스크립트용 API 키(`FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY`, 7-1부터 `GEMINI_API_KEY`). `.env.example` 참고, gitignore
 - 리포 루트의 `.env.aws`: `infra/aws/env-aws.example`을 복사해 채운다(`.env.*`라 gitignore). 비밀번호 두 개와 EC2 인스턴스 ID
 - RDS CA 파일: `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`을 `infra/certs/global-bundle.pem`에 받는다(`*.pem`이라 gitignore)
 - `lambdas\.venv` (lambdas/README '로컬 실행')
@@ -32,7 +37,7 @@ Lambda를 직접 부를 때는 공통 함수를 쓴다(값을 파일로 넘겨 P
 ## 1. 처음 한 번
 
 1. **확인 명령** (11-16 완료): CloudFormation 사용 가능, Lambda 동시 실행 1000(설계는 이용 규칙 10개 안), LabRole 권한(Secrets Manager·S3·Logs·ENI allowed), 기본 VPC·S3 프리픽스 리스트, PostgreSQL 16.15
-2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY` → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+2. **API 키 비밀**: 콘솔 Secrets Manager → 새 보안 암호 저장 → 다른 유형 → 키/값 `FOOTBALL_DATA_TOKEN`, `APIFOOTBALL_KEY`(7-1부터 `GEMINI_API_KEY`, 1-d) → 이름 `epl/api-keys`. 값은 콘솔에만 넣는다. 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
 3. **base 스택**: `.\infra\aws\deploy-base.ps1` (RDS 10~20분). 확인: 버킷 퍼블릭 차단 4개 켜짐, RDS `PubliclyAccessible` false, 파라미터 그룹 `rds.force_ssl` 1
 4. **백엔드를 RDS로**: `infra/ec2-deploy.md` 'RDS로 옮기기' ①~④ (Flyway V1~V8, verify-full, 평문 거절 확인)
 5. **적재용 DB 사용자**: 같은 문서 ⑤ (`infra/sql/loader-role.sql`, `\password epl_loader`)
@@ -115,18 +120,209 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 
 **대안** (로컬 묶음을 잃었을 때만): `(Invoke-Fn 'epl-collect-football-data-uk' '{"mode": "history"}').Body`로 AWS에서 받고 5와 같이 적재한다. 학습한 바이트와 다를 수 있으므로 묶음 `files[].sha256`을 로컬 묶음과 비교해 둔다. 120초 제한에 걸려 failed면 다시 실행한다(새 키).
 
+## 1-b. 9-a 배포와 모델 연동 (V9, 팀원 모델 `xg-poisson-v1`)
+
+**이 절을 하는 조건**
+- **11-22 경기일 세션과 따로 한다.** 경기일 세션은 평소대로 `session-start.ps1 -SkipModelOutputs`만 돌린다(옛 코드 그대로, 2절). 아래 2(예약 끄기)~9(예약 켜기) 동안 5분 예약 적재가 멈추므로 경기일과 겹치지 않게 한다
+- **5(업로드·적재)~8(표시 모델 전환)은 팀원 브랜치 `model-outputs`가 생긴 뒤에 한다.** 확인: `git ls-remote origin model-outputs`(아무것도 안 나오면 아직이다). 브랜치가 있으면 아래 1~9를 한 세션에 한다. 아직 없으면 9 뒤의 '나눠서 할 때'대로 코드만 먼저 배포하고(세션 A), 브랜치가 생기면 나머지를 한다(세션 B)
+- 처음 채우기에 쓸 11-19~ 이력 사본에 팀 ID 열(`home_apifootball_id`·`away_apifootball_id`)과 `model_version`이 들어 있어야 한다(없으면 업로드 도구가 `invalid`로 올리지 않는다)
+- 로컬에서 `lambdas` pytest 전체와 `.\gradlew.bat test --rerun-tasks`가 통과한 커밋이다
+
+**V8과 순서가 다른 이유**: V8은 옛 load_to_rds가 새 DB에서도 문제없이 돌아 '백엔드 먼저'면 됐다. V9는 Elo features 키를 `eloHome`·`eloAway`로 바꾼다. V9 DB에서 옛 load_to_rds(V8 요구)가 Elo를 계산하면 키가 달라 '값이 바뀐' 것으로 보고, 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다(킥오프 지난 행은 건드리지 않는다). 그래서 예약 적재를 끈 채 백엔드(V9)와 새 Lambda를 잇달아 배포하고 다시 켠다. 새 load_to_rds(V9 요구)는 V9 전 DB면 아무것도 쓰지 않고 멈춘다.
+
+1. 평소처럼 `.\infra\aws\set-credentials.ps1` → `.\infra\aws\session-start.ps1 -SkipModelOutputs` (아직 옛 Lambda라 6b의 `sources` 필드를 거절한다)
+2. 예약 적재를 끈다
+
+```powershell
+. .\infra\aws\common.ps1; Invoke-Aws events disable-rule --name epl-load-to-rds; Get-RuleState epl-load-to-rds   # DISABLED
+```
+
+3. jar 빌드와 EC2 재배포: `infra/ec2-deploy.md` ③. `journalctl`에 `Migrating schema "public" to version "9 - prediction history model results elo keys"`, ④의 Flyway 확인이 `9`
+4. 곧바로 `.\infra\aws\deploy-app.ps1`. 예약은 꺼진 상태로 남는다(스크립트가 지금 상태를 그대로 둔다). 출력의 `load_to_rds.zip` 크기를 적어 둔다. 이 배포로 공식 선발 수집(킥오프 35분 전부터 5분마다)과 적재 예약(5분마다, 수집 3분 뒤)도 바뀐다(`app.yaml`, 11-23). `deploy-app.ps1`은 main의 모든 Lambda를 올리므로 9-a 전에 이것만 따로 돌리지 않는다(V8 RDS에서 새 load_to_rds는 적재를 멈춘다)
+5. 팀원 결과를 올리고 적재한다. 결과의 `uploaded`·`unchanged`·`conflicts`·`invalid`와 적재 요약을 본다. 처음에는 11-19부터의 파일이 모두 `uploaded`다
+
+```powershell
+.\infra\aws\upload-model-outputs.ps1 -DryRun     # 확인만 (fetch는 한다)
+.\infra\aws\upload-model-outputs.ps1
+```
+
+6. EC2 psql(`infra/ec2-deploy.md` ④의 접속)로 확인한다
+
+```sql
+SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;                   -- 9
+SELECT count(*) FROM predictions WHERE model_version = 'elo-baseline-v1' AND features ? 'homeElo';              -- 0
+SELECT count(*) FROM predictions p WHERE NOT EXISTS (SELECT 1 FROM prediction_history h
+  WHERE h.match_id = p.match_id AND h.model_version = p.model_version AND h.predicted_at = p.predicted_at);     -- 0
+SELECT count(*) FROM predictions p JOIN matches m USING (match_id)
+WHERE p.model_version = 'xg-poisson-v1' AND p.predicted_at >= m.kickoff_at;                                     -- 0
+SELECT count(*) FROM matches m WHERE m.status IN ('SCHEDULED', 'TIMED')
+  AND m.kickoff_at BETWEEN now() AND now() + interval '14 days' AND NOT EXISTS (SELECT 1 FROM predictions p
+  WHERE p.match_id = m.match_id AND p.model_version = 'xg-poisson-v1');                                         -- 0 (8의 조건)
+SELECT kind, model_version, generated_at FROM model_results ORDER BY generated_at DESC LIMIT 6;
+SELECT run_id, status, item_count, details->'skippedBy', details->'warnings', left(error, 200)
+FROM collection_runs WHERE source = 'model-batch' ORDER BY run_id DESC LIMIT 10;
+```
+
+`model-batch`가 partial이면 `warnings`를 본다. `kickoffDiffers`(팀원 CSV 킥오프 ≠ DB, DB 기준으로 판단), `fixtureIdMismatch`, `unknownFixture`(결과 JSON 경기를 못 찾아 `matchId` null)는 적재는 된 것이다. failed면 `error`에 팀 ID·경기·확률 문제가 적혀 있다. 그 파일은 3번 시도 뒤 포기하므로 팀원이 고친 새 파일을 올린다.
+
+7. API를 확인한다(PC, `<EC2_IP>`는 session-start 3단계 출력)
+
+```powershell
+curl.exe -s "http://<EC2_IP>:8080/api/matches?from=2026-11-21&to=2026-11-23"    # prediction.features (아직 elo 표시)
+curl.exe -s "http://<EC2_IP>:8080/api/ratings"                                 # 200, generatedAt
+curl.exe -s "http://<EC2_IP>:8080/api/simulation"
+curl.exe -s "http://<EC2_IP>:8080/api/predictions/performance"                 # basis replay
+```
+
+8. **표시 모델 전환** (`PREDICTION_MODEL_VERSION`). 6의 '14일 안 예정 경기에 xg 행 없는 경기' 0, '킥오프 뒤 xg 표시 행' 0, 7의 응답에 `features`가 보이면 같은 세션에서 바꾼다. EC2에서:
+
+```bash
+sudo grep -q '^PREDICTION_MODEL_VERSION=' /etc/epl-app/epl-app.env || echo 'PREDICTION_MODEL_VERSION=xg-poisson-v1' | sudo tee -a /etc/epl-app/epl-app.env >/dev/null
+sudo systemctl restart epl-app
+sudo journalctl -u epl-app -n 40 --no-pager | grep -i -E "started|error"
+curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersion":"xg-poisson-v1", "basis":"live"
+```
+
+환경변수가 `.env` import보다 우선한다(`ec2-deploy.md` ②). 전환 뒤에도 Elo 기준선은 그대로 계산한다(성적 비교용). 팀원은 14일 안 경기만 예측하므로 그보다 먼 경기는 기준선으로 대신 보인다. 모델 성적(`accuracy`)은 xg와 기준선이 모두 있는 끝난 경기부터 쌓인다.
+
+9. 예약 적재를 다시 켠다: `Invoke-Aws events enable-rule --name epl-load-to-rds`
+
+**나눠서 할 때** (브랜치가 아직 없을 때: 코드만 먼저 배포하고, 브랜치가 생기면 업로드·확인·표시 모델 전환)
+
+- **세션 A — 코드만 먼저** (경기일이 아닌 날): 1(`-SkipModelOutputs`) → 2(예약 끄기) → 3(jar, V9) → 4(`deploy-app.ps1`) → 6의 SQL 중 처음 셋(버전 `9`, Elo 행 `homeElo` 0, 이력 없는 `predictions` 행 0) → 9(예약 켜기). 5·7·8은 하지 않는다
+- **A와 B 사이의 평소 세션**: 2절대로 `session-start.ps1`만 돌린다. 새 Lambda는 `sources`를 받으므로 `-SkipModelOutputs`는 필요 없다. 브랜치가 없으면 6b는 `Branch model-outputs is not on origin yet` 경고 한 줄로 끝나고 세션 시작은 계속된다. 이 동안 경기 API는 Elo 기준선을 보인다(`prediction.features`는 `eloHome`·`eloAway`·`eloDiff`, `predictionHistory`는 Elo 이력). `/api/ratings`·`/api/simulation`·`/api/predictions/performance`는 404(`No ... result loaded yet`)가 정상이다
+- **세션 B — 브랜치가 생긴 뒤** (위 조건의 이력 사본 열도 확인한 뒤): `session-start.ps1`의 6b가 5(업로드·적재)를 대신한다. 올리기 전에 확인부터 하려면 `-SkipModelOutputs`로 켜고 5의 두 명령을 돌린다. 이어서 6(확인) → 7(API) → 8(표시 모델 전환). 예약 적재는 session-start가 켜므로 2·9는 하지 않는다
+
+**되돌리기**
+- 표시 모델만: EC2에서 `sudo sed -i '/^PREDICTION_MODEL_VERSION=/d' /etc/epl-app/epl-app.env && sudo systemctl restart epl-app`
+- V9 뒤에 옛 load_to_rds로 되돌리면 위 '순서가 다른 이유'대로 열린 경기의 Elo 행이 옛 키와 새 `predicted_at`으로 다시 쓰이고, 그 값으로 이력은 생기지 않는다. 되돌려야 하면 예약을 끈 채 고친 새 코드를 다시 배포한다
+- 적용된 V9는 되돌리지 않는다(변경은 새 번호 파일로)
+
+## 1-c. 8-b 처음 한 번 (ALB + Auto Scaling)
+
+**확인 결과** (11-25 CloudShell, 읽기·dry-run만)
+
+| 항목 | 결과 |
+| --- | --- |
+| 서브넷 | epl-base `SubnetIds` = `subnet-079673b6f9fd8d05c` (us-east-1a), `subnet-08151dcfcf43bb4cc` (us-east-1b). ASG와 ALB가 같은 둘을 쓴다 |
+| AMI | AL2023 `ami-0aacbf72109c53c0c` (11-25 SSM 공개 파라미터 값. deploy-asg.ps1이 첫 배포 때 고르고 스택에 고정한다) |
+| 인스턴스 종류 | t3.micro·t3.small `run-instances --dry-run`(LabInstanceProfile, 상세 모니터링, IMDSv2 required, unlimited) 둘 다 'would have succeeded', 둘 다 1a·1b 제공 |
+| 동시 실행 | `servicequotas:GetServiceQuota` AccessDenied라 값을 못 읽음 → 문서 기준 9대(PLAN 12절)로 둔다. ASG 최대 3. 그때 실행 중 1대(예비 epl-web) |
+| Launch Template | `create-launch-template --dry-run` 'would have succeeded' |
+| ALB·ASG | 서비스 연결 역할 `AWSServiceRoleForElasticLoadBalancing`·`AWSServiceRoleForAutoScaling` 둘 다 있음. ALB 0개, ASG 한도 500 |
+| LabRole | LabInstanceProfile → LabRole. `simulate-principal-policy`로 `secretsmanager:GetSecretValue`·`s3:GetObject`·`ssm:UpdateInstanceInformation`·`ssmmessages:CreateControlChannel`·`ssmmessages:OpenDataChannel`·`ec2messages:GetMessages` 모두 allowed |
+| 대시보드 | 0개, 권한 OK |
+| 아직 | instance refresh, SSM 실제 연결, 콘솔 출력은 첫 ASG 인스턴스 때 (아래 4) |
+
+**순서**
+
+1. 로컬 확인: `.\backend\gradlew.bat -p backend test --rerun-tasks`, `lambdas\.venv\Scripts\python -m pytest lambdas\tests\test_infra_asg_template.py`, `Invoke-Pester infra\tests`, cfn-lint(아래)
+2. 예비 epl-web의 표시 모델 값을 본다(비밀 아님): EC2에서 `sudo grep '^PREDICTION_MODEL_VERSION=' /etc/epl-app/epl-app.env` (없으면 `elo-baseline-v1`). 키 이름 확인은 `sudo sed 's/=.*//' /etc/epl-app/epl-app.env`(값은 안 보임). DB_URL·DB_USER·DB_PASSWORD·PREDICTION_MODEL_VERSION 밖의 키가 있으면 보고한다(부트스트랩에 더해야 함)
+3. 첫 배포. 비밀 `epl/web-db`(`.env.aws`의 `RDS_MASTER_PASSWORD`)를 만들고, jar·부트스트랩·서비스 파일·CA 묶음을 올리고, `epl-asg` 스택을 만든다. 인스턴스는 0대라 교체가 없다
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -PredictionModelVersion xg-poisson-v1     # 2의 값
+```
+
+4. `.\infra\aws\session-start.ps1 -Web asg` (2절). 끝나면 확인한다
+   - ALB 주소로 `/`, `/api/matches`, `/actuator/health`가 200 (완성 기준)
+   - 부팅 로그: `aws ec2 get-console-output --instance-id <id> --latest --output text`에 `epl-bootstrap ... 6/6 done jar=…` (콘솔 출력 권한 확인)
+   - SSM: `aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus]" --output text`가 `Online`이면 콘솔 EC2 → 연결 → Session Manager로 들어간다. 안 되면 디버깅은 콘솔 출력, psql은 예비 epl-web
+   - TLS: 인스턴스 안(SSM)에서 `infra/ec2-deploy.md` ④의 `pg_stat_ssl` 쿼리 → ASG 인스턴스 연결의 `ssl`이 `t`
+   - instance refresh: 10절의 '작은 변경 배포'를 한 번 (`describe-instance-refreshes`가 Successful)
+5. `.\infra\aws\session-end.ps1` → 마지막 줄이 '남은 과금 리소스 없음'
+6. 여기까지 되면 PLAN 12절 표와 이 표의 '아직'을 채운다. ASG가 확인되면 예비 epl-web은 중지한 채 두고(종료하지 않는다), `session-start.ps1`의 기본 `-Web`을 `asg`로 바꾸는 작은 커밋을 한다(intent 8)
+
+**cfn-lint** (한 번 설치, `.venv/`는 gitignore)
+
+```powershell
+py -3.13 -m venv infra\.venv
+infra\.venv\Scripts\python.exe -m pip install "cfn-lint>=1,<2"
+infra\.venv\Scripts\cfn-lint.exe infra\aws\asg.yaml infra\aws\alb.yaml     # 11-25: 1.61.0, 경고 0
+```
+
+`base.yaml`은 `W1011`(RDS 마스터 비밀번호를 파라미터 대신 동적 참조로) 하나가 나온다. 8-a 그대로 둔다.
+
+**부트스트랩 테스트** (Docker Desktop): `docker run --rm -v "${PWD}:/repo:ro" amazonlinux:2023 bash /repo/infra/tests/test_web_bootstrap.sh`, `docker run --rm -v "${PWD}:/repo:ro" koalaman/shellcheck:stable /repo/infra/aws/web-bootstrap.sh /repo/infra/tests/test_web_bootstrap.sh`
+
+## 1-d. 7-1 뉴스 배포 (collect-news, Gemini 키)
+
+**이 절을 하는 조건**: 리포가 7-1 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks` 통과). 스키마 변경이 없어(V10 없음) `deploy-asg.ps1`은 쓰지 않는다. 백엔드 jar도 바뀌지 않았다.
+
+**왜 이 순서인가**: 옛 적재는 `news` 원본을 모르고(적재 순서에 없음) 옛 스택에는 `epl-collect-news`가 없어, 무엇을 먼저 배포해도 깨지는 것이 없다. 적재 예약은 그대로 둬도 된다.
+
+1. 세션 전: AI Studio 키(새 프로젝트, 결제 연결 안 함)는 리포 루트 `.env`의 `GEMINI_API_KEY`에 이미 있다(11-25 확인 스크립트). 피드 표를 다시 보려면 `check_news_feeds.py`(lambdas/README '뉴스 수집')
+2. 콘솔 Secrets Manager → `epl/api-keys` → 보안 암호 값 검색 → 편집 → 키 `GEMINI_API_KEY` 추가(값은 콘솔에만). 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+   - 값 앞뒤에 공백·줄바꿈을 넣지 않는다. 수집 함수는 그런 값을 거부한다(7-1 리뷰 M4: 키 전체가 오류 문장에 실려 로그에 남았기 때문). 거부되면 5의 첫 실행 결과가 `problem: summaries stopped: missingKey (GEMINI_API_KEY in SECRET_ID epl/api-keys has spaces, line breaks or other control characters; …)`이고 ERROR 한 줄(`epl-failed-runs`)이다. 기사는 저장되고 요청은 보내지 않는다. 콘솔에서 값을 지우고 다시 붙여 넣는다(키/값 탭에서, 메모장을 거치지 않는다)
+3. 평소처럼 `set-credentials.ps1` → `session-start.ps1`(5단계 catch-up은 `epl-collect-news`가 아직 없다고 출력한다)
+4. 배포 (zip 8개, `epl-app` 갱신):
+
+```powershell
+.\infra\aws\deploy-app.ps1
+aws lambda get-function-configuration --function-name epl-collect-news --query "[Timeout, MemorySize, Environment.Variables.GEMINI_MODEL]" --output text   # 420 256 gemini-3.5-flash-lite
+aws events describe-rule --name epl-collect-news --query "[ScheduleExpression, State]" --output text                                                # cron(20 * * * ? *) ENABLED
+```
+
+5. 첫 실행(동기, 3~4분, 매시 :17~:25는 피한다): 예약 동시성 1이라 :20 예약 실행이 돌고 있으면 호출이 `TooManyRequestsException`으로 거절된다(session-start는 `epl-collect-news skipped: already running`으로 넘어간다, 7-1 리뷰 M6). 결과의 `status`, `feedsOk`, `ai.summarized`·`ai.requests`·`ai.stoppedBy`, `problem`, `stateSkipped`를 적는다. 72시간치 기사(11-25 확인 109건)가 12번 × 10건 안이면 한 번에 요약된다
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn epl-collect-news '{}'; $r.Body | Select-Object status, feedsOk, articles, problem; $r.Body.ai
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "sources": ["news"], "days": 2, "entryPoint": "manual"}').Body
+```
+
+6. 확인 (EC2 psql 또는 `infra/ec2-deploy.md` ④):
+
+```sql
+SELECT count(*) AS rows, count(title_ko) AS korean_titles, count(summary_ko) AS korean_summaries FROM news_articles;
+SELECT title_ko, summary_ko, source, published_at FROM news_articles WHERE team_ids @> ARRAY[57] ORDER BY published_at DESC LIMIT 5;
+SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 'collect-news' ORDER BY run_id DESC LIMIT 3;
+```
+
+   그리고 ALB로 `/api/news?team=57&size=5`(한국어 `titleKo`), `/api/meta/freshness`(collect-news `lastStatus` success), 알람 두 개 OK
+
+7. 다음 :20 예약 실행이 같은 기사를 다시 요약하지 않는지 본다: 두 번째 실행의 `ai.candidates`가 새 기사 수만큼이고 `articles`가 0에 가깝다
+8. 비용(8절): Gemini는 무료 티어라 0원(AI Studio 사용량 화면에서 요청 수가 하루 400 안인지), Lambda는 1시간마다 최대 7분 × 256MB(세션 중만)
+
+**대안**: Secrets Manager에서 키를 못 읽으면(`summaries stopped: missingKey (... SECRET_ID ...)`, ERROR) 7절 `deploy-app.ps1 -ApiKeySource env`(`.env`의 `GEMINI_API_KEY`도 넘긴다). 모델을 바꿀 때는 `deploy-app.ps1 -GeminiModel <이름>`(404면 `summaries stopped: model`).
+
+**되돌리기**: `aws events disable-rule --name epl-collect-news`로 예약만 끈다(이미 넣은 기사는 그대로, 30일 뒤 지워진다).
+
+**확인 (다음 AWS 세션, 7-1 리뷰 M6)**: :20 예약 실행 중에 `session-start.ps1`을 돌리면 5단계가 `skipped: already running`을 출력하는지, 그리고 그 시각의 예약 이벤트가 버려졌는지(`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name AsyncEventsDropped --dimensions Name=FunctionName,Value=epl-collect-news --start-time <UTC> --end-time <UTC> --period 300 --statistics Sum`) 본다. 비동기 throttle 재시도가 `MaximumEventAgeInSeconds`(60초)까지 간다는 것은 AWS 문서 기준이고 아직 실측하지 않았다
+
 ## 2. 세션 시작
 
 ```powershell
 .\infra\aws\session-start.ps1              # 하루 안에 다시 켰을 때
 .\infra\aws\session-start.ps1 -Backfill    # 며칠 만에 켰을 때 (collect_match_stats limit 40, 7일 백필 추정 30)
 .\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -HistoryRounds 11,12   # 경기일, 놓친 라운드가 있을 때
+.\infra\aws\session-start.ps1 -Web asg              # 8-b: ALB + Auto Scaling (예비 epl-web은 켜지 않는다)
+.\infra\aws\session-start.ps1 -Web asg -MinSize 2   # 녹화·발표 날 (AZ마다 1대)
 ```
 
-순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → 적재 예약 실행 켜기 → freshness·알람 확인.
+순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → (6b) 팀원 모델 결과 업로드·적재 → 적재 예약 실행 켜기 → freshness·알람 확인.
+
+**`-Web asg`** (8-b) — 3단계와 8단계가 바뀐다
+
+| 단계 | 하는 일 | 시간 |
+| --- | --- | --- |
+| 3 | 지난 세션 잔여 경고(`epl-alb`가 남음, ASG가 0이 아님, epl-web이 켜져 있음) · 스택이 쓰는 jar·부트스트랩·서비스·CA 키가 S3에 있는지(`artifacts/`는 30일 뒤 지워진다. 없으면 `deploy-asg.ps1`로 다시 올리라고 멈춘다) · `epl-alb` 만들기 시작(기다리지 않음. 남아 있으면 그대로 쓴다) | 10초 |
+| 4 | RDS 시작·대기 (같음) | 5~10분, ALB 생성과 겹침 |
+| 4w | `epl-alb` 완료 대기 → ASG 최소·원하는 = `-MinSize`, 최대 3 → 한 번짜리 예약 작업 `epl-asg-autostop`(220분 뒤 0대) | 0~2분 |
+| 5~7 | 같음 (그동안 인스턴스가 부팅) | 3~6분 |
+| 8 | 대상 정상 대기(최대 12분) → ALB로 `/actuator/health`·freshness → 사이트·대시보드 주소 출력 | 0~3분 |
+
+- **ASG는 RDS가 `available`이 된 뒤에만 올린다.** 앱은 DB 없이 뜨지 않아서, DB보다 먼저 부팅한 인스턴스는 헬스 체크를 못 넘고 유예 600초 뒤 교체되기를 되풀이한다
+- **ALB 주소는 세션마다 바뀐다**(스택을 지우고 다시 만들므로). 8단계가 출력하는 주소를 그 세션 동안 쓰고 팀원에게 알린다
+- **Lab 타이머를 늘렸으면** 예약 작업도 미룬다: `. .\infra\aws\common.ps1; Set-AsgAutoStop 200` (지금부터 200분 뒤 0대). 세션이 저절로 끝나면 Learner Lab이 EC2를 멈추고 ASG는 멈춘 인스턴스를 새것으로 바꾸려 해서 이 작업이 있다. ALB는 이것으로 지워지지 않으므로 세션 끝에는 늘 `session-end.ps1`을 돌린다
+- 같은 세션에서 `session-start.ps1 -Web asg`를 다시 돌려도 `epl-alb`를 새로 만들지 않는다(ALB는 시간 단위 올림 과금이라 두 번 만들면 그 시간을 두 번 낸다)
+
+- **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
+- **9-a 배포 전에는 `-SkipModelOutputs`를 붙인다**(예: 11-22 경기일 `.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -SkipModelOutputs`). 브랜치가 있으면 옛 load_to_rds가 6b 적재 호출의 `sources` 필드를 거절해(DB는 그대로) 경고로 끝나고 `epl-lambda-errors` 알람이 울린다. 브랜치가 없으면 붙이지 않아도 경고 한 줄로 끝나지만, 붙이면 fetch도 하지 않는다
+- 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(5분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
 - **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
-- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회)을 남긴다
+- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회: 킥오프 35분 전부터 5분마다)을 남긴다. API-Football 하루 100회 ≈ 세션 시작 백필(`-MatchStatsLimit`) + 공식 선발(세션 안 경기 수 × 7 + 날짜 조회 2~4) + 예약 경기 통계(2시간마다 날짜 2 + 끝난 경기 1회씩). 4시간 세션에 드는 경기는 많아야 7경기 정도라 100 − 20 − 53 = 27이 남고 예약 경기 통계는 16회 안팎이다. 그래서 20을 쓴다. 실측대로(킥오프 20~25분 전 등장)면 공식 선발은 경기당 3~4회다
 - 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
 - 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
@@ -138,7 +334,25 @@ WHERE source = 'elo-baseline' ORDER BY run_id DESC LIMIT 3;
 .\infra\aws\session-end.ps1
 ```
 
-적재 예약 실행 끄기 → RDS 중지 → 세션용 22·8080 규칙 지우기 → EC2 중지. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측).
+적재 예약 실행 끄기 → `epl-asg` 0대·인스턴스가 다 끝날 때까지 대기·`epl-asg-autostop` 지우기 → `epl-alb` 삭제·대기 → RDS 중지 → 예비 epl-web: 세션용 22·8080 규칙 지우기, 중지, 멈출 때까지 대기 → **남은 과금 리소스 확인**. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측). 8-b 스택이 없으면 ASG·ALB 단계는 건너뛴다.
+
+RDS는 웹 서버가 다 끝난 **뒤에** 멈춘다(DB 없이 부팅하는 인스턴스가 생기지 않게).
+
+**남은 과금 리소스 확인** (session-end 마지막 단계, 따로 돌릴 때는 `.\infra\aws\check-leftovers.ps1`). 하나라도 남으면 WARN과 지우는 명령을 출력하고 종료 코드 1이다. 손으로 볼 때는 아래 명령(읽기만)을 쓴다.
+
+```powershell
+aws elbv2 describe-load-balancers --query "LoadBalancers[].LoadBalancerName" --output text                # 비어야 함
+aws cloudformation describe-stacks --stack-name epl-alb                                                    # 'does not exist'가 정상
+aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names epl-asg --query "AutoScalingGroups[].[DesiredCapacity,length(Instances)]" --output text   # 0 0
+aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,shutting-down --query "Reservations[].Instances[].[InstanceId,State.Name]" --output text   # 비어야 함
+aws ec2 describe-network-interfaces --query "NetworkInterfaces[?Association.PublicIp!=null].[NetworkInterfaceId,InterfaceType,Attachment.InstanceId]" --output text   # 공인 IPv4 0
+aws ec2 describe-addresses --query "Addresses[].PublicIp" --output text                                    # 탄력적 IP 0
+aws ec2 describe-nat-gateways --filter Name=state,Values=pending,available --query "NatGateways[].NatGatewayId" --output text   # 0
+aws ec2 describe-volumes --filters Name=status,Values=available --query "Volumes[].VolumeId" --output text   # 떠도는 EBS 0
+aws rds describe-db-instances --db-instance-identifier epl-prematch-db --query "DBInstances[0].DBInstanceStatus" --output text   # stopping 또는 stopped
+```
+
+RDS 스토리지·S3·비밀처럼 꺼져 있어도 나가는 하루 고정비는 이 확인 대상이 아니다(8절).
 
 app 스택을 배포하기 전(8-a2 날처럼)에는 적재 규칙이 없다. 그러면 첫 단계에서 'No loader rule ... skipped'를 출력하고 RDS·EC2 중지를 그대로 한다. 규칙 조회가 자격 증명 만료 같은 다른 오류로 실패하면 RDS를 멈추기 **전에** 멈춘다. 적재 규칙이 켜진 채 RDS만 꺼지지 않게 하려는 것이다. 그때는 `set-credentials.ps1` 뒤 다시 실행한다.
 
@@ -162,8 +376,8 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
-| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
-| `epl-lambda-errors` | 우리 함수 7개 중 하나가 예외·시간 초과로 끝남(7개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
+| `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
+| `epl-lambda-errors` | 우리 함수 8개 중 하나가 예외·시간 초과로 끝남(8개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
 
 **먼저 볼 것 순서**
 
@@ -198,7 +412,31 @@ FROM collection_runs WHERE status = 'running' AND started_at < now() - interval 
     SELECT max(finished_at) FROM collection_runs WHERE details->>'key' LIKE 'raw/fpl-bootstrap/%' AND status IN ('success', 'partial');
     ```
 
+- **뉴스 (collect-news, 7-1)**: 피드는 서로 독립이라 일부만 실패하면 `partial`(알람 없음, WARNING)이고 나머지 피드 기사는 평소대로 들어간다. `failed`(알람)는 성공한 피드 0개, 공통 피드 둘 다 실패, 시간 부족일 때다. 어느 경우든 이유는 collection_runs `error`에 있다
+
+    ```sql
+    SELECT finished_at, status, left(error, 300) FROM collection_runs WHERE source = 'collect-news' ORDER BY run_id DESC LIMIT 5;
+    ```
+
+  - `failed feeds: sky-57 (6 runs)`: 그 피드가 6번 잇따라 실패했다. 하루 넘게 이어지면 주소가 바뀐 것이다 → 영훈 PC에서 `check_news_feeds.py feeds --only sky-57`로 보고 `feeds.json`을 고친다
+  - `summaries stopped: rateLimited`·`overloaded`: Gemini 무료 한도·과부하. 할 일 없음(다음 실행이 이어서 요약하고 시도로 세지 않는다). 자주 나면 AI Studio 사용량을 보고 `NEWS_AI_*`를 낮춘다
+  - `summaries deferred after server errors: N (HTTP 500 …)`: Gemini 5xx·시간 초과(한 번 다시 보낸 뒤 미룸, 시도로 세지 않는다). 할 일 없음. 묶음 3개가 잇따르면 `summaries stopped: callFailed`
+  - `blocked batches, one by one next run: N`: 안전 필터 차단이나 같은 번호 두 번(인젝션일 수 있다). 다음 실행이 한 건씩 보내고, 한 건으로도 막히는 기사만 3번 뒤 포기한다(영어 제목만)
+  - `summaries stopped: missingKey`·`auth`·`model`·`badRequest`(ERROR): 키·모델·요청 설정 문제. `missingKey`는 키가 없거나 공백·줄바꿈이 든 값(1-d 2), `badRequest`는 키 문제가 아닌 400(모델이 응답 스키마를 모르는 등). 1-d '대안'
+  - WARNING `collect-news state: skipped …`: 최근 73시간 원본 중 모양이 틀린 것을 건너뛰었다(결과 `stateSkipped`). 읽지 못한 원본의 요청은 12번으로 센다. 원본을 손으로 고친 적이 없으면 원인을 본다
+  - 공통 피드 둘 다 실패·성공 피드 0개: BBC·Sky가 함께 안 되면 대개 일시 장애다. 다음 :20 실행을 본다
+
 - **적재 예약 실행이 RDS 중지 중에 돎**: 세션 종료 때 `session-end.ps1`을 빠뜨렸다. 적재 규칙을 끈다: `aws events disable-rule --name epl-load-to-rds`
+
+**웹 서버 (8-b)**
+
+- **대상이 정상이 되지 않음 / 교체가 반복됨**(ASG 활동 기록에 같은 이유로 종료·시작이 되풀이): 먼저 멈춘다 `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --min-size 0 --desired-capacity 0`. 그다음 마지막 인스턴스의 부팅 로그를 본다: `aws ec2 get-console-output --instance-id <id> --latest --output text`
+  - `epl-bootstrap ... FAILED: <단계>`: 실패한 단계가 적혀 있다(`download <키>`는 S3에서 지워짐 → `deploy-asg.ps1`, `sha256 mismatch`는 키와 바이트가 다름, `env file from epl/web-db`는 비밀 형식 → `deploy-asg.ps1 -UpdateDbSecret`, `dnf install`은 저장소 문제 → 잠시 뒤 다시)
+  - `not ready after 300 s` + `epl-app:` 줄: 앱이 뜨지 않는다. DB 접속(RDS가 `available`인지, 비밀번호), Flyway 오류를 본다
+  - 아무 줄도 없음: user data가 부트스트랩을 받지 못했다(버킷·키·sha256 파라미터)
+- **RDS가 잠깐 안 됨**: 헬스 경로(`/actuator/health/readiness`)는 DB를 보지 않아 이미 뜬 인스턴스는 교체되지 않는다(API는 그동안 500). RDS가 돌아오면 저절로 낫는다
+- **배포가 되돌려짐**(`deploy-asg.ps1`이 `rolled back`): 인스턴스는 옛 버전 그대로다. 새 인스턴스 부팅 로그(위)로 원인을 보고 고친 jar로 다시 배포한다
+- **세션을 끄지 않고 Lab이 끝남**: 다음 세션 `session-start.ps1 -Web asg`가 `epl-alb`가 남았다고 경고하고 그대로 쓴다. 그동안 ALB 시간 과금이 나갔으니(하루 ≈ $0.78) 8절 메모에 적는다
 
 ## 6. 실패 연습 (API-Football 호출 0회)
 
@@ -224,7 +462,7 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 .\infra\aws\deploy-app.ps1 -ApiKeySource env
 ```
 
-리포 루트 `.env`의 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`를 NoEcho 파라미터로 넘겨 환경변수로 넣는다. `aws lambda update-function-configuration --environment`는 쓰지 않는다(키가 셸 기록에 남고 다른 변수를 통째로 덮어쓴다). 이때는 Lambda 콘솔 구성 화면에 키가 보이므로 그 화면을 캡처하지 않는다. 돌아오려면 `-ApiKeySource secrets`로 다시 배포한다.
+리포 루트 `.env`의 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`·`GEMINI_API_KEY`(7-1)를 NoEcho 파라미터로 넘겨 환경변수로 넣는다. `aws lambda update-function-configuration --environment`는 쓰지 않는다(키가 셸 기록에 남고 다른 변수를 통째로 덮어쓴다). 이때는 Lambda 콘솔 구성 화면에 키가 보이므로 그 화면을 캡처하지 않는다. 돌아오려면 `-ApiKeySource secrets`로 다시 배포한다.
 
 ## 8. 크레딧 기록
 
@@ -246,6 +484,25 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 
 8-a 전체 목표는 $5 이하(제안값).
 
+**8-b** (11-25 기준 화면 누적 $2.1, 상한은 8-b가 더하는 몫 $7: ALB·ASG 인스턴스·k6. 하루 고정비는 위 계산 그대로)
+
+| 묶음 | 8-b 몫 |
+| --- | --- |
+| asg 세션 4시간, 최소 1 | $0.23 (ALB 0.09 + ALB 공인 IPv4 2개 0.04 + 인스턴스·공인 IP·EBS·상세 모니터링 0.077 + 대시보드 0.016). 최소 2면 $0.30 |
+| k6 시연 1회 | ≈ $0.14 (추가 2대·교체 1대, t3 초과 크레딧, 전송, LCU) |
+| 비밀 `epl/web-db` | $0.013/일 |
+| 8-b 전체 예상 (11-28~12-14) | ≈ $5.6 (asg 세션 18 + k6 8회 + 비밀 18일) |
+
+- 8-b 예상 = 0.23 × asg 세션 수(최소 2면 0.30) + 0.14 × k6 횟수 + 0.013 × 일수 (11-25부터)
+- 8-b 실제 = (화면 누적 − 2.1) − 기존 몫. 기존 몫 = 하루 고정비 0.15 × 일수 + 0.15 × ec2 세션 수 + 0.09 × asg 세션 수(asg 세션은 epl-web 대신 ASG라 RDS·나머지만)
+- **멈춤**: 8-b 실제가 예상보다 **$3 넘게** 많으면 `session-end.ps1`로 멈추고 보고한다(intent). 원인은 콘솔 Billing의 서비스별 금액(ELB·EC2-Other·CloudWatch)
+- 8-b 실제 누적이 $6을 넘으면 k6 횟수를 줄인다
+- ALB는 시간 단위 올림이다. 세션 안에서 `epl-alb`를 지우고 다시 만들면 그 시간은 두 번 낸다
+
+| 날짜 | 세션(모드) | k6 | 화면 누적 | 8-b 예상 누적 | 8-b 실제 | 차이 | 판정 | 메모 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 11-25 | – | – | $2.1 | $0.00 | – | – | 출발점 | 3절 확인 명령(CloudShell) |
+
 | 날짜 | 세션 시작–끝 | 화면 누적 | 8-a 사용액 | 세션 수 | 경과 일수 | 예상 | 차이 | 비율 | 판정 | 메모 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 11-16 | – | $0.4 | $0.0 | 0 | 0 | $0.00 | – | – | 출발점 | 0번 확인(CloudShell) |
@@ -254,5 +511,74 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 
 ## 9. 다시 만들기·전부 지우기
 
-- 다시 만들기: 1절 3~9를 그대로 한다. 버킷은 `Retain`이라 스택을 지워도 남고, 같은 이름으로 다시 만들려면 먼저 버킷을 비우고 지워야 한다
-- 전부 지우기(8-a를 접을 때): `aws cloudformation delete-stack --stack-name epl-app` → RDS 삭제 방지 끄기(4절 첫 줄) → `aws cloudformation delete-stack --stack-name epl-base`(RDS는 `Snapshot` 정책이라 최종 스냅숏이 남는다) → 남은 스냅숏·버킷·`epl/api-keys` 비밀은 필요 없으면 콘솔에서 지운다(지우기 전에 무엇을 지우는지 한 번 더 본다)
+- 다시 만들기: 1절 3~9를 그대로 한다. 버킷은 `Retain`이라 스택을 지워도 남고, 같은 이름으로 다시 만들려면 먼저 버킷을 비우고 지워야 한다. 8-b는 1-c 3부터
+- 8-b만 접을 때: `session-end.ps1`(epl-alb 삭제, ASG 0대) → `aws cloudformation delete-stack --stack-name epl-asg`(보안 그룹·대상 그룹·Launch Template·ASG, RDS 보안 그룹의 규칙 하나도 함께 지워진다) → 비밀 `epl/web-db`는 필요 없으면 콘솔에서 지운다(삭제 대기 기간이 있다). 예비 epl-web은 그대로다
+- 전부 지우기(8-a를 접을 때): 위 8-b부터 → `aws cloudformation delete-stack --stack-name epl-app` → RDS 삭제 방지 끄기(4절 첫 줄) → `aws cloudformation delete-stack --stack-name epl-base`(RDS는 `Snapshot` 정책이라 최종 스냅숏이 남는다) → 남은 스냅숏·버킷·`epl/api-keys` 비밀은 필요 없으면 콘솔에서 지운다(지우기 전에 무엇을 지우는지 한 번 더 본다)
+
+## 10. 웹 배포와 마이그레이션 (8-b, `deploy-asg.ps1`)
+
+```powershell
+.\infra\aws\deploy-asg.ps1                      # 새 jar (bootJar 포함) → 교체
+.\infra\aws\deploy-asg.ps1 -SkipBuild           # 이미 만든 backend\build\libs\app.jar
+.\infra\aws\deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar   # 되돌리기 (S3에 남은 jar, 30일)
+.\infra\aws\deploy-asg.ps1 -InstanceType t3.small                  # 설정만 바꿔도 새 Launch Template 버전 → 교체
+```
+
+1. 지금 스택 값, 비밀 `epl/web-db`(없으면 만든다)
+2. jar·부트스트랩·서비스 파일·CA 묶음을 `artifacts/web/<이름>-<sha12>`로 올린다(같은 바이트면 건너뜀). jar 옆 `app-<sha12>.json`에 커밋·마이그레이션 목록
+3. **마이그레이션 검사**: 새 jar에 지금 jar에 없는 `V*.sql`이 있으면 멈춘다(아래)
+4. 스택 갱신 → CloudFormation이 instance refresh를 한다: **새 인스턴스를 먼저 띄우고**, ALB 헬스 체크를 넘은 뒤 옛 것을 내린다(등록 해제 30초 동안 하던 요청은 끝낸다). 끊김 없음. 30초마다 상태와 진행 %를 출력한다
+5. 새 인스턴스가 정상이 안 되면 refresh가 실패하고 **스택이 스스로 되돌아간다**(옛 Launch Template 버전). `-TimeoutMinutes`(30)을 넘기면 스크립트가 취소한다(되돌림)
+6. 끝나면 최소·원하는 대수를 배포 전 값으로 다시 넣는다(되돌림 때는 템플릿 값 0으로 돌아가기 때문). 대상 정상·버전·ALB readiness 확인
+
+인스턴스가 0대일 때 배포하면 교체 없이 끝나고, 다음 `session-start.ps1 -Web asg`가 새 버전으로 띄운다. 인스턴스가 있는데 `epl-alb`가 없으면 멈춘다. 부하 시연 중에는 배포하지 않는다.
+
+**작은 변경 배포 확인**(1-c 4): 화면 문구 하나를 바꾼 jar로 배포하면서 PC에서 `k6 run -e BASE_URL=http://<ALB> -e PROFILE=demo -e PEAK=1 -e HOLD=8 infra/loadtest/demo.js`를 돌린다. `http_req_failed`가 0이면 '끊기지 않음', 아니면 실패 시각을 적는다(완성 기준).
+
+**여러 대와 Flyway**
+
+- 새 인스턴스 여러 대가 동시에 떠도 안전하다: Flyway(12.4)가 PostgreSQL advisory 잠금으로 한 대만 적용한다(`FlywayConcurrentMigrateTests`). 긴 마이그레이션을 기다리던 인스턴스는 약 50초 뒤 실패·종료하고 systemd가 다시 띄운다
+- 위험은 **섞인 버전**이다. refresh·되돌림 동안 옛 jar가 새 스키마에서 돈다. 옛 코드가 읽는 열을 지우거나 이름을 바꾸면 그동안 오류가 나고(되돌림 때는 `ddl-auto=validate`로 시작도 못 한다), 기본값 없는 NOT NULL 열은 옛 코드의 INSERT를 깬다. 그래서 **expand/contract**로만 한다
+
+| 마이그레이션 | 하는 법 |
+| --- | --- |
+| 추가만 (열·표·인덱스 추가, 기본값 있는 열) | `deploy-asg.ps1 -AllowMigration`. 첫 새 인스턴스가 적용한다 |
+| 이름 바꾸기·지우기 | 두 번에 나눈다: ① 새 열 추가 + 둘 다 쓰는 코드 → ② 다음 배포에서 옛 열 정리. 한 번에 해야 하면 `-AllowMigration -Strategy recreate`(0대로 내렸다 올림, 3~5분 끊김, 시작·끝 시각을 출력) |
+
+순서: 경기일·부하 시연과 겹치지 않게 → Lambda 계약이 바뀌면 적재 예약을 먼저 끈다(1-b 2) → `deploy-asg.ps1 -AllowMigration` → 버전 확인(SSM으로 인스턴스에서 `journalctl -u epl-app | grep -i migrat` 또는 `infra/ec2-deploy.md` ④의 psql. SSM이 안 되면 예비 epl-web을 켜서 psql. 그 전에 epl-web의 jar도 ec2-deploy.md ③으로 맞춘다: 옛 jar는 새 스키마에서 시작하지 못할 수 있다) → `deploy-app.ps1`(1-a '백엔드 먼저') → 적재 예약 켜기.
+
+## 11. 시연 (8-b: scale-out → self-healing → scale-in)
+
+**준비** (녹화 전, 20~25분): k6 설치 `winget install --id GrafanaLabs.k6 -e` (한 번) → `set-credentials.ps1` → `session-start.ps1 -Web asg` (녹화·발표 날은 `-MinSize 2`) → 대시보드 `epl-demo`(session-start가 주소 출력)와 사이트를 연다. 대시보드 시간 범위는 1시간, 자동 새로 고침 10초.
+
+**순서와 예상 시간** (대상 추적 알람은 기준 초과 3분, 미만 15분 기준. 첫 예행에서 `aws cloudwatch describe-alarms --alarm-name-prefix TargetTracking-epl-asg --query "MetricAlarms[].[AlarmName,EvaluationPeriods,Period,Threshold]" --output text`로 실제 값을 읽고 고친다)
+
+| 시각 | 단계 | 예상 |
+| --- | --- | --- |
+| 0:00 | 구성 설명: ALB → 대상 1대 정상 → ASG 1/1/3. ALB 주소로 사이트 | 2분 |
+| 0:02 | `k6 run -e BASE_URL=http://<ALB> -e PROFILE=demo --summary-export data/loadtest/<날짜>.json infra/loadtest/demo.js` (평소 2분 → 폭주 1분) | 3분 |
+| ~0:08 | **scale-out**: 대상당 요청이 3분 연속 600 초과 → 알람 → 원하는 3 (콘솔 ASG 활동 기록) | 3분 |
+| ~0:12 | 새 2대 정상 → 정상 대상 3, 인스턴스별 CPU가 나뉘고 p95가 내려간다 | 3~4분 |
+| ~0:13 | **강제 종료**: `aws ec2 terminate-instances --instance-ids <epl-asg 인스턴스 하나>` → ALB가 빼고 나머지 2대가 받는다 | 1분 |
+| ~0:17 | **self-healing**: ASG가 새 인스턴스를 띄워 다시 3대 | 3~4분 |
+| ~0:20 | k6 끝, 요약 | 1분 |
+| ~0:36 | **scale-in**: 15분 동안 기준의 90% 아래 → 알람 → 1대씩 줄어 최소 대수 | 15~17분 |
+| 끝 | `session-end.ps1` + 남은 과금 리소스 확인 | 5~8분 |
+
+강제 종료할 인스턴스: `aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names epl-asg --query "AutoScalingGroups[0].Instances[].[InstanceId,AvailabilityZone,HealthStatus]" --output text`. **epl-asg 인스턴스만** 끈다(예비 epl-web이 아닌지 이름 태그 `epl-asg`로 확인).
+
+- k6 `PEAK`·`HOLD`와 확장 기준(600/분, `alb.yaml`의 `RequestsPerTarget`)은 첫 예행에서 맞춘다. RDS CPU가 80%를 넘으면 웹을 늘려도 빨라지지 않으므로 `PEAK`를 낮춘다
+- 녹화 원본은 약 40분, 편집본 5분 안팎. scale-in 15분은 앞뒤만 남긴다
+- 쓰기(C2 예측 제출)는 C2가 생긴 뒤 `infra/loadtest/c2.js`를 채우고 `-e C2_RATE=0.2`로 켠다
+
+**기록** (완성 기준: 시각과 대수)
+
+| 날짜 | 단계 | 시각 (KST) | 대수 (원하는/정상) | p95 | 메모 |
+| --- | --- | --- | --- | --- | --- |
+| | k6 시작 | | 1/1 | | |
+| | scale-out 알람 | | 3/1 | | |
+| | 3대 정상 | | 3/3 | | |
+| | 강제 종료 | | 3/2 | | |
+| | 교체 정상 | | 3/3 | | |
+| | k6 끝 | | 3/3 | | |
+| | scale-in 끝 | | 1/1 | | |

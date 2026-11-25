@@ -108,6 +108,28 @@ def test_a_malformed_secret_never_shows_its_value(aws, monkeypatch, caplog, body
     assert FAKE_TOKEN not in caplog.text
 
 
+@pytest.mark.parametrize("value", [FAKE_KEY + "\n", FAKE_KEY + "\r\n", " " + FAKE_KEY, FAKE_KEY + " ",
+                                   FAKE_KEY[:5] + " " + FAKE_KEY[5:], FAKE_KEY + "\t", FAKE_KEY + "​",
+                                   FAKE_KEY + "\x00"])
+def test_a_secret_value_with_spaces_or_control_characters_is_refused(aws, monkeypatch, caplog, value):
+    # 7-1 리뷰 M4: 콘솔에 붙여 넣은 값 끝의 줄바꿈은 http.client의 ValueError 문장에 키 전체를 실었다
+    aws.create_secret(Name=SECRET_ID, SecretString=json.dumps({"APIFOOTBALL_KEY": value}))
+    monkeypatch.setenv("SECRET_ID", SECRET_ID)
+    with caplog.at_level(logging.INFO), pytest.raises(config.ConfigError) as raised:
+        config.secret("APIFOOTBALL_KEY")
+    assert str(raised.value) == ("APIFOOTBALL_KEY in SECRET_ID epl/api-keys has spaces, line breaks or other control "
+                                 "characters; paste the value again without them")
+    assert FAKE_KEY[:8] not in str(raised.value) and FAKE_KEY[:8] not in caplog.text
+
+
+@pytest.mark.parametrize("value", [FAKE_KEY + "\r", FAKE_KEY + " "])
+def test_an_environment_value_with_spaces_or_control_characters_is_refused(aws, monkeypatch, value):
+    monkeypatch.setenv("APIFOOTBALL_KEY", value)
+    with pytest.raises(config.ConfigError, match="^APIFOOTBALL_KEY in the environment has spaces") as raised:
+        config.secret("APIFOOTBALL_KEY")
+    assert FAKE_KEY[:8] not in str(raised.value)
+
+
 def test_a_missing_secret_names_the_secret_and_the_error_code(aws, monkeypatch):
     monkeypatch.setenv("SECRET_ID", "epl/missing")
     with pytest.raises(config.ConfigError, match=r"Could not read SECRET_ID epl/missing: ResourceNotFoundException"):
@@ -136,3 +158,10 @@ def test_a_collector_uses_the_key_from_the_secret(secret, tmp_path):
                                    store=storage.LocalStorage(tmp_path))
     assert result["status"] == "success"
     assert {h["X-Auth-Token"] for h in calls} == {FAKE_TOKEN}
+
+
+def test_the_worst_secret_read_matches_the_client_settings(aws):
+    # collect_news가 첫 요약 요청 전에 남겨 두는 시간 (7-1 리뷰 L5)
+    cfg = config.secrets_client().meta.config
+    attempts = cfg.retries["total_max_attempts"]
+    assert config.secret_worst_seconds() == attempts * (cfg.connect_timeout + cfg.read_timeout) + (attempts - 1) == 13

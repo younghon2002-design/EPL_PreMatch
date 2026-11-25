@@ -67,6 +67,33 @@ VALUES
     (990002, 'logreg-v1', 0.3300, 0.3600, 0.3100, '2026-10-31T13:00:00Z')
 ON CONFLICT (match_id, model_version) DO NOTHING;
 
+-- 9-a features (Elo 기준선 키 eloHome·eloAway·eloDiff). 990005·990001의 elo 행만 값이 있고 나머지는 NULL("features": null)
+UPDATE predictions SET features = '{"eloHome": 1712.3, "eloAway": 1842.12, "eloDiff": -1.2982}'
+WHERE match_id = 990005 AND model_version = 'elo-baseline-v1' AND features IS NULL;
+UPDATE predictions SET features = '{"eloHome": 1842.12, "eloAway": 1650.0, "eloDiff": 2.5212}'
+WHERE match_id = 990001 AND model_version = 'elo-baseline-v1' AND features IS NULL;
+
+-- 9-a 팀원 모델 xg-poisson-v1: 990005만. 설정을 xg-poisson-v1로 바꾸면 990005는 이 행, 990006은 기준선으로 대신 표시
+INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at, features)
+VALUES
+    (990005, 'xg-poisson-v1', 0.2800, 0.2400, 0.4800, now() - interval '30 minutes',
+     '{"xgHome": 1.12, "xgAway": 1.71, "likelyScore": "1-1", "pOver25": 0.52, "eloHome": 1650.2, "eloAway": 1780.5, "attHome": 1.21, "dfnHome": 1.33, "attAway": 1.62, "dfnAway": 1.01}')
+ON CONFLICT (match_id, model_version) DO NOTHING;
+
+-- 9-a 예측 이력: predictions의 모든 행을 같은 값·시각으로 (V9 이관·적재와 같은 불변식: 표시 행마다 이력 행)
+INSERT INTO prediction_history (match_id, model_version, predicted_at, p_home, p_draw, p_away, features, loaded_at)
+SELECT match_id, model_version, predicted_at, p_home, p_draw, p_away, features, predicted_at FROM predictions
+ON CONFLICT (match_id, model_version, predicted_at) DO NOTHING;
+-- 그 전 계산 (확률 변화 기록). 값이 같은 이어진 행은 접힌다. 990001 킥오프(10-31 15:30) 뒤 16:00 행은 인정하지 않는다
+INSERT INTO prediction_history (match_id, model_version, predicted_at, p_home, p_draw, p_away)
+VALUES
+    (990001, 'elo-baseline-v1', '2026-10-28T09:00:00Z', 0.5200, 0.2600, 0.2200),
+    (990001, 'elo-baseline-v1', '2026-10-29T09:00:00Z', 0.5200, 0.2600, 0.2200),
+    (990001, 'elo-baseline-v1', '2026-10-31T16:00:00Z', 0.9000, 0.0500, 0.0500),
+    (990005, 'xg-poisson-v1', now() - interval '2 days', 0.3000, 0.2500, 0.4500),
+    (990005, 'xg-poisson-v1', now() - interval '1 day', 0.3000, 0.2500, 0.4500)
+ON CONFLICT (match_id, model_version, predicted_at) DO NOTHING;
+
 -- 순위표 20행: played·goal_diff·points는 승무패·득실에서 계산한다
 INSERT INTO standings (season, team_id, position, played, won, draw, lost, goals_for, goals_against, goal_diff, points, form)
 SELECT 2026, team_id, position, w + d + l, w, d, l, gf, ga, gf - ga, 3 * w + d, form

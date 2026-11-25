@@ -12,14 +12,16 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID, backend seed와 같은 값) |
+| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET·POST), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID, backend seed와 같은 값) |
 | `collect_football_data/` | football-data.org 시즌 전체 경기·순위 |
 | `collect_fpl/` | FPL bootstrap-static(선수·부상·팀·라운드), fixtures |
 | `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
-| `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 60분 안의 경기만, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
+| `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 35분 안의 경기만, 5분마다, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
+| `collect_news/` | 7-1 뉴스: BBC·Sky·Athletic RSS 62개(`feeds.json`) → 새 기사만 Gemini 한국어 제목·요약 → 원본 `news`. 아래 '뉴스 수집'. PLAN 7절·9절 collect-news |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
+| `tools/upload_model_outputs.py` | 9-a: 팀원 모델 결과(전용 브랜치 `model-outputs`)를 원본 저장소(S3 또는 `data/raw/`)에 올린다. 보통은 `infra/aws/upload-model-outputs.ps1`이 부른다(아래 '팀원 모델 결과') |
 | `tools/measure_lineup_timing.py` | 실측: 경기 하나를 킥오프 60분 전부터 10분마다 확인해 라인업이 킥오프 몇 분 전에 들어오는지 잰다. 결과는 화면과 `data/lineup-timing/` (DB에 쓰지 않음) |
 | `load_to_rds/` | 원본 → RDS upsert. VPC 안 |
 | `tests/` | pytest. `fixtures/`는 실제 응답을 줄인 사본 (`data/`는 커밋 금지라서) |
@@ -27,7 +29,7 @@
 
 수집 함수는 모두 VPC 밖이라 DB에 접근하지 않는다.
 
-**원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다.
+**원본 키**: `raw/{source}/{YYYY-MM-DD}/{HHmm}.json` (UTC, PLAN 9절). CSV 원본만 받은 그대로 두려고 확장자가 `.csv`다. `STORAGE=local`이면 리포 루트 `data/` 아래, `s3`면 `S3_BUCKET`에 같은 키로 둔다. 키가 분 단위라 같은 source를 같은 분에 두 번 저장하면 덮어쓰지 않고 오류를 낸다. 1분 뒤 다시 실행한다. 팀원 모델 결과(`model-*`)만 `{HHmmss}`로 초까지 쓴다(아래 '팀원 모델 결과'). source마다 시각 자리 수가 하나라 다른 자리 수의 키는 목록에서 빠진다.
 
 **자리 잡기**: 수집 함수는 외부 API를 부르기 전에 이번 실행의 저장 자리 `reservations/{source}/{날짜}/{HHmm}.{확장자}.lock`(빈 파일)을 원본과 같은 덮어쓰기 금지 방식(로컬 `'xb'`, S3 `IfNoneMatch`)으로 먼저 만들고, 그다음 그 분의 원본이 이미 있는지 본다. 같은 분에 두 번째 실행이 오면 호출 없이 멈춘다(자리를 먼저 잡으므로, 다른 실행이 막 저장하고 자리를 지운 경우에도 원본이 보여 멈춘다). 실행이 끝나면(성공·실패 모두) 지우므로 빈 원본이나 자리 파일이 남지 않는다. 지우기가 실패하면(예: 실행 역할에 삭제 권한이 없음) 경고 로그만 남기고 실행 결과는 바꾸지 않는다. Learner Lab은 역할을 만들 수 없고 LabRole만 쓰므로(PLAN 12절) 권한은 정하지 않고 확인만 한다: 8단계에서 LabRole이 그 버킷에 `GetObject`·`PutObject`·`ListBucket`·`DeleteObject`를 할 수 있는지 본다. 권한을 `reservations/*`로 좁힐 수 없으므로, 원본을 지우지 않는 것은 코드(지우는 것은 `reservations/`의 자리 파일뿐)가 지킨다. `raw/` 밖이라 원본 목록과 S3 `raw/` 이벤트에 걸리지 않는다. Lambda가 시간 초과로 죽으면 자리 파일이 남을 수 있지만 그 분에만 영향이 있다(S3 수명 주기 규칙으로 지우면 된다).
 
@@ -36,7 +38,7 @@
 | status | 언제 |
 | --- | --- |
 | `success` | 데이터를 넣었고 문제 없음. 예상된 건너뛰기(`notFinished`·`notEpl`·`alreadyStarted`·`notScheduled`·`incompleteLineup`·`noXg`·`olderThanStored`, football-data의 `unknownTeam`)와 매핑 품질 경고(`unmappedStarters`·`linkConflicts`·`noFplStarters`·`noSquad`)만 있어도 success다 |
-| `partial` | 원본 묶음의 `run.status`가 `failed`인데 일부 넣음, 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등), 또는 데이터가 빠진 `warnings`(매핑 품질 경고를 뺀 나머지: 선발 한 명·통계·라인업 한 팀이 빠짐, `noRounds` 등)가 있음 |
+| `partial` | 원본 묶음의 `run.status`가 `failed`인데 일부 넣음, `run.status`가 `partial`(수집 함수가 일부만 못 했다고 남김: collect-match-stats의 늦은 재수집 실패, collect-news의 피드 일부 실패·요약 못 함. 넣은 것이 없어도 partial이고 error는 `collector run partial: <run.problem>`), 예상 밖 이유로 건너뛴 행(`matchNotFound`, `unknownPlayer`, 아래 '적재 결과 모양' 표의 값 등), 또는 데이터가 빠진 `warnings`(매핑 품질 경고를 뺀 나머지: 선발 한 명·통계·라인업 한 팀이 빠짐, `noRounds` 등)가 있음 |
 | `failed` | 적재 실패(롤백), 또는 `run.status`가 `failed`인데 넣은 것이 없음(run만 담은 묶음 등) |
 
 `error`에는 partial·failed의 한 줄 요약, `details`(jsonb)에는 `{key, skippedBy, warnings, collectorRun}`이 남는다. 수집 실행이 failed면 error에 그 이유만 적는다: `collector run failed: failed calls N, failed dates N, stopped by <API 오류 120자까지>, over time {이유: 건수}, backfill problems {이유: 건수}, backfill missing {실패를 만든 이유: 건수}`(빈 부분은 뺌, 이유 이름과 건수만이라 비밀값은 없다, 500자에서 자름, error 전체는 1000자). 모든 건너뜀 건수는 `details.collectorRun.skipped`, 백필 요약은 `details.collectorRun.backfill`에 있다. 적재 결과에도 같은 `status`가 들어가 `run_local.py`는 `failed`면 종료 코드 1로 끝난다. `/api/meta/freshness`는 `success`·`partial`로 끝난 마지막 실행을 '마지막으로 정상 확인한 시각'(`lastSuccessAt`, 0행 실행 포함)으로 보여 준다. `lastStatus`는 원본 종류(`details.key`)별 마지막 실행 중 가장 나쁜 상태다(collect-fpl은 `fpl-bootstrap`·`fpl-fixtures`, collect-football-data는 matches·standings).
@@ -57,8 +59,8 @@
 
 8-a에서는 알람 두 개를 둔다(`infra/aws/app.yaml`).
 
-- `epl-lambda-errors`: **우리 함수 7개**의 Lambda `Errors`(예외·시간 초과) 합을 보는 수식 알람. 11-18까지는 계정 전체 지표라 같은 Learner Lab 계정의 다른 Lambda 오류에도 울렸다
-- `epl-failed-runs`: 7개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외)
+- `epl-lambda-errors`: **우리 함수 8개**의 Lambda `Errors`(예외·시간 초과) 합을 보는 수식 알람. 11-18까지는 계정 전체 지표라 같은 Learner Lab 계정의 다른 Lambda 오류에도 울렸다
+- `epl-failed-runs`: 8개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외)
 
  대응은 `infra/runbook.md` 5절. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
@@ -73,6 +75,9 @@
 | `football-data-uk-history` | collect-football-data-uk (`{"mode": "history"}`) | fduk_results(V8): 2011/12~2025/26 결과. 15시즌 CSV를 JSON 묶음 하나에 담는다(아래 'Elo 기준선') |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
+| `news` | collect-news | news_articles (V1): 새 기사 insert, 같은 기사는 team_ids만 바꾸고 한국어 제목·요약은 비었을 때만 채운다. 발행 30일 지난 기사는 넣지 않고 지운다(아래 '뉴스 수집') |
+| `model-predictions` (.csv) | model-batch (팀원 모델 배치, 업로드 도구가 올림) | prediction_history(모든 계산), predictions(`xg-poisson-v1` 표시 행). 경기는 시즌 + 홈·원정 API-Football 팀 ID로 찾는다(아래 '팀원 모델 결과') |
+| `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀원 팀 객체 `{apifootballId, name}`을 `teams.apifootball_id`로 찾아 우리 팀 요약으로 바꾸고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
 
 **적재 결과 모양 (모든 source 같음)**: `{source, key, collector, runId, upserted, skipped, skippedBy, warnings, ...source별 정보}`. `skippedBy`는 DB에 넣지 않은 입력 단위(API-Football은 경기, FPL bootstrap은 선수, history는 선수×경기, CSV는 줄, football-data는 경기·순위 행)의 이유별 건수이고 `skipped`는 그 합이다. `warnings`는 넣었지만 일부가 빠진 것(선발 한 명, 통계, 라인업 한 팀)의 이유별 건수다. 키가 없거나 타입이 다른 원본은 지금처럼 파일 전체가 실패하고, 키·타입은 맞는데 값이 이상한 행은 그 행만 건너뛴다(모든 행을 건너뛰면 실패).
 
@@ -85,6 +90,8 @@
 | football-data-uk-history | 쉼표만 있는 줄 `blankLine`(예상된 건너뛰기). 그 밖의 이상한 값은 행을 건너뛰지 않고 묶음 전체가 실패한다(시즌 하나가 틀리면 Elo가 틀리므로) |
 | api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다 |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
+| model-predictions | 킥오프 뒤에 계산한 줄 `afterKickoff`(예상된 건너뛰기, 이력에도 쓰지 않음). warnings: CSV 킥오프가 DB와 다름 `kickoffDiffers`, `matches.apifootball_fixture_id`가 CSV `fixture_id`와 다름 `fixtureIdMismatch`(둘 다 partial, 적재는 함). 팀 ID를 모름·경기가 없음·같은 쌍이 둘·같은 계산에 다른 값이면 파일 전체가 실패한다 |
+| model-ratings·simulation·performance | warnings: `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). 결과의 `teams`는 우리 팀 요약으로 바꾼 팀 객체 수다(파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이라 경고가 아니다). `modelVersion`이 없거나 모름, 팀 객체에 정수 `apifootballId`가 없음, 그 ID가 `teams.apifootball_id`에 없음, simulation `titleTrend`가 `[{afterRound, items: [{team, p}]}]`가 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
 
 V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Football) 수집에서 채운다'는 사실과 다르다. `matches.home_xg`·`away_xg`는 football-data.co.uk만 채우고, API-Football 통계의 `expected_goals`는 match_stats 원본에만 있다(적용된 마이그레이션이라 주석은 고치지 않는다).
 
@@ -117,7 +124,10 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 | --- | --- | --- |
 | `FOOTBALL_DATA_TOKEN` | collect_football_data | football-data.org 키 (`X-Auth-Token`). FPL·football-data.co.uk는 키가 없다 |
 | `APIFOOTBALL_KEY` | collect_match_stats, collect_lineups, `tools/measure_lineup_timing.py` | API-Football 키 (`x-apisports-key`). 무료 플랜 하루 100회, UTC 00:00(한국 오전 9시) 초기화 |
-| `SECRET_ID` | collect_football_data, collect_match_stats, collect_lineups | 8-a Lambda: 위 두 키를 담은 Secrets Manager 비밀 이름(`epl/api-keys`, JSON 키/값). 환경변수에 키가 있으면 그것이 먼저다(로컬 동작 그대로). 컨테이너마다 한 번 읽어 두고(실패는 담지 않음), 연결 2초·응답 4초·2번 시도로 제한한다. 오류에는 설정 이름·비밀 이름·AWS 오류 코드만 넣는다. botocore는 DEBUG 로그에 응답 본문(비밀값 포함)을 남기므로 Lambda 로그 레벨을 DEBUG로 올리지 않는다 |
+| `SECRET_ID` | collect_football_data, collect_match_stats, collect_lineups, collect_news | 8-a Lambda: API 키를 담은 Secrets Manager 비밀 이름(`epl/api-keys`, JSON 키/값 `FOOTBALL_DATA_TOKEN`·`APIFOOTBALL_KEY`·7-1부터 `GEMINI_API_KEY`). 환경변수에 키가 있으면 그것이 먼저다(로컬 동작 그대로). 컨테이너마다 한 번 읽어 두고(실패는 담지 않음), 연결 2초·응답 4초·2번 시도로 제한한다. 오류에는 설정 이름·비밀 이름·AWS 오류 코드만 넣는다. botocore는 DEBUG 로그에 응답 본문(비밀값 포함)을 남기므로 Lambda 로그 레벨을 DEBUG로 올리지 않는다 |
+| `GEMINI_API_KEY` | collect_news, `scripts/check_news_feeds.py` | Gemini 키(AI Studio 무료 티어, 결제를 연결하지 않은 프로젝트). `x-goog-api-key` 헤더로만 보내고 URL·로그·원본·결과에 남기지 않는다. 한도는 키가 아니라 프로젝트 단위다. 앞뒤 공백·줄바꿈·제어 문자가 든 값은 거부한다(모든 키 같음, 7-1 리뷰 M4: 그런 값은 http.client 오류 문장에 키 전체를 실었다) |
+| `GEMINI_MODEL` | collect_news | 기본 `gemini-3.5-flash-lite`(11-25 확인: 2.5 계열은 새 사용자에게 404, 3.8-flash는 503). AWS는 `app.yaml`의 `GeminiModel`(`deploy-app.ps1 -GeminiModel`) |
+| `NEWS_AI_BATCH_SIZE`, `NEWS_AI_MAX_REQUESTS`, `NEWS_AI_DAILY_REQUESTS`, `NEWS_AI_INTERVAL_SECONDS` | collect_news | 요청 1번의 기사 수 10(1..20), 한 실행 요청 상한 12(0..60), 최근 24시간 요청 상한 400(0..500), 요청 간격 5초(5..120). 범위도 무료 한도를 넘지 않게 둔다(7-1 리뷰 L6: 간격 5초 이상이면 분당 12번 이하, 하루 500 = RPD). gemini-3.5-flash-lite 무료 한도 RPM 15·TPM 250K·RPD 500(11-25 AI Studio)에서: 400 = RPD의 80%, 5초 = 60/RPM + 1, 12 × 10건 = 첫 실행의 72시간치(11-25 확인 109건) |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | load_to_rds | `DB_URL`은 `jdbc:postgresql://host:port/db`, 비우면 `localhost:5432/epl` |
 | `DB_SSLMODE` | load_to_rds | DB 접속 TLS. `disable`(기본, 평문) 또는 `verify-full`(서버 인증서·호스트 이름 확인, TLS 1.2 이상). 다른 값은 오류. `DB_URL`이 TLS를 말하면(`sslmode=`, `ssl=true`) 이 값과 같아야 하고, `verify-full`이면 `DB_URL`에도 `sslmode=verify-full`이 있어야 한다(아래 'DB 접속') |
 | `DB_SSLROOTCERT` | load_to_rds | `verify-full`일 때 CA 묶음 파일 경로. 비우면 시스템 신뢰 저장소. RDS는 `global-bundle.pem`을 zip에 넣고 그 경로를 준다(8단계). `disable`인데 주면 오류 |
@@ -164,6 +174,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
 `collect_match_stats`는 event가 없으면 UTC 어제·오늘 날짜 조회로 끝난 EPL 경기를 찾고, 저장소에 아직 없는 경기만 경기 ID로 받는다(호출 사이 6.5초, 기본 최대 15회). 무료 플랜의 날짜 조회는 UTC 어제·오늘·내일만 되므로, 그보다 지난 7일 안의 경기는 아래 7일 백필이 받고, 더 지난 경기는 `--set fixtureIds=[1557465]`처럼 경기 ID로 받는다. 최대 호출 수는 `--set limit=5`. 끝나지 않은 경기는 저장하지 않는다.
 
 - **다 온 경기만 '받음'**: 두 팀 통계와 두 팀 선발 11명씩이 다 와야 받은 것으로 친다. 모자란 응답도 원본에 넣고 `incomplete`에 빠진 것(`statistics`·`lineups`)을 적는다. 마지막으로 받은 지 1시간이 지나면 다시 받고(그 전에는 `incompleteWaiting`), 처음 포함 3번 받아도 모자라면 더 부르지 않는다(`incompleteGaveUp`). 경기별 호출이 실패한 경기(원본 `run.failed`)도 같은 규칙이다: 실패한 시각부터 1시간 뒤에 다시 부르고, 받은 것과 실패를 합쳐 3번이면 멈춘다. 응답은 받았지만 저장하지 않은 경기(빈 응답 `notFound`, 아직 끝나지 않은 경기 `notFinished`, 번호 추정의 확인 실패)도 원본의 `unsaved`에 남겨 같은 규칙으로 센다. 그래서 같은 ID는 한 실행에 한 번, 읽는 원본 범위(아래) 안에서 최대 3번 불린다. 하루 한도·키 오류처럼 실행 전체를 멈춘 실패(`stoppedRun`)는 그 경기 탓이 아니라 세지 않는다. 수동 `fixtureIds` 실행에도 같은 규칙이 걸린다(끝나지 않은 경기를 확인한 뒤 1시간 안에 다시 확인하면 부르지 않는다). 다시 받게 하려면 `--set refetch=true`. 다 왔는지는 저장된 응답으로 다시 계산하므로 예전 원본에도 같은 규칙이 적용된다.
+- **킥오프 24시간 뒤 다시 받기** (팀원 요청 11-25): API-Football이 xG를 나중에 고치는 경우가 있어(11-07 아스널-헐·풀럼-뉴캐슬, 예측 차이 최대 0.3%p), 다 온 통계를 **킥오프 6시간 안에** 받았고 그 뒤로 다 온 응답이 없는 경기를 **킥오프 24시간~7일 사이에** 한 번 더 받는다. 날짜 조회로 찾은 경기와 백필(ID를 아는 경기, 세션이 꺼져 있던 날) 모두에 걸린다. 처음 받는 경기(날짜 조회·ID를 아는 경기·번호 추정, 7-1 리뷰 L2)를 먼저 부르고 남은 호출(`limit`·하루 호출 수)로 뒤에 부르므로, 모자라면 다음 실행으로 밀린다(`overLimit`, 실패 아님). 다시 받은 응답이 모자라면 먼저 받은 완전한 통계를 덮지 않게 저장하지 않는다(`unsaved`의 `lateIncomplete`, 결과 `skipped.lateIncomplete`). 먼저 받은 다 온 응답에 두 팀 xG(`expected_goals`)가 있었는데 다시 받은 응답에 없어도 저장하지 않는다(`lateNoXg`, 7-1 리뷰 L1: 통계 목록만 있고 xG가 빠진 응답이 xG를 지웠다). 늦은 시도(받기·실패·모자란 응답)는 2번까지, 1시간 간격이고, 그 뒤에는 먼저 받은 통계로 둔다. 늦은 재수집 호출만 실패한 실행은 이미 완전한 통계가 있으므로 `failed`가 아니라 `partial`이다(WARNING 로그, 알람 없음, 원본 `run.problem` = `late re-fetch failed: [ID] …`, collection_runs도 partial). 같은 실행의 다른 호출 실패·날짜 조회 실패·멈춤·시간 부족·백필 문제가 있으면 지금처럼 `failed`다. 다시 받아 저장한 경기는 결과와 원본의 `refetchedLate`. 적재는 지금처럼 `fetched_at`이 더 새 원본이 덮는다. `refetch=true` 수동 실행은 이 규칙과 상관없이 지금처럼 받는다. API-Football 호출은 경기당 최대 1회(실패하면 2회) 늘어 라운드 10경기면 +10회이고, 경기 다음날로 나뉜다.
 - **읽는 원본 범위**: 기본 실행은 UTC 오늘부터 8일 전까지의 날짜 폴더(`raw/api-football-fixtures/{날짜}/`)만 읽는다. S3 전체 목록과 원본 전부를 매번 읽지 않기 위해서다. 7일 안의 경기는 날짜 조회·받기·실패·저장하지 않은 응답(`unsaved`)이 모두 이 폴더들에 있다('내일' 날짜 조회는 경기 전날 폴더라 7 + 1일). 백필은 같은 기간의 `api-football-lineups` 폴더도 읽는다. `fixtureIds`·`refetch`(옛 경기 수동 재수집)일 때만 전체를 읽는다. 받은 경기 목록 파일을 따로 두지 않는 것은 매번 덮어쓰는 객체가 원본 덮어쓰기 금지 규칙과 맞지 않고, 원본과 목록이 어긋날 수 있어서다.
 - **7일 백필** (`backfill.py`, 기본으로 켜짐): 며칠 돌리지 못해도 놓친 경기를 채운다. 수집 함수는 DB에 닿지 않으므로 저장소만 본다.
   - 놓친 경기: 기간 폴더 안의 가장 최근 **2026 시즌** `football-data-matches` 원본(지난 시즌 원본은 건너뜀)에서 킥오프가 `[지금 - 7일, 지금 - 150분]`이고 연기·취소·중단·몰수가 아닌 경기. football-data 원본이 오래돼 아직 `TIMED`로 남은 경기도 넣는다. 원본이 24시간보다 오래되면 경고만 남기므로(`footballDataAgeHours`) 세션 시작 때는 `collect_football_data`를 먼저 돌린다. 8일 안에 football-data 원본이 없으면 백필을 하지 않고 실패다(`backfill.skipped: noFootballData`, `problems`에 `noFootballData`, 실행 `failed`). 백필이 꺼진 채 정상처럼 보이지 않게 하려는 것이다. `collect_football_data`를 먼저 돌리면 풀린다.
@@ -182,9 +193,9 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 끄기: `--set backfillDays=0`. `fixtureIds`·`refetch` 실행에는 백필이 없다. 기간은 `--set backfillDays=3`처럼 줄일 수 있다(최대 7).
   - 세션을 며칠 만에 켰으면: 먼저 `collect_football_data`를 돌리고(원본이 없으면 `noFootballData`로 실패), 한 번에 다 받도록 `--set limit=40 --set estimateLimit=30`으로 돌린다. ID를 모르는 경기(저장된 날짜 조회가 없는 경기)는 실행 상한 `limit`과 따로 `estimateLimit`(기본 10 = 한 라운드 블록)까지만 추정하므로, `limit`만 올리면 두 라운드 이상 빈 경우 한 번에 받지 못한다(나머지는 `estimateOverLimit`). 필요한 호출은 대략 `날짜 조회 2 + ID를 아는 경기 수 + 비어 있는 라운드 수 × 10`이고, 하루 100회(collect_lineups 몫 포함)를 넘지 않게 정한다. 남은 하루 호출 수는 결과의 `quota.dayRemaining`이다. 다 못 받은 경기는 다음 실행이 이어 받는다(창 끝 24시간 안이면 `expiresSoon`으로 실패).
 
-`collect_lineups`는 킥오프 전 공식 선발을 받는다. 8단계에서 EventBridge로 10분마다 실행한다고 가정한다(이번에는 handler와 로컬 실행만).
+`collect_lineups`는 킥오프 전 공식 선발을 받는다. AWS에서는 EventBridge로 5분마다 실행한다(`infra/aws/app.yaml` `cron(0/5)`). 적재 예약은 같은 간격으로 3분 뒤(`cron(3/5)`)라 찾은 선발은 3분 뒤 적재된다.
 
-- **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 60분' 안인 EPL 경기다. 창은 `--set windowMinutes=75`로 바꾼다. PLAN 9절은 75분 전부터 15분마다인데, 구단 발표가 보통 1시간 전이라 60분으로 시작한다. 실측 도구 결과를 보고 확정한다.
+- **대상**: 시작 전(NS)이고 킥오프가 '지금 ~ 지금 + 35분' 안인 EPL 경기다. 창은 `--set windowMinutes=60`처럼 바꾼다. PL 공식 발표는 킥오프 75분 전이지만 API-Football에는 더 늦게 들어온다: 11-21·22 실측에서 로컬 2경기는 30분 전엔 없고 25분 전 처음 보였고, AWS 7경기는 30분 전 확인 땐 없고 20분 전 실행에서 저장됐다(API-Football 문서는 20~40분 전). 그래서 35분으로 확정했다(PLAN 9절, 11-23).
 - **경기 목록**:
   - UTC 날짜 조회로 받되, 창이 걸친 날짜만 본다(보통 오늘만, 창이 자정을 넘으면 내일도).
   - 저장해 둔 그 날짜 조회가 6시간 안이면 다시 부르지 않는다(`--set reuseHours=0`이면 매번 부른다).
@@ -194,7 +205,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_lineups
   - 두 팀 선발 11명씩이 다 온 경기만 저장한다. 라인업이 비었거나 한 팀만 있으면 저장하지 않고 다음 실행 때 다시 확인한다.
   - 이미 공식 선발을 저장한 경기는 다시 부르지 않는다.
   - 새로 얻은 것(날짜 조회·공식 선발·최신 상태)이 없는 실행은 원본을 만들지 않는다.
-- **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 60분 ÷ 간격 10분이라 킥오프 60분 전부터 0분 전까지 6~7회이고, 공식 선발이 오면 그 뒤로는 부르지 않는다.
+- **경기당 최대 확인 횟수**: 이 함수가 아니라 스케줄이 정한다. 창 35분 ÷ 간격 5분이라 킥오프 35·30·…·5분 전 7회이고(킥오프 정각 실행은 몇 초 늦게 돌아 창에서 빠진다), 공식 선발이 오면 그 뒤로는 부르지 않는다. 실측대로면 경기당 3~4회다(`tests/test_infra_app_template.py`가 창 ÷ 간격 = 7을 확인한다).
 - **이번 실행의 최대 호출 수**: 날짜 조회를 포함해 `limit` 기본 12회다(같은 시각 경기 최대 10개 + 날짜 조회 2회, 호출 간격 6.5초라 약 72초). 넘친 경기는 다음 실행에서 확인한다.
 - **실패 처리** (`collect_match_stats`도 같다):
   - 경기별 호출이 실패하면(API `errors`, HTTP 오류, 시간 초과, 응답 형식) 그 경기만 결과의 `failed`에 이유와 함께 남기고 다음 경기로 간다.
@@ -243,7 +254,47 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 - 예외로 끝나는 것은 지금처럼 호출 전 오류(잘못된 event, 키·`STORAGE` 없음, collect_fpl 원본 없음, 같은 분의 두 번째 실행)와 저장소 오류, 코드 오류다. runbook 6절 실패 연습 1번(`{"season": "abc"}` → 예외 → `epl-lambda-errors`)이 이것에 기대고, 테스트가 고정한다
 - 200 응답인데 모양이 다른 경우(예: FPL live에 `elements`가 없음)는 잡지 않는다
 
-**V8 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V8 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. 8단계 RDS는 backend 배포(Flyway)가 Lambda 배포보다 먼저다: 그전 코드(V7 요구)는 V8 DB에서도 돌기 때문에 이 순서면 적재가 멈추지 않는다.
+**뉴스 수집 (collect_news, 7-1)**: BBC·Sky·Athletic RSS → 새 기사만 → Gemini 한국어 제목·요약 → 원본 `news` → load_to_rds → `news_articles` → `/api/news`. 규칙 전부는 `collect_news/handler.py` 맨 위, 결정은 `docs/intent/stage-7-1-news.md`와 PLAN 7절.
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_news --set summarize=false
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_news
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=news
+```
+
+- **피드 표** `collect_news/feeds.json`: 팀마다 BBC·Athletic·Sky 구단 피드 + 공통 피드 BBC 프리미어리그·Sky 11661, 모두 62개(11-25 `scripts/check_news_feeds.py`로 확인. Sky 구단 번호는 15팀이 채널 이름으로, 본머스 11743·브렌트퍼드 11748·브라이턴 11741·리즈 11715·노팅엄 11727은 채널 이름이 'SkySports'뿐이라 항목 제목의 팀 횟수로 골랐다. 같은 팀의 옛 채널 11772와 스컨소프 11725는 쓰지 않는다). 팀 한국어 표기(`nameKo`)는 backend seed의 `name_ko`와 같아야 한다(테스트). 피드를 다시 확인할 때는 영훈 PC에서 `check_news_feeds.py feeds`·`probe-sky`·`gemini`
+- **피드 받기** (7-1 리뷰 M1·M2·H2): 본문은 다 받기 전에 3MB에서 멈추고(`TooLarge`), 읽기 한 번 10초·전체 20초다(조금씩 흘려 보내는 응답도 끊는다). DOCTYPE·ENTITY 선언은 expat가 문서 인코딩을 푼 뒤 선언을 읽는 순간 거부한다(UTF-16으로도 못 피하고, 엔티티를 펼치기 전이다). 읽을 수 없는 인코딩(EUC-KR 등)·범위 밖 발행 시각 같은 피드 내용의 어떤 예외도 그 피드만 실패다
+- **기사**: 제목·링크·요약문(description)·발행 시각만 쓴다(본문·사진 없음). 발행 72시간 안만. 주소는 정규화해(https, 쿼리·조각·userinfo·포트 제거, 경로의 따옴표·`<>`·공백은 `%XX`, Sky는 구역 번호를 뺀 `/football/news/{번호}/{slug}`) `article_id = sha256(url)`. 매체별 호스트(`feeds.json` `paths.*.hosts`: www.bbc.co.uk·www.bbc.com, www.skysports.com, www.nytimes.com의 `/athletic/`)가 아니면 뺀다(`badHost`, 7-1 리뷰 M3: 화면의 '원문 보기' 링크). 라이브 블로그·영상·Sky 경기 페이지는 뺀다
+- **팀 태깅**(11-25 결정): 구단 피드에 나온 기사는 그 팀(여러 구단 피드면 모두, 이전 원본과도 합친다), 공통 피드는 제목·요약문의 팀 이름·별칭(대소문자 구분, 단어 경계, `United`·`City`·`Manchester` 단독과 다른 뜻으로도 흔한 `Forest`·`Palace`는 쓰지 않음). 여자 팀 구간(별칭 + `United`·`City`·`Hotspur`·`FC` 같은 구단 이름 단어 0~3개 + `Women`·`WFC`·`Ladies`)은 먼저 지우고 찾는다(7-1 리뷰 M10: `Newcastle United Women`이 뉴캐슬로 잡혔다). 5팀 이상이거나 없으면 리그 전체 `[]`
+- **상태**: DB에 닿지 않으므로 최근 73시간 자기 원본을 읽어 기사별로 접는다(본 적 있음·요약 성공·실패 횟수·팀·한 건씩 보낼 기사), 최근 24시간 보낸 요청 수와 피드별 연속 실패 횟수도 여기서 센다. 원본에는 새 기사·이번에 요약을 시도한 기사·팀이 바뀐 기사·한 건씩 보내려고 미룬 기사만 넣고, 같은 기사를 다시 받으면 넣지 않는다(원본 자체는 매번 남긴다)
+  - 최근 24시간은 원본 키 시각(실행 시작) 기준으로 24시간 + 8분이다(제한 420초 동안 요청이 나가므로, 7-1 리뷰 L4)
+  - 깨진 원본·모양이 틀린 항목은 그것만 건너뛰고 결과·원본 `run.stateSkipped`(`raws`, `items`)와 WARNING 한 줄로 남긴다. 요청 수를 읽을 수 없는 원본은 한 실행 상한(12)만큼 보냈다고 센다(7-1 리뷰 M8)
+  - 원본마다 남은 시간을 보고, 외부 호출 전에 모자라면 `StateTooSlow`로 끝난다(7-1 리뷰 L5)
+- **요약**: 이번 피드에 있고 성공한 적 없고 실패 3번 미만인 기사, 최신 발행 순, 요청 1번에 10건(차단·번호 중복 묶음에 있던 기사는 1건씩). 한 실행 요청 수 = min(12, 400 − 최근 24시간 요청 수), 요청 사이 5초(위 환경변수 표). 하루 사용량은 성공·실패와 관계없이 보낸 요청(다시 보낸 것 포함)으로 센다(11-25 확인: 실패한 요청도 AI Studio 사용량). 요청을 보낸 뒤 예상 밖 예외가 나면 요청 수만 담은 최소 원본(failed, 기사 없음)을 남기고 예외를 다시 던진다(7-1 리뷰 M9)
+  - 출력 검사 (7-1 리뷰 H1·M5, 출력은 믿을 수 없는 입력): 한국어 제목 1줄·80자, 요약 1~2문장·원문보다 짧게에 더해, 제어 문자(NUL 등)·짝 없는 서로게이트·`<`·`>`·URL이 든 제목은 그 기사 실패(`titleBadChars`·`titleMarkup`·`titleUrl`), 요약에 있으면 요약만 버린다. 양방향 제어·폭 없는 문자는 지운다. 보낸 기사 번호가 출력에 두 번 나오면 그 묶음을 '하나씩'으로 돌린다(`repeatedId`)
+  - 미룸(시도로 안 셈, 72시간 안이면 다음 실행에서 이어서): 한 실행 상한 `requestLimit`, 하루 예산 `dailyBudget`, 요약 끔 `off`, 429 `rateLimited`(분당이고 retryDelay 60초 안이면 한 번 기다려 다시, 요청 간격보다 짧게 기다리지 않는다), 503 과부하 `overloaded`, 그 밖의 5xx·408·연결·시간 초과 `serverError`(간격 뒤 한 번 다시 보낸 뒤, 7-1 리뷰 M7). 429 본문 모양은 아직 못 봤다: 못 읽으면 하루 한도로 본다
+  - 하나씩(시도로 안 셈, 7-1 리뷰 M7): 안전 필터에 막힌 묶음(`blocked`)·번호 중복 묶음(`repeatedId`)은 원본에 미룸으로 남기고 다음 실행에서 한 건씩 보낸다. 한 건으로 보낸 요청이 막히면 그 기사만 실패 +1이고 계속 한 건씩 보낸다
+  - 실패(시도 +1, 3번이면 포기 → 영어 제목만): 응답 형식(후보 없음·JSON 아님·배열 아님·1MB 초과, 한 번 다시 보낸 뒤), 기사별 출력 검사 실패. 묶음 3개가 잇따라 통째로 실패하거나 서버 오류로 미뤄지면 남은 요약을 멈춘다(`callFailed`)
+  - 설정 오류(요약 멈춤, 기사는 저장, ERROR 한 줄): 키 없음·공백이나 줄바꿈이 든 키 `missingKey`(7-1 리뷰 M4), 키 오류 `auth`(401·403·400 API_KEY_INVALID), 모델 없음·종료 `model`(404), 그 밖의 400·4xx와 보내기 전에 거절된 요청 `badRequest`(7-1 리뷰 M7)
+- **status** (11-25 결정, 피드는 서로 독립):
+
+| status | 언제 | 로그 |
+| --- | --- | --- |
+| `failed` | 성공한 피드 0개 / 공통 피드(BBC PL·Sky 11661)가 받은 것 모두 실패 / 시간 부족(피드·요약) | ERROR 한 줄 (`epl-failed-runs`) |
+| `partial` | 피드 일부 실패 / 429·503·서버 오류로 미룸·차단 묶음·AI 실패·설정 오류로 요약 못 한 기사 | WARNING (설정 오류만 ERROR) |
+| `success` | 그 밖. 우리 상한·하루 예산·요약 끔으로 미룬 것만 있어도 | INFO |
+
+  `run.problem`이 partial·failed의 한 줄이다: 실패한 피드와 연속 실패 횟수(`failed feeds: sky-57 (6 runs)`), 요약을 멈춘 이유(`summaries stopped: rateLimited (…)`), 서버 오류로 미룬 건수(`summaries deferred after server errors: 10 (HTTP 500 …)`), 한 건씩 돌린 건수(`blocked batches, one by one next run: 10`), 실패 건수. load-to-rds가 collection_runs `error`에 `collector run partial: …`(또는 failed)로 남긴다. 연속 실패는 그 피드를 받은 실행에서 되면 처음부터, 그 피드를 부르지 않은 실행(event `feeds`)은 세지도 끊지도 않는다
+- **적재** (`load_to_rds/news.py`): 같은 기사는 `team_ids`만 원본 값으로, `title_ko`·`summary_ko`는 비었을 때만 채운다(좋은 요약을 나중 원본이 지우지 않게), 제목·요약문·발행 시각은 처음 값. 원본 `fetchedAt` 기준 30일 지난 기사는 넣지 않고(`olderThanRetention`, 예상된 건너뛰기) 같은 트랜잭션에서 지운다(`deleted`). `fetchedAt`이 지금보다 1시간 넘게 미래인 원본은 적재하지 않는다(ParseError, 7-1 리뷰 L3). teams에 없는 팀 ID는 빼고 `unknownTeam` 경고. url은 매체 호스트(`news.HOSTS`, feeds.json과 같다)이고 따옴표·`<>`·공백이 없어야 한다(아니면 ParseError). 제어 문자·서로게이트가 든 한국어 제목·요약은 그 값만 null로 두고 `badAiText` 경고(원본 전체를 막지 않게, 7-1 리뷰 H1). 마이그레이션은 없다(V1 열 그대로)
+- **알려진 한계** (7-1 리뷰에서 기록만 한 것):
+  - 출력 검사는 모양만 본다. 묶음 10건 안에서 한 기사의 인젝션이 다른 기사의 번역을 그럴듯하게 바꾸면 잡지 못한다(기사별 대조·묶음 크기 줄이기는 하지 않았다). 화면은 `titleKo`·`summaryKo`·`title`을 글자로만 그려야 한다(HTML로 그리지 않는다)
+  - LabRole을 모든 함수가 같이 쓰므로 최소 권한이 아니다. collect-news도 `epl/api-keys` 전체(`APIFOOTBALL_KEY` 포함)를 읽어 둔다
+  - `deploy-app.ps1 -ApiKeySource env`면 `GEMINI_API_KEY`가 Lambda 환경변수에 평문으로 들어간다(runbook 7절 대안, 콘솔 구성 화면을 캡처하지 않는다)
+  - 수집 예약은 늘 ENABLED이고 세션 밖에서는 Learner Lab이 EventBridge를 멈추는 것(11-01 실측)에 기댄다. session-end 뒤 End Lab 전까지는 계속 돈다
+  - 30일 삭제 경계(`published_at < cutoff`의 `<`·`<=`)는 테스트가 가르지 않는다(1초 차이라 그대로 둔다)
+- **event**: `{"summarize": false}`(기사만), `{"feeds": ["bbc-pl"]}`(그 피드만), `{"aiMaxRequests": 3}`(이번 실행 요청 상한). AWS는 `epl-collect-news`, `cron(20 * * * ? *)`(1시간마다 :20, 3분 뒤 적재가 받는다), 420초, 예약 동시성 1(겹친 호출은 throttle: 예약 이벤트는 60초 안에 못 돌면 버리고, session-start는 `skipped: already running`, 7-1 리뷰 M6)
+
+**V9 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8), Elo features 키 `eloHome`·`eloAway`와 `prediction_history`·`model_results`(V9)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V9 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. RDS는 V8까지는 backend 배포(Flyway)가 Lambda 배포보다 먼저면 됐다(옛 코드가 새 DB에서도 돌았다). **V9는 다르다**: V9 DB에서 옛 코드(V8 요구)가 Elo를 계산하면 키가 다른 features를 '바뀐 값'으로 보고 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다. 그래서 예약 적재를 끈 채 backend(V9) → Lambda를 잇달아 배포하고 다시 켠다(`infra/runbook.md` 1-b).
 
 **적재 순서** (가장 최근 원본을 `.env`의 DB에. 로컬 개발 DB에는 시드 데이터를 지운 뒤에만)
 
@@ -256,6 +307,8 @@ lambdas\.venv\Scripts\python.exe lambdas\tools\import_api_football_manual.py
 5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요), `football-data-uk-history` (과거 시즌, 한 번만. 앞 단계가 필요 없다)
 6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩. 3-3a에 적재한 묶음을 다시 적재하면 `grid`가 채워진다)
 7. `api-football-lineups` (1의 경기, 2의 선수가 필요. FPL 기록은 필요 없다. 킥오프 전에 적재해야 화면이 예상 → 공식으로 바뀐다)
+8. `news` (앞 단계가 필요 없다. 팀 ID는 teams에 있는 것만 남긴다)
+9. `model-predictions` (1의 경기가 필요. 원본이 계산마다 하나라 `--set key=...`로 하나씩, 또는 pending `sources`), 그다음 `model-ratings`·`model-simulation`·`model-performance` (예정 경기의 `fixtureId`는 9의 예측 이력으로 찾는다)
 
 ```powershell
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-matches
@@ -267,13 +320,14 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=f
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-fixtures
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=api-football-lineups
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=news
 ```
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열. `true`·`false`는 대소문자와 관계없이 불리언이라 `--set refetch=False`도 거짓이다). `collect_match_stats`의 `refetch`는 불리언만 받는다(문자열 `"false"`는 오류). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
 load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래) 중 하나다.
 
-**밀린 원본 적재 (`pending` 모드, 8단계 예약 실행·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
+**밀린 원본 적재 (`pending` 모드, 5분마다 예약 실행(`cron(3/5)`, 라인업 수집 3분 뒤)·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
 
 ```powershell
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pending --set days=8
@@ -286,13 +340,14 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 - 원본 하나가 실패해도 다음 원본으로 넘어간다. 연결이 끊기면(`InterfaceError`) 멈추고 다음 실행이 이어 받는다
 - Lambda 남은 시간이 120초보다 적으면 새 원본을 시작하지 않고 남은 수를 `pendingLeft`로 알린다
 - 끝나면 요약 로그 한 줄 `load_batch {...}`(JSON 로그에서는 `loadBatch` 필드)를 남긴다: 적재 예외가 있으면 ERROR(결과 `status` failed), 포기·남은 원본·오래된 `running`이 있으면 WARNING(partial), 아니면 INFO
+- **원본 종류 고르기 `sources`** (9-a): `{"mode": "pending", "days": 30, "sources": ["model-predictions", "model-ratings"]}`처럼 주면 그 원본 종류만 본다(순서는 위 적재 순서). 이름은 적재 순서에 있는 것만, 같은 이름은 한 번만 받는다. 팀원 모델 결과는 키 날짜가 계산 날짜라 며칠 늦게 올리면 기본 창(예약 2일, 세션 8일) 밖이다. 창을 넓혀야 하는데, 모든 원본의 창을 넓히면 다른 증분 원본(`fpl-history`, `api-football-*`)의 오래된 미적재 키까지 적재된다. 그래서 업로드 스크립트는 모델 원본만 넓은 창으로 적재한다(아래 '팀원 모델 결과')
 
 **Elo 기준선 `elo-baseline-v1`** (6단계, `load_to_rds/elo.py`·`elo_baseline.py`, `docs/intent/stage-6-elo-baseline.md`)
 
 - 계산은 팀원 코드 `model/evaluation.py`의 `elo_baseline_probs`를 순수 파이썬으로 옮긴 것이다(K=30, 홈 60, 시작 1500, 점수 차 가중 없음, 승격팀은 직전 시즌 강등팀 평균). 확률은 (홈 Elo − 원정 Elo)/100 하나를 넣는 다항 로지스틱이고, 계수 6개는 `tools/train_elo_baseline.py`가 `evaluation.elo_baseline_probs`를 그대로 불러 한 번 학습해 `load_to_rds/elo_baseline_v1.json`에 고정했다(zip에 함께 들어간다). 계수를 바꾸면 `model_version`도 바꾼다
 - 입력: 2011~2025는 `fduk_results`, 이번 시즌(`max(matches.season)`)은 `matches`(`FINISHED`만 반영). 두 출처는 `teams.fduk_name`으로 잇는다. 이번 시즌 팀의 `fduk_name`이 비었거나, 과거 시즌이 380경기가 아니거나, 시즌 경계마다 새 팀이 3팀이 아니면(표기 불일치) 계산하지 않고 실패한다
-- 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{homeElo, awayElo, eloDiff}`. `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
-- 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 10분마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
+- 쓰기: `predictions`는 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전인 경기만 넣거나 덮는다(지난 경기·연기 경기는 쓰지도 덮지도 않는다). 값이 같으면 덮지 않아 `predicted_at`은 그 값을 낸 계산 시각이다. `features`는 `{eloHome, eloAway, eloDiff}`(팀원 모델과 같은 키 규칙: 끝에 Home/Away. V9 전의 `homeElo`·`awayElo` 행은 V9가 키만 바꿨다). 넣거나 바꾼 행은 같은 문장에서 `prediction_history`에도 같은 값·`predicted_at`으로 남는다(값이 바뀐 시점만). `team_elo`는 `teams` 팀의 경기일(영국 날짜)마다 그 날 경기를 반영한 뒤 값이다
+- 언제: 적재가 커밋된 뒤 같은 실행에서, (1) 결과 적재(`football-data-matches`·`football-data-uk-history`)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 기준선 행이 없는 예정 경기가 있을 때만. 마지막 계산이 실패했고 60분 안이고 그 뒤 새 결과가 없으면 다시 시도하지 않는다(ERROR가 예약 실행(5분)마다 쌓이지 않게). Lambda 남은 시간이 60초보다 적으면 다음 실행에 넘긴다. `{"mode": "elo"}`는 언제나 계산한다
 - 기록: `collection_runs`의 `source = 'elo-baseline'`(그래서 `/api/meta/freshness`에 항목이 하나 생긴다). 실패는 ERROR 로그(`epl-failed-runs`)와 failed 행으로 남고, 같은 실행의 적재 결과·status는 그대로다. 결과에는 `"elo": {...}`로 붙는다
 
 ```powershell
@@ -304,6 +359,36 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=elo
 ```
 
 AWS에서는 과거 시즌을 Lambda로 받지 않고, 로컬에서 받은 묶음 파일을 S3의 같은 키로 올린 뒤 `{"source": "football-data-uk-history"}`로 적재한다(학습한 바이트와 같게, `infra/runbook.md` 1절).
+
+**팀원 모델 결과** (9-a, `docs/intent/stage-9a-model-link.md`, `load_to_rds/model_predictions.py`·`model_results.py`, `tools/upload_model_outputs.py`)
+
+- 전달: 팀원이 배치 결과를 전용 브랜치 `model-outputs`(main과 이력을 나누지 않는 orphan 브랜치)에 push하면, 영훈이 `infra/aws/upload-model-outputs.ps1`(세션 시작 때는 `session-start.ps1` 6b단계)로 그 브랜치를 fetch해 원본 저장소에 올리고 적재한다. Claude Code는 fetch·push하지 않는다
+- 브랜치 구조 (파일 이름의 시각 = 계산 시각 UTC, 올린 파일은 고치거나 지우지 않는다). 다른 경로(README 등)는 무시한다
+
+```
+predictions/predictions_20261120T010203Z.csv     ← 팀원 predictions_history 사본 이름 그대로
+ratings/ratings_20261120T010203Z.json
+simulation/simulation_20261120T010203Z.json
+performance/performance_20261120T010203Z.json
+```
+
+- 키: `raw/model-{종류}/{계산 날짜}/{계산 시각 HHmmss}.{csv|json}` (초까지. 11-19에 배치가 같은 분에 두 번 돌았다: 15:54:28·15:54:45). 같은 파일은 언제 올려도 같은 키다. 키가 이미 있으면 내용을 비교해 같으면 건너뛰고(`unchanged`), 다르면 덮지 않고 `conflict`로 알린다(같은 초에 다른 파일이 생긴 경우: 뒤의 것이 빠진다. 팀원이 다시 돌린 결과를 새 시각의 파일로 올리면 된다). S3는 목록의 ETag(SSE-S3 단일 PUT = 본문 MD5)로, 로컬은 바이트로 비교한다
+- 바이트: git 저장소의 blob을 그대로 읽는다(`git cat-file --batch`). 이 PC의 `core.autocrlf` 같은 설정과 관계없이 S3 바이트가 같다
+- 올리기 전 검사: 적재와 같은 파싱 함수(DB 없이). 형식이 틀린 파일은 올리지 않는다(`invalid`, 종료 코드 1, 적재 ERROR 알람이 나지 않게). 파일 이름 시각 = 키 시각(초까지) = 파일 안 시각이어야 한다: 예측 CSV는 `predicted_at`, 결과 JSON은 `asOf`(필수). 적재 파싱도 키 시각과 비교하므로 다른 경로로 들어온 파일도 같은 규칙을 지킨다
+- 예측 CSV 열: 팀원 `predictions.csv` 열 + `home_apifootball_id`·`away_apifootball_id`(API-Football 팀 ID, 11-20 요청. 답이 오면 `model_predictions.HOME_TEAM`·`AWAY_TEAM`만 바꾼다). 경기는 시즌(`kickoff_utc`로 계산) + 팀 쌍으로 찾는다. `matches.apifootball_fixture_id`는 예정 경기에 비어 있어 `fixture_id`로는 못 찾는다. 허용 모델 버전은 `model_predictions.ALLOWED_MODEL_VERSIONS`(`xg-poisson-v1`)
+- 킥오프 전 규칙: 파일의 `predicted_at`(팀원 배치가 계산한 시각)과 DB `kickoff_at`을 비교한다. 킥오프 뒤 줄은 이력에도 쓰지 않는다(`afterKickoff`). 늦게 올라와도 킥오프 전 계산이면 인정하고, 표시 행은 킥오프 전 줄 중 가장 늦은 것이다(적재마다 그 모델의 시즌 전체를 다시 고른다). 킥오프가 미뤄져 예전에 `afterKickoff`로 버린 줄을 살리려면 그 키를 `--set key=...`로 다시 적재한다
+- 이력: 팀원 파일은 모든 계산, Elo 기준선은 값이 바뀐 계산을 `prediction_history`에 남긴다. API는 확률이 바뀐 시점만 보인다
+- 결과 JSON: 최상위 `modelVersion`이 있어야 하고, 경기는 `fixtureId`(API-Football), 팀은 `{apifootballId, name}`(API-Football 팀 ID)으로 적는다. 팀원 배치는 API-Football 데이터만 써서 우리 `teams.team_id`(football-data 팀 ID)를 모르기 때문이다. 적재가 우리 `matchId`를 붙이고, 팀 객체를 `teams.apifootball_id`로 찾아 우리 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`으로 바꾼다(모든 깊이: `items[].team`, `titleTrend[].items[].team`, `keyMatch.team`)
+- 적재 창: 키 날짜가 계산 날짜라 며칠 늦게 올리면 기본 창(예약 2일, 세션 8일) 밖이다. 도구 결과의 `days`(브랜치에서 가장 오래된 파일부터 오늘까지, 2~60)와 `sources`(모델 원본 넷)로 pending을 부른다
+
+```powershell
+# 로컬 (data/raw): 팀원 브랜치를 fetch한 뒤
+lambdas\.venv\Scripts\python.exe lambdas\tools\upload_model_outputs.py --ref origin/model-outputs --storage local --dry-run
+lambdas\.venv\Scripts\python.exe lambdas\tools\upload_model_outputs.py --ref origin/model-outputs --storage local
+# 그다음 pending을 days·sources로 (event.json: {"mode": "pending", "days": <결과의 days>, "sources": [<결과의 sources>]})
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event-file event.json
+# fetch부터 적재까지 한 번에: .\infra\aws\upload-model-outputs.ps1 -Local
+```
 
 **적재는 한 번에 하나**: 모든 적재(원본 하나·pending·run_local)는 트랜잭션 처음에 같은 advisory 잠금 `pg_advisory_xact_lock(LOAD_LOCK_ID)`를 잡고 나서 쓴다(`load_to_rds/handler.py`). 8단계 Lambda는 예약 동시성 1이라 Lambda끼리는 겹치지 않고, 이 잠금은 Lambda 밖(run_local·psql)의 적재와 겹칠 때 DB가 줄 세우는 것이다. 트랜잭션 잠금이라 커밋·롤백하면 바로 풀리고, 클라이언트가 트랜잭션 도중 죽으면 서버가 30초(idle_in_transaction) 뒤 세션을 끝내 풀린다. 기다림은 `statement_timeout`(기본 60초)까지이고 넘으면 그 적재가 실패로 남는다(pending이면 시도 1번).
 
@@ -324,7 +409,7 @@ DB 테스트는 Testcontainers로 PostgreSQL 16을 띄우고 `backend/src/main/r
 
 ```powershell
 cd lambdas
-.venv\Scripts\python.exe build_zips.py                     # 7개 모두
+.venv\Scripts\python.exe build_zips.py                     # 8개 모두
 .venv\Scripts\python.exe build_zips.py --only load_to_rds  # 하나만
 ```
 
@@ -336,6 +421,8 @@ collect_fpl.zip            load_to_rds.zip
                              pg8000/ scramp/ asn1crypto/ dateutil/ six.py   ← requirements.txt (Lambda용 휠)
                              certs/global-bundle.pem                         ← RDS CA (DB_SSLROOTCERT=/var/task/certs/global-bundle.pem)
 ```
+
+`collect_news.zip`에는 `collect_news/feeds.json`(피드 표)도 들어간다(수집 함수 중 데이터 파일이 있는 것은 이것뿐, `build_zips.DATA_FILES`).
 
 - 폴더 구조를 그대로 두므로 핸들러는 `<함수폴더>.handler.handler`다(예: `load_to_rds.handler.handler`)
 - 소스는 `.py`만 넣는다. `tests/`, `tools/`, `run_local.py`, `__pycache__`, `.env*`, 그 밖의 pem은 들어가지 않는다(만들 때 한 번 더 검사한다)
@@ -359,7 +446,7 @@ zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치�
 
 로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·응답을 잃은 재시도·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
 
-제한 시간: 수집 함수 6개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
+제한 시간: 수집 함수 7개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
 - 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).
 - Lambda 제한 시간은 첫 호출에 필요한 시간(자리 파일 1개면 75초, 2개인 collect_fpl·collect_football_data는 88초)보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.

@@ -227,10 +227,27 @@ def test_only_keys_inside_the_window_are_looked_at(store, connect, loaded):
     assert keys(loaded) == [inside]
 
 
+def test_sources_limit_the_run_to_those_sources_in_load_order(store, connect, loaded):
+    history = save(store, "fpl-history", NOW - timedelta(days=5))
+    matches = save(store, "football-data-matches", NOW - timedelta(days=5, hours=1))
+    save(store, "football-data-standings", NOW - timedelta(days=5))
+    save(store, "api-football-fixtures", NOW - timedelta(days=5))
+    result = run(store, connect, days=8, sources=["fpl-history", "football-data-matches"])
+    assert loaded == [("football-data-matches", matches), ("fpl-history", history)]
+    assert result["sources"] == ["football-data-matches", "fpl-history"] and result["loaded"] == 2
+    # 다른 원본 종류는 그대로 남아 다음 실행이 적재한다
+    assert run(store, connect, days=8)["loaded"] == 2
+
+
 def test_load_order_covers_every_loader():
     assert sorted(pending.LOAD_ORDER) == sorted(loader.LOADERS)
     assert pending.SNAPSHOT_SOURCES < set(pending.LOAD_ORDER)
     assert pending.LOAD_ORDER.index("fpl-history") < pending.LOAD_ORDER.index("api-football-fixtures")
+    # 팀원 모델 결과는 맨 뒤: 예측은 경기(football-data-matches)가 먼저 있어야 팀 쌍으로 찾고, 결과 JSON은 예측 이력의
+    # fixture_id로 경기 ID를 붙인다. 예측은 모든 계산(증분), 결과 JSON은 가장 새 것(스냅숏)
+    assert pending.LOAD_ORDER[-4:] == ("model-predictions", "model-ratings", "model-simulation", "model-performance")
+    assert "model-predictions" not in pending.SNAPSHOT_SOURCES
+    assert {"model-ratings", "model-simulation", "model-performance"} < pending.SNAPSHOT_SOURCES
 
 
 def _no_connect():
@@ -240,6 +257,9 @@ def _no_connect():
 @pytest.mark.parametrize("event", [{"mode": "pending", "days": 0}, {"mode": "pending", "days": 61},
                                    {"mode": "pending", "days": "2"}, {"mode": "pending", "days": True},
                                    {"mode": "pending", "entryPoint": "cron"}, {"mode": "pending", "dayz": 2},
+                                   {"mode": "pending", "sources": []}, {"mode": "pending", "sources": "fpl-history"},
+                                   {"mode": "pending", "sources": ["nope"]},
+                                   {"mode": "pending", "sources": ["fpl-history", "fpl-history"]},
                                    {"mode": "latest"}])
 def test_bad_pending_events_fail_before_connecting(store, event):
     with pytest.raises(loader.LoadError):

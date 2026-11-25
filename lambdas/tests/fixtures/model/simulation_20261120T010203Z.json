@@ -1,0 +1,82 @@
+{
+ "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-20T01:02:03Z",
+ "afterRound": 11,
+ "simulations": 10000,
+ "remaining": 270,
+ "items": [
+  {
+   "team": {
+    "apifootballId": 42,
+    "name": "Arsenal"
+   },
+   "points": 27,
+   "expectedPoints": 84.0,
+   "title": 0.7534,
+   "top4": 0.9971,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "apifootballId": 50,
+    "name": "Manchester City"
+   },
+   "points": 21,
+   "expectedPoints": 75.4,
+   "title": 0.1725,
+   "top4": 0.9512,
+   "relegation": 0.0
+  }
+ ],
+ "titleTrend": [
+  {
+   "afterRound": 10,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.7534
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.1725
+    }
+   ]
+  },
+  {
+   "afterRound": 11,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.76
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.17
+    }
+   ]
+  }
+ ],
+ "keyMatch": {
+  "fixtureId": 1557472,
+  "team": {
+   "apifootballId": 42,
+   "name": "Arsenal"
+  },
+  "base": 0.7534,
+  "ifWin": 0.7944,
+  "ifLose": 0.6663,
+  "swing": 0.1281
+ }
+}

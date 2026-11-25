@@ -9,20 +9,24 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
+    model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
+    model-ratings·model-simulation·model-performance → model_results                     (model-batch, 9-a 업로드 도구)
 
 event (다섯 중 하나):
-    {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py)
+    {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
+                                                                "sources": [...]를 주면 그 원본 종류만)
     {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
 
 collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿지 않음). source는 데이터를 만든 수집 함수 이름이다.
-연결하면 먼저 flyway_schema_history로 V8 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
+연결하면 먼저 flyway_schema_history로 V9 이상인지 확인하고, 아니면 아무것도 쓰지 않고 LoadError로 끝난다.
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
-    partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
+    partial  수집 실패인데 일부 넣음 / run.status가 partial(수집 함수가 일부만 못 했다고 남김: 늦은 재수집 실패,
+             뉴스 피드 일부 실패·요약 못 함) / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
     success  그 밖 (notFinished처럼 예상된 건너뛰기, unmappedStarters 같은 매핑 품질 경고(MAPPING_WARNINGS)만 있으면 success)
 결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
 
@@ -42,13 +46,15 @@ import pg8000.native
 from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         pending)
+                         model_predictions, model_results, news, pending)
 
 log = logging.getLogger(__name__)
 
-# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results).
-# 연결하자마자 확인한다. AWS는 V8을 RDS에 먼저 적용(백엔드 Flyway)한 뒤 이 코드를 배포한다(infra/runbook.md)
-REQUIRED_SCHEMA_VERSION = 8
+# 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results),
+# V9(Elo features 키 eloHome·eloAway, prediction_history, model_results).
+# 연결하자마자 확인한다. AWS는 예약 적재를 끈 채 V9를 RDS에 적용(백엔드 Flyway)하고 곧바로 이 코드를 배포한다
+# (infra/runbook.md 1-b: V9 DB에서 옛 코드가 Elo를 돌리면 열린 경기를 옛 키로 다시 쓴다)
+REQUIRED_SCHEMA_VERSION = 9
 APPLY_MIGRATIONS = "local: docker compose run --rm flyway, or start the backend"
 UNDEFINED_TABLE = "42P01"  # PostgreSQL SQLSTATE: 테이블이 없다
 
@@ -97,6 +103,14 @@ LOADERS = {
                                     api_football.read_bundle),
     "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,
                                    api_football.read_bundle),
+    # 뉴스 (load_to_rds/news.py): 발행 30일 지난 기사는 규칙대로 넣지 않는다
+    news.SOURCE: Loader(news.COLLECTOR, news.parse, news.upsert, expected_skips=EXPECTED_SKIPS | news.EXPECTED_SKIPS),
+    # 킥오프 뒤에 계산한 줄은 규칙대로 쓰지 않는다 (load_to_rds/model_predictions.py)
+    "model-predictions": Loader(model_predictions.COLLECTOR, model_predictions.parse, model_predictions.upsert,
+                                model_predictions.read_csv, expected_skips=EXPECTED_SKIPS | {"afterKickoff"}),
+    # 팀원 모델 결과 JSON (load_to_rds/model_results.py)
+    **{source: Loader(model_results.COLLECTOR, model_results.parse, model_results.upsert, model_results.read_json)
+       for source in model_results.SOURCES},
 }
 
 
@@ -106,6 +120,8 @@ class LoadError(Exception):
 
 # collection_runs.error에서 수집 실패 이유 부분의 상한 (전체는 runs.MAX_ERROR_LENGTH)
 MAX_COLLECTOR_REASON_LENGTH = 500
+# 수집 함수가 run.problem에 남긴 한 줄(partial·failed의 이유, 이름·건수만)의 상한
+MAX_PROBLEM_LENGTH = 300
 MAX_STOPPED_BY_LENGTH = 120
 
 
@@ -134,6 +150,8 @@ def _collector_summary(run, backfill=None):
     summary = {"status": run.get("status"), "calls": run.get("calls"), "failed": len(run.get("failed") or []),
                "failedDates": len(run.get("failedDates") or []), "stoppedBy": run.get("stoppedBy"),
                "skipped": {k: len(v) for k, v in (run.get("skipped") or {}).items() if isinstance(v, list)}}
+    if isinstance(run.get("problem"), str) and run["problem"]:
+        summary["problem"] = run["problem"][:MAX_PROBLEM_LENGTH]
     backfill_summary = _backfill_summary(backfill)
     if backfill_summary is not None:
         summary["backfill"] = backfill_summary
@@ -158,19 +176,31 @@ def collector_failure(collector):
         parts.append(f"backfill problems {backfill['problems']}")
     if backfill.get("missing"):
         parts.append(f"backfill missing {backfill['missing']}")
+    if collector.get("problem"):
+        parts.append(collector["problem"])
     text = "collector run failed: " + (", ".join(parts) if parts else "no reason recorded")
     return text[:MAX_COLLECTOR_REASON_LENGTH]
+
+
+def collector_partial(collector):
+    """수집 함수가 run.status partial로 남긴 실행의 이유 한 줄: 수집 함수가 쓴 run.problem, 없으면 실패한 호출 수."""
+    reason = collector.get("problem") or (f"failed calls {collector['failed']}" if collector["failed"]
+                                          else "no reason recorded")
+    return ("collector run partial: " + reason)[:MAX_COLLECTOR_REASON_LENGTH]
 
 
 def run_status(result, collector_run, expected_skips, collector_backfill=None):
     """(status, error 요약 또는 None). 모양은 이 모듈 맨 위."""
     collector = _collector_summary(collector_run, collector_backfill)
     collector_failed = collector is not None and collector["status"] == "failed"
+    collector_partial_run = collector is not None and collector["status"] == "partial"
     unexpected = {k: v for k, v in result.skipped_by.items() if v and k not in expected_skips}
     missing = {k: v for k, v in result.warnings.items() if v and k not in MAPPING_WARNINGS}
     problems = []
     if collector_failed:
         problems.append(collector_failure(collector))
+    elif collector_partial_run:
+        problems.append(collector_partial(collector))
     if unexpected:
         problems.append(f"skippedBy {unexpected}")
     if missing:
@@ -265,14 +295,14 @@ def after_load(con, context, result):
 
 def handle_pending(event, context, store, connect, now=None):
     try:
-        days, entry_point = pending.parse_event(event)
+        days, entry_point, sources = pending.parse_event(event)
     except pending.PendingEventError as e:
         raise LoadError(str(e)) from None
     con = connect()
     try:
         check_schema(con)
         result = pending.run(con, store, lambda source, key: load_key(con, store, source, key), days, entry_point,
-                             context, now)
+                             context, now, sources)
         return after_load(con, context, result)
     finally:
         db.close_quietly(con)

@@ -117,10 +117,13 @@ def test_only_the_loader_gets_packages_and_the_ca(built, ca_file):
 
 def test_only_the_loader_gets_the_elo_coefficients(built):
     out, _, _ = built
+    with zipfile.ZipFile(out / "collect_news.zip") as zf:  # 수집 함수 중 데이터 파일은 뉴스 피드 표뿐
+        assert zf.read("collect_news/feeds.json") == (build_zips.LAMBDAS_DIR / "collect_news" / "feeds.json").read_bytes()
+        assert not any(n.startswith("load_to_rds/") for n in zf.namelist())
     with zipfile.ZipFile(out / "load_to_rds.zip") as zf:
         assert zf.read("load_to_rds/elo_baseline_v1.json") ==             (build_zips.LAMBDAS_DIR / "load_to_rds" / "elo_baseline_v1.json").read_bytes()
     for fn in build_zips.COLLECTORS:
-        assert not any(n.endswith(".json") for n in names(out / f"{fn}.zip"))
+        assert [n for n in names(out / f"{fn}.zip") if n.endswith(".json")] == list(build_zips.DATA_FILES.get(fn, ()))
 
 
 def test_a_missing_data_file_stops_the_build(tmp_path, ca_file, monkeypatch):
@@ -193,7 +196,7 @@ def test_bundle_boto3_goes_into_every_zip(tmp_path, ca_file):
 
 def test_unknown_function_is_refused(tmp_path, ca_file):
     with pytest.raises(build_zips.BuildError, match="Unknown function"):
-        build_zips.build(tmp_path / "out", ca_file, functions=("collect_news",), installer=fake_installer([]))
+        build_zips.build(tmp_path / "out", ca_file, functions=("collect_unknown",), installer=fake_installer([]))
 
 
 def test_package_cannot_overwrite_project_code(tmp_path, ca_file):
@@ -244,3 +247,17 @@ def test_real_pip_build_imports_the_loader(tmp_path, ca_file):
     assert manifest["functions"]["load_to_rds"]["packages"]["pg8000"] == "1.31.6"
     result = import_from_zip(tmp_path / "out" / "load_to_rds.zip", "load_to_rds.handler", tmp_path)
     assert result.returncode == 0, result.stderr
+
+
+def test_the_unzipped_news_collector_reads_its_feed_table(built, tmp_path):
+    """Lambda 안처럼 압축을 푼 폴더만으로 피드 표를 읽고 핸들러를 import한다 (rss.FEEDS_FILE은 모듈 옆 경로)."""
+    out, _, _ = built
+    root = tmp_path / "collect_news"
+    with zipfile.ZipFile(out / "collect_news.zip") as zf:
+        zf.extractall(root)
+    code = (f"import sys; sys.path.insert(0, {str(root)!r}); from collect_news import handler, rss; "
+            "t = rss.load_table(); print(len(t.feeds), len(t.teams), handler.COLLECTOR)")
+    result = subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=root, capture_output=True, text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["62", "20", "collect-news"]

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<?xml-stylesheet title="XSL_formatting" type="text/xsl" href="/rss/rssRender.xsl"?>
+    <rss version='2.0'>
+    <channel>
+       <title>SkySports | News</title>
+       <link>http://www.skysports.com</link>
+       <description>Arsenal News</description>
+       <language>en-gb</language>
+       <ttl>120</ttl>
+       	<item>
+           <title><![CDATA[Made-up: Saka fitness boost before Chelsea clash]]></title>
+           <description><![CDATA[]]></description>
+           <link>https://www.skysports.com/football/news/11670/13600001/made-up-saka-fitness-boost-before-chelsea-clash</link>
+           <pubDate>Wed, 25 Nov 2026 10:00:00 GMT</pubDate>
+        </item>
+       	<item>
+           <title><![CDATA[Made-up: Arteta praises academy graduates]]></title>
+           <description><![CDATA[Made-up text: the manager spoke about young players.]]></description>
+           <link>https://www.skysports.com/football/news/11670/13600005/made-up-arteta-praises-academy-graduates</link>
+           <pubDate>Wed, 25 Nov 2026 08:30:00 GMT</pubDate>
+        </item>
+    </channel>
+    </rss>

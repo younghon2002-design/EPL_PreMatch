@@ -1,0 +1,306 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  EPL PreMatch 8-b web tier (stack epl-asg): security groups, target group, launch template and Auto Scaling group.
+  Long-lived and free while the group is at 0. No IAM resources (LabInstanceProfile). No secrets: instances read
+  epl/web-db from Secrets Manager at boot. Deployed by infra/aws/deploy-asg.ps1; the ALB is stack epl-alb (alb.yaml).
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Default VPC
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: epl-base SubnetIds (us-east-1a, us-east-1b). epl-alb uses the same two
+  RdsSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: epl-base RdsSecurityGroupId (gets 5432 from the web servers)
+  BucketName:
+    Type: String
+    Description: epl-base BucketName (artifacts/web/)
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: Amazon Linux 2023 AMI ID, pinned by deploy-asg.ps1 (an SSM alias here would replace every instance whenever AWS publishes a new AMI)
+  InstanceType:
+    Type: String
+    AllowedValues: [t3.micro, t3.small]
+    Default: t3.micro
+  MaxSize:
+    Type: Number
+    MinValue: 1
+    # Learner Lab: at most 9 running instances, and trying 20 or more disables the account (PLAN 12)
+    MaxValue: 3
+    Default: 3
+  BootstrapKey:
+    Type: String
+    AllowedPattern: "^artifacts/web/[A-Za-z0-9._-]+$"
+  BootstrapSha256:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{64}$"
+  JarKey:
+    Type: String
+    AllowedPattern: "^artifacts/web/[A-Za-z0-9._-]+$"
+  JarSha256:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{64}$"
+  UnitKey:
+    Type: String
+    AllowedPattern: "^artifacts/web/[A-Za-z0-9._-]+$"
+  UnitSha256:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{64}$"
+  CaKey:
+    Type: String
+    AllowedPattern: "^artifacts/web/[A-Za-z0-9._-]+$"
+  CaSha256:
+    Type: String
+    AllowedPattern: "^[0-9a-f]{64}$"
+  DbEndpoint:
+    Type: String
+    AllowedPattern: "^[a-z0-9.-]+$"
+    Description: epl-base DbEndpoint
+  DbSecretId:
+    Type: String
+    Default: epl/web-db
+    AllowedPattern: "^[A-Za-z0-9/_+=.@-]+$"
+    Description: 'Secrets Manager name only; the value ({"username", "password"}) is read on the instance'
+  PredictionModelVersion:
+    Type: String
+    AllowedPattern: "^[a-z0-9.-]+$"
+    Description: Display model (app.prediction.model-version), the same value as the spare epl-web env file
+  JavaMaxRamPercentage:
+    Type: Number
+    MinValue: 25
+    MaxValue: 75
+    Default: 50
+    Description: JAVA_TOOL_OPTIONS -XX:MaxRAMPercentage (the JVM default is 25 = 256 MB heap on t3.micro)
+
+Resources:
+  # ---------- security groups ----------
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: epl-alb (80 from anywhere; out only 8080 to the web servers)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: HTTP from the internet
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      # Replaces the default allow-all egress (AlbToWeb adds the one rule, outside to avoid a cycle)
+      SecurityGroupEgress:
+        - Description: no other outbound
+          IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+      Tags:
+        - Key: Name
+          Value: epl-alb
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: epl-asg web servers (8080 from the ALB only; out 443 and 5432 to RDS)
+      VpcId: !Ref VpcId
+      # 443: Secrets Manager, Systems Manager and S3 (S3 and the dnf repositories go through the gateway endpoint).
+      # No NAT: the instances get a public IP, and nothing can come in except 8080 from the ALB security group.
+      SecurityGroupEgress:
+        - Description: HTTPS (Secrets Manager, SSM, S3, dnf)
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: epl-asg
+
+  AlbToWeb:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AlbSecurityGroup
+      Description: web servers and health checks
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      DestinationSecurityGroupId: !Ref WebSecurityGroup
+
+  WebFromAlb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref WebSecurityGroup
+      Description: epl-alb only
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      SourceSecurityGroupId: !Ref AlbSecurityGroup
+
+  WebToRds:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref WebSecurityGroup
+      Description: PostgreSQL
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: !Ref RdsSecurityGroupId
+
+  # The RDS security group belongs to epl-base; only this one rule is added here (epl-base is not changed)
+  RdsFromWeb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref RdsSecurityGroupId
+      Description: epl-asg web servers
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref WebSecurityGroup
+
+  # ---------- target group (the ALB in epl-alb forwards here; without it the targets are "unused") ----------
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: epl-asg
+      VpcId: !Ref VpcId
+      TargetType: instance
+      Protocol: HTTP
+      ProtocolVersion: HTTP1
+      Port: 8080
+      # readiness does not include the db indicator: a short RDS outage must not get the instances replaced
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /actuator/health/readiness
+      HealthCheckPort: traffic-port
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  # ---------- launch template ----------
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: epl-asg
+      LaunchTemplateData:
+        ImageId: !Ref ImageId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Name: LabInstanceProfile
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+            Groups: [!Ref WebSecurityGroup]
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        # 1-minute per-instance CPU for the demo dashboard (scaling itself uses the ALB request count)
+        Monitoring:
+          Enabled: true
+        CreditSpecification:
+          CpuCredits: unlimited
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeType: gp3
+              VolumeSize: 8
+              Encrypted: true
+              DeleteOnTermination: true
+        TagSpecifications:
+          - ResourceType: volume
+            Tags:
+              - Key: Name
+                Value: epl-asg
+        # No secrets here: bucket, keys, sha256 values, the secret name and the DB endpoint only.
+        # The jar key and sha256 are part of the user data, so every new jar makes a new launch template version
+        # and the instance refresh does not skip it.
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            # epl-asg boot: fetch web-bootstrap.sh, check its sha256, run it (infra/aws/web-bootstrap.sh)
+            set -euo pipefail
+            export AWS_DEFAULT_REGION=${AWS::Region}
+            B=/root/epl-web-bootstrap.sh
+            aws s3 cp --only-show-errors "s3://${BucketName}/${BootstrapKey}" "$B"
+            echo "${BootstrapSha256}  $B" | sha256sum -c --quiet -
+            exec bash "$B" \
+              --bucket "${BucketName}" \
+              --jar-key "${JarKey}" --jar-sha256 "${JarSha256}" \
+              --unit-key "${UnitKey}" --unit-sha256 "${UnitSha256}" \
+              --ca-key "${CaKey}" --ca-sha256 "${CaSha256}" \
+              --db-endpoint "${DbEndpoint}" --db-secret-id "${DbSecretId}" \
+              --model-version "${PredictionModelVersion}" \
+              --max-ram-percentage "${JavaMaxRamPercentage}"
+
+  # ---------- Auto Scaling group ----------
+  # MinSize 0 and no DesiredCapacity: session-start.ps1 sets min/desired 1 (or 2), session-end.ps1 sets 0.
+  # The scaling policy (requests per target) lives in epl-alb because it names the ALB.
+  AutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    UpdatePolicy:
+      # A new launch template version (new jar, AMI, settings) is rolled out by CloudFormation: new instances first,
+      # old ones leave after the new ones pass the ALB health check. If the refresh fails the stack rolls back and
+      # the group is put back on the previous version.
+      AutoScalingInstanceRefresh:
+        Strategy: Rolling
+        Preferences:
+          MinHealthyPercentage: 100
+          MaxHealthyPercentage: 200
+          InstanceWarmup: 240
+          SkipMatching: true
+      # Keep the min/desired that the session scripts set (ignored during a rollback: deploy-asg.ps1 sets them again)
+      AutoScalingScheduledAction:
+        IgnoreUnmodifiedGroupSizeProperties: true
+    Properties:
+      AutoScalingGroupName: epl-asg
+      MinSize: "0"
+      MaxSize: !Ref MaxSize
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      VPCZoneIdentifier: !Ref SubnetIds
+      TargetGroupARNs: [!Ref TargetGroup]
+      # ELB health: an instance whose app never becomes ready is replaced. 600 s covers boot (dnf, downloads, Java)
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 600
+      DefaultInstanceWarmup: 240
+      # Replacements launch before the old instance is terminated (no gap with one instance).
+      # Worst case 2 x 3 = 6 instances + the spare epl-web = 7, under the Learner Lab limit of 9
+      InstanceMaintenancePolicy:
+        MinHealthyPercentage: 100
+        MaxHealthyPercentage: 200
+      TerminationPolicies: [OldestLaunchTemplate, OldestInstance]
+      MetricsCollection:
+        - Granularity: 1Minute
+          Metrics:
+            - GroupDesiredCapacity
+            - GroupInServiceInstances
+            - GroupPendingInstances
+            - GroupTerminatingInstances
+            - GroupTotalInstances
+      Tags:
+        - Key: Name
+          Value: epl-asg
+          PropagateAtLaunch: true
+
+Outputs:
+  AsgName:
+    Value: !Ref AutoScalingGroup
+  TargetGroupArn:
+    Value: !Ref TargetGroup
+  TargetGroupFullName:
+    Value: !GetAtt TargetGroup.TargetGroupFullName
+  AlbSecurityGroupId:
+    Value: !Ref AlbSecurityGroup
+  WebSecurityGroupId:
+    Value: !Ref WebSecurityGroup
+  LaunchTemplateId:
+    Value: !Ref LaunchTemplate
+  LaunchTemplateVersion:
+    Value: !GetAtt LaunchTemplate.LatestVersionNumber
+  SubnetIds:
+    Value: !Join [",", !Ref SubnetIds]

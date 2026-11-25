@@ -82,16 +82,16 @@ def run(api, store, event=None, at=NOW):
 
 def test_window_picks_upcoming_epl_matches_and_saves_only_complete_lineups(store):
     api = FakeApi(by_date={"2026-11-21": envelope(
-        fixture(1, 30), fixture(2, 60), fixture(3, 61), fixture(4, -15, "1H"), fixture(5, -5),
-        fixture(6, 30, league=140))}, ids={1: by_id(1, 30), 2: by_id(2, 60, teams=0)})
+        fixture(1, 30), fixture(2, 35), fixture(3, 36), fixture(4, -15, "1H"), fixture(5, -5),
+        fixture(6, 30, league=140))}, ids={1: by_id(1, 30), 2: by_id(2, 35, teams=0)})
     result, sleeps = run(api, store)
 
-    # 오늘 날짜 조회 1회(창이 자정을 넘지 않아 내일은 안 부름) + 창 안의 EPL 경기 2개
+    # 오늘 날짜 조회 1회(창이 자정을 넘지 않아 내일은 안 부름) + 창 안의 EPL 경기 2개 (기본 창 35분: 35분은 안, 36분은 밖)
     assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1", "/fixtures?id=2"]
     assert len(sleeps) == 2 and all(s >= 6 for s in sleeps)
     assert result["saved"] == [1] and result["skipped"] == {"noLineupYet": [2]}
     assert [(c["id"], c["minutesBeforeKickoff"], c["lineup"]) for c in result["checked"]] == [
-        (1, 30, "complete"), (2, 60, "empty")]
+        (1, 30, "complete"), (2, 35, "empty")]
     bundle = storage.load_raw(store, result["key"])
     assert result["key"] == "raw/api-football-lineups/2026-11-21/1400.json"
     assert list(bundle["fixtures"]) == ["1"] and bundle["fetchedAt"] == {"1": NOW.isoformat()}
@@ -109,7 +109,7 @@ def test_window_across_midnight_also_queries_tomorrow(store):
 
 
 def test_recent_date_query_is_reused_until_reuse_hours(store):
-    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 50))}, ids={1: by_id(1, 50, teams=0)})
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 30))}, ids={1: by_id(1, 30, teams=0)})
     first, _ = run(api, store)
     assert api.take() == ["/fixtures?date=2026-11-21", "/fixtures?id=1"]
     assert first["key"] is not None  # 라인업은 없지만 새 날짜 조회를 저장한다
@@ -128,11 +128,11 @@ def test_recent_date_query_is_reused_until_reuse_hours(store):
 
 
 def test_lineup_saved_on_a_later_run_is_not_called_again(store):
-    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 55))}, ids={1: by_id(1, 55, teams=0)})
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 30))}, ids={1: by_id(1, 30, teams=0)})
     run(api, store)
-    api.ids[1] = by_id(1, 55)
+    api.ids[1] = by_id(1, 30)
     result, _ = run(api, store, at=NOW + timedelta(minutes=10))
-    assert result["saved"] == [1] and result["checked"][0]["minutesBeforeKickoff"] == 45
+    assert result["saved"] == [1] and result["checked"][0]["minutesBeforeKickoff"] == 20
     api.take()
     third, _ = run(api, store, at=NOW + timedelta(minutes=20))
     assert api.take() == [] and third["skipped"] == {"alreadyStored": [1]} and third["key"] is None
@@ -140,7 +140,7 @@ def test_lineup_saved_on_a_later_run_is_not_called_again(store):
 
 @pytest.mark.parametrize("teams, starters", [(1, 11), (2, 10)])
 def test_one_team_or_short_lineup_is_not_saved(store, teams, starters):
-    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 40))}, ids={1: by_id(1, 40, teams=teams,
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 30))}, ids={1: by_id(1, 30, teams=teams,
                                                                                     starters=starters)})
     result, _ = run(api, store)
     assert result["saved"] == [] and result["skipped"] == {"partialLineup": [1]}
@@ -148,7 +148,7 @@ def test_one_team_or_short_lineup_is_not_saved(store, teams, starters):
 
 
 def test_postponed_match_is_remembered_without_a_new_date_query(store):
-    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 30), fixture(2, 40))},
+    api = FakeApi(by_date={"2026-11-21": envelope(fixture(1, 30), fixture(2, 30))},
                   ids={1: by_id(1, 30, status="PST"), 2: by_id(2, 160, teams=0)})
     result, _ = run(api, store)
     # 1은 연기, 2는 킥오프가 2시간 늦춰짐 → 최신 상태를 남긴다
@@ -161,9 +161,9 @@ def test_postponed_match_is_remembered_without_a_new_date_query(store):
     # 10분 뒤: 날짜 조회는 재사용하지만 두 경기 모두 창 밖이라 아무것도 부르지 않는다
     second, _ = run(api, store, at=NOW + timedelta(minutes=10))
     assert api.take() == [] and second["calls"] == 0
-    # 늦춰진 킥오프 1시간 전에는 다시 대상이 된다 (날짜 조회는 아직 6시간 안이라 재사용)
+    # 늦춰진 킥오프 35분 안에 들어오면 다시 대상이 된다 (날짜 조회는 아직 6시간 안이라 재사용)
     api.ids[2] = by_id(2, 160)
-    third, _ = run(api, store, at=NOW + timedelta(minutes=110))
+    third, _ = run(api, store, at=NOW + timedelta(minutes=130))
     assert api.take() == ["/fixtures?id=2"] and third["saved"] == [2]
 
 
@@ -305,8 +305,8 @@ def test_lambda_time_left_skips_the_date_query_and_fixtures(store):
 def test_date_query_failure_does_not_raise_and_keeps_the_other_day(store):
     from common import http
 
-    late = NOW.replace(hour=23, minute=30)  # 창(60분)이 다음 날로 넘어가 두 날짜를 조회한다
-    tomorrow_fixture = {**fixture(1, 0), "fixture": {"id": 1, "date": "2026-11-22T00:10:00+00:00",
+    late = NOW.replace(hour=23, minute=30)  # 창(35분)이 다음 날로 넘어가 두 날짜를 조회한다
+    tomorrow_fixture = {**fixture(1, 0), "fixture": {"id": 1, "date": "2026-11-22T00:00:00+00:00",
                                                      "status": {"short": "NS"}}}
     by_id_1 = envelope({**tomorrow_fixture, "events": [], "lineups": copy.deepcopy(REAL["lineups"]),
                         "statistics": [], "players": []})

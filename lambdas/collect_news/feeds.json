@@ -1,0 +1,325 @@
+{
+  "about": "collect-news 피드 표 (PLAN 7절, docs/intent/stage-7-1-news.md). 2026-11-25 scripts/check_news_feeds.py로 확인한 주소다(feeds 43/43 정상, probe-sky 11660~11780: 채널 이름이 팀인 15팀 + 이름이 'SkySports'뿐이라 항목 제목의 팀 횟수로 고른 5팀). nameKo는 backend seed teams.csv의 name_ko와 같아야 한다(테스트). aliases는 대소문자를 구분하고 단어로 찾는다. United·City·Manchester 단독과 다른 뜻으로도 흔한 단어(Forest·Palace, 7-1 리뷰 M10)는 넣지 않는다",
+  "status": "checked 2026-11-25; Sky 1044·402·397·341·351 chosen by item titles (11743, 11748, 11741, 11715, 11727); not used: 11772 (old Bournemouth channel), 11725 (Scunthorpe)",
+  "paths": {
+    "bbc": {
+      "hosts": [
+        "www.bbc.co.uk",
+        "www.bbc.com"
+      ],
+      "skip": [
+        "/sport/football/live/",
+        "/sport/av/",
+        "/sport/football/videos/"
+      ]
+    },
+    "sky": {
+      "hosts": [
+        "www.skysports.com"
+      ],
+      "keep": [
+        "/football/news/"
+      ]
+    },
+    "athletic": {
+      "hosts": [
+        "www.nytimes.com"
+      ],
+      "keep": [
+        "/athletic/"
+      ],
+      "skip": [
+        "/athletic/live-blogs/"
+      ]
+    }
+  },
+  "common": [
+    {
+      "id": "bbc-pl",
+      "source": "bbc",
+      "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml"
+    },
+    {
+      "id": "sky-pl",
+      "source": "sky",
+      "url": "https://www.skysports.com/rss/11661"
+    }
+  ],
+  "teams": [
+    {
+      "teamId": 1044,
+      "name": "Bournemouth",
+      "nameKo": "AFC 본머스",
+      "aliases": [
+        "Bournemouth",
+        "Cherries"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/afc-bournemouth/rss.xml",
+        "sky": "https://www.skysports.com/rss/11743",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/bournemouth/"
+      }
+    },
+    {
+      "teamId": 57,
+      "name": "Arsenal",
+      "nameKo": "아스널",
+      "aliases": [
+        "Arsenal",
+        "Gunners"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/arsenal/rss.xml",
+        "sky": "https://www.skysports.com/rss/11670",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/arsenal/"
+      }
+    },
+    {
+      "teamId": 58,
+      "name": "Aston Villa",
+      "nameKo": "애스턴 빌라",
+      "aliases": [
+        "Aston Villa",
+        "Villa"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/aston-villa/rss.xml",
+        "sky": "https://www.skysports.com/rss/11677",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/aston-villa/"
+      }
+    },
+    {
+      "teamId": 402,
+      "name": "Brentford",
+      "nameKo": "브렌트퍼드",
+      "aliases": [
+        "Brentford"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/brentford/rss.xml",
+        "sky": "https://www.skysports.com/rss/11748",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/brentford/"
+      }
+    },
+    {
+      "teamId": 397,
+      "name": "Brighton",
+      "nameKo": "브라이턴",
+      "aliases": [
+        "Brighton",
+        "Seagulls"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/brighton-and-hove-albion/rss.xml",
+        "sky": "https://www.skysports.com/rss/11741",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/brighton-and-hove-albion/"
+      }
+    },
+    {
+      "teamId": 61,
+      "name": "Chelsea",
+      "nameKo": "첼시",
+      "aliases": [
+        "Chelsea"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/chelsea/rss.xml",
+        "sky": "https://www.skysports.com/rss/11668",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/chelsea/"
+      }
+    },
+    {
+      "teamId": 1076,
+      "name": "Coventry",
+      "nameKo": "코번트리 시티",
+      "aliases": [
+        "Coventry"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/coventry-city/rss.xml",
+        "sky": "https://www.skysports.com/rss/11710",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/coventry/"
+      }
+    },
+    {
+      "teamId": 354,
+      "name": "Crystal Palace",
+      "nameKo": "크리스털 팰리스",
+      "aliases": [
+        "Crystal Palace"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/crystal-palace/rss.xml",
+        "sky": "https://www.skysports.com/rss/11706",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/crystal-palace/"
+      }
+    },
+    {
+      "teamId": 62,
+      "name": "Everton",
+      "nameKo": "에버턴",
+      "aliases": [
+        "Everton",
+        "Toffees"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/everton/rss.xml",
+        "sky": "https://www.skysports.com/rss/11671",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/everton/"
+      }
+    },
+    {
+      "teamId": 63,
+      "name": "Fulham",
+      "nameKo": "풀럼",
+      "aliases": [
+        "Fulham",
+        "Cottagers"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/fulham/rss.xml",
+        "sky": "https://www.skysports.com/rss/11681",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/fulham/"
+      }
+    },
+    {
+      "teamId": 322,
+      "name": "Hull",
+      "nameKo": "헐 시티",
+      "aliases": [
+        "Hull City",
+        "Hull"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/hull-city/rss.xml",
+        "sky": "https://www.skysports.com/rss/11714",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/hull-city/"
+      }
+    },
+    {
+      "teamId": 349,
+      "name": "Ipswich",
+      "nameKo": "입스위치 타운",
+      "aliases": [
+        "Ipswich",
+        "Tractor Boys"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/ipswich-town/rss.xml",
+        "sky": "https://www.skysports.com/rss/11707",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/ipswich/"
+      }
+    },
+    {
+      "teamId": 341,
+      "name": "Leeds",
+      "nameKo": "리즈 유나이티드",
+      "aliases": [
+        "Leeds"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/leeds-united/rss.xml",
+        "sky": "https://www.skysports.com/rss/11715",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/leeds-united/"
+      }
+    },
+    {
+      "teamId": 64,
+      "name": "Liverpool",
+      "nameKo": "리버풀",
+      "aliases": [
+        "Liverpool"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/liverpool/rss.xml",
+        "sky": "https://www.skysports.com/rss/11669",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/liverpool/"
+      }
+    },
+    {
+      "teamId": 65,
+      "name": "Man City",
+      "nameKo": "맨체스터 시티",
+      "aliases": [
+        "Manchester City",
+        "Man City"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/manchester-city/rss.xml",
+        "sky": "https://www.skysports.com/rss/11679",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/manchester-city/"
+      }
+    },
+    {
+      "teamId": 66,
+      "name": "Man United",
+      "nameKo": "맨체스터 유나이티드",
+      "aliases": [
+        "Manchester United",
+        "Man United",
+        "Man Utd",
+        "Red Devils"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/manchester-united/rss.xml",
+        "sky": "https://www.skysports.com/rss/11667",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/manchester-united/"
+      }
+    },
+    {
+      "teamId": 67,
+      "name": "Newcastle",
+      "nameKo": "뉴캐슬 유나이티드",
+      "aliases": [
+        "Newcastle",
+        "Magpies"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/newcastle-united/rss.xml",
+        "sky": "https://www.skysports.com/rss/11678",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/newcastle-united/"
+      }
+    },
+    {
+      "teamId": 351,
+      "name": "Nottingham Forest",
+      "nameKo": "노팅엄 포리스트",
+      "aliases": [
+        "Nottingham Forest"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/nottingham-forest/rss.xml",
+        "sky": "https://www.skysports.com/rss/11727",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/nottingham-forest/"
+      }
+    },
+    {
+      "teamId": 71,
+      "name": "Sunderland",
+      "nameKo": "선덜랜드",
+      "aliases": [
+        "Sunderland",
+        "Black Cats"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/sunderland/rss.xml",
+        "sky": "https://www.skysports.com/rss/11695",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/sunderland/"
+      }
+    },
+    {
+      "teamId": 73,
+      "name": "Tottenham",
+      "nameKo": "토트넘 홋스퍼",
+      "aliases": [
+        "Tottenham",
+        "Spurs"
+      ],
+      "feeds": {
+        "bbc": "https://feeds.bbci.co.uk/sport/football/teams/tottenham-hotspur/rss.xml",
+        "sky": "https://www.skysports.com/rss/11675",
+        "athletic": "https://www.nytimes.com/athletic/rss/football/tottenham-hotspur/"
+      }
+    }
+  ]
+}

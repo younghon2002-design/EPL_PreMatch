@@ -124,14 +124,50 @@ def test_id_from_lineups_fixture_updates(key, tmp_path):
 
 
 def test_already_complete_match_is_not_called(key, tmp_path):
+    # 킥오프 7시간 뒤에 다 받은 경기: 24시간 뒤 다시 받기(6시간 안에 받은 경기만) 대상도 아니다
     store = storage.LocalStorage(tmp_path)
     save_fd(store, fd_match(560700, ARS, COV))
     storage.save_raw(store, af.SOURCE, {"fixtures": {"1557480": envelope(api_fixture(1557480, ARS, COV))}},
-                     SAT + timedelta(hours=3))
+                     SAT + timedelta(hours=7))
     api = FakeApi()
     result = run(api, store)
     assert paths(api) == DATE_QUERIES
     assert result["backfill"]["stored"] == [1557480] and result["key"] is None
+
+
+def test_backfill_refetches_a_match_stored_within_6h_once_24h_have_passed(key, tmp_path):
+    # 세션이 꺼져 있어 날짜 조회(11-22·11-23)가 11-21 경기를 잡지 못해도 백필이 24시간 뒤 다시 받기를 한다
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557480": envelope(api_fixture(1557480, ARS, COV))}},
+                     SAT + timedelta(hours=3))
+    api = FakeApi(by_id={1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store)
+    assert paths(api) == DATE_QUERIES + ["/fixtures?id=1557480"]
+    assert result["saved"] == [1557480] and result["refetchedLate"] == [1557480] and result["status"] == "success"
+    assert result["backfill"]["stored"] == [1557480]
+    assert storage.load_raw(store, result["key"])["refetchedLate"] == [1557480]
+    api = FakeApi()
+    result = run(api, store, now=NOW + timedelta(hours=2))  # 다시 받았으니 더 부르지 않는다
+    assert paths(api) == ["/fixtures?date=2026-11-22", "/fixtures?date=2026-11-23"]
+    assert result["refetchedLate"] == []
+
+
+def test_late_refetch_waits_for_the_estimates(key, tmp_path):
+    # 7-1 리뷰 L2: 남은 호출은 놓친 경기 찾기(번호 추정)가 먼저 쓰고, 늦은 재수집은 그 뒤 (모자라면 다음 실행으로)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, MCI, CHE))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557480": envelope(api_fixture(1557480, ARS, COV))}},
+                     SAT + timedelta(hours=3))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE)),
+                         1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store, {"limit": 3})  # 날짜 조회 2번 + 1번
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]
+    assert result["saved"] == [R12[0]] and result["backfill"]["found"] == [R12[0]]
+    assert result["skipped"]["overLimit"] == [1557480] and result["refetchedLate"] == []
+    api = FakeApi(by_id={1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store, {"limit": 3}, now=NOW + timedelta(hours=2))  # 다음 실행이 이어 받는다
+    assert result["refetchedLate"] == [1557480]
 
 
 # 이번 실행의 날짜 조회·받기 결과도 백필이 안다

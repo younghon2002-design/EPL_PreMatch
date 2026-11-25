@@ -14,7 +14,7 @@ from common import api_football as af
 from common import storage
 from conftest import fixture_json
 from load_to_rds import handler as loader
-from load_to_rds.base import ParseError
+from load_to_rds.base import LoadResult, ParseError
 
 BASE = datetime(2026, 11, 9, 1, 0, tzinfo=timezone.utc)
 ARS_COV, HUL_MUN = 560542, 560543
@@ -371,6 +371,30 @@ def test_failed_collector_run_with_some_fixtures_is_partial(seeded, store, conne
     _, status, count, error, details = last_run_row(query)
     assert (status, count) == ("partial", 2) and "collector run failed: failed calls 1" in error
     assert details["collectorRun"]["failed"] == 1
+
+
+def test_partial_collector_run_makes_the_load_partial(seeded, store, connect, query):
+    # 수집 함수가 일부만 못 했다고 남긴 실행(늦은 재수집 실패 등): 받은 것은 넣고 partial, error는 수집 함수의 한 줄
+    payload = bundle()
+    payload["run"] = collector_run("partial", failed=[{"id": 1557999, "error": "HTTP 500", "at": "2026-11-09T00:00:00Z"}],
+                                   problem="late re-fetch failed: [1557999]")
+    result = load(store, connect, payload)
+    assert (result["status"], result["upserted"]) == ("partial", 2)
+    _, status, count, error, details = last_run_row(query)
+    assert (status, count, error) == ("partial", 2, "collector run partial: late re-fetch failed: [1557999]")
+    assert details["collectorRun"]["problem"] == "late re-fetch failed: [1557999]"
+
+
+def test_partial_collector_run_without_a_problem_line_or_rows():
+    run = collector_run("partial", failed=[{"id": 1, "error": "e"}])
+    assert loader.collector_partial(loader._collector_summary(run)) == "collector run partial: failed calls 1"
+    assert loader.collector_partial(loader._collector_summary(collector_run("partial"))) == (
+        "collector run partial: no reason recorded")
+    # partial 실행은 넣은 것이 없어도 failed가 아니다 (실패는 수집 함수가 failed로 남긴다)
+    empty = LoadResult(0)
+    assert loader.run_status(empty, run, loader.EXPECTED_SKIPS)[0] == "partial"
+    assert loader.run_status(empty, collector_run("failed", problem="x"), loader.EXPECTED_SKIPS) == (
+        "failed", "collector run failed: x")
 
 
 def test_run_only_bundle_of_a_failed_collector_is_a_failed_run(seeded, store, connect, query):

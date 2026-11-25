@@ -1,8 +1,10 @@
 # Builds the Lambda zips, uploads them to s3://<bucket>/artifacts/ and creates or updates stack epl-app.
 # infra/runbook.md section 1. Reads RDS_LOADER_PASSWORD (and ALARM_EMAIL) from .env.aws; with -ApiKeySource env also
-# FOOTBALL_DATA_TOKEN and APIFOOTBALL_KEY from .env (runbook: fallback when Secrets Manager fails). Prints no secrets.
+# FOOTBALL_DATA_TOKEN, APIFOOTBALL_KEY and GEMINI_API_KEY from .env (runbook section 7: fallback when Secrets Manager
+# fails). -GeminiModel sets collect_news GEMINI_MODEL (template default gemini-3.5-flash-lite). Prints no secrets.
 param(
     [ValidateSet('secrets', 'env')][string]$ApiKeySource = 'secrets',
+    [string]$GeminiModel,
     [switch]$SkipBuild,
     [switch]$BundleBoto3,
     [string]$StackName = 'epl-app',
@@ -33,6 +35,7 @@ $paramNames = [ordered]@{
     collect_fpl_history      = 'CodeKeyCollectFplHistory'
     collect_match_stats      = 'CodeKeyCollectMatchStats'
     collect_lineups          = 'CodeKeyCollectLineups'
+    collect_news             = 'CodeKeyCollectNews'
     load_to_rds              = 'CodeKeyLoadToRds'
 }
 $overrides = @()
@@ -64,7 +67,9 @@ if ($ApiKeySource -eq 'env') {
     $dotenv = Read-KeyValueFile (Join-Path $RepoRoot '.env')
     $overrides += "FootballDataToken=$(Get-Required $dotenv 'FOOTBALL_DATA_TOKEN' '.env')"
     $overrides += "ApiFootballKey=$(Get-Required $dotenv 'APIFOOTBALL_KEY' '.env')"
+    $overrides += "GeminiApiKey=$(Get-Required $dotenv 'GEMINI_API_KEY' '.env')"
 }
+if ($GeminiModel) { $overrides += "GeminiModel=$GeminiModel" }
 
 Write-Host "Deploying $StackName (API keys from $ApiKeySource, loader schedule $loaderState)..."
 Invoke-Aws cloudformation deploy --stack-name $StackName --template-file (Join-Path $PSScriptRoot 'app.yaml') `

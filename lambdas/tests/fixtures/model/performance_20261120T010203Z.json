@@ -1,0 +1,76 @@
+{
+ "season": 2026,
+ "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-20T01:02:03Z",
+ "basis": "replay",
+ "matchCount": 2,
+ "throughRound": 11,
+ "accuracy": 0.5,
+ "hits": 1,
+ "logLoss": {
+  "model": 1.0136,
+  "elo": 1.0273,
+  "odds": null
+ },
+ "bootstrap": {
+  "diff": 0.0137,
+  "lo": -0.0108,
+  "hi": 0.0393,
+  "significant": false
+ },
+ "cumulative": [
+  {
+   "round": 11,
+   "model": 1.0136,
+   "elo": 1.0273
+  }
+ ],
+ "calibration": [
+  {
+   "from": 0.4,
+   "to": 0.5,
+   "n": 2,
+   "predicted": 0.44,
+   "actual": 0.5
+  }
+ ],
+ "walkForward": [
+  {
+   "season": "2024/25",
+   "model": 0.9641,
+   "elo": 0.982
+  }
+ ],
+ "rounds": {
+  "11": {
+   "matches": [
+    {
+     "fixtureId": 1557461,
+     "hit": true,
+     "pActual": 0.5611,
+     "xgReal": [
+      1.46,
+      1.23
+     ],
+     "lossModel": 0.5779,
+     "lossElo": 0.4824
+    },
+    {
+     "fixtureId": 1557471,
+     "hit": false,
+     "pActual": 0.2234,
+     "xgReal": [
+      0.8,
+      1.9
+     ],
+     "lossModel": 1.4987,
+     "lossElo": 1.41
+    }
+   ],
+   "hits": 1,
+   "upsets": 1,
+   "logLoss": 1.0383,
+   "logLossElo": 0.9462
+  }
+ }
+}

@@ -1,0 +1,98 @@
+{
+ "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-20T01:02:03Z",
+ "items": [
+  {
+   "team": {
+    "apifootballId": 42,
+    "name": "Arsenal"
+   },
+   "att": 1.651,
+   "dfn": 0.846,
+   "elo": 1842,
+   "trend": [
+    {
+     "date": "2026-11-07",
+     "att": 1.683,
+     "dfn": 0.851,
+     "elo": 1841
+    },
+    {
+     "date": "2026-11-20",
+     "att": 1.651,
+     "dfn": 0.846,
+     "elo": 1842
+    }
+   ],
+   "eloRank": 1,
+   "attRank": 5,
+   "dfnRank": 1
+  },
+  {
+   "team": {
+    "apifootballId": 50,
+    "name": "Manchester City"
+   },
+   "att": 1.978,
+   "dfn": 1.244,
+   "elo": 1793,
+   "trend": [
+    {
+     "date": "2026-11-07",
+     "att": 1.982,
+     "dfn": 1.255,
+     "elo": 1816
+    },
+    {
+     "date": "2026-11-20",
+     "att": 1.978,
+     "dfn": 1.244,
+     "elo": 1793
+    }
+   ],
+   "eloRank": 2,
+   "attRank": 1,
+   "dfnRank": 2
+  }
+ ],
+ "model": {
+  "homeGoals": {
+   "mean": [
+    0.33,
+    0.34,
+    0.16
+   ],
+   "scale": [
+    0.26,
+    0.22,
+    169.2
+   ],
+   "coef": [
+    0.18,
+    0.12,
+    0.12
+   ],
+   "intercept": 0.387
+  },
+  "awayGoals": {
+   "mean": [
+    0.34,
+    0.35,
+    -0.16
+   ],
+   "scale": [
+    0.26,
+    0.22,
+    169.2
+   ],
+   "coef": [
+    0.17,
+    0.13,
+    0.12
+   ],
+   "intercept": 0.193
+  },
+  "maxGoals": 10,
+  "oddsMargin": 0.05
+ }
+}

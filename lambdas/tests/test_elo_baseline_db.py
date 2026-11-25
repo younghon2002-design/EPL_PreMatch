@@ -1,4 +1,4 @@
-"""Elo 기준선을 DB에 쓰기 (load_to_rds/elo_baseline.py). Testcontainers PostgreSQL + V1~V8.
+"""Elo 기준선을 DB에 쓰기 (load_to_rds/elo_baseline.py). Testcontainers PostgreSQL + V1~V9.
 
 계수는 테스트 픽스처(tests/fixtures/elo/coefficients.json, 학습값 아님)를 쓴다. 과거 표는 tests/fduk_history_data.py.
 """
@@ -13,7 +13,7 @@ import pytest
 
 import fduk_history_data as data
 from common import storage
-from conftest import FIXTURES_DIR, LambdaContext, fixture_json
+from conftest import FIXTURES_DIR, LambdaContext, fixture_json, migration_files, split_sql
 from load_to_rds import elo, elo_baseline
 from load_to_rds import football_data_uk_history as fh
 from load_to_rds import handler as loader
@@ -90,6 +90,21 @@ def predictions(query):
                                        "FROM predictions WHERE model_version = 'elo-baseline-v1'")}
 
 
+def history(query):
+    """Elo 기준선 이력 {(match_id, predicted_at): (p_home, p_draw, p_away, features)}."""
+    return {(r[0], r[1]): tuple(r[2:]) for r in query(
+        "SELECT match_id, predicted_at, p_home, p_draw, p_away, features FROM prediction_history "
+        "WHERE model_version = 'elo-baseline-v1'")}
+
+
+def missing_history(query):
+    """같은 (경기, 모델, predicted_at)·같은 값의 이력 행이 없는 predictions 행 수 (불변식: 0)."""
+    return query("SELECT count(*) FROM predictions p WHERE NOT EXISTS (SELECT 1 FROM prediction_history h "
+                 "WHERE h.match_id = p.match_id AND h.model_version = p.model_version AND h.predicted_at = p.predicted_at "
+                 "AND (h.p_home, h.p_draw, h.p_away, h.features) IS NOT DISTINCT FROM "
+                 "(p.p_home, p.p_draw, p.p_away, p.features))")[0][0]
+
+
 def elo_runs(query):
     return query("SELECT status, item_count, details->>'trigger' FROM collection_runs WHERE source = 'elo-baseline' "
                  "ORDER BY run_id")
@@ -125,10 +140,13 @@ def test_manual_run_writes_every_open_future_match(seeded, connect, query):
     assert result["predictions"] == {"written": 340, "unchanged": 0, "notWritten": 0}
     for p_home, p_draw, p_away, predicted_at, features in rows.values():
         assert Decimal("0.999") <= p_home + p_draw + p_away <= Decimal("1.001")
-        assert set(json.loads(features) if isinstance(features, str) else features) == {"homeElo", "awayElo", "eloDiff"}
+        assert set(json.loads(features) if isinstance(features, str) else features) == {"eloHome", "eloAway", "eloDiff"}
     assert query("SELECT count(*) FROM predictions p JOIN matches m USING (match_id) "
                  "WHERE p.predicted_at >= m.kickoff_at")[0][0] == 0
     assert elo_runs(query) == [["success", 340, "manual"]]
+    # 쓴 행마다 같은 값·같은 predicted_at의 이력 행 (불변식)
+    assert {(m, r[3]): (r[0], r[1], r[2], r[4]) for m, r in rows.items()} == history(query)
+    assert missing_history(query) == 0
 
 
 def test_started_and_postponed_matches_are_never_written_or_overwritten(seeded, connect, query):
@@ -147,20 +165,41 @@ def test_started_and_postponed_matches_are_never_written_or_overwritten(seeded, 
         p_home, p_draw, p_away, predicted_at, features = rows[mid]
         assert (p_home, p_draw, p_away, predicted_at) == (Decimal("0.5000"), Decimal("0.3000"), Decimal("0.2000"), old)
     assert not {1001, 1002, 1051} & set(rows)
+    assert not {1000, 1001, 1002, 1050, 1051} & {m for m, _ in history(query)}
 
 
 def test_same_inputs_change_nothing(seeded, connect, query):
     run_elo(connect)
-    before = predictions(query)
+    before, before_history = predictions(query), history(query)
     second = run_elo(connect)
     assert second["predictions"] == {"written": 0, "unchanged": 340, "notWritten": 0}
     assert predictions(query) == before                       # predicted_at도 그대로
+    assert history(query) == before_history                   # 같은 값이면 이력도 늘지 않는다
     assert elo_runs(query)[-1] == ["success", 0, "manual"]
+
+
+def v9_rename():
+    """V9 파일의 키 이름 변경 문장 그대로 (테스트가 SQL을 따로 적지 않게)."""
+    path = next(p for p in migration_files() if p.name.startswith("V9__"))
+    [statement] = [s for s in split_sql(path.read_text(encoding="utf-8")) if s.startswith("UPDATE predictions")]
+    return statement
+
+
+def test_after_the_v9_rename_the_first_run_writes_nothing(seeded, connect, query):
+    """V9 전에 쓴 행(homeElo·awayElo)을 V9가 바꾼 뒤 새 코드가 계산하면 값이 같아 한 행도 다시 쓰지 않는다 (predicted_at 그대로)."""
+    run_elo(connect)
+    query("UPDATE predictions SET features = (features - 'eloHome' - 'eloAway') || jsonb_build_object("
+          "'homeElo', features -> 'eloHome', 'awayElo', features -> 'eloAway') WHERE model_version = 'elo-baseline-v1'")
+    query(v9_rename())
+    before = predictions(query)
+    result = run_elo(connect)
+    assert result["predictions"] == {"written": 0, "unchanged": 340, "notWritten": 0}
+    assert predictions(query) == before
 
 
 def test_a_new_result_rewrites_only_the_matches_of_those_teams(seeded, connect, query):
     run_elo(connect)
-    before = predictions(query)
+    before, before_history = predictions(query), history(query)
     first_open = min(open_future_ids(query))
     home, away = seeded[first_open]
     query("UPDATE matches SET status = 'FINISHED', home_score = 3, away_score = 0, kickoff_at = :k WHERE match_id = :m",
@@ -170,6 +209,11 @@ def test_a_new_result_rewrites_only_the_matches_of_those_teams(seeded, connect, 
     changed = {m for m in after if after[m] != before.get(m)}
     involved = {m for m, (h, a) in seeded.items() if m in after and m != first_open and {h, a} & {home, away}}
     assert changed == involved and result["predictions"]["written"] == len(involved)
+    # 이력: 예전 행은 그대로 남고, 바뀐 경기만 새 predicted_at의 행이 하나씩 더해진다
+    after_history = history(query)
+    added = set(after_history) - set(before_history)
+    assert set(before_history) <= set(after_history) and sorted(m for m, _ in added) == sorted(involved)
+    assert missing_history(query) == 0
 
 
 def test_promoted_teams_start_from_the_same_elo(query, connect):
@@ -182,8 +226,8 @@ def test_promoted_teams_start_from_the_same_elo(query, connect):
         home, away = matches[mid]
         features = rows[mid][4]
         features = json.loads(features) if isinstance(features, str) else features
-        first.setdefault(home, features["homeElo"])
-        first.setdefault(away, features["awayElo"])
+        first.setdefault(home, features["eloHome"])
+        first.setdefault(away, features["eloAway"])
     promoted = {first[t] for t in data.PROMOTED_2026}
     assert len(promoted) == 1
     assert promoted.pop() not in {first[t] for t in first if t not in data.PROMOTED_2026}

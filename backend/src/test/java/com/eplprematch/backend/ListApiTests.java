@@ -103,9 +103,17 @@ class ListApiTests {
 		call("/api/matches?team=57&matchday=11").andExpect(status().isOk())
 			.andExpect(jsonPath("$.items[*].id", contains(990006)))
 			.andExpect(jsonPath("$.items[0].prediction.pHome").value(0.42))
-			.andExpect(jsonPath("$.items[0].prediction.predictedAt", endsWith("Z")));
+			.andExpect(jsonPath("$.items[0].prediction.predictedAt", endsWith("Z")))
+			// 9-a: features가 없는 행은 필드를 빼지 않고 null
+			.andExpect(jsonPath("$.items[0].prediction.features").value(nullValue()))
+			.andExpect(content().string(containsString("\"features\":null")));
 		// 990005에는 logreg-v1 행도 있지만 설정된 elo-baseline-v1 값만 보여야 한다
-		call("/api/matches?team=397&matchday=11").andExpect(jsonPath("$.items[0].prediction.pHome").value(0.31));
+		call("/api/matches?team=397&matchday=11").andExpect(jsonPath("$.items[0].prediction.pHome").value(0.31))
+			// 9-a: 그 행의 features(jsonb)를 그대로 (Elo 기준선 키 eloHome·eloAway·eloDiff)
+			.andExpect(jsonPath("$.items[0].prediction.features.eloHome").value(1712.3))
+			.andExpect(jsonPath("$.items[0].prediction.features.eloAway").value(1842.12))
+			.andExpect(jsonPath("$.items[0].prediction.features.eloDiff").value(-1.2982))
+			.andExpect(jsonPath("$.items[0].prediction.features.homeElo").doesNotExist());
 	}
 
 	@Test

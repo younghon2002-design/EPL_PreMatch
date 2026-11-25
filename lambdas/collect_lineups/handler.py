@@ -1,7 +1,7 @@
 """collect-lineups: 킥오프 전 EPL 공식 선발을 API-Football에서 받는다 (VPC 밖, DB 접근 없음).
 
-PLAN 9절 collect-lineups. 실행 주기는 8단계 EventBridge(10분 간격 가정)라, 경기당 확인 횟수는 창 ÷ 간격(기본 60 ÷ 10 = 6회 안팎)이고
-공식 선발을 저장한 경기는 그 뒤로 부르지 않는다.
+PLAN 9절 collect-lineups. 실행 주기는 EventBridge 5분 간격(infra/aws/app.yaml cron(0/5))이라, 경기당 확인 횟수는
+창 ÷ 간격(기본 35 ÷ 5 = 최대 7회: 킥오프 35·30·…·5분 전)이고 공식 선발을 저장한 경기는 그 뒤로 부르지 않는다.
   1. 경기 목록: UTC 날짜 조회(/fixtures?date=). 창이 걸친 날짜(오늘, 창이 자정을 넘으면 내일)만 보고, 저장해 둔 그 날짜의
      조회가 reuseHours 이내면 다시 부르지 않는다
   2. 대상: EPL 경기 중 아직 시작 전(NS)이고 킥오프가 [지금, 지금 + windowMinutes] 안이며 공식 선발 원본이 아직 없는 것
@@ -17,7 +17,7 @@ PLAN 9절 collect-lineups. 실행 주기는 8단계 EventBridge(10분 간격 가
   저장된 경기·날짜 조회는 UTC 어제·오늘 폴더의 원본만 읽는다(S3 목록을 매번 전부 읽지 않게).
 
 event (모두 선택):
-    {"windowMinutes": 60}       킥오프까지 이 시간(분) 안의 경기만 (기본 60)
+    {"windowMinutes": 35}       킥오프까지 이 시간(분) 안의 경기만 (기본 35)
     {"reuseHours": 6}           저장해 둔 날짜 조회를 이 시간까지 다시 쓴다 (기본 6, 0이면 매번 부른다)
     {"limit": 12}               이번 실행의 최대 호출 수 (날짜 조회 포함)
     {"fixtureIds": [1557467]}   날짜 조회·창 없이 이 경기만 확인 (수동 확인용, 시작 전 EPL 경기만 저장)
@@ -33,8 +33,10 @@ from common import config, http, storage
 from common.deadline import Deadline
 
 COLLECTOR = "collect-lineups"
-# 구단 발표가 보통 킥오프 약 1시간 전(PLAN 6-1절). PLAN 9절의 75분은 실측(tools/measure_lineup_timing.py) 뒤 확정
-DEFAULT_WINDOW_MINUTES = 60
+# PL 공식 발표는 킥오프 75분 전이지만 API-Football에는 더 늦게 들어온다. 실측(11-21·22): 로컬 2경기는 30분 전엔 없고
+# 25분 전에 처음 보였고, AWS 7경기는 30분 전 확인 땐 없고 20분 전 실행에서 저장됐다(API-Football 문서는 20~40분 전).
+# 그래서 35분 전부터 5분마다 본다(PLAN 9절, 11-23)
+DEFAULT_WINDOW_MINUTES = 35
 MAX_WINDOW_MINUTES = 240
 # EPL 킥오프는 몇 주 전에 정해지고, 당일 변경(연기)은 경기 ID 응답으로 잡는다(4). 6시간이면 날짜당 하루 4회 정도
 DEFAULT_REUSE_HOURS = 6

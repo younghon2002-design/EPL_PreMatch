@@ -63,10 +63,11 @@ public class MatchDetailService {
 
 	private final TeamDirectory teams;
 
+	private final PredictionHistoryService history;
 
 	MatchDetailService(MatchRepository matches, MatchService matchService, MatchStatRepository matchStats, PlayerMatchStatRepository playerStats, PlayerRepository players,
 			StandingRepository standings, VoteCountRepository votes, AccuracyService accuracy,
-			TeamDirectory teams) {
+			TeamDirectory teams, PredictionHistoryService history) {
 		this.matches = matches;
 		this.matchService = matchService;
 		this.matchStats = matchStats;
@@ -76,6 +77,7 @@ public class MatchDetailService {
 		this.votes = votes;
 		this.accuracy = accuracy;
 		this.teams = teams;
+		this.history = history;
 	}
 
 	public MatchDetail detail(int id) {
@@ -90,7 +92,8 @@ public class MatchDetailService {
 		VoteTotals totals = VoteTotals.of(voteCount);
 		VoteView vote = new VoteView(totals.home(), totals.draw(), totals.away(), totals.total(),
 				VoteService.isOpen(m, Instant.now()));
-		return new MatchDetail(info, scorers(id, home, away), comparison(m, teamById), headToHead(m),
+		return new MatchDetail(info, history.forMatch(id, info.prediction()), scorers(id, home, away),
+				comparison(m, teamById), headToHead(m),
 				unavailable(home, away), stats(id), accuracy.seasonAccuracy(), vote, result(m, info.prediction(), totals));
 	}
 

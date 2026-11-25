@@ -11,8 +11,11 @@
      "incomplete": {"<경기 ID>": ["statistics" | "lineups"]},                    (수집 함수만, 모자란 응답)
      "dateQueries": {"YYYY-MM-DD": [EPL 경기 {id, status, kickoff, home, away}]}, (수집 함수만, 찾는 데 쓴 요약)
      "unsaved": [{"id", "result", "at", 경기 요약}],                              (수집 함수만, 있을 때만)
-                받았지만 저장하지 않은 응답: result = notFinished | notFound | estimateBroken | estimateMismatch.
-                받기·호출 실패와 함께 다시 받기 시도(1시간·3번)로 센다
+                받았지만 저장하지 않은 응답: result = notFinished | notFound | estimateBroken | estimateMismatch |
+                lateIncomplete(킥오프 24시간 뒤 다시 받은 응답이 모자람) | lateNoXg(그 응답에 앞에 있던 xG가 없음).
+                받기·호출 실패와 함께 다시 받기 시도로 센다
+     "refetchedLate": [경기 ID],                                                  (수집 함수만, 있을 때만)
+                킥오프 24시간 뒤 다시 받아 저장한 경기 (xG 사후 수정 대응, collect_match_stats의 late_refetch_due)
      "estimates": {"<경기 ID>": 요약 + round}, "backfill": {...}                  (수집 함수만, 7일 백필의 기록)
      "run": {...},                                                               (수집 함수만, 아래)
      "importedFrom": "..."}                                                      (수동 원본 가져오기만)
@@ -25,7 +28,8 @@
      "run": {...}}
 
 run (두 묶음 공통, run_info): 이 묶음을 만든 실행의 결과. 적재 쪽이 collection_runs에 실패를 남길 때 쓴다.
-    {"collector": "collect-match-stats", "status": "success" | "failed", "calls": 호출 수,
+    {"collector": "collect-match-stats", "status": "success" | "partial" | "failed", "calls": 호출 수,
+     (partial: collect-match-stats의 늦은 재수집 호출만 실패. 그때 "problem": 한 줄 이유가 붙는다)
      "quota": {dayLimit, dayRemaining, minuteLimit, minuteRemaining} (없으면 null),
      "failed": [{"id": 경기 ID, "error": 이유, "at": ISO 시각}],  경기별 호출 실패. 그 실패로 실행 전체가 멈췄으면
                                                               "stoppedRun": true도 붙는다(그 경기 탓이 아니라 시도로 세지 않음)
@@ -279,7 +283,11 @@ NOT_FINISHED = "notFinished"            # 아직 끝나지 않은 경기
 NOT_FOUND = "notFound"                  # 빈 응답 (그 ID의 경기가 없음)
 ESTIMATE_BROKEN = "estimateBroken"      # 추정 ID의 리그·시즌·라운드가 다름 (번호 규칙이 깨짐)
 ESTIMATE_MISMATCH = "estimateMismatch"  # 추정 ID의 두 팀은 맞는데 킥오프가 football-data와 다름
-UNSAVED_RESULTS = frozenset({NOT_FINISHED, NOT_FOUND, ESTIMATE_BROKEN, ESTIMATE_MISMATCH})
+# 킥오프 24시간 뒤 다시 받은 응답이 모자람: 먼저 받은 완전한 통계를 덮지 않게 저장하지 않는다 (collect_match_stats)
+LATE_INCOMPLETE = "lateIncomplete"
+# 킥오프 24시간 뒤 다시 받은 응답에 앞에 받은 xG가 없음: 먼저 받은 xG를 지우지 않게 저장하지 않는다 (7-1 리뷰 L1)
+LATE_NO_XG = "lateNoXg"
+UNSAVED_RESULTS = frozenset({NOT_FINISHED, NOT_FOUND, ESTIMATE_BROKEN, ESTIMATE_MISMATCH, LATE_INCOMPLETE, LATE_NO_XG})
 
 
 def unsaved_entry(fixture_id, result, at, summary=None):
@@ -295,6 +303,10 @@ class StoredFixture:
     last_at: datetime    # 마지막으로 시도한 시각 (받은 시각 또는 실패한 시각)
     saved: bool = False  # 저장된 응답(모자란 응답 포함)이 하나라도 있다
     results: frozenset = frozenset()  # 시도 결과 종류들 (SAVED, FAILED, ...)
+    kickoff: datetime | None = None           # 시도에 남은 킥오프 (저장된 응답·저장하지 않은 응답의 요약, 나중 것이 먼저)
+    last_complete_at: datetime | None = None  # 다 온 응답을 마지막으로 받은 시각
+    attempts_at: tuple = ()                   # 모든 시도 시각, 오래된 것부터 (len == attempts)
+    last_complete_has_xg: bool = False        # 마지막으로 받은 다 온 응답에 두 팀 xG가 있었다 (has_xg)
 
 
 @dataclass(frozen=True)
@@ -304,6 +316,28 @@ class Attempt:
     result: str
     complete: bool
     at: datetime
+    kickoff: datetime | None = None
+    has_xg: bool = False
+
+
+def has_xg(fixture):
+    """두 팀 통계에 모두 xG(type expected_goals, 값이 비어 있지 않음)가 있는가. 모양이 다르면 False."""
+    try:
+        teams = {fixture["teams"]["home"]["id"], fixture["teams"]["away"]["id"]}
+        with_xg = {s["team"]["id"] for s in fixture.get("statistics") or []
+                   if any(isinstance(v, dict) and v.get("type") == "expected_goals" and v.get("value") not in (None, "")
+                          for v in s.get("statistics") or [])}
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return teams <= with_xg
+
+
+def _kickoff_or_none(fixture):
+    try:
+        at = kickoff_of(fixture)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
 
 
 def _time_or(value, default):
@@ -321,7 +355,9 @@ def _attempts_in(bundle, saved_at):
     for fixture_id, envelope in (bundle.get("fixtures") or {}).items():
         fixture = fixture_of(envelope)
         yield Attempt(int(fixture_id), SAVED, fixture is not None and not missing_parts(fixture),
-                      _time_or(fetched.get(fixture_id), saved_at))
+                      _time_or(fetched.get(fixture_id), saved_at),
+                      None if fixture is None else _kickoff_or_none(fixture),
+                      fixture is not None and has_xg(fixture))
     for failed in (bundle.get("run") or {}).get("failed") or []:
         if not isinstance(failed, dict) or failed.get("stoppedRun"):
             continue
@@ -337,7 +373,8 @@ def _attempts_in(bundle, saved_at):
             fixture_id = int(entry["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        yield Attempt(fixture_id, entry["result"], False, _time_or(entry.get("at"), saved_at))
+        yield Attempt(fixture_id, entry["result"], False, _time_or(entry.get("at"), saved_at),
+                      _time_or(entry.get("kickoff"), None))
 
 
 def stored_fixtures(store, source=SOURCE, dates=None):
@@ -358,13 +395,26 @@ def records_of(keyed_bundles):
     for key, bundle in keyed_bundles:
         for a in _attempts_in(bundle, storage.key_time(key)):
             before = records.get(a.fixture_id)
+            complete_at = a.at if a.complete else None
             if before is None:
-                records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}))
+                records[a.fixture_id] = StoredFixture(a.complete, 1, a.at, a.result == SAVED, frozenset({a.result}),
+                                                      a.kickoff, complete_at, (a.at,), a.complete and a.has_xg)
             else:
-                records[a.fixture_id] = StoredFixture(before.complete or a.complete, before.attempts + 1,
-                                                      max(a.at, before.last_at), before.saved or a.result == SAVED,
-                                                      before.results | {a.result})
+                # 가장 나중에 받은 다 온 응답의 xG 여부 (같은 시각이면 나중 묶음)
+                newest = complete_at is not None and (before.last_complete_at is None
+                                                      or complete_at >= before.last_complete_at)
+                records[a.fixture_id] = StoredFixture(
+                    before.complete or a.complete, before.attempts + 1, max(a.at, before.last_at),
+                    before.saved or a.result == SAVED, before.results | {a.result},
+                    a.kickoff or before.kickoff, _latest(before.last_complete_at, complete_at),
+                    tuple(sorted(before.attempts_at + (a.at,))),
+                    a.has_xg if newest else before.last_complete_has_xg)
     return records
+
+
+def _latest(*times):
+    present = [t for t in times if t is not None]
+    return max(present) if present else None
 
 
 def stored_fixture_ids(store, source=SOURCE, dates=None):

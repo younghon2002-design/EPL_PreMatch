@@ -1,0 +1,167 @@
+# Pester 3.4 (built into Windows PowerShell 5.1): Invoke-Pester infra\tests
+# No AWS calls: only the script files and the helpers in infra/aws/common.ps1 that take plain input.
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$awsDir = Join-Path (Split-Path -Parent $here) 'aws'
+. (Join-Path $awsDir 'common.ps1')
+$ErrorActionPreference = 'Continue'
+
+Describe 'infra/aws scripts' {
+    $scripts = Get-ChildItem -LiteralPath $awsDir -Filter *.ps1
+    It 'has the scripts' { $scripts.Count | Should BeGreaterThan 5 }
+    foreach ($s in $scripts) {
+        It "$($s.Name) parses" {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            @($errors).Count | Should Be 0
+        }
+        It "$($s.Name) is ASCII (Windows PowerShell 5.1 reads BOM-less files as ANSI)" {
+            @([IO.File]::ReadAllBytes($s.FullName) | Where-Object { $_ -gt 127 }).Count | Should Be 0
+        }
+    }
+}
+
+Describe 'session order (no web server boots without the DB)' {
+    $start = Get-Content -LiteralPath (Join-Path $awsDir 'session-start.ps1') -Raw
+    $end = Get-Content -LiteralPath (Join-Path $awsDir 'session-end.ps1') -Raw
+    It 'session-start scales epl-asg up only after RDS is available' {
+        $start.IndexOf('wait db-instance-available') | Should BeGreaterThan 0
+        $start.IndexOf('Set-AsgSize $MinSize') | Should BeGreaterThan $start.IndexOf('wait db-instance-available')
+        $start.IndexOf('Set-AsgAutoStop') | Should BeGreaterThan $start.IndexOf('Set-AsgSize $MinSize')
+    }
+    It 'session-start starts the ALB before waiting for RDS (it builds meanwhile)' {
+        $start.IndexOf('Start-StackChange $AlbStack') | Should BeLessThan $start.IndexOf('wait db-instance-available')
+    }
+    It 'session-end empties epl-asg and deletes epl-alb before stopping RDS' {
+        $stopDb = $end.IndexOf('stop-db-instance')
+        $end.IndexOf('Set-AsgSize 0 0') | Should BeLessThan $stopDb
+        $end.IndexOf('Wait-AsgEmpty') | Should BeLessThan $stopDb
+        $end.IndexOf('delete-stack --stack-name $AlbStack') | Should BeLessThan $stopDb
+        $end.IndexOf('Remove-AsgAutoStop') | Should BeLessThan $stopDb
+    }
+    It 'session-end ends with the leftover check and fails when something is left' {
+        $end.IndexOf('Test-BilledLeftovers') | Should BeGreaterThan $end.IndexOf('wait instance-stopped')
+        $end | Should Match 'if \(-not \$clean\) \{ exit 1 \}'
+    }
+}
+
+Describe 'Get-ArtifactKey' {
+    $sha = '0123456789abcdef' * 4
+    It 'uses the first 12 hex characters' { Get-ArtifactKey 'app' $sha 'jar' | Should Be 'artifacts/web/app-0123456789ab.jar' }
+    It 'matches the key pattern of asg.yaml' { Get-ArtifactKey 'web-bootstrap' $sha 'sh' | Should Match '^artifacts/web/[A-Za-z0-9._-]+$' }
+    It 'refuses something that is not a sha256' { { Get-ArtifactKey 'app' 'abc' 'jar' } | Should Throw }
+}
+
+Describe 'Get-JarMigrations and Compare-Migrations' {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $jar = Join-Path $env:TEMP "epl-pester-$([guid]::NewGuid()).jar"
+    $zip = [IO.Compression.ZipFile]::Open($jar, 'Create')
+    try {
+        foreach ($name in 'BOOT-INF/classes/db/migration/V10__ten.sql', 'BOOT-INF/classes/db/migration/V2__two.sql',
+                          'BOOT-INF/classes/db/migration/V1__init.sql', 'BOOT-INF/classes/application.properties',
+                          'BOOT-INF/classes/static/V3__not_a_migration.sql') {
+            $zip.CreateEntry($name) | Out-Null
+        }
+    } finally { $zip.Dispose() }
+    $found = Get-JarMigrations $jar
+    Remove-Item -LiteralPath $jar
+
+    It 'lists only db/migration files, in version order' {
+        ($found -join ',') | Should Be 'V1__init.sql,V2__two.sql,V10__ten.sql'
+    }
+    It 'finds the new ones' {
+        (Compare-Migrations @('V1__init.sql', 'V2__two.sql') $found) -join ',' | Should Be 'V10__ten.sql'
+    }
+    It 'finds none when nothing was added' {
+        @(Compare-Migrations $found $found).Count | Should Be 0
+    }
+}
+
+Describe 'Test-LambdaThrottled (7-1 review M6: epl-collect-news has reserved concurrency 1)' {
+    $throttled = 'An error occurred (TooManyRequestsException) when calling the Invoke operation (reached max retries: 2): Rate Exceeded.'
+    It 'sees a throttled invoke' { Test-LambdaThrottled $throttled | Should Be $true }
+    It 'sees the short form' { Test-LambdaThrottled 'Rate Exceeded.' | Should Be $true }
+    It 'does not take other errors for busy' {
+        Test-LambdaThrottled 'An error occurred (ResourceNotFoundException) when calling the Invoke operation' | Should Be $false
+        Test-LambdaThrottled 'Unable to locate credentials' | Should Be $false
+        Test-LambdaThrottled '' | Should Be $false
+    }
+}
+
+Describe 'session-start news step' {
+    $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+    It 'calls epl-collect-news through Invoke-FnUnlessBusy and goes on when it is busy' {
+        $start | Should Match "Invoke-FnUnlessBusy 'epl-collect-news'"
+        $start | Should Match 'skipped: already running'
+        $start | Should Not Match "Invoke-Fn 'epl-collect-news'"
+    }
+}
+
+Describe 'Test-NoCarriageReturn' {
+    $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
+    $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"
+    [IO.File]::WriteAllText($lf, "a`nb`n")
+    [IO.File]::WriteAllText($crlf, "a`r`nb`r`n")
+    It 'accepts LF' { Test-NoCarriageReturn $lf | Should Be $true }
+    It 'refuses CRLF' { Test-NoCarriageReturn $crlf | Should Be $false }
+    It 'web-bootstrap.sh and epl-app.service are LF in the working copy' {
+        Test-NoCarriageReturn (Join-Path $awsDir 'web-bootstrap.sh') | Should Be $true
+        Test-NoCarriageReturn (Join-Path (Split-Path -Parent $awsDir) 'epl-app.service') | Should Be $true
+    }
+    Remove-Item -LiteralPath $lf, $crlf
+}
+
+Describe 'New-AsgStackParameters' {
+    $sha = 'ab' * 32
+    $base = @{ SubnetIds = 'subnet-a,subnet-b'; RdsSecurityGroupId = 'sg-rds'; BucketName = 'epl-bucket'; DbEndpoint = 'db.example' }
+    $art = @{ Jar = @{ Key = 'artifacts/web/app-abababababab.jar'; Sha = $sha }; Bootstrap = @{ Key = 'artifacts/web/web-bootstrap-abababababab.sh'; Sha = $sha }
+              Unit = @{ Key = 'artifacts/web/epl-app-abababababab.service'; Sha = $sha }; Ca = @{ Key = 'artifacts/web/global-bundle-abababababab.pem'; Sha = $sha } }
+    $p = New-AsgStackParameters $base 'vpc-1' 'ami-1' $art 'xg-poisson-v1' 't3.micro' 50
+
+    It 'fills every parameter of asg.yaml that has no default' {
+        $template = Get-Content -LiteralPath (Join-Path $awsDir 'asg.yaml') -Raw
+        $section = ($template -split "`nResources:")[0]
+        $blocks = @{}; $name = $null
+        foreach ($line in ($section -split "`r?`n")) {
+            if ($line -match '^  ([A-Za-z0-9]+):\s*$') { $name = $Matches[1]; $blocks[$name] = '' }
+            elseif ($name -and $line -match '^    ') { $blocks[$name] += $line + "`n" }
+        }
+        $blocks.Count | Should BeGreaterThan 15
+        $required = @($blocks.Keys | Where-Object { $blocks[$_] -notmatch 'Default:' })
+        @($required | Where-Object { -not $p.ContainsKey($_) }).Count | Should Be 0
+        @($p.Keys | Where-Object { -not $blocks.ContainsKey($_) }).Count | Should Be 0
+    }
+    It 'passes only the secret name, never a password' {
+        $p['DbSecretId'] | Should Be 'epl/web-db'
+        @($p.Keys | Where-Object { $_ -match 'Password' }).Count | Should Be 0
+    }
+    It 'keeps the subnet list as one comma-separated value' { $p['SubnetIds'] | Should Be 'subnet-a,subnet-b' }
+}
+
+Describe 'Get-LeftoverFindings' {
+    $clean = @{ LoadBalancers = ''; AlbStack = $null; RunningInstances = ''; PublicIps = ''; ElasticIps = ''
+                NatGateways = ''; FreeVolumes = ''; RdsStatus = 'stopping'; AsgDesired = 0; AsgInstances = 0 }
+    It 'finds nothing after a clean session end' { @(Get-LeftoverFindings $clean).Count | Should Be 0 }
+    It 'treats the CLI text None as empty' {
+        $d = $clean.Clone(); $d.LoadBalancers = 'None'
+        @(Get-LeftoverFindings $d).Count | Should Be 0
+    }
+    It 'reports an ALB that is still there, with the delete command' {
+        $d = $clean.Clone(); $d.LoadBalancers = 'epl-alb'; $d.AlbStack = 'CREATE_COMPLETE'
+        $f = @(Get-LeftoverFindings $d)
+        $f.Count | Should Be 2
+        $f[0].Fix | Should Match 'delete-stack --stack-name epl-alb'
+    }
+    It 'reports ASG instances and running EC2' {
+        $d = $clean.Clone(); $d.AsgDesired = 1; $d.AsgInstances = 1; $d.RunningInstances = "i-1`trunning"; $d.PublicIps = "eni-1`tinterface"
+        $items = @(Get-LeftoverFindings $d) | ForEach-Object { $_.Item }
+        ($items -join ',') | Should Be 'ASG epl-asg,EC2 not stopped,public IPv4 in use'
+    }
+    It 'reports an RDS that is still available' {
+        $d = $clean.Clone(); $d.RdsStatus = 'available'
+        (@(Get-LeftoverFindings $d))[0].Item | Should Be 'RDS not stopped'
+    }
+    It 'reports elastic IPs, NAT gateways and free volumes' {
+        $d = $clean.Clone(); $d.ElasticIps = '1.2.3.4'; $d.NatGateways = 'nat-1'; $d.FreeVolumes = 'vol-1'
+        @(Get-LeftoverFindings $d).Count | Should Be 3
+    }
+}

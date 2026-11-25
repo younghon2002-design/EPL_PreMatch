@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?><rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+        <title><![CDATA[BBC Sport]]></title>
+        <description><![CDATA[BBC Sport - Premier League]]></description>
+        <link>https://www.bbc.co.uk/sport/football/premier-league</link>
+        <generator>RSS for Node</generator>
+        <lastBuildDate>Wed, 25 Nov 2026 11:50:00 GMT</lastBuildDate>
+        <atom:link href="https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml" rel="self" type="application/rss+xml"/>
+        <language><![CDATA[en-gb]]></language>
+        <ttl>15</ttl>
+        <item>
+            <title><![CDATA[Arsenal and Chelsea meet in a test of nerve]]></title>
+            <description><![CDATA[Made-up preview: Arsenal host Chelsea on Saturday with both sides level on points.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000001o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/sport/football/articles/c0000000001o#0</guid>
+            <pubDate>Wed, 25 Nov 2026 09:00:00 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://example.invalid/thumb.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Arsenal Women extend their unbeaten run]]></title>
+            <description><![CDATA[Made-up text about the women's side only.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000002o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/sport/football/articles/c0000000002o#0</guid>
+            <pubDate>Wed, 25 Nov 2026 08:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[Referees to explain decisions after every round]]></title>
+            <description><![CDATA[Made-up league story with no club named in it.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000003o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/sport/football/articles/c0000000003o#0</guid>
+            <pubDate>Wed, 25 Nov 2026 07:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[Spurs, Liverpool, Everton, Fulham and Leeds all fined]]></title>
+            <description><![CDATA[Made-up story naming five clubs at once.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000004o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/sport/football/articles/c0000000004o#0</guid>
+            <pubDate>Wed, 25 Nov 2026 06:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[Live: Premier League news conferences]]></title>
+            <description><![CDATA[Made-up live page.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/live/c0000000005t?at_medium=RSS&amp;at_campaign=rss</link>
+            <pubDate>Wed, 25 Nov 2026 11:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[An old story from last week]]></title>
+            <description><![CDATA[Made-up old text.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000006o?at_medium=RSS&amp;at_campaign=rss</link>
+            <pubDate>Fri, 20 Nov 2026 10:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[A story without a date]]></title>
+            <description><![CDATA[Made-up undated text.]]></description>
+            <link>https://www.bbc.co.uk/sport/football/articles/c0000000007o?at_medium=RSS&amp;at_campaign=rss</link>
+        </item>
+    </channel>
+</rss>
