@@ -104,8 +104,8 @@ def connect(pg):
     yield factory
     con = factory()
     try:
-        con.run("TRUNCATE matches, standings, collection_runs, players, fduk_results, team_elo, model_results "
-                "RESTART IDENTITY CASCADE")
+        con.run("TRUNCATE matches, standings, collection_runs, players, fduk_results, team_elo, model_results, "
+                "news_articles RESTART IDENTITY CASCADE")
     finally:
         con.close()
 

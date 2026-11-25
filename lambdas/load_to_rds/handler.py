@@ -46,7 +46,7 @@ import pg8000.native
 from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         model_predictions, model_results, pending)
+                         model_predictions, model_results, news, pending)
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +103,8 @@ LOADERS = {
                                     api_football.read_bundle),
     "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,
                                    api_football.read_bundle),
+    # 뉴스 (load_to_rds/news.py): 발행 30일 지난 기사는 규칙대로 넣지 않는다
+    news.SOURCE: Loader(news.COLLECTOR, news.parse, news.upsert, expected_skips=EXPECTED_SKIPS | news.EXPECTED_SKIPS),
     # 킥오프 뒤에 계산한 줄은 규칙대로 쓰지 않는다 (load_to_rds/model_predictions.py)
     "model-predictions": Loader(model_predictions.COLLECTOR, model_predictions.parse, model_predictions.upsert,
                                 model_predictions.read_csv, expected_skips=EXPECTED_SKIPS | {"afterKickoff"}),

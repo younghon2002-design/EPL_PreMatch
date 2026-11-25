@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 LOAD_ORDER = ("football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures", "fpl-history",
               "football-data-uk-e0", "football-data-uk-history", "api-football-fixtures", "api-football-lineups",
-              "model-predictions", "model-ratings", "model-simulation", "model-performance")
+              "news", "model-predictions", "model-ratings", "model-simulation", "model-performance")
 SNAPSHOT_SOURCES = frozenset({"football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures",
                               "football-data-uk-e0", "football-data-uk-history", "model-ratings", "model-simulation",
                               "model-performance"})
