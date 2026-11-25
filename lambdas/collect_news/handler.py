@@ -6,7 +6,8 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
   1. 이번 실행의 원본 자리를 잡는다(같은 분의 두 번째 실행은 외부 호출 전에 멈춘다)
   2. 상태: 최근 STATE_HOURS시간의 자기 원본(news)을 읽어 기사별로 접는다(본 적 있음, 요약 성공, 실패 횟수, 팀),
      최근 24시간에 보낸 Gemini 요청 수, 피드별 연속 실패 횟수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
-     (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게)
+     (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게). 깨진 원본·모양이 틀린 항목은 그것만 건너뛰고
+     (run.stateSkipped, WARNING 한 줄), 요청 수를 읽을 수 없는 원본은 한 실행 상한만큼 보냈다고 센다(read_state)
   3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS, 본문 크기·읽기 시간 상한은 FEED_TOTAL_SECONDS 위 설명).
      피드 하나가 실패하면(HTTP 오류·연결·크기 초과·읽기 시간 초과·XML 아님·
      DOCTYPE·읽을 수 없는 인코딩·항목을 읽다 난 예외, rss.parse_feed가 모두 FeedError로) 그 피드만 run.failed에 남기고
@@ -57,7 +58,7 @@ status (11-25 결정, 피드는 서로 독립):
                   deferred의 reason이 blocked·repeatedId면 이미 본 기사여도 넣는다(다음 실행이 한 건씩 보내게)
      "run": {"collector": "collect-news", "status": "success" | "partial" | "failed", "calls": 피드 호출 수,
              "failed": [{"feed", "error", "at", "runs": 연속 실패 횟수}], "failedDates": [], "stoppedBy": null,
-             "skipped": {"overTime": [피드 id]}, "problem": 한 줄 | 없음,
+             "skipped": {"overTime": [피드 id]}, "problem": 한 줄 | 없음, "stateSkipped": {"raws", "items"} | 없음,
              "ai": {"model", "requests": 보낸 요청 수, "batchSize", "candidates", "summarized", "titleOnly", "failed",
                     "deferred", "serverDeferred", "isolated", "gaveUp", "stoppedBy", "error", "used24h", "dailyLimit",
                     "maxRequests"}}}
@@ -168,7 +169,7 @@ def handler(event, context, *, fetch=http.get_response, post=http.post_json, sle
     settings = ai_settings()
     store = store or storage.from_env()
     with storage.reserve(store, [storage.raw_key(SOURCE, now)]):
-        state = read_state(store, now)
+        state = read_state(store, now, settings.max_requests)
         return _Run(table, options, settings, state, store, now, fetch, post, sleep, Deadline(context)).collect()
 
 
@@ -189,7 +190,12 @@ class State:
     articles: dict        # article_id → Known
     used_24h: int         # 최근 24시간 보낸 요청 수
     streaks: dict = field(default_factory=dict)  # 피드 id → 지금까지 잇따라 실패한 실행 수
-    unreadable: int = 0   # 묶음 모양이 아니어서 건너뛴 원본
+    skipped_raws: int = 0   # JSON이 아니거나 묶음 모양이 아니어서 건너뛴 원본
+    skipped_items: int = 0  # 모양이 틀려 건너뛴 기사·피드·실행 항목 (그 원본의 나머지는 읽는다)
+
+    @property
+    def skipped(self):
+        return {"raws": self.skipped_raws, "items": self.skipped_items}
 
 
 def state_keys(store, now):
@@ -198,35 +204,79 @@ def state_keys(store, now):
     return [k for k in storage.keys_of(store, SOURCE, days) if since <= storage.key_time(k) <= now]
 
 
-def read_state(store, now):
-    """최근 STATE_HOURS시간의 원본을 접는다 (모양은 이 모듈 맨 위). 저장소 오류는 그대로 올린다."""
+def read_state(store, now, max_requests):
+    """최근 STATE_HOURS시간의 원본을 접는다 (모양은 이 모듈 맨 위). 저장소 오류는 그대로 올린다.
+    깨진 원본·모양이 틀린 항목은 건너뛰고 State.skipped로 센다(7-1 리뷰 M8): 예외로 끝내면 그 원본이 창 안에 있는 73시간
+    동안 모든 실행이 실패하고, 조용히 건너뛰면 그 원본의 요청 수를 빼고 세어 하루 예산을 넘는다. 그래서 요청 수를 읽을 수
+    없는 원본은 최근 24시간 안이면 한 실행 상한(max_requests)만큼 보냈다고 본다."""
     state = State({}, 0)
     for key in state_keys(store, now):
+        saved_at = storage.key_time(key)
         try:
             bundle = storage.load_raw(store, key)
         except ValueError:  # JSON이 아님 (저장소 오류가 아니라 깨진 원본)
-            state.unreadable += 1
-            continue
+            bundle = None
         if not isinstance(bundle, dict):
-            state.unreadable += 1
+            state.skipped_raws += 1
+            if in_budget_window(saved_at, now):
+                state.used_24h += max_requests
             continue
-        fold(state, bundle, storage.key_time(key), now)
+        fold(state, bundle, saved_at, now, max_requests)
     return state
 
 
-def fold(state, bundle, saved_at, now):
-    run = bundle.get("run") if isinstance(bundle.get("run"), dict) else {}
-    ai = run.get("ai") if isinstance(run.get("ai"), dict) else {}
-    if saved_at >= now - DAY and isinstance(ai.get("requests"), int):
-        state.used_24h += ai["requests"]
-    failed = {f.get("feed") for f in run.get("failed") or [] if isinstance(f, dict)}
-    for feed_id, meta in (bundle.get("feeds") or {}).items():
+def in_budget_window(saved_at, now):
+    return saved_at >= now - DAY
+
+
+def _team_list(value):
+    return isinstance(value, list) and all(isinstance(t, int) and not isinstance(t, bool) for t in value)
+
+
+def _article_shape(article):
+    """접을 수 있는 기사 항목인가 (이 수집 함수가 쓰는 모양)."""
+    if not isinstance(article, dict) or not isinstance(article.get("articleId"), str):
+        return False
+    if not all(_team_list(article.get(name) or []) for name in ("feedTeamIds", "aliasTeamIds", "teamIds")):
+        return False
+    ai = article.get("ai")
+    return ai is None or (isinstance(ai, dict) and isinstance(ai.get("status"), str))
+
+
+def fold(state, bundle, saved_at, now, max_requests):
+    run = bundle.get("run")
+    if not isinstance(run, dict):
+        state.skipped_items += 1
+        run = {}
+    ai = run.get("ai")
+    requests = ai.get("requests") if isinstance(ai, dict) else None
+    valid = (isinstance(requests, int) and not isinstance(requests, bool)
+             and 0 <= requests <= AI_SETTINGS["NEWS_AI_MAX_REQUESTS"][2])
+    if not valid:
+        state.skipped_items += 1
+    if in_budget_window(saved_at, now):
+        state.used_24h += requests if valid else max_requests
+    failed_list = run.get("failed") or []
+    if not isinstance(failed_list, list):
+        state.skipped_items += 1
+        failed_list = []
+    failed = {f.get("feed") for f in failed_list if isinstance(f, dict)}
+    feeds = bundle.get("feeds") or {}
+    if not isinstance(feeds, dict):
+        state.skipped_items += 1
+        feeds = {}
+    for feed_id, meta in feeds.items():
         if feed_id in failed:
             state.streaks[feed_id] = state.streaks.get(feed_id, 0) + 1
         elif isinstance(meta, dict) and "error" not in meta:
             state.streaks.pop(feed_id, None)
-    for article in bundle.get("articles") or []:
-        if not isinstance(article, dict) or not isinstance(article.get("articleId"), str):
+    articles = bundle.get("articles") or []
+    if not isinstance(articles, list):
+        state.skipped_items += 1
+        articles = []
+    for article in articles:
+        if not _article_shape(article):
+            state.skipped_items += 1
             continue
         known = state.articles.setdefault(article["articleId"], Known())
         known.feed_team_ids |= frozenset(article.get("feedTeamIds") or [])
@@ -517,6 +567,9 @@ class _Run:
         problem = self.problem() if status != "success" else ""
         if problem:
             run["problem"] = problem
+        skipped_state = self.state.skipped
+        if any(skipped_state.values()):
+            run["stateSkipped"] = skipped_state
         payload = {"fetchedAt": self.now.isoformat(), "windowHours": int(rss.WINDOW.total_seconds() // 3600),
                    "feeds": self.feed_meta, "itemsSkipped": self.items_skipped,
                    "articles": [article_of(r) for r in emitted], "run": run}
@@ -524,10 +577,14 @@ class _Run:
         result = {"collector": COLLECTOR, "status": status, "key": key, "feeds": len(self.feeds),
                   "feedsOk": len(self.feed_meta) - len(self.failed), "failed": self.failed,
                   "articles": len(emitted), "new": sum(1 for r in emitted if r.known is None), "ai": self.ai,
-                  "itemsSkipped": self.items_skipped, "problem": problem or None}
+                  "itemsSkipped": self.items_skipped, "stateSkipped": skipped_state, "problem": problem or None}
         log.info("collect-news: %d feed(s), %d ok, %d article(s) saved (%d new), ai %s", len(self.feeds),
                  result["feedsOk"], len(emitted), result["new"],
                  {k: self.ai[k] for k in ("requests", "summarized", "failed", "deferred", "stoppedBy")})
+        if any(skipped_state.values()):
+            log.warning("collect-news state: skipped %d raw(s) and %d item(s) of the last %d hours that do not have "
+                        "the expected shape; a raw whose request count could not be read counted as %d requests",
+                        skipped_state["raws"], skipped_state["items"], STATE_HOURS, self.settings.max_requests)
         if status == "failed":
             log.error("collect-news failed: %s; saved to %s", problem, key)
         elif self.ai["stoppedBy"] in SETUP_STOPS:

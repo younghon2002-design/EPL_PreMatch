@@ -513,10 +513,76 @@ def test_club_feed_teams_add_up_across_runs(store):
     assert sent_titles(gemini)[1] == ["Made-up: Chelsea injury update"]
 
 
-def test_unreadable_old_raw_is_skipped(store):
-    store.put("raw/news/2026-11-25/1100.json", b"not json")
-    result, _ = run(store)
+@pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b'"text"', b"\xff\xfe"])
+def test_unreadable_raw_is_skipped_and_counted_as_a_full_run(store, caplog, body):
+    # 7-1 리뷰 M8: 조용히 건너뛰면 그 원본의 요청 수가 빠져 하루 예산을 넘는다 → 실행 상한(12)만큼 보냈다고 센다
+    store.put("raw/news/2026-11-25/1100.json", body)
+    with caplog.at_level("WARNING"):
+        result, _ = run(store)
     assert result["status"] == "success" and result["new"] == ALL_TITLES
+    assert result["ai"]["used24h"] == 12 and result["stateSkipped"] == {"raws": 1, "items": 0}
+    assert raw(store, result)["run"]["stateSkipped"] == {"raws": 1, "items": 0}
+    assert [r.levelname for r in caplog.records if "collect-news state" in r.getMessage()] == ["WARNING"]
+
+
+def test_unreadable_raw_older_than_a_day_is_skipped_but_not_counted(store):
+    store.put("raw/news/2026-11-24/1000.json", b"not json")  # 26시간 전 (상태 창 73시간 안)
+    result, _ = run(store)
+    assert result["ai"]["used24h"] == 0 and result["stateSkipped"] == {"raws": 1, "items": 0}
+
+
+def bundle_with(store, change):
+    """요약까지 한 첫 실행 원본을 고쳐 1분 앞에 다시 저장한다 (원래 원본은 지운다)."""
+    first, _ = run(store, now=NOW - timedelta(hours=1))
+    bundle = raw(store, first)
+    store.delete(first["key"])
+    change(bundle)
+    storage.save_raw(store, collector.SOURCE, bundle, NOW - timedelta(hours=1))
+    return bundle
+
+
+@pytest.mark.parametrize("change", [
+    lambda b: b["articles"][0].update(ai="ok"),
+    lambda b: b["articles"][0].update(feedTeamIds=5),
+    lambda b: b["articles"][0].update(teamIds="57"),
+    lambda b: b["articles"][0].update(aliasTeamIds=[[57]]),
+    lambda b: b["articles"][0].update(teamIds=[True]),
+    lambda b: b["articles"][0].update(articleId=5),
+    lambda b: b["articles"][0].update(ai={"status": 1}),
+    lambda b: b["articles"].insert(0, "not an article"),
+])
+def test_a_malformed_article_is_skipped_and_the_rest_of_the_raw_is_read(store, caplog, change):
+    # 예전에는 AttributeError·TypeError로 73시간 동안 모든 실행이 끝났다
+    bundle_with(store, change)
+    gemini = FakeGemini()
+    with caplog.at_level("WARNING"):
+        result, _ = run(store, gemini=gemini)
+    assert result["stateSkipped"] == {"raws": 0, "items": 1} and result["ai"]["used24h"] == 1
+    # 나머지 기사는 '요약 성공'으로 읽혀 다시 요약하지 않는다 (건너뛴 1건만 새 기사로 보인다)
+    assert result["ai"]["candidates"] <= 1 and len(sent_titles(gemini)) <= 1
+    assert any("collect-news state" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("requests", [-1000, "12", True, 61, 3.5, None])
+def test_an_unreadable_request_count_counts_as_a_full_run(store, requests):
+    bundle_with(store, lambda b: b["run"]["ai"].update(requests=requests))
+    result, _ = run(store)
+    assert result["ai"]["used24h"] == 12 and result["stateSkipped"] == {"raws": 0, "items": 1}
+
+
+@pytest.mark.parametrize("change", [lambda b: b.update(run="x"), lambda b: b.update(feeds=["bbc-pl"]),
+                                    lambda b: b.update(articles={"a": 1}), lambda b: b["run"].update(failed="x")])
+def test_malformed_run_feeds_or_lists_are_skipped(store, change):
+    bundle_with(store, change)
+    result, _ = run(store)
+    assert result["stateSkipped"]["raws"] == 0 and result["stateSkipped"]["items"] >= 1
+    assert result["status"] == "success"
+
+
+def test_a_clean_state_reports_nothing_skipped(store):
+    run(store, now=NOW - timedelta(hours=1))
+    result, _ = run(store)
+    assert result["stateSkipped"] == {"raws": 0, "items": 0} and "stateSkipped" not in raw(store, result)["run"]
 
 
 def test_state_reads_only_the_last_73_hours(store, tmp_path):
