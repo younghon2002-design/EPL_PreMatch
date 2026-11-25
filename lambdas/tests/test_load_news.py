@@ -24,6 +24,12 @@ REPOSITORY_BY_TEAM = ("SELECT * FROM news_articles WHERE team_ids @> ARRAY[CAST(
                       "ORDER BY published_at DESC, article_id LIMIT :limit OFFSET :offset")
 
 
+@pytest.fixture(autouse=True)
+def loader_clock(monkeypatch):
+    # 적재 쪽 '지금'을 픽스처 시각 뒤로 고정한다 (fetchedAt 미래 검사가 실제 시계에 따라 흔들리지 않게)
+    monkeypatch.setattr(news, "utc_now", lambda: NOW + timedelta(days=1))
+
+
 def load(store, connect, key):
     return loader.handler({"source": news.SOURCE, "key": key}, None, store=store, connect=connect)
 
@@ -105,11 +111,48 @@ def test_a_later_raw_does_not_wipe_a_summary_but_updates_teams(store, connect, q
         article["ai"] = {"status": "deferred", "reason": "requestLimit"}
         article["teamIds"] = [57]
         article["title"] = "changed title"
+    summaries = query("SELECT article_id, title_ko, summary_ko FROM news_articles ORDER BY article_id")
     key = storage.save_raw(store, news.SOURCE, later, NOW + timedelta(hours=1))
     load(store, connect, key)
     assert query("SELECT count(*) FROM news_articles WHERE title_ko IS NULL") == [[0]]
     assert query("SELECT DISTINCT team_ids FROM news_articles") == [[[57]]]
     assert query("SELECT count(*) FROM news_articles WHERE title = 'changed title'") == [[0]]  # 처음 제목 그대로
+    # 한국어 제목·요약 둘 다 그대로 (살아남은 변형: summary_ko의 COALESCE를 빼도 통과했다)
+    assert query("SELECT article_id, title_ko, summary_ko FROM news_articles ORDER BY article_id") == summaries
+    assert sum(1 for _, _, s in summaries if s) >= 1
+
+
+@pytest.mark.parametrize("later_summary", [None, "다른 요약이다."])
+def test_a_later_summary_never_replaces_an_earlier_one(store, connect, query, later_summary):
+    # 한국어 제목·요약은 처음 들어간 것이 남는다 (제목만 번역한 나중 결과도, 다른 요약도 덮지 않는다)
+    collected, _ = collect(store, event={"feeds": ["sky-pl"]})
+    load(store, connect, collected["key"])
+    bundle = storage.load_raw(store, collected["key"])
+    target = next(a for a in bundle["articles"] if a["ai"]["summaryKo"])
+    later = copy.deepcopy(bundle)
+    later["fetchedAt"] = (NOW + timedelta(hours=1)).isoformat()
+    later["articles"] = [dict(target, ai={"status": "ok", "titleKo": "다른 제목", "summaryKo": later_summary,
+                                          "reason": None, "model": "m"})]
+    key = storage.save_raw(store, news.SOURCE, later, NOW + timedelta(hours=1))
+    load(store, connect, key)
+    assert query("SELECT title_ko, summary_ko FROM news_articles WHERE article_id = :a", a=target["articleId"]) == [
+        [target["ai"]["titleKo"], target["ai"]["summaryKo"]]]
+
+
+@pytest.mark.parametrize("ahead, loaded", [(timedelta(minutes=59), True), (timedelta(hours=1, minutes=1), False)])
+def test_a_raw_from_the_future_is_refused(store, connect, query, monkeypatch, ahead, loaded):
+    # 7-1 리뷰 L3: fetchedAt이 틀린(미래) 원본은 30일 삭제 기준도 미래라 새 기사까지 지우고 success였다
+    monkeypatch.setattr(news, "utc_now", lambda: NOW)
+    collected, _ = collect(store, event={"feeds": ["sky-pl"]})
+    bundle = storage.load_raw(store, collected["key"])
+    bundle["fetchedAt"] = (NOW + ahead).isoformat()
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    if loaded:
+        assert load(store, connect, key)["status"] == "success"
+        return
+    with pytest.raises(ParseError, match="more than 1 hour in the future"):
+        load(store, connect, key)
+    assert runs(query)[0][1] == "failed" and query("SELECT count(*) FROM news_articles") == [[0]]
 
 
 def test_thirty_day_retention(store, connect, query):

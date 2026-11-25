@@ -6,7 +6,8 @@
     title, summary_src, url, published_at, source  처음 값 그대로 (요약한 제목과 어긋나지 않게)
 보관 (11-25 결정): 발행 30일이 지난 기사는 넣지 않고(olderThanRetention, 예상된 건너뛰기), 같은 트랜잭션에서
 원본의 fetchedAt 기준 30일이 지난 행을 지운다(details.deleted). 기준을 DB 시각이 아니라 원본 시각으로 두어 같은 원본을
-다시 적재해도 결과가 같다.
+다시 적재해도 결과가 같다. 다만 옛 원본을 다시 적재하면 그 원본 기준으로는 30일 안인 옛 기사가 다음 뉴스 적재까지
+다시 보이고(그때 지워진다), fetchedAt이 지금보다 1시간 넘게 미래인 원본은 ParseError로 적재하지 않는다(FUTURE_TOLERANCE).
 teams에 없는 팀 ID는 빼고 warnings unknownTeam(→ partial). 원본 모양이 다르면 ParseError로 아무것도 쓰지 않는다.
 url은 https이고 그 매체의 호스트(HOSTS)이며 따옴표·<>·공백이 없어야 한다(7-1 리뷰 M3, 화면의 '원문 보기' 링크).
 수집 실행의 status·problem(run)은 적재 쪽 run_status가 collection_runs에 남긴다(partial이면 'collector run partial: …').
@@ -16,7 +17,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_utc, counters_of
@@ -30,6 +31,8 @@ HOSTS = {"bbc": ("www.bbc.co.uk", "www.bbc.com"), "sky": ("www.skysports.com",),
 # 수집 함수가 %XX로 바꾸는 문자 (collect_news/rss.PATH_SAFE 밖): 화면 링크의 속성을 깨는 따옴표·<>·공백·백틱
 URL_UNSAFE = re.compile(r"[\"'<>`\s\\]")
 RETENTION = timedelta(days=30)
+# fetchedAt이 지금보다 이만큼 넘게 미래면 적재하지 않는다 (7-1 리뷰 L3: 시계가 틀린 원본이 모든 기사를 지우고 success였다)
+FUTURE_TOLERANCE = timedelta(hours=1)
 EXPECTED_SKIPS = frozenset({"olderThanRetention"})
 
 
@@ -54,6 +57,11 @@ class NewsRows(Rows):
         self.cutoff = cutoff
 
 
+def utc_now():
+    """적재 쪽 지금 (테스트가 바꾼다)."""
+    return datetime.now(timezone.utc)
+
+
 def _text(value, what, required=False):
     if value is None and not required:
         return None
@@ -68,6 +76,9 @@ def parse(payload):
     fetched = as_utc(payload.get("fetchedAt"), "fetchedAt")
     if fetched is None:
         raise ParseError("news bundle has no fetchedAt")
+    if fetched > utc_now() + FUTURE_TOLERANCE:
+        raise ParseError(f"news bundle fetchedAt {fetched.isoformat()} is more than 1 hour in the future "
+                         f"(its 30-day deletion would remove newer articles)")
     cutoff = fetched - RETENTION
     rows, skipped, warnings = [], SkipCounter(), SkipCounter()
     for i, article in enumerate(payload["articles"]):
