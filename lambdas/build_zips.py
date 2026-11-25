@@ -1,13 +1,14 @@
 """Lambda 배포용 zip을 만든다 (8단계). AWS는 부르지 않는다. 올리기는 infra/aws 스크립트가 한다.
 
     cd lambdas
-    .venv\\Scripts\\python.exe build_zips.py                      # 7개 모두, CA는 ../infra/certs/global-bundle.pem
+    .venv\\Scripts\\python.exe build_zips.py                      # 8개 모두, CA는 ../infra/certs/global-bundle.pem
     .venv\\Scripts\\python.exe build_zips.py --only load_to_rds   # 하나만
     .venv\\Scripts\\python.exe build_zips.py --bundle-boto3        # 런타임 boto3가 IfNoneMatch를 모를 때 (README)
 
 zip 하나 = 그 함수 폴더 + common/ (+ load_to_rds만: requirements.txt 패키지, certs/global-bundle.pem, DATA_FILES).
 - 소스는 .py만 넣는다. tests/, tools/, run_local.py, __pycache__, .env*, 그 밖의 pem은 들어가지 않는다
-- .py가 아닌 파일은 DATA_FILES에 적은 것만 넣는다(load_to_rds: Elo 기준선 계수 JSON). 없으면 BuildError
+- .py가 아닌 파일은 DATA_FILES에 적은 것만 넣는다(load_to_rds: Elo 기준선 계수 JSON, collect_news: 피드 표 feeds.json).
+  없으면 BuildError
 - 패키지는 Lambda(python3.13, x86_64)용 휠만 받는다(--only-binary). 네이티브 휠이 섞여도 런타임에 맞는 것만 받는다
 - 같은 입력이면 같은 zip이 나온다(항목 정렬, 시각 1980-01-01, 권한 644). manifest.json에 sha256을 남긴다
 - CA 파일은 영훈이 받아 둔다(https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem). *.pem은 gitignore라
@@ -41,11 +42,11 @@ ZIP_DIRECT_UPLOAD_LIMIT = 50 * 1024 * 1024  # 이보다 크면 S3를 거쳐 올�
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 
 COLLECTORS = ("collect_football_data", "collect_fpl", "collect_football_data_uk", "collect_fpl_history",
-              "collect_match_stats", "collect_lineups")
+              "collect_match_stats", "collect_lineups", "collect_news")
 LOADER = "load_to_rds"
 FUNCTIONS = COLLECTORS + (LOADER,)
 # 함수별로 zip에 함께 넣는 데이터 파일 (LAMBDAS_DIR 기준 경로 = zip 안 경로). 코드가 __file__ 옆에서 읽는다
-DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json",)}
+DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json",), "collect_news": ("collect_news/feeds.json",)}
 
 # zip에 들어가면 안 되는 이름 (복사 규칙이 바뀌어도 마지막에 한 번 더 막는다)
 FORBIDDEN_PARTS = ("__pycache__", "tests", "tools", ".pytest_cache")
