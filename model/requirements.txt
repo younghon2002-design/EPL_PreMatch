@@ -4,3 +4,4 @@ pandas==3.1.1
 scipy==1.18.1
 scikit-learn==1.9.1
 openpyxl==3.1.5
+# MODEL_SOURCE=rds를 로컬에서 시험할 때만 (lambdas/requirements.txt와 같은 버전): pip install pg8000==1.31.6

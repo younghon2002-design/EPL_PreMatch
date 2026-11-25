@@ -6,6 +6,7 @@
 
 - 시각(UTC)은 같은 배치의 predictions.csv predicted_at과 같게 맞춘다 (없으면 지금 시각)
 - 경기는 API-Football fixtureId, 팀은 {"apifootballId", "name"}으로만 가리킨다. 서버가 자기 matchId·팀 객체로 바꿔 준다
+  (MODEL_SOURCE=rds면 경기 키가 처음부터 우리 DB matchId다. sources.py의 key·json_key)
 - 모든 값은 서비스 모델(≤2025 학습)과 '경기 전' 피처로만 계산한다. 26/27 성적은 같은 방식으로 다시 계산한 재현 성적(basis: replay)
 - 순서: step3_model.py --predict-only 뒤에 실행 → publish_outputs.py가 model-outputs 브랜치에 올린다
 """
@@ -45,8 +46,15 @@ r4 = lambda x, n=4: None if x is None or (isinstance(x, float) and np.isnan(x)) 
 # ─────────────────────────────────────────────
 # 입력: 이번 시즌 일정 (API-Football) + 지난 경기 기록
 # ─────────────────────────────────────────────
+def ref():
+    """경기 키 (일정 표의 열, 결과 JSON 키): csv → fixture_id·fixtureId, rds → db_match_id·matchId"""
+    from sources import get_source
+    src = get_source()
+    return src.key, src.json_key
+
+
 def season_fixtures():
-    """이번 시즌 경기 목록: fixtureId, 라운드, 팀(538 이름·API ID), 상태 (sources.py 3번 모양)"""
+    """이번 시즌 경기 목록: 경기 키, 라운드, 팀(538 이름·API ID), 상태 (sources.py 3번 모양)"""
     from sources import get_source
     fx = get_source().season_fixtures()
     if fx.empty:
@@ -180,6 +188,7 @@ def simulation(hist, model, cur, fx, teams, tobj, as_of, after_round, now_res):
     top3 = [t for t in sorted(teams, key=lambda t: -(rank[:, idx[t]] == 1).mean())[:3]]
     nxt = fx[(fx["round"] == after_round + 1) & ~fx.status.isin(FINISHED)]
     best = None
+    key, jkey = ref()
     for x in nxt.itertuples():
         o = signs.get((x.team1, x.team2))
         if o is None:
@@ -190,7 +199,7 @@ def simulation(hist, model, cur, fx, teams, tobj, as_of, after_round, now_res):
             won, lost = o == side, o == -side
             pw, pl = (rank[won, idx[t]] == 1).mean(), (rank[lost, idx[t]] == 1).mean()
             if best is None or pw - pl > best["swing"]:
-                best = {"fixtureId": int(x.fixture_id), "team": tobj[t], "base": r4((rank[:, idx[t]] == 1).mean()),
+                best = {jkey: int(getattr(x, key)), "team": tobj[t], "base": r4((rank[:, idx[t]] == 1).mean()),
                         "ifWin": r4(pw), "ifLose": r4(pl), "swing": pw - pl}
     if best:
         best["swing"] = r4(best["swing"])
@@ -230,9 +239,10 @@ def performance(hist, model, feats, cur, as_of, after_round):
             cal.append({"from": r4(lo, 1), "to": r4(lo + 0.1, 1), "n": int(sel.sum()),
                         "predicted": r4(flatP[sel].mean()), "actual": r4(flatY[sel].mean())})
     by_round = {}
+    key, jkey = ref()
     for i, x in enumerate(done.itertuples()):
         by_round.setdefault(int(x.round), []).append({
-            "fixtureId": int(x.fixture_id), "hit": bool(hits[i]), "pActual": r4(PM[i, Y[i]]),
+            jkey: int(getattr(x, key)), "hit": bool(hits[i]), "pActual": r4(PM[i, Y[i]]),
             "xgReal": [r4(x.xg1, 2), r4(x.xg2, 2)], "lossModel": r4(lm[i]), "lossElo": r4(le[i])})
     return {
         "modelVersion": s3.MODEL_VERSION, "asOf": as_of.strftime("%Y-%m-%dT%H:%M:%SZ"), "basis": "replay",
@@ -271,7 +281,8 @@ def main(stamp=None):
     hist = load_matches()
     fx = season_fixtures()
     cur = hist[hist.season == SEASON].merge(fx, on=["team1", "team2"], how="left", validate="1:1")
-    miss = cur[cur.result.notna() & cur.fixture_id.isna()]
+    key, _ = ref()
+    miss = cur[cur.result.notna() & cur[key].isna()]
     if len(miss):
         raise ValueError(f"끝난 경기 {len(miss)}개를 시즌 일정에서 못 찾음: {miss[['date', 'team1', 'team2']].values.tolist()}")
     teams = sorted(set(fx.team1) | set(fx.team2))
@@ -281,8 +292,8 @@ def main(stamp=None):
     # 끝난 라운드 = 1라운드부터 연속으로 모든 경기가 끝난 마지막 라운드 (연기 경기가 있으면 그 라운드 전까지)
     after_round = 0
     for k in sorted(fx["round"].dropna().unique()):
-        ids = set(fx[fx["round"] == k].fixture_id)
-        if ids <= set(cur[cur.result.notna()].fixture_id):
+        ids = set(fx[fx["round"] == k][key])
+        if ids <= set(cur[cur.result.notna()][key]):
             after_round = int(k)
         else:
             break

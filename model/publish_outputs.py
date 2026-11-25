@@ -37,8 +37,8 @@ SOURCES = {   # 브랜치 안 폴더 → (원본 폴더, 파일 이름 규칙)
     "simulation": (os.path.join(DATA, "outputs", "simulation"), rf"^simulation_{STAMP}\.json$"),
     "performance": (os.path.join(DATA, "outputs", "performance"), rf"^performance_{STAMP}\.json$"),
 }
-NEED_COLS = {"predicted_at", "model_version", "fixture_id", "home_apifootball_id", "away_apifootball_id",
-             "p_home", "p_draw", "p_away"}
+NEED_COLS = {"predicted_at", "model_version", "home_apifootball_id", "away_apifootball_id", "p_home", "p_draw", "p_away"}
+KEY_COLS = ("fixture_id", "match_id")   # 경기 키: csv 입력이면 fixture_id, rds 입력이면 match_id (sources.py) — 둘 중 하나
 
 README = """# model-outputs
 
@@ -110,6 +110,8 @@ def check_predictions(path):
     """CSV 안 predicted_at = 파일 이름 시각, 필요한 열이 다 있는지"""
     df = pd.read_csv(path)
     miss = NEED_COLS - set(df.columns)
+    if not any(c in df.columns for c in KEY_COLS):
+        miss |= {" 또는 ".join(KEY_COLS)}
     if miss:
         sys.exit(f"[중단] {os.path.basename(path)}에 열 없음: {sorted(miss)} (예전 형식 사본은 변환 후 올려요)")
     stamp = re.search(STAMP, os.path.basename(path)).group(0)

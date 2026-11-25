@@ -441,11 +441,15 @@ def predict_fixtures(history, model, fixtures):
     res["elo_home"], res["elo_away"] = up.h_elo.round(1).values, up.a_elo.round(1).values
     res["att_home"], res["dfn_home"] = up.h_att.round(3).values, up.h_dfn.round(3).values
     res["att_away"], res["dfn_away"] = up.a_att.round(3).values, up.a_dfn.round(3).values
-    for c in ("kickoff_utc", "fixture_id"):              # 백엔드가 경기를 찾을 키 (convert_apifootball.py가 넣는다)
+    # 백엔드가 경기를 찾을 키: csv 입력이면 fixture_id(API-Football), rds 입력이면 match_id(우리 DB) (sources.py)
+    from sources import get_source
+    src = get_source()
+    for c in ("kickoff_utc", src.key):
         if c in up:
             res.insert(0, c, up[c].values)
-    if "fixture_id" in res:
-        res["fixture_id"] = res["fixture_id"].astype("int64")
+    if src.key in res:
+        res[src.key] = res[src.key].astype("int64")
+        res = res.rename(columns={src.key: src.out_col})
     # API-Football 팀 ID (홈·원정 이름 바로 뒤). 예전 fixtures.csv처럼 열이 없으면 넣지 않는다
     if {"home_apifootball_id", "away_apifootball_id"} <= set(up.columns):
         pos = res.columns.get_loc("away") + 1
@@ -524,7 +528,8 @@ def last_before_kickoff(hist_dir=None):
         return pd.DataFrame()
     allp = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     allp = allp[pd.to_datetime(allp.predicted_at) < pd.to_datetime(allp.kickoff_utc)]
-    return (allp.sort_values("predicted_at").groupby("fixture_id", as_index=False).tail(1)
+    key = "fixture_id" if "fixture_id" in allp else "match_id"     # rds 입력 배치는 match_id (sources.py)
+    return (allp.sort_values("predicted_at").groupby(key, as_index=False).tail(1)
             .sort_values("kickoff_utc").reset_index(drop=True))
 
 
