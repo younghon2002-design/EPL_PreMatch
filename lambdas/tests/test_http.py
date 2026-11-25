@@ -196,6 +196,21 @@ def test_post_connection_failure_is_a_network_error():
         http.post_json("http://127.0.0.1:9/never", {"q": 1}, timeout=2)
 
 
+# 보내기 전에 거절된 요청 (7-1 리뷰 M4)
+
+@pytest.mark.parametrize("value", [SECRET + "\n", SECRET + "\r", SECRET + "\r\nX-Other: 1", SECRET + "키"])
+def test_a_bad_header_value_never_appears_in_the_error(server, value):
+    # http.client는 'Invalid header value b'<값>'' 문장에 값 전체를 넣었다. UnicodeEncodeError(latin-1)도 같다
+    with pytest.raises(http.RequestRejected, match="^POST .* before sending") as e:
+        http.post_json(server + "/echo", {"q": 1}, {"x-goog-api-key": value})
+    assert isinstance(e.value, http.FetchError) and SECRET not in str(e.value) and SECRET not in repr(e.value)
+    assert e.value.__cause__ is None and e.value.__suppress_context__  # 원래 ValueError(값이 든 문장)를 잇지 않는다
+    assert Handler.seen == []  # 보내지 않았다
+    with pytest.raises(http.RequestRejected) as e:
+        http.get_json(server + "/json", {"x-apisports-key": value})
+    assert SECRET not in str(e.value)
+
+
 # 본문 상한 (7-1 리뷰 M2)
 
 def test_body_over_max_bytes_stops_before_reading_it_all(server, monkeypatch):

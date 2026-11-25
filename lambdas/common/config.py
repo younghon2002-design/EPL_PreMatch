@@ -3,6 +3,7 @@
 
 import json
 import os
+import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
 
@@ -78,19 +79,30 @@ def _secret_values(secret_id):
     return values
 
 
+def _check_secret_value(name, value, where):
+    """키 값에 공백·제어 문자가 있으면 ConfigError (7-1 리뷰 M4). 지우지 않고 거부한다.
+    그런 값을 요청 헤더에 넣으면 http.client가 값 전체가 든 ValueError('Invalid header value b'...\\n'')를 내고, 그 문장이
+    Lambda 오류·로그에 남는다. 문장에는 설정 이름과 어디서 읽었는지만 넣는다(값·위치 없음)."""
+    if any(c.isspace() or unicodedata.category(c) in ("Cc", "Cf") for c in value):
+        raise ConfigError(f"{name} in {where} has spaces, line breaks or other control characters; "
+                          f"paste the value again without them")
+    return value
+
+
 def secret(name):
     """API 키 같은 비밀값: 환경변수가 있으면 그것(로컬 run_local의 .env), 없고 SECRET_ID가 있으면 그 비밀(JSON)의 name.
+    값에 공백·줄바꿈·제어 문자가 있으면 ConfigError다(_check_secret_value).
     오류에는 설정 이름·비밀 이름·AWS 오류 코드만 넣는다."""
     value = get(name)
     if value is not None:
-        return value
+        return _check_secret_value(name, value, "the environment")
     secret_id = get("SECRET_ID")
     if secret_id is None:
         raise ConfigError(f"Missing required setting: {name}")
     value = _secret_values(secret_id).get(name)
     if not isinstance(value, str) or value == "":
         raise ConfigError(f"Missing required setting: {name} (not in SECRET_ID {secret_id})")
-    return value
+    return _check_secret_value(name, value, f"SECRET_ID {secret_id}")
 
 
 def bounded_int(name, default, low, high):

@@ -50,6 +50,10 @@ class TooLarge(FetchError):
     """본문이 max_bytes보다 크다 (다 받기 전에 멈췄다)."""
 
 
+class RequestRejected(FetchError):
+    """보내기 전에 거절된 요청 (헤더 값의 줄바꿈 등). 문장에 헤더 값이 없다."""
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -96,6 +100,11 @@ def _open(request, url, method, timeout, max_bytes=None, total_seconds=None):
         # IncompleteRead·BadStatusLine은 OSError가 아니라 따로 잡는다 (빠뜨리면 수집 함수의 경기별 실패 처리를 지나친다)
         reason = getattr(e, "reason", e)
         raise NetworkError(f"{method} {url} failed: {type(reason).__name__}: {reason}") from None
+    except ValueError as e:
+        # 보내기 전에 거절된 요청(헤더 값의 줄바꿈 등). http.client는 헤더 값 전체(API 키)를 문장에 넣으므로 종류만 남긴다
+        # (7-1 리뷰 M4). UnicodeEncodeError(latin-1로 못 쓰는 헤더 값)도 ValueError다
+        raise RequestRejected(f"{method} {url} failed: {type(e).__name__} before sending "
+                              f"(a header value or the URL is invalid; values are not shown)") from None
 
 
 def _error_body(error):

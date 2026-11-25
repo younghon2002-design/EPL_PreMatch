@@ -417,6 +417,20 @@ def test_state_reads_only_the_last_73_hours(store, tmp_path):
         assert result["new"] == new and len(gemini.calls) == (1 if new else 0)
 
 
+@pytest.mark.parametrize("bad", [KEY + "\n", KEY + " "])
+def test_a_key_with_a_line_break_stops_summaries_without_showing_it(store, monkeypatch, caplog, bad):
+    # 7-1 리뷰 M4: 값 끝의 줄바꿈이 ValueError 문장으로 Lambda 오류·로그에 나가지 않고, 설정 오류(ERROR 1줄)로 멈춘다
+    monkeypatch.setenv("GEMINI_API_KEY", bad)
+    gemini = FakeGemini()
+    with caplog.at_level("DEBUG"):
+        result, _ = run(store, gemini=gemini)
+    assert gemini.calls == [] and result["ai"]["stoppedBy"] == "missingKey" and result["articles"] == ALL_TITLES
+    assert "GEMINI_API_KEY in the environment has spaces, line breaks" in result["problem"]
+    assert len([r for r in caplog.records if r.levelname == "ERROR"]) == 1
+    for text in (caplog.text, json.dumps(result), json.dumps(raw(store, result))):
+        assert KEY not in text
+
+
 def test_the_key_is_never_logged_saved_or_returned(store, caplog):
     with caplog.at_level("DEBUG"):
         result, _ = run(store, gemini=FakeGemini(quota_error()))
