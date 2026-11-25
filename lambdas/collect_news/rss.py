@@ -1,0 +1,310 @@
+"""collect-news RSS: 피드 표 읽기, RSS 파싱, 기사 주소 정규화, 팀 태깅 (순수 함수, 네트워크 없음).
+
+피드 표는 같은 폴더의 feeds.json 하나다(PLAN 7절, 7-1 intent): 팀마다 BBC·Sky·Athletic 구단 피드와 팀 이름·별칭·한국어 표기,
+공통 피드(BBC 프리미어리그·Sky 11661), 매체별로 빼는 경로(라이브 블로그·영상).
+쓰는 것은 제목·링크·요약문(description)·발행 시각뿐이다. 본문·사진(enclosure·media:content)은 읽지 않는다.
+
+기사 키(article_id)는 정규화한 주소의 SHA-256(64자 hex, news_articles.article_id)이고, 저장하는 url도 정규화한 주소라
+article_id = sha256(url)이 유지된다. 정규화: https, 호스트 소문자, 쿼리·조각 제거(BBC ?at_medium=RSS…),
+Sky /football/news/{구역}/{번호}/{slug}의 구역을 11095로(같은 기사가 피드마다 구역 번호만 달라서, 11-03 샘플).
+
+팀 태깅 (11-25 결정, 계획 1절 (A)):
+    구단 피드에 나온 기사 = 그 팀 (여러 구단 피드에 나오면 모두)
+    공통 피드에 나온 기사 = 제목+요약문에 나온 팀 이름·별칭 (대소문자 구분, 단어 경계, 뒤에 Women 등이 붙으면 제외.
+                            United·City·Manchester 단독은 별칭에 넣지 않는다)
+    합쳐서 LEAGUE_WIDE_TEAMS팀 이상이면 리그 전체 기사 [] (Athletic 구단 피드 20곳에 다 나오는 순위 기사 등), 없어도 []
+"""
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+from xml.etree import ElementTree
+
+FEEDS_FILE = Path(__file__).with_name("feeds.json")
+SOURCES = ("bbc", "sky", "athletic")  # news_articles.source CHECK (V1)
+USER_AGENT = "EPL-PreMatch-student-project"  # 다른 수집 함수(common/fpl.py)와 같은 값
+MAX_FEED_BYTES = 3_000_000  # 11-03 가장 큰 피드(Athletic 구단 200건)가 약 160KB
+MAX_TITLE = 300
+MAX_SUMMARY_SRC = 1000
+WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실행에 Athletic 200건×20을 다 요약하지 않게)
+FUTURE_TOLERANCE = timedelta(hours=1)
+LEAGUE_WIDE_TEAMS = 5
+SKY_NEWS_PATH = re.compile(r"^/football/news/\d+/(\d+)/(.*)$")
+SKY_CANONICAL_SECTION = "11095"
+# 별칭 바로 뒤에 오면 그 팀이 아니다 (여자 팀)
+NOT_THE_CLUB_AFTER = r"(?!\s+(?:Women|WFC|Ladies)\b)"
+_DOCTYPE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)", re.IGNORECASE)
+
+
+class FeedError(Exception):
+    """피드 하나를 쓸 수 없다 (크기 초과·DOCTYPE·XML 아님·RSS 아님). 그 피드만 실패로 남긴다."""
+
+
+@dataclass(frozen=True)
+class Feed:
+    id: str                # "bbc-pl", "sky-57"
+    source: str            # bbc | sky | athletic
+    url: str
+    team_id: int | None    # 구단 피드면 그 팀, 공통 피드면 None
+
+
+@dataclass(frozen=True)
+class Team:
+    team_id: int
+    name: str
+    name_ko: str
+    aliases: tuple
+    pattern: re.Pattern
+
+
+@dataclass(frozen=True)
+class FeedTable:
+    feeds: tuple           # Feed, 공통 피드 먼저
+    teams: tuple           # Team, feeds.json 순서
+    paths: dict            # source → {"keep": [접두어], "skip": [접두어]}
+
+    @property
+    def common_ids(self):
+        return frozenset(f.id for f in self.feeds if f.team_id is None)
+
+
+@dataclass(frozen=True)
+class Item:
+    """RSS item 하나에서 쓰는 것."""
+    title: str
+    link: str
+    description: str           # HTML을 벗긴 요약문, 없으면 ""
+    published: datetime | None
+
+
+@dataclass(frozen=True)
+class Parsed:
+    title: str                 # 채널 제목
+    description: str           # 채널 설명 (Sky 구단 번호 탐색에 쓴다: "Arsenal News" 등)
+    items: tuple
+
+
+@dataclass(frozen=True)
+class Article:
+    """정리한 기사 하나 (여러 피드에서 합친 것)."""
+    article_id: str
+    url: str
+    source: str
+    title: str
+    summary_src: str           # "" = 요약문 없음
+    published: datetime
+    feed_team_ids: frozenset   # 이 기사가 나온 구단 피드의 팀
+    alias_team_ids: frozenset  # 공통 피드에서 이름·별칭으로 찾은 팀
+    feed_ids: frozenset        # 이 기사가 나온 피드
+
+    @property
+    def team_ids(self):
+        return final_team_ids(self.feed_team_ids, self.alias_team_ids)
+
+
+# 피드 표
+
+def load_table(path=FEEDS_FILE):
+    """feeds.json → FeedTable. 표가 잘못되면 ValueError (설정 오류라 수집 함수는 호출 전에 멈춘다)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    feeds, teams, seen_ids, seen_teams = [], [], set(), set()
+
+    def add(feed_id, source, url, team_id):
+        if source not in SOURCES:
+            raise ValueError(f"feed {feed_id}: unknown source {source!r}")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise ValueError(f"feed {feed_id}: url must start with https://")
+        if feed_id in seen_ids:
+            raise ValueError(f"duplicate feed id {feed_id}")
+        seen_ids.add(feed_id)
+        feeds.append(Feed(feed_id, source, url, team_id))
+
+    for entry in data["common"]:
+        add(entry["id"], entry["source"], entry["url"], None)
+    for entry in data["teams"]:
+        team_id = entry["teamId"]
+        if not isinstance(team_id, int) or team_id in seen_teams:
+            raise ValueError(f"bad or duplicate teamId {team_id!r}")
+        seen_teams.add(team_id)
+        aliases = tuple(entry["aliases"])
+        if not aliases or not all(isinstance(a, str) and a.strip() == a and a for a in aliases):
+            raise ValueError(f"team {team_id}: aliases must be non-empty strings")
+        teams.append(Team(team_id, entry["name"], entry["nameKo"], aliases, alias_pattern(aliases)))
+        for source in SOURCES:
+            url = entry["feeds"].get(source)
+            if url is not None:  # null = 아직 주소를 모름 (확인 스크립트로 채운다)
+                add(f"{source}-{team_id}", source, url, team_id)
+    paths = {s: {"keep": list(data["paths"].get(s, {}).get("keep", [])),
+                 "skip": list(data["paths"].get(s, {}).get("skip", []))} for s in SOURCES}
+    return FeedTable(tuple(feeds), tuple(teams), paths)
+
+
+def alias_pattern(aliases):
+    """별칭 중 하나가 단어로 나오면 맞는 정규식 (대소문자 구분, 긴 별칭 먼저)."""
+    alternatives = "|".join(re.escape(a) for a in sorted(aliases, key=len, reverse=True))
+    return re.compile(rf"(?<![A-Za-z])(?:{alternatives})(?![A-Za-z]){NOT_THE_CLUB_AFTER}")
+
+
+# RSS 파싱
+
+class _Text(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def clean_text(value, limit):
+    """HTML 태그를 벗기고 엔티티를 풀고 공백을 하나로 (Sky 요약문의 <em> 등)."""
+    parser = _Text()
+    parser.feed(value or "")
+    parser.close()
+    return " ".join("".join(parser.parts).split())[:limit]
+
+
+def parse_date(value):
+    """RFC 822 발행 시각 → UTC. 없거나 형식이 다르면 None."""
+    if not value or not value.strip():
+        return None
+    try:
+        at = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError, IndexError):
+        return None
+    if at is None:
+        return None
+    return (at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def parse_feed(body):
+    """RSS 2.0 바이트 → Parsed. 쓸 수 없는 피드는 FeedError.
+    DOCTYPE·ENTITY가 있으면 읽지 않는다(엔티티 확장 공격을 표준 라이브러리 파서에 넘기지 않게)."""
+    if len(body) > MAX_FEED_BYTES:
+        raise FeedError(f"feed too large: {len(body)} bytes (max {MAX_FEED_BYTES})")
+    if _DOCTYPE.search(body):
+        raise FeedError("feed has a DOCTYPE or ENTITY declaration")
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError as e:
+        raise FeedError(f"feed is not XML: {e}") from None
+    channel = root.find("channel")
+    if root.tag != "rss" or channel is None:
+        raise FeedError(f"not an RSS 2.0 feed (root {root.tag!r})")
+    items = tuple(Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
+                       clean_text(node.findtext("description"), MAX_SUMMARY_SRC), parse_date(node.findtext("pubDate")))
+                  for node in channel.findall("item"))
+    return Parsed(clean_text(channel.findtext("title"), MAX_TITLE),
+                  clean_text(channel.findtext("description"), MAX_TITLE), items)
+
+
+# 주소
+
+def normalize_url(link):
+    """기사 주소를 정규화한다 (모양은 이 모듈 맨 위). http(s)가 아니거나 호스트가 없으면 None."""
+    try:
+        parts = urlsplit((link or "").strip())
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    host = parts.hostname.lower()
+    path = parts.path or "/"
+    if host == "skysports.com" or host.endswith(".skysports.com"):
+        match = SKY_NEWS_PATH.match(path)
+        if match:
+            path = f"/football/news/{SKY_CANONICAL_SECTION}/{match.group(1)}/{match.group(2)}"
+    return urlunsplit(("https", host, path, "", ""))
+
+
+def article_id(url):
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def path_allowed(source, url, paths):
+    """매체별로 쓰는 경로인가 (Sky는 /football/news/만, BBC·Athletic은 라이브·영상을 뺀다)."""
+    path = urlsplit(url).path
+    rule = paths.get(source) or {}
+    if rule.get("keep") and not any(path.startswith(p) for p in rule["keep"]):
+        return False
+    return not any(path.startswith(p) for p in rule.get("skip") or [])
+
+
+# 팀
+
+def teams_in(text, teams):
+    """제목·요약문에 이름·별칭이 나온 팀 ID."""
+    return frozenset(t.team_id for t in teams if t.pattern.search(text or ""))
+
+
+def final_team_ids(feed_team_ids, alias_team_ids):
+    """news_articles.team_ids: 합친 팀, LEAGUE_WIDE_TEAMS팀 이상이면 리그 전체 기사 []."""
+    ids = set(feed_team_ids) | set(alias_team_ids)
+    return [] if len(ids) >= LEAGUE_WIDE_TEAMS else sorted(ids)
+
+
+# 기사
+
+def articles_of(feed, parsed, table, now, window=WINDOW):
+    """피드 하나의 기사 [Article]와 뺀 항목 수 {이유: 건수}.
+    이유: noTitle·noLink·badUrl·skippedPath(라이브·영상 등)·noDate·future(1시간 넘게 미래)·old(window 밖)."""
+    articles, skipped = {}, {}
+
+    def skip(reason):
+        skipped[reason] = skipped.get(reason, 0) + 1
+
+    for item in parsed.items:
+        if not item.title:
+            skip("noTitle")
+            continue
+        if not item.link:
+            skip("noLink")
+            continue
+        url = normalize_url(item.link)
+        if url is None:
+            skip("badUrl")
+            continue
+        if not path_allowed(feed.source, url, table.paths):
+            skip("skippedPath")
+            continue
+        if item.published is None:
+            skip("noDate")
+            continue
+        if item.published > now + FUTURE_TOLERANCE:
+            skip("future")
+            continue
+        if item.published < now - window:
+            skip("old")
+            continue
+        alias_ids = frozenset() if feed.team_id is not None else teams_in(f"{item.title} {item.description}",
+                                                                          table.teams)
+        article = Article(article_id(url), url, feed.source, item.title, item.description, item.published,
+                          frozenset() if feed.team_id is None else frozenset({feed.team_id}), alias_ids,
+                          frozenset({feed.id}))
+        articles[article.article_id] = merge(articles.get(article.article_id), article)
+    return list(articles.values()), skipped
+
+
+def merge(before, article):
+    """같은 기사(같은 article_id)를 합친다: 팀·피드는 합집합, 요약문은 있는 쪽, 제목·발행 시각은 먼저 본 것."""
+    if before is None:
+        return article
+    return replace(before, summary_src=before.summary_src or article.summary_src,
+                   feed_team_ids=before.feed_team_ids | article.feed_team_ids,
+                   alias_team_ids=before.alias_team_ids | article.alias_team_ids,
+                   feed_ids=before.feed_ids | article.feed_ids)
+
+
+def merge_all(groups):
+    """여러 피드의 [Article] 목록들 → {article_id: Article} (피드 순서대로 합친다)."""
+    merged = {}
+    for articles in groups:
+        for article in articles:
+            merged[article.article_id] = merge(merged.get(article.article_id), article)
+    return merged

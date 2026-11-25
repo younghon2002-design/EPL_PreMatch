@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<?xml-stylesheet title="XSL_formatting" type="text/xsl" href="/rss/rssRender.xsl"?>
+    <rss version='2.0'>
+    <channel>
+       <title>SkySports | News</title>
+       <link>http://www.skysports.com</link>
+       <description>Premier League News</description>
+       <language>en-gb</language>
+       <lastBuildDate>Wed, 25 Nov 2026 11:55:00 GMT</lastBuildDate>
+       <category>Football</category>
+       <ttl>120</ttl>
+       	<item>
+           <title><![CDATA[Made-up: Saka fitness boost before Chelsea clash]]></title>
+           <description><![CDATA[Made-up text: Arsenal expect their winger back for <em>Super Sunday</em> &amp; the trip to Chelsea.]]></description>
+           <link>https://www.skysports.com/football/news/11661/13600001/made-up-saka-fitness-boost-before-chelsea-clash</link>
+           <pubDate>Wed, 25 Nov 2026 10:00:00 GMT</pubDate>
+           <category>Article/Blog</category>
+           <enclosure type="image/jpg" url="https://example.invalid/sky.jpg" length="123456789" />
+        </item>
+       	<item>
+           <title><![CDATA[Made-up transfer news live]]></title>
+           <description><![CDATA[]]></description>
+           <link>https://www.skysports.com/football/live-blog/11095/13600002/made-up-transfer-news-live</link>
+           <pubDate>Wed, 25 Nov 2026 11:30:00 GMT</pubDate>
+           <category>Live Blog</category>
+        </item>
+       	<item>
+           <title><![CDATA[Made-up highlights]]></title>
+           <description><![CDATA[]]></description>
+           <link>https://www.skysports.com/watch/video/13600003/made-up-highlights</link>
+           <pubDate>Wed, 25 Nov 2026 11:20:00 GMT</pubDate>
+           <category>Video</category>
+        </item>
+       	<item>
+           <title><![CDATA[Made-up match page]]></title>
+           <description><![CDATA[]]></description>
+           <link>https://www.skysports.com/football/arsenal-vs-chelsea/123456</link>
+           <pubDate>Wed, 25 Nov 2026 11:10:00 GMT</pubDate>
+        </item>
+       	<item>
+           <title><![CDATA[Made-up: Man Utd confirm coaching change]]></title>
+           <description><![CDATA[]]></description>
+           <link>https://www.skysports.com/football/news/11661/13600004/made-up-man-utd-confirm-coaching-change</link>
+           <pubDate>Wed, 25 Nov 2026 09:30:00 GMT</pubDate>
+           <category>Article/Blog</category>
+        </item>
+       	<item>
+           <title><![CDATA[Made-up story from tomorrow]]></title>
+           <description><![CDATA[Made-up future text.]]></description>
+           <link>https://www.skysports.com/football/news/11661/13600006/made-up-story-from-tomorrow</link>
+           <pubDate>Thu, 26 Nov 2026 12:00:00 GMT</pubDate>
+        </item>
+    </channel>
+    </rss>

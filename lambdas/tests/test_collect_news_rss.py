@@ -1,0 +1,224 @@
+"""collect_news/rss.py: 피드 표, RSS 파싱, 주소 정규화, 팀 태깅 (합성 픽스처 tests/fixtures/news, 네트워크 없음)."""
+
+import csv
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from collect_news import rss
+from conftest import LAMBDAS_DIR, fixture_bytes
+
+NOW = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
+TABLE = rss.load_table()
+ARS, CHE, MUN, TOT, LIV, EVE, FUL, LEE = 57, 61, 66, 73, 64, 62, 63, 341
+
+
+def feed(feed_id, source, team_id=None):
+    return rss.Feed(feed_id, source, f"https://example.invalid/{feed_id}", team_id)
+
+
+def articles(name, f):
+    found, skipped = rss.articles_of(f, rss.parse_feed(fixture_bytes(f"news/{name}")), TABLE, NOW)
+    return {a.title: a for a in found}, skipped
+
+
+# 피드 표
+
+def test_feed_table_matches_the_backend_team_seed():
+    seed = LAMBDAS_DIR.parent / "backend/src/main/resources/seed/teams.csv"
+    with seed.open(encoding="utf-8") as f:
+        expected = {int(r["team_id"]): r["name_ko"] for r in csv.DictReader(f)}
+    assert {t.team_id: t.name_ko for t in TABLE.teams} == expected  # 20팀, 한국어 표기는 화면 팀 카드와 같다
+
+
+def test_feed_table_shape():
+    ids = [f.id for f in TABLE.feeds]
+    assert len(ids) == len(set(ids))
+    assert TABLE.common_ids == {"bbc-pl", "sky-pl"} and ids[:2] == ["bbc-pl", "sky-pl"]
+    assert all(f.url.startswith("https://") and f.source in rss.SOURCES for f in TABLE.feeds)
+    assert all(f.id == f"{f.source}-{f.team_id}" for f in TABLE.feeds if f.team_id is not None)
+    for team in TABLE.teams:  # 공통 단어 단독 별칭은 없다
+        assert not {"United", "City", "Manchester"} & set(team.aliases)
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["common"].append(dict(d["common"][0])), "duplicate feed id"),
+    (lambda d: d["common"][0].update(source="guardian"), "unknown source"),
+    (lambda d: d["teams"][0]["feeds"].update(bbc="http://insecure.invalid/rss"), "https://"),
+    (lambda d: d["teams"][1].update(teamId=d["teams"][0]["teamId"]), "duplicate teamId"),
+    (lambda d: d["teams"][0].update(aliases=[]), "aliases"),
+])
+def test_bad_feed_table_is_a_value_error(tmp_path, change, message):
+    data = json.loads(rss.FEEDS_FILE.read_text(encoding="utf-8"))
+    change(data)
+    path = tmp_path / "feeds.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        rss.load_table(path)
+
+
+# 파싱
+
+def test_parse_bbc_feed():
+    parsed = rss.parse_feed(fixture_bytes("news/bbc_pl.xml"))
+    assert parsed.description == "BBC Sport - Premier League" and len(parsed.items) == 7
+    first = parsed.items[0]
+    assert first.title == "Arsenal and Chelsea meet in a test of nerve"
+    assert first.link.endswith("?at_medium=RSS&at_campaign=rss")
+    assert first.published == datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
+    assert parsed.items[-1].published is None
+
+
+def test_parse_sky_feed_strips_html_and_keeps_empty_descriptions():
+    parsed = rss.parse_feed(fixture_bytes("news/sky_pl.xml"))
+    assert parsed.description == "Premier League News"
+    assert parsed.items[0].description == ("Made-up text: Arsenal expect their winger back for Super Sunday & "
+                                           "the trip to Chelsea.")
+    assert parsed.items[4].description == ""
+
+
+@pytest.mark.parametrize("body, message", [
+    (fixture_bytes("news/doctype.xml"), "DOCTYPE"),
+    (fixture_bytes("news/broken.xml"), "not XML"),
+    (b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>', "not an RSS"),
+    (b"<rss><channel>" + b" " * rss.MAX_FEED_BYTES + b"</channel></rss>", "too large"),
+])
+def test_unusable_feeds_are_feed_errors(body, message):
+    with pytest.raises(rss.FeedError, match=message):
+        rss.parse_feed(body)
+
+
+def test_long_text_is_cut():
+    long = "word " * 400
+    body = (f'<rss version="2.0"><channel><item><title>{long}</title><description>{long}</description>'
+            f'<link>https://www.bbc.co.uk/sport/football/articles/x</link></item></channel></rss>').encode()
+    item = rss.parse_feed(body).items[0]
+    assert len(item.title) == rss.MAX_TITLE and len(item.description) == rss.MAX_SUMMARY_SRC
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("Wed, 25 Nov 2026 09:00:00 GMT", datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)),
+    ("Wed, 25 Nov 2026 10:00:00 +0100", datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)),
+    ("Wed, 25 Nov 2026 09:00:00 -0000", datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)),
+    ("not a date", None), ("", None), (None, None),
+])
+def test_parse_date(value, expected):
+    assert rss.parse_date(value) == expected
+
+
+# 주소
+
+@pytest.mark.parametrize("link, expected", [
+    ("https://www.bbc.co.uk/sport/football/articles/c0000000001o?at_medium=RSS&at_campaign=rss",
+     "https://www.bbc.co.uk/sport/football/articles/c0000000001o"),
+    ("https://www.skysports.com/football/news/11661/13600001/slug",
+     "https://www.skysports.com/football/news/11095/13600001/slug"),
+    ("https://www.skysports.com/football/news/11670/13600001/slug",
+     "https://www.skysports.com/football/news/11095/13600001/slug"),
+    ("http://WWW.NYTIMES.com/athletic/7700001/2026/11/25/x/#comments",
+     "https://www.nytimes.com/athletic/7700001/2026/11/25/x/"),
+    ("https://www.skysports.com/watch/video/13600003/x", "https://www.skysports.com/watch/video/13600003/x"),
+    ("ftp://example.invalid/x", None), ("not a url", None), ("", None),
+])
+def test_normalize_url(link, expected):
+    assert rss.normalize_url(link) == expected
+
+
+def test_article_id_is_the_sha256_of_the_stored_url():
+    url = rss.normalize_url("https://www.bbc.co.uk/sport/football/articles/c0000000001o?at_medium=RSS")
+    assert rss.article_id(url) == hashlib.sha256(url.encode()).hexdigest() and len(rss.article_id(url)) == 64
+
+
+# 기사
+
+def test_common_bbc_feed_articles_and_skips():
+    found, skipped = articles("bbc_pl.xml", feed("bbc-pl", "bbc"))
+    assert set(found) == {"Arsenal and Chelsea meet in a test of nerve", "Arsenal Women extend their unbeaten run",
+                          "Referees to explain decisions after every round",
+                          "Spurs, Liverpool, Everton, Fulham and Leeds all fined"}
+    assert skipped == {"skippedPath": 1, "old": 1, "noDate": 1}
+    assert found["Arsenal and Chelsea meet in a test of nerve"].team_ids == [ARS, CHE]
+    assert found["Arsenal and Chelsea meet in a test of nerve"].url == \
+        "https://www.bbc.co.uk/sport/football/articles/c0000000001o"
+    assert found["Arsenal Women extend their unbeaten run"].team_ids == []      # 여자 팀
+    assert found["Referees to explain decisions after every round"].team_ids == []  # 리그 전체
+    five = found["Spurs, Liverpool, Everton, Fulham and Leeds all fined"]
+    assert five.alias_team_ids == {TOT, LIV, EVE, FUL, LEE} and five.team_ids == []  # 5팀 이상 → 리그 전체
+
+
+def test_sky_feed_keeps_news_only():
+    found, skipped = articles("sky_pl.xml", feed("sky-pl", "sky"))
+    assert set(found) == {"Made-up: Saka fitness boost before Chelsea clash",
+                          "Made-up: Man Utd confirm coaching change"}
+    assert skipped == {"skippedPath": 3, "future": 1}  # 라이브 블로그·영상·경기 페이지, 하루 뒤 기사
+    assert found["Made-up: Man Utd confirm coaching change"].team_ids == [MUN]
+    assert found["Made-up: Man Utd confirm coaching change"].summary_src == ""
+
+
+def test_same_sky_article_from_two_feeds_is_one_article():
+    common, _ = articles("sky_pl.xml", feed("sky-pl", "sky"))
+    club, _ = articles("sky_arsenal.xml", feed("sky-57", "sky", ARS))
+    merged = rss.merge_all([list(common.values()), list(club.values())])
+    saka = [a for a in merged.values() if "Saka" in a.title]
+    assert len(saka) == 1
+    saka = saka[0]
+    assert saka.url == "https://www.skysports.com/football/news/11095/13600001/made-up-saka-fitness-boost-before-chelsea-clash"
+    assert saka.feed_ids == {"sky-pl", "sky-57"} and saka.feed_team_ids == {ARS}
+    assert saka.team_ids == [ARS, CHE]          # 구단 피드 + 공통 피드 요약문의 별칭
+    assert saka.summary_src.startswith("Made-up text")  # 요약문이 있는 쪽을 쓴다
+    assert len(merged) == 3
+
+
+def test_club_feed_articles_get_the_feed_team_only():
+    found, skipped = articles("athletic_arsenal.xml", feed("athletic-57", "athletic", ARS))
+    assert skipped == {"skippedPath": 1}  # 라이브 블로그
+    ranking = found["Made-up: Premier League power rankings, week 13"]
+    assert ranking.team_ids == [ARS] and ranking.alias_team_ids == frozenset()
+
+
+def test_article_in_five_club_feeds_is_league_wide():
+    parsed = rss.parse_feed(fixture_bytes("news/athletic_arsenal.xml"))
+    groups = [rss.articles_of(feed(f"athletic-{t}", "athletic", t), parsed, TABLE, NOW)[0]
+              for t in (ARS, CHE, MUN, TOT)]
+    merged = rss.merge_all(groups)
+    ranking = next(a for a in merged.values() if "power rankings" in a.title)
+    assert ranking.team_ids == [ARS, CHE, MUN, TOT]
+    groups.append(rss.articles_of(feed("athletic-64", "athletic", LIV), parsed, TABLE, NOW)[0])
+    ranking = next(a for a in rss.merge_all(groups).values() if "power rankings" in a.title)
+    assert ranking.team_ids == [] and len(ranking.feed_team_ids) == 5
+
+
+def test_window_edges():
+    def at(published):
+        body = (f'<rss version="2.0"><channel><item><title>t</title><link>https://www.bbc.co.uk/sport/football/'
+                f'articles/x</link><pubDate>{published.strftime("%a, %d %b %Y %H:%M:%S GMT")}</pubDate></item>'
+                f'</channel></rss>').encode()
+        return rss.articles_of(feed("bbc-pl", "bbc"), rss.parse_feed(body), TABLE, NOW)
+    assert len(at(NOW - rss.WINDOW)[0]) == 1
+    assert at(NOW - rss.WINDOW - timedelta(seconds=1))[1] == {"old": 1}
+    assert len(at(NOW + rss.FUTURE_TOLERANCE)[0]) == 1
+    assert at(NOW + rss.FUTURE_TOLERANCE + timedelta(seconds=1))[1] == {"future": 1}
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Arsenal beat Chelsea", {ARS, CHE}),
+    ("arsenal in lower case", set()),                      # 대소문자 구분
+    ("Arsenals of weapons", set()),                        # 단어 경계
+    ("Man Utd and Manchester United and Red Devils", {MUN}),
+    ("Spurs win", {TOT}),
+    ("United and City fans", set()),                       # 단독 단어는 안 쓴다
+    ("Chelsea Women and Arsenal WFC", set()),
+    ("Villarreal coach", set()), ("Aston Villa win", {58}),
+    ("Crystal Palace and Palace fans", {354}),
+])
+def test_teams_in(text, expected):
+    assert rss.teams_in(text, TABLE.teams) == expected
+
+
+def test_final_team_ids():
+    assert rss.final_team_ids({ARS}, {CHE}) == [ARS, CHE]
+    assert rss.final_team_ids(set(), set()) == []
+    assert rss.final_team_ids({1, 2, 3}, {4}) == [1, 2, 3, 4]
+    assert rss.final_team_ids({1, 2, 3}, {4, 5}) == []
