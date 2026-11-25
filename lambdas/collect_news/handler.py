@@ -1,0 +1,467 @@
+"""collect-news: BBC·Sky·Athletic RSS → 새 기사만 → Gemini 한국어 제목·요약 → S3 원본 news (VPC 밖, DB 접근 없음).
+
+PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py), 요약은 summarize.py. DB에는 load-to-rds가 넣는다.
+
+흐름:
+  1. 이번 실행의 원본 자리를 잡는다(같은 분의 두 번째 실행은 외부 호출 전에 멈춘다)
+  2. 상태: 최근 STATE_HOURS시간의 자기 원본(news)을 읽어 기사별로 접는다(본 적 있음, 요약 성공, 실패 횟수, 팀),
+     최근 24시간에 보낸 Gemini 요청 수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
+     (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게)
+  3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS). 피드 하나가 실패하면(HTTP 오류·연결·크기 초과·XML 아님·
+     DOCTYPE) 그 피드만 run.failed에 남기고 다음 피드로 간다
+  4. 기사 정리(rss.py): 발행 72시간 안, 같은 기사(정규화 주소)는 합치고, 팀을 태깅한다. 구단 피드 팀·별칭 팀은
+     이전 원본과 합친다(다른 구단 피드에 나중에 나와도)
+  5. 요약 후보: 이번 피드에 있고, 요약에 성공한 적 없고, 실패가 ATTEMPT_LIMIT번 미만인 기사, 최신 발행 순.
+     요청 1번에 기사 NEWS_AI_BATCH_SIZE건. 한 실행 요청 수 = min(NEWS_AI_MAX_REQUESTS, NEWS_AI_DAILY_REQUESTS - 최근 24시간
+     요청 수), 요청 사이 NEWS_AI_INTERVAL_SECONDS. 하루 요청 수는 성공·실패와 관계없이 보낸 요청(다시 보낸 것 포함)이다
+     (11-25 확인: 실패한 요청도 AI Studio 사용량으로 잡힌다). 하루 한도가 태평양 시간 자정에 초기화돼도 '최근 24시간'은
+     그보다 넉넉하게 센다
+  6. 원본에는 새 기사, 이번에 요약을 시도한 기사, 팀이 바뀐 기사만 넣는다. 같은 기사를 다시 받으면 넣지 않는다.
+     넣을 기사가 없어도 원본은 남긴다(실행 기록이 collection_runs에 생기게)
+
+요약 다시 시도 (11-25 결정):
+  미룸       우리 한 실행 상한(requestLimit), 하루 예산(dailyBudget), 429(rateLimited, 분당이고 retryDelay가 60초 안이면 한 번
+             기다려 다시), 503 과부하(overloaded), 요약 끔(off): 시도로 세지 않고, 72시간 안이면 다음 실행에서 이어서
+  실패       그 밖의 5xx·시간 초과·응답 형식(한 번 다시 보낸 뒤), 기사별 출력 검사 실패: 시도 +1. ATTEMPT_LIMIT번이면 포기
+             (영어 제목만 보인다). 묶음 FAILED_BATCHES_STOP개가 잇따라 통째로 실패하면 남은 요약을 멈춘다(callFailed)
+  설정 오류  키 없음(missingKey), 키 오류(auth: 401·403·400 API_KEY_INVALID), 모델 없음·종료(model: 404): 요약을 멈추고
+             남은 기사는 미룸, ERROR 한 줄(알람)
+
+status (11-25 결정, 피드는 서로 독립):
+  failed   성공한 피드 0개 / 공통 피드(BBC PL·Sky 11661)가 받은 것 모두 실패 / 시간 부족(피드·요약) → ERROR 한 줄
+  partial  피드 일부 실패 / 429·503·AI 실패·설정 오류로 요약 못 한 기사 → WARNING 한 줄(설정 오류는 ERROR)
+  success  그 밖. 우리 상한·하루 예산·요약 끔으로 미룬 것만 있어도 success(다음 실행이 이어서)
+  run.problem: partial·failed의 한 줄. 실패한 피드, 요약을 멈춘 이유, 실패 건수.
+  load-to-rds가 collection_runs.error에 쓴다(partial은 'collector run partial: …')
+
+원본 묶음 news (raw/news/{날짜}/{HHmm}.json):
+    {"fetchedAt": ISO, "windowHours": 72,
+     "feeds": {"<피드 id>": {"status": 200, "items": n, "kept": n, "bytes": n, "sha256": "..."}
+                          | {"status": 404 | "network" | 200, "error": "..."}},
+     "itemsSkipped": {이유: 건수},                             72시간 밖·라이브·영상 등 (rss.articles_of)
+     "articles": [{"articleId", "url", "source", "title", "summarySrc", "publishedAt", "feedIds", "feedTeamIds",
+                   "aliasTeamIds", "teamIds",
+                   "ai": {"status": "ok", "titleKo", "summaryKo", "reason", "model"}
+                       | {"status": "failed" | "deferred", "reason"} | null(이번에 시도하지 않음)}],
+     "run": {"collector": "collect-news", "status": "success" | "partial" | "failed", "calls": 피드 호출 수,
+             "failed": [{"feed", "error", "at"}], "failedDates": [], "stoppedBy": null,
+             "skipped": {"overTime": [피드 id]}, "problem": 한 줄 | 없음,
+             "ai": {"model", "requests": 보낸 요청 수, "batchSize", "candidates", "summarized", "titleOnly", "failed",
+                    "deferred", "gaveUp", "stoppedBy", "error", "used24h", "dailyLimit", "maxRequests"}}}
+
+event:
+    {}                          기본: feeds.json의 피드 전부, 요약 함
+    {"summarize": false}        기사만 받고 요약하지 않는다 (미룸 'off', status에 영향 없음)
+    {"feeds": ["bbc-pl"]}       그 피드만 (확인용)
+    {"aiMaxRequests": 3}        이번 실행의 요청 상한 (0..NEWS_AI_MAX_REQUESTS)
+"""
+
+import hashlib
+import logging
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from collect_news import rss, summarize
+from common import config, http, storage
+from common.config import ConfigError
+from common.deadline import Deadline
+
+COLLECTOR = "collect-news"
+SOURCE = "news"
+FEED_INTERVAL_SECONDS = 1.0
+FEED_TIMEOUT_SECONDS = 20
+REQUEST_HEADERS = {"User-Agent": rss.USER_AGENT, "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.5"}
+STATE_HOURS = 73          # 72시간 창 + 1시간
+DAY = timedelta(hours=24)
+ATTEMPT_LIMIT = 3
+FAILED_BATCHES_STOP = 3
+MINUTE_RETRY_MAX_SECONDS = 60
+MAX_PROBLEM_LENGTH = 300
+MAX_ERROR_LENGTH = 200
+# 요약 설정: 환경변수 이름 → (기본, 최소, 최대). 11-25 AI Studio의 gemini-3.5-flash-lite 무료 한도 RPM 15·RPD 500에서:
+# 하루 400 = RPD의 80%, 간격 5초 = 60/RPM + 1, 실행당 12번 × 10건 = 첫 실행에 72시간치(11-25 확인 109건)를 한 번에
+AI_SETTINGS = {
+    "NEWS_AI_BATCH_SIZE": (10, 1, 20),
+    "NEWS_AI_MAX_REQUESTS": (12, 0, 60),
+    "NEWS_AI_DAILY_REQUESTS": (400, 0, 5000),
+    "NEWS_AI_INTERVAL_SECONDS": (5, 0, 120),
+}
+# 요약 미룸 중 실행을 partial로 만드는 것 (우리가 정한 상한 requestLimit·dailyBudget·off는 success)
+PARTIAL_STOPS = frozenset({"rateLimited", "overloaded", "auth", "model", "missingKey", "callFailed"})
+SETUP_STOPS = frozenset({"auth", "model", "missingKey"})
+# 요약 요청은 HTTP 대기가 기본(30초)보다 길다
+AI_EXTRA_WAIT = summarize.TIMEOUT_SECONDS - http.DEFAULT_TIMEOUT_SECONDS
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Options:
+    summarize: bool
+    feed_ids: tuple | None
+    ai_max_requests: int | None
+
+
+@dataclass(frozen=True)
+class AiSettings:
+    model: str
+    batch_size: int
+    max_requests: int
+    daily_requests: int
+    interval: int
+
+
+def parse_event(event, table):
+    event = event or {}
+    unknown = set(event) - {"summarize", "feeds", "aiMaxRequests"}
+    if unknown:
+        raise ValueError(f"unknown event keys {sorted(unknown)}")
+    do_summarize = event.get("summarize", True)
+    if not isinstance(do_summarize, bool):
+        raise ValueError("summarize must be true or false")
+    feed_ids = event.get("feeds")
+    if feed_ids is not None:
+        known = {f.id for f in table.feeds}
+        if (not isinstance(feed_ids, list) or not feed_ids or len(set(feed_ids)) != len(feed_ids)
+                or not all(isinstance(f, str) and f in known for f in feed_ids)):
+            raise ValueError("feeds must be a list of feed ids from feeds.json")
+        feed_ids = tuple(feed_ids)
+    limit = event.get("aiMaxRequests")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+                              or not 0 <= limit <= AI_SETTINGS["NEWS_AI_MAX_REQUESTS"][2]):
+        raise ValueError(f"aiMaxRequests must be an integer 0..{AI_SETTINGS['NEWS_AI_MAX_REQUESTS'][2]}")
+    return Options(do_summarize, feed_ids, limit)
+
+
+def ai_settings():
+    values = {name: config.bounded_int(name, *bounds) for name, bounds in AI_SETTINGS.items()}
+    return AiSettings(config.get("GEMINI_MODEL") or summarize.DEFAULT_MODEL, values["NEWS_AI_BATCH_SIZE"],
+                      values["NEWS_AI_MAX_REQUESTS"], values["NEWS_AI_DAILY_REQUESTS"],
+                      values["NEWS_AI_INTERVAL_SECONDS"])
+
+
+def handler(event, context, *, fetch=http.get_response, post=http.post_json, sleep=time.sleep, store=None, now=None,
+            table=None):
+    now = now or datetime.now(timezone.utc)
+    table = table or rss.load_table()
+    options = parse_event(event, table)
+    settings = ai_settings()
+    store = store or storage.from_env()
+    with storage.reserve(store, [storage.raw_key(SOURCE, now)]):
+        state = read_state(store, now)
+        return _Run(table, options, settings, state, store, now, fetch, post, sleep, Deadline(context)).collect()
+
+
+# 상태 (자기 원본)
+
+@dataclass
+class Known:
+    ok: bool = False
+    attempts: int = 0
+    feed_team_ids: frozenset = frozenset()
+    alias_team_ids: frozenset = frozenset()
+    team_ids: tuple = ()
+
+
+@dataclass
+class State:
+    articles: dict        # article_id → Known
+    used_24h: int         # 최근 24시간 보낸 요청 수
+    unreadable: int = 0   # 묶음 모양이 아니어서 건너뛴 원본
+
+
+def state_keys(store, now):
+    since = now - timedelta(hours=STATE_HOURS)
+    days = sorted({(since + timedelta(days=n)).date() for n in range((now - since).days + 2)} | {now.date()})
+    return [k for k in storage.keys_of(store, SOURCE, days) if since <= storage.key_time(k) <= now]
+
+
+def read_state(store, now):
+    """최근 STATE_HOURS시간의 원본을 접는다 (모양은 이 모듈 맨 위). 저장소 오류는 그대로 올린다."""
+    state = State({}, 0)
+    for key in state_keys(store, now):
+        try:
+            bundle = storage.load_raw(store, key)
+        except ValueError:  # JSON이 아님 (저장소 오류가 아니라 깨진 원본)
+            state.unreadable += 1
+            continue
+        if not isinstance(bundle, dict):
+            state.unreadable += 1
+            continue
+        fold(state, bundle, storage.key_time(key), now)
+    return state
+
+
+def fold(state, bundle, saved_at, now):
+    run = bundle.get("run") if isinstance(bundle.get("run"), dict) else {}
+    ai = run.get("ai") if isinstance(run.get("ai"), dict) else {}
+    if saved_at >= now - DAY and isinstance(ai.get("requests"), int):
+        state.used_24h += ai["requests"]
+    for article in bundle.get("articles") or []:
+        if not isinstance(article, dict) or not isinstance(article.get("articleId"), str):
+            continue
+        known = state.articles.setdefault(article["articleId"], Known())
+        known.feed_team_ids |= frozenset(article.get("feedTeamIds") or [])
+        known.alias_team_ids |= frozenset(article.get("aliasTeamIds") or [])
+        known.team_ids = tuple(article.get("teamIds") or [])
+        status = (article.get("ai") or {}).get("status")
+        if status == "ok":
+            known.ok = True
+        elif status == "failed":
+            known.attempts += 1
+
+
+# 한 실행
+
+@dataclass
+class Record:
+    article: rss.Article
+    feed_team_ids: frozenset
+    alias_team_ids: frozenset
+    team_ids: list
+    known: Known | None
+    ai: dict | None = None
+
+    @property
+    def candidate(self):
+        return self.known is None or (not self.known.ok and self.known.attempts < ATTEMPT_LIMIT)
+
+    @property
+    def emitted(self):
+        return (self.known is None or (self.ai is not None and self.ai["status"] != "deferred")
+                or tuple(self.team_ids) != self.known.team_ids)
+
+
+class _Run:
+
+    def __init__(self, table, options, settings, state, store, now, fetch, post, sleep, deadline):
+        self.table, self.options, self.settings, self.state = table, options, settings, state
+        self.store, self.now, self.fetch, self.post, self.sleep, self.deadline = store, now, fetch, post, sleep, deadline
+        self.feeds = [f for f in table.feeds if options.feed_ids is None or f.id in options.feed_ids]
+        self.feed_meta, self.failed, self.over_time, self.items_skipped = {}, [], [], {}
+        self.calls = 0
+        self.ai = {"model": settings.model, "requests": 0, "batchSize": settings.batch_size, "candidates": 0,
+                   "summarized": 0, "titleOnly": 0, "failed": 0, "deferred": 0, "gaveUp": 0, "stoppedBy": None,
+                   "error": None, "used24h": state.used_24h, "dailyLimit": settings.daily_requests,
+                   "maxRequests": self.max_requests()}
+
+    def max_requests(self):
+        if self.options.ai_max_requests is None:
+            return self.settings.max_requests
+        return min(self.options.ai_max_requests, self.settings.max_requests)
+
+    def collect(self):
+        groups = self.fetch_feeds()
+        records = self.records(rss.merge_all(groups))
+        self.summarize_candidates(records)
+        return self.finish(records)
+
+    # 피드
+
+    def fetch_feeds(self):
+        groups = []
+        for feed in self.feeds:
+            if not self.deadline.allows(FEED_INTERVAL_SECONDS if self.calls else 0):
+                self.over_time.append(feed.id)
+                continue
+            if self.calls:
+                self.sleep(FEED_INTERVAL_SECONDS)
+            self.calls += 1
+            try:
+                body, _ = self.fetch(feed.url, REQUEST_HEADERS, FEED_TIMEOUT_SECONDS)
+                parsed = rss.parse_feed(body)
+            except http.HttpError as e:
+                self.fail(feed, e.status, http.failure_text(e))
+                continue
+            except http.FetchError as e:
+                self.fail(feed, "network", http.failure_text(e))
+                continue
+            except rss.FeedError as e:
+                self.fail(feed, 200, str(e))
+                continue
+            articles, skipped = rss.articles_of(feed, parsed, self.table, self.now)
+            self.feed_meta[feed.id] = {"status": 200, "items": len(parsed.items), "kept": len(articles),
+                                       "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            for reason, n in skipped.items():
+                self.items_skipped[reason] = self.items_skipped.get(reason, 0) + n
+            groups.append(articles)
+        return groups
+
+    def fail(self, feed, status, error):
+        error = error[:MAX_ERROR_LENGTH]
+        self.feed_meta[feed.id] = {"status": status, "error": error}
+        self.failed.append({"feed": feed.id, "error": error, "at": self.now.isoformat()})
+
+    # 기사
+
+    def records(self, merged):
+        records = []
+        for article in merged.values():
+            known = self.state.articles.get(article.article_id)
+            feed_ids = article.feed_team_ids | (known.feed_team_ids if known else frozenset())
+            alias_ids = article.alias_team_ids | (known.alias_team_ids if known else frozenset())
+            records.append(Record(article, feed_ids, alias_ids, rss.final_team_ids(feed_ids, alias_ids), known))
+        records.sort(key=lambda r: (-r.article.published.timestamp(), r.article.article_id))  # 최신 발행 순
+        return records
+
+    # 요약
+
+    def summarize_candidates(self, records):
+        self.ai["gaveUp"] = sum(1 for r in records if not r.candidate and not r.known.ok)
+        candidates = [r for r in records if r.candidate]
+        self.ai["candidates"] = len(candidates)
+        if not candidates:
+            return
+        size = self.settings.batch_size
+        batches = [candidates[i:i + size] for i in range(0, len(candidates), size)]
+        stop = None if self.options.summarize else "off"
+        failed_in_row, key = 0, None
+        for batch in batches:
+            if stop is None:
+                result, stop, key = self.send(batch, key)
+            if stop is not None:  # 이 묶음은 보내지 못했다 (미룸·설정 오류·시간 부족)
+                self.defer(batch, stop)
+                continue
+            if result is not None:
+                self.apply(batch, result)
+                failed_in_row = 0 if any(o.ok for o in result.outcomes.values()) else failed_in_row + 1
+            else:  # 다시 보낸 뒤에도 통째로 실패 (기사는 '실패'로 남겼다)
+                failed_in_row += 1
+            if failed_in_row >= FAILED_BATCHES_STOP:
+                stop = "callFailed"
+        self.ai["stoppedBy"] = stop
+
+    def defer(self, batch, reason):
+        for record in batch:
+            record.ai = {"status": "deferred", "reason": reason}
+        self.ai["deferred"] += len(batch)
+
+    def allowed_requests(self):
+        return max(0, min(self.max_requests(), self.settings.daily_requests - self.state.used_24h))
+
+    def budget_stop(self):
+        if self.state.used_24h + self.ai["requests"] >= self.settings.daily_requests:
+            return "dailyBudget"
+        return "requestLimit"
+
+    def send(self, batch, key):
+        """묶음 하나를 보낸다(필요하면 한 번 다시). (BatchResult 또는 None, 멈춤 이유 또는 None, 키)."""
+        inputs = [summarize.Input(str(n), r.article.title, r.article.summary_src) for n, r in enumerate(batch, 1)]
+        wait = self.settings.interval if self.ai["requests"] else 0
+        minute_waited = retried = False
+        while True:
+            if self.ai["requests"] >= self.allowed_requests():
+                return None, self.budget_stop(), key
+            if not self.deadline.allows(wait + AI_EXTRA_WAIT):
+                return None, "overTime", key
+            if key is None:
+                try:
+                    key = config.secret("GEMINI_API_KEY")
+                except ConfigError as e:  # 문장에는 설정 이름·비밀 이름만 (값 없음)
+                    self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                    return None, "missingKey", key
+            if wait:
+                self.sleep(wait)
+            self.ai["requests"] += 1  # 보낸 요청은 결과와 관계없이 센다 (하루 예산)
+            try:
+                return summarize.summarize(self.post, key, self.settings.model, inputs, self.table.teams), None, key
+            except summarize.RateLimited as e:
+                retry_after = 60 if e.retry_after is None else e.retry_after
+                if e.kind == "minute" and not minute_waited and retry_after <= MINUTE_RETRY_MAX_SECONDS:
+                    minute_waited, wait = True, retry_after
+                    continue
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                return None, "rateLimited", key
+            except summarize.Overloaded as e:
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                return None, "overloaded", key
+            except summarize.SETUP_ERRORS as e:
+                self.ai["error"] = str(e)[:MAX_ERROR_LENGTH]
+                return None, "auth" if isinstance(e, summarize.AuthFailed) else "model", key
+            except summarize.CallFailed as e:
+                if not retried:
+                    retried, wait = True, self.settings.interval
+                    continue
+                reason = str(e)[:MAX_ERROR_LENGTH]
+                for record in batch:
+                    record.ai = {"status": "failed", "reason": reason}
+                self.ai["failed"] += len(batch)
+                self.ai["error"] = reason
+                return None, None, key
+
+    def apply(self, batch, result):
+        for n, record in enumerate(batch, 1):
+            outcome = result.outcomes[str(n)]
+            if outcome.ok:
+                record.ai = {"status": "ok", "titleKo": outcome.title_ko, "summaryKo": outcome.summary_ko,
+                             "reason": outcome.reason, "model": result.model_version or self.settings.model}
+                self.ai["summarized"] += 1
+                if outcome.summary_ko is None:
+                    self.ai["titleOnly"] += 1
+            else:
+                record.ai = {"status": "failed", "reason": outcome.reason}
+                self.ai["failed"] += 1
+
+    # 끝
+
+    def status(self):
+        commons = [f.id for f in self.feeds if f.team_id is None]
+        failed_ids = {f["feed"] for f in self.failed}
+        ok = [f for f in self.feed_meta if f not in failed_ids]
+        if (self.calls and not ok) or (commons and set(commons) <= failed_ids) or self.over_time \
+                or self.ai["stoppedBy"] == "overTime":
+            return "failed"
+        if self.failed or self.ai["stoppedBy"] in PARTIAL_STOPS or self.ai["failed"]:
+            return "partial"
+        return "success"
+
+    def problem(self):
+        parts = []
+        if self.failed:
+            parts.append("failed feeds: " + ", ".join(f["feed"] for f in self.failed))
+        if self.over_time:
+            parts.append(f"over time: {len(self.over_time)} feeds not fetched")
+        stop = self.ai["stoppedBy"]
+        if stop == "overTime" or stop in PARTIAL_STOPS:
+            parts.append(f"summaries stopped: {stop}" + (f" ({self.ai['error']})" if self.ai["error"] else ""))
+        if self.ai["failed"]:
+            parts.append(f"summaries failed: {self.ai['failed']}")
+        return "; ".join(parts)[:MAX_PROBLEM_LENGTH]
+
+    def finish(self, records):
+        status = self.status()
+        emitted = [r for r in records if r.emitted]
+        run = {"collector": COLLECTOR, "status": status, "calls": self.calls, "failed": self.failed,
+               "failedDates": [], "stoppedBy": None,
+               "skipped": {"overTime": self.over_time} if self.over_time else {}, "ai": self.ai}
+        problem = self.problem() if status != "success" else ""
+        if problem:
+            run["problem"] = problem
+        payload = {"fetchedAt": self.now.isoformat(), "windowHours": int(rss.WINDOW.total_seconds() // 3600),
+                   "feeds": self.feed_meta, "itemsSkipped": self.items_skipped,
+                   "articles": [article_of(r) for r in emitted], "run": run}
+        key = storage.save_raw(self.store, SOURCE, payload, self.now)
+        result = {"collector": COLLECTOR, "status": status, "key": key, "feeds": len(self.feeds),
+                  "feedsOk": len(self.feed_meta) - len(self.failed), "failed": self.failed,
+                  "articles": len(emitted), "new": sum(1 for r in emitted if r.known is None), "ai": self.ai,
+                  "itemsSkipped": self.items_skipped, "problem": problem or None}
+        log.info("collect-news: %d feed(s), %d ok, %d article(s) saved (%d new), ai %s", len(self.feeds),
+                 result["feedsOk"], len(emitted), result["new"],
+                 {k: self.ai[k] for k in ("requests", "summarized", "failed", "deferred", "stoppedBy")})
+        if status == "failed":
+            log.error("collect-news failed: %s; saved to %s", problem, key)
+        elif self.ai["stoppedBy"] in SETUP_STOPS:
+            log.error("collect-news summaries stopped by a setup problem (%s): %s; articles saved to %s",
+                      self.ai["stoppedBy"], self.ai["error"], key)
+        elif status == "partial":
+            log.warning("collect-news partial: %s; saved to %s", problem, key)
+        return result
+
+
+def article_of(record):
+    a = record.article
+    return {"articleId": a.article_id, "url": a.url, "source": a.source, "title": a.title,
+            "summarySrc": a.summary_src, "publishedAt": a.published.isoformat(), "feedIds": sorted(a.feed_ids),
+            "feedTeamIds": sorted(record.feed_team_ids), "aliasTeamIds": sorted(record.alias_team_ids),
+            "teamIds": record.team_ids, "ai": record.ai}
