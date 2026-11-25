@@ -20,7 +20,7 @@ PLAN 9절의 collect-match-stats. 경기 ID 조회(/fixtures?id=) 한 번에 통
   날짜 조회가 실패해도 예외를 던지지 않는다: 그 날짜만 failedDates에 남기고, 성공한 날짜의 경기는 그대로 받는다
   묶음의 run에 이번 실행의 결과(실패·멈춤·건너뜀)를 함께 남긴다. 받은 경기가 없어도 status가 failed면 run만 저장한다
   킥오프 24시간 뒤 다시 받기(late_refetch_due, 팀원 요청 11-25): 다 온 통계를 킥오프 6시간 안에 받은 경기는 킥오프
-  24시간~7일 사이에 한 번 더 받는다(xG 사후 수정). 처음 받는 경기 뒤에 부르고, 모자란 응답은 저장하지 않으며(unsaved
+  24시간~7일 사이에 한 번 더 받는다(xG 사후 수정). 처음 받는 경기(번호 추정 포함) 뒤에 부르고, 모자란 응답은 저장하지 않으며(unsaved
   lateIncomplete), 앞에 받은 다 온 응답에 두 팀 xG가 있었는데 늦은 응답에 없어도 저장하지 않는다(unsaved lateNoXg,
   7-1 리뷰 L1: 통계 목록은 있고 xG만 빠진 응답이 xG를 지우지 않게). 늦은 시도는 2번까지 1시간 간격.
   날짜 조회로 찾은 경기와 백필(ID를 아는 경기) 모두에 걸린다.
@@ -227,7 +227,7 @@ class _Run:
             # 이번 실행의 날짜 조회도 더한다 (이번에 찾은 경기는 'ID를 아는 경기'라 추정하지 않는다)
             known.add_bundle({"dateQueries": self.date_queries})
             info, with_id, waiting = self.plan_backfill(days, window, records, wanted, known)
-        self.fetch_wanted(wanted, records, refetch)
+        late = self.fetch_wanted(wanted, records, refetch)
         if self.known is not None:
             # 이번 실행에서 받은 경기와 시도(받기·실패)도 더한다: 같은 실행에서 같은 ID를 두 번 부르지 않는다
             self.known.add_bundle({"fixtures": self.fixtures})
@@ -236,6 +236,10 @@ class _Run:
             waiting = self.check_blocks(info, waiting)
         if waiting:
             self.estimate(waiting, info, estimate_limit, records)
+        # 늦은 재수집은 처음 받는 경기(날짜 조회·ID를 아는 경기·번호 추정) 뒤에 남은 호출로 (7-1 리뷰 L2: 세션 공백 뒤
+        # 늦은 재수집 20건 안팎이 limit을 먼저 써서 놓친 경기 찾기가 밀렸다). 받은 시도 기록은 위에서 쓰지 않는다
+        for fixture_id, had_xg in late:
+            self.fetch_finished(fixture_id, late=True, had_xg=had_xg)
         if self.known is not None:
             self.check_expiring(info, days)
         return self.finish(info)
@@ -288,19 +292,20 @@ class _Run:
             self.incomplete[str(fixture_id)] = missing
 
     def fetch_wanted(self, wanted, records, refetch):
+        """처음 받는 경기를 부른다. 킥오프 24시간 뒤 다시 받을 경기는 부르지 않고 [(ID, 앞 응답에 xG가 있었나)]로 돌려준다
+        (collect가 번호 추정 뒤에 부른다)."""
         late = []
         for fixture_id in wanted:
             record = records.get(fixture_id)
             if not refetch and late_refetch_due(record, self.now):
-                late.append(fixture_id)  # 처음 받는 경기를 먼저 부르고, 남은 호출로 뒤에 부른다
+                late.append((fixture_id, record.last_complete_has_xg))
                 continue
             state = None if refetch else retry_state(record, self.now)
             if state is not None:
                 self.skipped[WANTED_SKIP[state]].append(fixture_id)
                 continue
             self.fetch_finished(fixture_id)
-        for fixture_id in late:
-            self.fetch_finished(fixture_id, late=True, had_xg=records[fixture_id].last_complete_has_xg)
+        return late
 
     def fetch_finished(self, fixture_id, late=False, had_xg=False):
         """끝난 경기 하나를 부른다. late: 킥오프 24시간 뒤 다시 받기(모자란 응답, had_xg인데 xG가 빠진 응답은 저장하지 않는다)."""

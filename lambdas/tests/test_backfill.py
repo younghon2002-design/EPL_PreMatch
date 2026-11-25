@@ -153,6 +153,23 @@ def test_backfill_refetches_a_match_stored_within_6h_once_24h_have_passed(key, t
     assert result["refetchedLate"] == []
 
 
+def test_late_refetch_waits_for_the_estimates(key, tmp_path):
+    # 7-1 리뷰 L2: 남은 호출은 놓친 경기 찾기(번호 추정)가 먼저 쓰고, 늦은 재수집은 그 뒤 (모자라면 다음 실행으로)
+    store = storage.LocalStorage(tmp_path)
+    save_fd(store, fd_match(560700, ARS, COV), fd_match(560701, MCI, CHE))
+    storage.save_raw(store, af.SOURCE, {"fixtures": {"1557480": envelope(api_fixture(1557480, ARS, COV))}},
+                     SAT + timedelta(hours=3))
+    api = FakeApi(by_id={R12[0]: envelope(api_fixture(R12[0], MCI, CHE)),
+                         1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store, {"limit": 3})  # 날짜 조회 2번 + 1번
+    assert paths(api) == DATE_QUERIES + [f"/fixtures?id={R12[0]}"]
+    assert result["saved"] == [R12[0]] and result["backfill"]["found"] == [R12[0]]
+    assert result["skipped"]["overLimit"] == [1557480] and result["refetchedLate"] == []
+    api = FakeApi(by_id={1557480: envelope(api_fixture(1557480, ARS, COV))})
+    result = run(api, store, {"limit": 3}, now=NOW + timedelta(hours=2))  # 다음 실행이 이어 받는다
+    assert result["refetchedLate"] == [1557480]
+
+
 # 이번 실행의 날짜 조회·받기 결과도 백필이 안다
 
 SAT18 = datetime(2026, 11, 21, 18, 0, tzinfo=timezone.utc)
