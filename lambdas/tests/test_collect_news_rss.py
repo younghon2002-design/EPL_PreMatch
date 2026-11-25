@@ -319,9 +319,49 @@ def test_window_edges():
     ("Chelsea Women and Arsenal WFC", set()),
     ("Villarreal coach", set()), ("Aston Villa win", {58}),
     ("Crystal Palace and Palace fans", {354}),
+    # 7-1 리뷰 M10: 긴 별칭이 Women에서 떨어지면 정규식이 짧은 별칭으로 되돌아가 맞췄다
+    ("Newcastle United Women beat Leeds United Women", set()),
+    ("Tottenham Hotspur Women 2-1 Chelsea FC Women", set()),
+    ("Hull City Women draw", set()), ("Manchester United Women and Man Utd Women", set()),
+    ("Brighton Ladies lose", set()), ("Brighton & Hove Albion Women host Spurs", {73}),
+    ("Newcastle United Ladies win", set()), ("Leeds United WFC draw", set()),
+    ("Arsenal AFC Women", set()),
+    ("Newcastle United Women and Newcastle men both win", {67}),       # 남자 팀도 나오면 그 팀
+    ("Chelsea Women coach joins Chelsea", {61}),
+    # 다른 뜻으로도 흔한 단어 별칭은 뺐다 (Forest Green·버킹엄 궁·비야레알)
+    ("Forest Green Rovers win", set()), ("Buckingham Palace visit", set()), ("Villarreal face Palace", set()),
+    ("Nottingham Forest sack manager", {351}), ("Crystal Palace beat Forest", {354}),
 ])
 def test_teams_in(text, expected):
     assert rss.teams_in(text, TABLE.teams) == expected
+
+
+def test_common_word_aliases_are_not_in_the_table():
+    common_words = {"Forest", "Palace", "United", "City", "Manchester"}
+    for team in TABLE.teams:
+        assert not common_words & set(team.aliases), team.name
+        assert team.name in team.aliases or any(team.name in a for a in team.aliases)  # 전체 이름으로는 찾는다
+
+
+def test_dropping_the_common_word_aliases_does_not_change_the_common_feed_fixtures():
+    # 공통 피드 두 픽스처의 기사별 별칭 태그 (Forest·Palace를 빼기 전과 같다, 11-25)
+    expected = {
+        "Arsenal and Chelsea meet in a test of nerve": {57, 61}, "Arsenal Women extend their unbeaten run": set(),
+        "Referees to explain decisions after every round": set(),
+        "Spurs, Liverpool, Everton, Fulham and Leeds all fined": {62, 63, 64, 73, 341},
+        "Made-up: Saka fitness boost before Chelsea clash": {57, 61},
+        "Made-up: Man Utd confirm coaching change": {66},
+    }
+    found = {}
+    for name, f in (("bbc_pl.xml", feed("bbc-pl", "bbc")), ("sky_pl.xml", feed("sky-pl", "sky"))):
+        found.update({title: set(a.alias_team_ids) for title, a in articles(name, f)[0].items()})
+    assert found == expected
+
+
+def test_every_team_also_has_its_own_club_feeds():
+    # 공통 피드의 별칭을 줄여도 그 팀 기사는 구단 피드(BBC·Sky·Athletic)로 잡힌다
+    for team in TABLE.teams:
+        assert {f.source for f in TABLE.feeds if f.team_id == team.team_id} == set(rss.SOURCES)
 
 
 def test_final_team_ids():

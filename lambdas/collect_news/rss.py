@@ -12,8 +12,10 @@ Sky /football/news/{구역}/{번호}/{slug}에서 구역 번호를 뺀 /football
 
 팀 태깅 (11-25 결정, 계획 1절 (A)):
     구단 피드에 나온 기사 = 그 팀 (여러 구단 피드에 나오면 모두)
-    공통 피드에 나온 기사 = 제목+요약문에 나온 팀 이름·별칭 (대소문자 구분, 단어 경계, 뒤에 Women 등이 붙으면 제외.
-                            United·City·Manchester 단독은 별칭에 넣지 않는다)
+    공통 피드에 나온 기사 = 제목+요약문에 나온 팀 이름·별칭 (대소문자 구분, 단어 경계. 여자 팀 구간
+                            '<별칭> (구단 이름 단어 0~3개) Women|WFC|Ladies'(women_pattern)는 먼저 지우고 찾는다(7-1 리뷰 M10: 예전에는
+                            'Newcastle United Women'에서 정규식이 되돌아가 'Newcastle'로 맞췄다).
+                            United·City·Manchester 단독, Forest·Palace처럼 다른 뜻으로도 흔한 단어는 별칭에 넣지 않는다)
     합쳐서 LEAGUE_WIDE_TEAMS팀 이상이면 리그 전체 기사 [] (Athletic 구단 피드 20곳에 다 나오는 순위 기사 등), 없어도 []
 """
 
@@ -21,6 +23,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -45,6 +48,8 @@ HOST = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9]
 PATH_SAFE = "/%:@!$&()*+,;=-._~"
 # 별칭 바로 뒤에 오면 그 팀이 아니다 (여자 팀)
 NOT_THE_CLUB_AFTER = r"(?!\s+(?:Women|WFC|Ladies)\b)"
+# 별칭과 Women 사이에 올 수 있는 구단 이름 단어 (women_pattern)
+CLUB_WORDS = r"(?:United|City|Hotspur|Town|Albion|Hove|&|A?FC)"
 
 
 class FeedError(Exception):
@@ -154,6 +159,15 @@ def load_table(path=FEEDS_FILE):
             raise ValueError(f"paths.{s}.hosts must be a non-empty list of lower-case host names")
         paths[s] = {"hosts": list(hosts), "keep": list(rule.get("keep", [])), "skip": list(rule.get("skip", []))}
     return FeedTable(tuple(feeds), tuple(teams), paths)
+
+
+@lru_cache(maxsize=8)
+def women_pattern(teams):
+    """여자 팀 구간: 어느 팀의 별칭 + 구단 이름 단어 0~3개(CLUB_WORDS) + Women·WFC·Ladies.
+    'Newcastle United Women', 'Chelsea FC Women', 'Brighton & Hove Albion Women'. teams_in은 이 구간을 지운 글에서 찾는다."""
+    aliases = sorted({a for t in teams for a in t.aliases}, key=len, reverse=True)
+    alternatives = "|".join(re.escape(a) for a in aliases)
+    return re.compile(rf"(?<![A-Za-z])(?:{alternatives})(?:\s+{CLUB_WORDS}){{0,3}}\s+(?:Women|WFC|Ladies)(?![A-Za-z])")
 
 
 def alias_pattern(aliases):
@@ -284,8 +298,10 @@ def path_allowed(source, url, paths):
 # 팀
 
 def teams_in(text, teams):
-    """제목·요약문에 이름·별칭이 나온 팀 ID."""
-    return frozenset(t.team_id for t in teams if t.pattern.search(text or ""))
+    """제목·요약문에 이름·별칭이 나온 팀 ID (여자 팀 구간은 먼저 지운다, women_pattern)."""
+    teams = tuple(teams)
+    text = women_pattern(teams).sub(" ", text or "") if teams else ""
+    return frozenset(t.team_id for t in teams if t.pattern.search(text))
 
 
 def final_team_ids(feed_team_ids, alias_team_ids):
