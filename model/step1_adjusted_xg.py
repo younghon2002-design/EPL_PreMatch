@@ -38,9 +38,8 @@ def load_matches(path=DATA_PATH, api_path=API_PATH):
     """
     df = pd.read_excel(path, sheet_name=SHEET)
     df["source"] = "538"
-    if not os.path.exists(api_path):
-        raise FileNotFoundError(f"{api_path} 없음 → model/convert_apifootball.py를 먼저 실행")
-    api = pd.read_csv(api_path, parse_dates=["date"])
+    from sources import get_source            # 2023~ 경기 기록: 기본은 CSV, MODEL_SOURCE=rds면 RDS (9-b)
+    api = get_source().api_matches(None if api_path == API_PATH else api_path)
     api["source"] = "apifootball"
     df["xg_source"] = "538"
     api["xg_source"] = np.where(api.xg1.notna() & api.xg2.notna(), "api", "missing")

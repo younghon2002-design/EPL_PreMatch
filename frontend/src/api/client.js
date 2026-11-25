@@ -11,6 +11,9 @@ import { configureLocal, isLocalPath, localFetch } from './local/index.js'
 export const IS_MOCK = import.meta.env.MODE === 'mock'
 if (IS_MOCK) configureLocal(mockGameExtras)
 
+/** 모델 결과 파일(레이팅·시즌 예측·성적)이 아직 없어서 서버가 404를 준 경우 → 화면은 오류 대신 '준비 중' */
+export const isNotReady = (error) => error?.status === 404
+
 export class ApiError extends Error {
   constructor(status, title, detail) {
     super(detail || title || `HTTP ${status}`)

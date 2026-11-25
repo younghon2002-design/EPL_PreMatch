@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
-import { errorMessage } from '../api/client.js'
+import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { fmtPct } from '../lib/prob.js'
 import { josa, shortName } from '../lib/teams.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
+import ModelPending from '../components/common/ModelPending.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
 import styles from './SimulationPage.module.css'
 
@@ -26,6 +27,7 @@ function SimulationPage() {
   const [all, setAll] = useState(false)
 
   if (loading) return <div className="page"><StateMessage kind="loading">시즌 예측을 불러오는 중이에요</StateMessage></div>
+  if (isNotReady(error)) return <div className="page"><ModelPending what="시즌 예측" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   const rows = all ? data.items : data.items.slice(0, 10)

@@ -12,7 +12,6 @@
 import argparse
 import json
 import os
-import re
 import time
 
 import numpy as np
@@ -47,19 +46,9 @@ r4 = lambda x, n=4: None if x is None or (isinstance(x, float) and np.isnan(x)) 
 # 입력: 이번 시즌 일정 (API-Football) + 지난 경기 기록
 # ─────────────────────────────────────────────
 def season_fixtures():
-    """이번 시즌 경기 목록: fixtureId, 라운드, 팀(538 이름·API ID), 상태"""
-    rows = []
-    for f in cv._season_fixtures(cv.SEASONS[SEASON]):
-        if f["league"]["id"] != cv.EPL_LEAGUE_ID:
-            continue
-        m = re.search(r"(\d+)\s*$", f["league"].get("round") or "")
-        h, a = f["teams"]["home"], f["teams"]["away"]
-        rows.append({"fixture_id": f["fixture"]["id"], "round": int(m.group(1)) if m else None,
-                     "kickoff_utc": pd.Timestamp(f["fixture"]["date"]).tz_convert("UTC"),
-                     "status": f["fixture"]["status"]["short"],
-                     "team1": cv.TEAM_MAP[h["name"]], "team2": cv.TEAM_MAP[a["name"]],
-                     "home_api": h["id"], "away_api": a["id"], "home_api_name": h["name"], "away_api_name": a["name"]})
-    fx = pd.DataFrame(rows)
+    """이번 시즌 경기 목록: fixtureId, 라운드, 팀(538 이름·API ID), 상태 (sources.py 3번 모양)"""
+    from sources import get_source
+    fx = get_source().season_fixtures()
     if fx.empty:
         raise ValueError(f"{SEASON} 시즌 일정이 없음 → collect_xg.py · convert_apifootball.py를 먼저 실행")
     if fx.duplicated(["team1", "team2"]).any():

@@ -102,6 +102,7 @@ function StandingsPage() {
             <p className="panel-sub">
               남은 경기를 {sim.data ? sim.data.simulations.toLocaleString() : '10,000'}번 시뮬레이션
             </p>
+            {sim.error && <p className="note">시즌 예측을 준비 중이에요</p>}
             <ul className={`list-plain ${styles.title}`}>
               {titleTop.map((t) => (
                 <li key={t.team.id}>

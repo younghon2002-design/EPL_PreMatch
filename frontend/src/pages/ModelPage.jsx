@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
-import { errorMessage } from '../api/client.js'
+import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useWidth } from '../hooks/useWidth.js'
 import StateMessage from '../components/common/StateMessage.jsx'
+import ModelPending from '../components/common/ModelPending.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
 import styles from './ModelPage.module.css'
 
@@ -21,6 +22,7 @@ function ModelPage() {
   const live = useApi((signal) => api.accuracy(signal), [])
 
   if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중이에요</StateMessage></div>
+  if (isNotReady(error)) return <div className="page"><ModelPending what="모델 성적" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   const ll = data.logLoss

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
-import { errorMessage } from '../api/client.js'
+import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { nextMatch, teamForm } from '../lib/rounds.js'
@@ -12,6 +12,7 @@ import TeamBadge from '../components/common/TeamBadge.jsx'
 import Form from '../components/common/Form.jsx'
 import Segmented from '../components/common/Segmented.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
+import ModelPending from '../components/common/ModelPending.jsx'
 import RatingMap from '../components/charts/RatingMap.jsx'
 import styles from './TeamsPage.module.css'
 
@@ -30,6 +31,7 @@ function TeamsPage() {
   const rows = useMemo(() => [...(data?.items ?? [])].sort(SORTS[sort]), [data, sort])
 
   if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중이에요</StateMessage></div>
+  if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   return (

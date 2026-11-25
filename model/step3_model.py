@@ -488,9 +488,8 @@ def predict_only(history):
     """
     stale = history[history.result.notna()].date.max()
     print(f"[데이터] 시즌별 경기 수: {history.groupby('season').size().to_dict()} | 마지막 끝난 경기 {stale.date()}")
-    if not os.path.exists(FIXTURES_FILE):
-        raise FileNotFoundError(f"{FIXTURES_FILE} 없음 → model/convert_apifootball.py를 먼저 실행")
-    fixtures = pd.read_csv(FIXTURES_FILE)
+    from sources import get_source            # 예정 경기: 기본은 fixtures.csv, MODEL_SOURCE=rds면 RDS (9-b)
+    fixtures = get_source().upcoming_fixtures()
     if fixtures.empty:
         print("[예측] 예정 경기 없음 (fixtures.csv가 비어 있음) → predictions.csv 만들지 않음")
         return None
@@ -553,7 +552,8 @@ if __name__ == "__main__":
 
     # 예정 경기 예측 (서비스 모델이 있고 fixtures.csv가 있을 때)
     if model is not None and os.path.exists(FIXTURES_FILE):
-        fixtures = pd.read_csv(FIXTURES_FILE)
+        from sources import get_source
+        fixtures = get_source().upcoming_fixtures()
         out = predict_fixtures(history, model, fixtures)
         pd.set_option("display.width", 200)
         print("\n[예정 경기 예측]")

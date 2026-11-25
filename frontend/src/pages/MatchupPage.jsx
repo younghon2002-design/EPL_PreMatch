@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api/endpoints.js'
-import { errorMessage } from '../api/client.js'
+import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
 import ProbBar from '../components/common/ProbBar.jsx'
 import ProbCards from '../components/common/ProbCards.jsx'
 import Segmented from '../components/common/Segmented.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
+import ModelPending from '../components/common/ModelPending.jsx'
 import styles from './MatchupPage.module.css'
 
 // 팀 › 가상 매치업: 두 팀의 현재 레이팅을 모델 식에 넣어 바로 계산 (결장 정보는 빠짐)
@@ -28,6 +29,7 @@ function MatchupPage() {
   }, [data, home, away, venue])
 
   if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중이에요</StateMessage></div>
+  if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   return (
