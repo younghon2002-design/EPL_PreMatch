@@ -253,6 +253,7 @@ infra\.venv\Scripts\cfn-lint.exe infra\aws\asg.yaml infra\aws\alb.yaml     # 11-
 
 1. 세션 전: AI Studio 키(새 프로젝트, 결제 연결 안 함)는 리포 루트 `.env`의 `GEMINI_API_KEY`에 이미 있다(11-25 확인 스크립트). 피드 표를 다시 보려면 `check_news_feeds.py`(lambdas/README '뉴스 수집')
 2. 콘솔 Secrets Manager → `epl/api-keys` → 보안 암호 값 검색 → 편집 → 키 `GEMINI_API_KEY` 추가(값은 콘솔에만). 확인은 값 없이: `aws secretsmanager describe-secret --secret-id epl/api-keys`
+   - 값 앞뒤에 공백·줄바꿈을 넣지 않는다. 수집 함수는 그런 값을 거부한다(7-1 리뷰 M4: 키 전체가 오류 문장에 실려 로그에 남았기 때문). 거부되면 5의 첫 실행 결과가 `problem: summaries stopped: missingKey (GEMINI_API_KEY in SECRET_ID epl/api-keys has spaces, line breaks or other control characters; …)`이고 ERROR 한 줄(`epl-failed-runs`)이다. 기사는 저장되고 요청은 보내지 않는다. 콘솔에서 값을 지우고 다시 붙여 넣는다(키/값 탭에서, 메모장을 거치지 않는다)
 3. 평소처럼 `set-credentials.ps1` → `session-start.ps1`(5단계 catch-up은 `epl-collect-news`가 아직 없다고 출력한다)
 4. 배포 (zip 8개, `epl-app` 갱신):
 
@@ -262,7 +263,7 @@ aws lambda get-function-configuration --function-name epl-collect-news --query "
 aws events describe-rule --name epl-collect-news --query "[ScheduleExpression, State]" --output text                                                # cron(20 * * * ? *) ENABLED
 ```
 
-5. 첫 실행(동기, 3~4분, 매시 :20 예약 실행과 같은 분은 피한다: 같은 분의 두 번째 실행은 호출 전에 멈춘다): 결과의 `status`, `feedsOk`, `ai.summarized`·`ai.requests`·`ai.stoppedBy`, `problem`을 적는다. 72시간치 기사(11-25 확인 109건)가 12번 × 10건 안이면 한 번에 요약된다
+5. 첫 실행(동기, 3~4분, 매시 :17~:25는 피한다): 예약 동시성 1이라 :20 예약 실행이 돌고 있으면 호출이 `TooManyRequestsException`으로 거절된다(session-start는 `epl-collect-news skipped: already running`으로 넘어간다, 7-1 리뷰 M6). 결과의 `status`, `feedsOk`, `ai.summarized`·`ai.requests`·`ai.stoppedBy`, `problem`, `stateSkipped`를 적는다. 72시간치 기사(11-25 확인 109건)가 12번 × 10건 안이면 한 번에 요약된다
 
 ```powershell
 . .\infra\aws\common.ps1
@@ -286,6 +287,8 @@ SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 
 **대안**: Secrets Manager에서 키를 못 읽으면(`summaries stopped: missingKey (... SECRET_ID ...)`, ERROR) 7절 `deploy-app.ps1 -ApiKeySource env`(`.env`의 `GEMINI_API_KEY`도 넘긴다). 모델을 바꿀 때는 `deploy-app.ps1 -GeminiModel <이름>`(404면 `summaries stopped: model`).
 
 **되돌리기**: `aws events disable-rule --name epl-collect-news`로 예약만 끈다(이미 넣은 기사는 그대로, 30일 뒤 지워진다).
+
+**확인 (다음 AWS 세션, 7-1 리뷰 M6)**: :20 예약 실행 중에 `session-start.ps1`을 돌리면 5단계가 `skipped: already running`을 출력하는지, 그리고 그 시각의 예약 이벤트가 버려졌는지(`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name AsyncEventsDropped --dimensions Name=FunctionName,Value=epl-collect-news --start-time <UTC> --end-time <UTC> --period 300 --statistics Sum`) 본다. 비동기 throttle 재시도가 `MaximumEventAgeInSeconds`(60초)까지 간다는 것은 AWS 문서 기준이고 아직 실측하지 않았다
 
 ## 2. 세션 시작
 
@@ -417,7 +420,10 @@ FROM collection_runs WHERE status = 'running' AND started_at < now() - interval 
 
   - `failed feeds: sky-57 (6 runs)`: 그 피드가 6번 잇따라 실패했다. 하루 넘게 이어지면 주소가 바뀐 것이다 → 영훈 PC에서 `check_news_feeds.py feeds --only sky-57`로 보고 `feeds.json`을 고친다
   - `summaries stopped: rateLimited`·`overloaded`: Gemini 무료 한도·과부하. 할 일 없음(다음 실행이 이어서 요약하고 시도로 세지 않는다). 자주 나면 AI Studio 사용량을 보고 `NEWS_AI_*`를 낮춘다
-  - `summaries stopped: missingKey`·`auth`·`model`(ERROR): 키·모델 설정 문제. 1-d '대안'
+  - `summaries deferred after server errors: N (HTTP 500 …)`: Gemini 5xx·시간 초과(한 번 다시 보낸 뒤 미룸, 시도로 세지 않는다). 할 일 없음. 묶음 3개가 잇따르면 `summaries stopped: callFailed`
+  - `blocked batches, one by one next run: N`: 안전 필터 차단이나 같은 번호 두 번(인젝션일 수 있다). 다음 실행이 한 건씩 보내고, 한 건으로도 막히는 기사만 3번 뒤 포기한다(영어 제목만)
+  - `summaries stopped: missingKey`·`auth`·`model`·`badRequest`(ERROR): 키·모델·요청 설정 문제. `missingKey`는 키가 없거나 공백·줄바꿈이 든 값(1-d 2), `badRequest`는 키 문제가 아닌 400(모델이 응답 스키마를 모르는 등). 1-d '대안'
+  - WARNING `collect-news state: skipped …`: 최근 73시간 원본 중 모양이 틀린 것을 건너뛰었다(결과 `stateSkipped`). 읽지 못한 원본의 요청은 12번으로 센다. 원본을 손으로 고친 적이 없으면 원인을 본다
   - 공통 피드 둘 다 실패·성공 피드 0개: BBC·Sky가 함께 안 되면 대개 일시 장애다. 다음 :20 실행을 본다
 
 - **적재 예약 실행이 RDS 중지 중에 돎**: 세션 종료 때 `session-end.ps1`을 빠뜨렸다. 적재 규칙을 끈다: `aws events disable-rule --name epl-load-to-rds`
