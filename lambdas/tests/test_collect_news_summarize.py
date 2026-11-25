@@ -179,13 +179,24 @@ def test_unreadable_429_is_treated_as_the_daily_limit(body):
     (401, "", summarize.AuthFailed),
     (400, json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT"}}), summarize.CallFailed),
     (500, "internal", summarize.CallFailed),
-    (503, json.dumps({"error": {"code": 503, "status": "UNAVAILABLE"}}), summarize.CallFailed),
+    (502, "bad gateway", summarize.CallFailed),
+    (504, json.dumps({"error": {"code": 504, "status": "DEADLINE_EXCEEDED"}}), summarize.CallFailed),
+    # 11-25 확인한 응답 (gemini-3.8-flash 과부하, 2.5 계열 종료)
+    (503, json.dumps({"error": {"code": 503, "status": "UNAVAILABLE", "message": "The model is overloaded due to "
+                                "high demand. This is usually temporary."}}), summarize.Overloaded),
+    (404, json.dumps({"error": {"code": 404, "status": "NOT_FOUND", "message": "This model is no longer available "
+                                "to new users."}}), summarize.ModelUnavailable),
 ])
 def test_http_errors(status, body, kind):
     with pytest.raises(kind) as e:
         summarize.summarize(FakeGemini(http.HttpError("u", status, body, "POST")), KEY, MODEL, inputs(("t", "d")),
                             TEAMS)
     assert KEY not in str(e.value)
+
+
+def test_error_groups():
+    assert summarize.DEFERRALS == (summarize.RateLimited, summarize.Overloaded)
+    assert summarize.SETUP_ERRORS == (summarize.AuthFailed, summarize.ModelUnavailable)
 
 
 @pytest.mark.parametrize("error", [http.NetworkError("POST u failed: TimeoutError: timed out"),

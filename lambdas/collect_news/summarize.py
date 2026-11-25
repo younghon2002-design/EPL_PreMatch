@@ -12,9 +12,12 @@
     ok=True    한국어 제목이 검사를 통과 (요약은 통과했을 때만, 아니면 None과 이유)
     ok=False   이 기사의 출력이 검사를 통과하지 못함 → 다시 시도 규칙에서 '실패'(시도로 센다)
 묶음 전체의 오류 (SummaryError):
-    RateLimited   429. kind "minute" | "day", retry_after 초. 시도로 세지 않는다(미룸). 못 읽으면 하루 한도로 본다
-    AuthFailed    키 문제(401·403, 400 API_KEY_INVALID). 요약을 멈춘다
-    CallFailed    5xx·연결·시간 초과·응답 형식·차단 등. 묶음 기사 모두 '실패'
+    RateLimited       429. kind "minute" | "day", retry_after 초. 시도로 세지 않는다(미룸). 못 읽으면 하루 한도로 본다
+    Overloaded        503 UNAVAILABLE(모델 과부하, 11-25 확인 'high demand… temporary'). 기사 탓이 아니라 미룸
+    AuthFailed        키 문제(401·403, 400 API_KEY_INVALID). 설정 오류라 요약을 멈춘다
+    ModelUnavailable  404 NOT_FOUND(모델 없음·종료, 11-25 확인: 2.5 계열 'no longer available to new users'). 설정 오류
+    CallFailed        그 밖의 5xx·연결·시간 초과·응답 형식·차단 등. 묶음 기사 모두 '실패'
+DEFERRALS·SETUP_ERRORS는 handler가 묶어 잡는 튜플이다.
 """
 
 import json
@@ -76,6 +79,18 @@ class AuthFailed(SummaryError):
 
 class CallFailed(SummaryError):
     pass
+
+
+class Overloaded(SummaryError):
+    pass
+
+
+class ModelUnavailable(SummaryError):
+    pass
+
+
+DEFERRALS = (RateLimited, Overloaded)        # 시도로 세지 않고 다음 실행으로 미룬다
+SETUP_ERRORS = (AuthFailed, ModelUnavailable)  # 키·모델 설정 오류: 요약을 멈추고 ERROR 한 줄
 
 
 @dataclass(frozen=True)
@@ -244,4 +259,8 @@ def classify(error):
     key_invalid = "API_KEY_INVALID" in reasons or "API_KEY_INVALID" in error.body  # 🔸 ErrorInfo.reason
     if error.status in (401, 403) or (error.status == 400 and key_invalid):
         return AuthFailed(f"HTTP {error.status} {status_name} {reasons[:3]}".strip())
+    if error.status == 404:
+        return ModelUnavailable(f"HTTP 404 {status_name} (model not found or retired)".strip())
+    if error.status == 503:
+        return Overloaded(f"HTTP 503 {status_name} (model overloaded)".strip())
     return CallFailed(f"HTTP {error.status} {status_name}".strip())
