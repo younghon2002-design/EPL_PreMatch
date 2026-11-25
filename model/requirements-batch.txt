@@ -1,0 +1,6 @@
+# 매일 배치(step3 --predict-only, export_outputs, Lambda predict-batch)에 필요한 것만. 학습(--train-service)은 requirements.txt
+# scipy·scikit-learn은 필요 없다: 계수는 model.json에서 읽고 계산은 numpy로 한다
+numpy==2.5.4
+pandas==3.1.1
+openpyxl==3.1.5    # 538 엑셀(EPL_xG_538_2016-2023.xlsx) 읽기. 엑셀을 CSV로 바꾸면 빠진다
+# MODEL_SOURCE=rds일 때만: pg8000==1.31.6 (lambdas/requirements.txt와 같은 버전)

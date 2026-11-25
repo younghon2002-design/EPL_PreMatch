@@ -10,7 +10,6 @@ import os
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 
 from step1_adjusted_xg import DATA_DIR
 
@@ -66,13 +65,13 @@ def league_rate_probs(train, n):
 # ─────────────────────────────────────────────
 # 기준선 ② Elo (노트북 방식, 서비스 기준선)
 # ─────────────────────────────────────────────
-def elo_baseline_probs(history, warmup, train_end, test_ids, k=BASE_ELO["k"], hfa=BASE_ELO["hfa"],
-                       start=BASE_ELO["start"]):
+ELO_BASELINE_VERSION = "elo-baseline-v1"     # 백엔드 6단계와 같은 이름 (k·hfa·start·계수가 같다)
+
+
+def elo_diffs(history, warmup, k=BASE_ELO["k"], hfa=BASE_ELO["hfa"], start=BASE_ELO["start"]):
     """
     노트북 방식 Elo: 시즌마다 승격팀은 강등팀 평균 Elo를 물려받고, 점수 차 가중은 없다.
-    warmup(2011~2015 결과)부터 돌려 history의 경기 '전' Elo 차이(100점 단위)를 기록하고,
-    다항 로지스틱으로 홈승·무·원정승 확률로 바꾼다 (학습: train_end까지, 2020 제외).
-    test_ids: 확률을 낼 match_id 목록 (순서대로 반환)
+    warmup(2011~2015 결과)부터 돌려 history 각 경기 '전' Elo 차이(100점 단위)를 {match_id: diff}로 돌려준다
     """
     cols = ["date", "season", "team1", "team2", "score1", "score2"]
     hist = history[cols + ["match_id"]]
@@ -98,10 +97,48 @@ def elo_baseline_probs(history, warmup, train_end, test_ids, k=BASE_ELO["k"], hf
             s = 1.0 if r.score1 > r.score2 else 0.5 if r.score1 == r.score2 else 0.0
             ratings[r.team1], ratings[r.team2] = rh + k * (s - e), ra - k * (s - e)
         prev = teams
+    return diff
+
+
+def _fit_logit(history, diff, train_end):
+    """Elo 차이 → 홈승·무·원정승 다항 로지스틱 (학습: train_end까지, 2020 제외). scikit-learn은 여기서만"""
+    from sklearn.linear_model import LogisticRegression
     fit = history[(history.season <= train_end) & ~history.season.isin(BASE_FIT_EXCLUDE) & history.result.notna()]
     m = LogisticRegression().fit(fit.match_id.map(diff).to_frame("diff"), fit.result.astype(int))
-    P = m.predict_proba(pd.Series(test_ids).map(diff).to_frame("diff"))
-    return P[:, np.argsort(m.classes_)]                         # 열 순서 0·1·2 보장
+    return {"version": ELO_BASELINE_VERSION, **BASE_ELO, "train_end": int(train_end),
+            "fit_exclude": sorted(BASE_FIT_EXCLUDE), "matches": int(len(fit)),
+            "classes": m.classes_.tolist(), "intercept": m.intercept_.tolist(), "coef": m.coef_[:, 0].tolist()}
+
+
+def fit_elo_baseline(history, warmup, train_end):
+    """model.json에 넣을 Elo 기준선 계수 (step3.train_service_model이 부른다)"""
+    return _fit_logit(history, elo_diffs(history, warmup), train_end)
+
+
+def elo_logit_probs(coefs, diffs):
+    """
+    계수로 확률 계산 (numpy만). scikit-learn LogisticRegression.predict_proba(다항)와 같은 식:
+      softmax(diff · coef + intercept), 열 순서 0·1·2
+    """
+    x = np.asarray(diffs, dtype=float).reshape(-1, 1)
+    d = x @ np.asarray(coefs["coef"], dtype=float).reshape(1, -1) + np.asarray(coefs["intercept"], dtype=float)
+    d -= d.max(axis=1, keepdims=True)
+    np.exp(d, d)
+    d /= d.sum(axis=1, keepdims=True)
+    return d[:, np.argsort(coefs["classes"])]
+
+
+def elo_baseline_probs(history, warmup, train_end, test_ids, coefs=None):
+    """
+    Elo 기준선 확률. test_ids: 확률을 낼 match_id 목록 (순서대로 반환)
+    coefs가 있으면(매일 배치: model.json의 elo_baseline) 그 계수로, 없으면 train_end까지로 학습해서 (연구용)
+    """
+    diff = elo_diffs(history, warmup)
+    if coefs is None:
+        coefs = _fit_logit(history, diff, train_end)
+    elif coefs.get("train_end") != train_end:
+        raise ValueError(f"Elo 기준선 계수의 학습 끝 시즌 {coefs.get('train_end')} ≠ {train_end}")
+    return elo_logit_probs(coefs, pd.Series(test_ids).map(diff).to_numpy())
 
 
 # ─────────────────────────────────────────────

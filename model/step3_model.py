@@ -18,15 +18,20 @@
 
 사용법 (먼저 convert_apifootball.py로 data/model/apifootball_matches.csv를 만든다)
   python step3_model.py                → ①·② 채점 + ④ model.json 저장 + fixtures.csv 예측
+  python step3_model.py --train-service → ④만: model.json 다시 만들기 (계수가 바뀌면 MODEL_VERSION을 올려야 저장된다)
+  python step3_model.py --predict-only  → 매일 배치: model.json 계수로 예정 경기 예측 (학습 없음)
+
+라이브러리: 학습(GoalModel.fit, ①②③④)만 scikit-learn을 쓴다 (함수 안에서 import).
+매일 배치(--predict-only, export_outputs.py)는 model.json 계수만 읽어 numpy·pandas로 계산한다 → requirements-batch.txt
 """
 import os
+import sys
 import glob
 import json
+import math
+import platform
 import numpy as np
 import pandas as pd
-from scipy.stats import poisson
-from sklearn.linear_model import PoissonRegressor
-from sklearn.preprocessing import StandardScaler
 
 from step1_adjusted_xg import load_matches, finalize_matches, build_features, check_stints, DATA_DIR
 import evaluation as ev
@@ -51,7 +56,8 @@ SERVICE_TRAIN_END = 2025                      # ④ 서비스 모델 학습 끝 
 SEALED_SEASON = 2025                          # ③ 전까지 점수를 계산·출력하지 않는 시즌
 RUN_FINAL_TEST = False                        # [주12] 후보를 ②에서 하나로 정한 뒤에만 True로 바꿔 한 번 실행
 FIXTURES_FILE = os.path.join(DATA_DIR, "fixtures.csv")
-MODEL_FILE = os.path.join(DATA_DIR, "model.json")
+MODEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model.json")   # git에 올린다 (계수뿐, 데이터 없음). Lambda도 이 파일을 읽는다
+COEF_TOL = 1e-12           # model.json을 다시 만들 때 이보다 크게 바뀐 계수 = 다른 모델 → MODEL_VERSION을 올려야 저장
 
 # [주13] Elo 사전 계산: 2011-12~2015-16 결과(football-data.co.uk E0.csv)로 Elo를 먼저 돌려
 #        2016 시즌에 모든 팀이 1500에서 출발하지 않게 한다. 결과만 쓰고 xG는 쓰지 않는다.
@@ -218,40 +224,66 @@ def assert_no_nan(X, where):
 
 
 class GoalModel:
+    """
+    홈·원정 득점 포아송 회귀. parts[side] = 표준화 평균·스케일 + 회귀 계수·절편 (numpy 배열)
+    학습(fit)만 scikit-learn을 쓰고, 예측(expected_goals)은 numpy로 계산한다 — sklearn의 predict와 같은 식:
+      λ = exp((x − 평균) / 스케일 · 계수 + 절편)
+    """
     def fit(self, feats):
+        from sklearn.linear_model import PoissonRegressor      # 학습할 때만 필요 (매일 배치는 model.json만 읽는다)
+        from sklearn.preprocessing import StandardScaler
         self.parts = {}
         for side, target in [("h", "score1"), ("a", "score2")]:
             X = design(feats, side)
             assert_no_nan(X, f"학습({side})")
             sc = StandardScaler().fit(X)                                # [주5] 표준화
             m = PoissonRegressor(alpha=1e-4, max_iter=1000).fit(sc.transform(X), feats[target])
-            self.parts[side] = (sc, m)
+            self.parts[side] = {"mean": sc.mean_, "scale": sc.scale_, "coef": m.coef_, "intercept": float(m.intercept_)}
+        return self
+
+    @classmethod
+    def from_json(cls, js):
+        """model.json → 예측만 하는 모델 (scikit-learn 없이)"""
+        self = cls()
+        self.parts = {side: {k: (np.asarray(js[name][k], dtype=float) if k != "intercept" else float(js[name][k]))
+                             for k in ("mean", "scale", "coef", "intercept")}
+                      for side, name in [("h", "home_goals"), ("a", "away_goals")]}
+        self.elo_baseline = js.get("elo_baseline")
         return self
 
     def expected_goals(self, feats):
         """λ홈, λ원정 = 각 팀의 예상 득점"""
         out = []
         for side in ["h", "a"]:
-            sc, m = self.parts[side]
+            p = self.parts[side]
             X = design(feats, side)
             assert_no_nan(X, f"예측({side})")
-            out.append(m.predict(sc.transform(X)))
+            Z = (np.asarray(X, dtype=float) - p["mean"]) / p["scale"]
+            out.append(np.exp(Z @ p["coef"] + p["intercept"]))
         return out
 
     def export(self):
         """백엔드(언어 무관)에서 쓸 수 있게 숫자만 JSON으로 [주6]"""
         js = {"version": MODEL_VERSION, "features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
         for side, name in [("h", "home_goals"), ("a", "away_goals")]:
-            sc, m = self.parts[side]
-            js[name] = {"mean": sc.mean_.tolist(), "scale": sc.scale_.tolist(),
-                        "coef": m.coef_.tolist(), "intercept": float(m.intercept_)}
+            p = self.parts[side]
+            js[name] = {"mean": p["mean"].tolist(), "scale": p["scale"].tolist(),
+                        "coef": p["coef"].tolist(), "intercept": p["intercept"]}
         return js
+
+
+_G = np.arange(MAX_GOALS + 1)
+_LOG_FACT = np.array([math.lgamma(k + 1) for k in _G])
+
+
+def poisson_pmf(lam):
+    """P(골 = 0..MAX_GOALS | λ) — scipy.stats.poisson.pmf와 같은 식 exp(k·log λ − λ − log k!) (k=0이면 k·log λ = 0)"""
+    return np.exp(np.where(_G == 0, 0.0, _G * np.log(lam)) - lam - _LOG_FACT)
 
 
 def score_matrix(lh, la):
     """(MAX_GOALS+1)×(MAX_GOALS+1) 스코어 확률표. M[i, j] = 홈 i골, 원정 j골 확률"""
-    g = np.arange(MAX_GOALS + 1)
-    M = np.outer(poisson.pmf(g, lh), poisson.pmf(g, la))
+    M = np.outer(poisson_pmf(lh), poisson_pmf(la))
     return M / M.sum()                                   # 10골 초과 확률을 나눠 합 1로 맞춤
 
 
@@ -375,20 +407,92 @@ def run_final_test(df):
 
 
 def train_service_model(df):
-    """④ ≤2025 전체로 학습해 model.json 저장. 채점·지표 출력 없음"""
+    """
+    ④ ≤SERVICE_TRAIN_END 전체로 학습해 model.json 저장 (scikit-learn 필요). 채점·지표 출력 없음
+    함께 적는 것: 학습 범위·행 수·만든 시각·라이브러리 버전, 성적 화면 Elo 기준선(elo-baseline-v1) 계수
+    이미 있는 model.json과 계수가 COEF_TOL보다 다르면 같은 MODEL_VERSION으로는 저장하지 않는다 (버전을 올려야 함)
+    """
     if SERVICE_TRAIN_END not in set(df.season):
         print(f"\n[④ 서비스 모델] {SERVICE_TRAIN_END} 시즌 데이터 없음 → 학습·저장 생략 (기존 model.json은 그대로)")
         return None
+    import scipy
+    import sklearn
     feats, _ = assemble(df, SERVICE_TRAIN_END)
     tr = feats[(feats.season <= SERVICE_TRAIN_END) & feats.result.notna()]
     print(f"\n[④ 서비스 모델] LOG_FLOOR({LOG_FLOOR})로 잘린 att·dfn 값: {count_clipped(tr)}개")
     model = GoalModel().fit(tr)
-    with open(MODEL_FILE, "w", encoding="utf-8") as fp:
-        json.dump(model.export(), fp, indent=2)
-    hs, as_ = model.parts["h"][1].intercept_, model.parts["a"][1].intercept_
+    js = model.export()
+    js["elo_baseline"] = ev.fit_elo_baseline(df, load_elo_warmup(), SERVICE_TRAIN_END)
+    js["training"] = {
+        "seasons": [int(tr.season.min()), SERVICE_TRAIN_END], "matches": int(len(tr)),
+        "trained_at": pd.Timestamp.now(tz="UTC").floor("s").strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "python": platform.python_version(), "platform": f"{platform.system()} {platform.machine()}",
+        "libraries": {"numpy": np.__version__, "pandas": pd.__version__, "scikit-learn": sklearn.__version__,
+                      "scipy": scipy.__version__},
+    }
+    check_same_version(js)
+    with open(MODEL_FILE, "w", encoding="utf-8", newline="\n") as fp:
+        json.dump(js, fp, indent=2)
+        fp.write("\n")
+    hs, as_ = model.parts["h"]["intercept"], model.parts["a"]["intercept"]
     print(f"\n[④ 서비스 모델] ≤{SERVICE_TRAIN_END} 학습, 평균 조건 예상 득점 홈 {np.exp(hs):.2f} vs 원정 {np.exp(as_):.2f}")
-    print(f"[저장] {os.path.basename(MODEL_FILE)}")
-    return model
+    print(f"[저장] {os.path.relpath(MODEL_FILE)}")
+    return GoalModel.from_json(js)
+
+
+def _coef_values(js):
+    """비교할 숫자: (득점 모델 2개, Elo 기준선)"""
+    goals = []
+    for name in ("home_goals", "away_goals"):
+        goals += js[name]["mean"] + js[name]["scale"] + js[name]["coef"] + [js[name]["intercept"]]
+    eb = js.get("elo_baseline") or {}
+    return goals, list(eb.get("intercept", [])) + list(eb.get("coef", []))
+
+
+def _max_diff(a, b):
+    return max((abs(x - y) for x, y in zip(a, b)), default=0.0) if len(a) == len(b) else float("inf")
+
+
+def check_same_version(js):
+    """같은 MODEL_VERSION인데 계수가 바뀌었으면 멈춘다 (예측이 바뀌는데 이름이 같으면 이력·성적을 구분할 수 없음)"""
+    if not os.path.exists(MODEL_FILE):
+        return
+    with open(MODEL_FILE, encoding="utf-8") as fp:
+        old = json.load(fp)
+    if old.get("version") != js["version"]:
+        print(f"[④ 서비스 모델] 버전 {old.get('version')} → {js['version']}")
+        return
+    (og, oe), (ng, ne) = _coef_values(old), _coef_values(js)
+    diff = max(_max_diff(og, ng), _max_diff(oe, ne) if oe else 0.0)     # 예전 파일(Elo 계수 없음)은 득점 모델만
+    print(f"[④ 서비스 모델] 기존 model.json과 계수 차이 최대 {diff:.1e} (허용 {COEF_TOL:.0e})")
+    if diff > COEF_TOL or features_changed(old, js):
+        raise SystemExit(f"[중단] 계수·피처가 바뀌었는데 MODEL_VERSION이 그대로 {js['version']} "
+                         "→ step3_model.py의 MODEL_VERSION을 올린 뒤 다시 실행")
+
+
+def features_changed(old, new):
+    return any(old.get(k) != new.get(k) for k in ("features", "max_goals", "odds_margin"))
+
+
+def load_service_model(path=None):
+    """매일 배치: model.json 계수로 예측 모델을 만든다 (학습·scikit-learn 없음). 버전·피처가 코드와 다르면 멈춘다"""
+    path = path or MODEL_FILE
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"{path} 없음 → python model/step3_model.py --train-service로 먼저 만든다")
+    with open(path, encoding="utf-8") as fp:
+        js = json.load(fp)
+    want = {"version": MODEL_VERSION, "features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
+    bad = {k: (js.get(k), v) for k, v in want.items() if js.get(k) != v}
+    tr = js.get("training", {})
+    if tr.get("seasons", [None, None])[1] != SERVICE_TRAIN_END:
+        bad["training.seasons"] = (tr.get("seasons"), f"[..., {SERVICE_TRAIN_END}]")
+    if not js.get("elo_baseline"):
+        bad["elo_baseline"] = ("없음", "계수")
+    if bad:
+        raise ValueError(f"{os.path.basename(path)}가 지금 코드와 맞지 않음 {bad} → python model/step3_model.py --train-service")
+    print(f"[④ 서비스 모델] {os.path.relpath(path)} 읽음: {js['version']}, ≤{SERVICE_TRAIN_END} 학습 "
+          f"({tr.get('trained_at')}, scikit-learn {tr.get('libraries', {}).get('scikit-learn')})")
+    return GoalModel.from_json(js)
 
 
 # ═════════════════════════════════════════════
@@ -488,7 +592,8 @@ def check_fresh(history, fixtures):
 def predict_only(history):
     """
     매일 배치용: 채점(①②③) 없이 ④ 서비스 모델 → fixtures.csv 예측 → predictions.csv
-    서비스 모델은 ≤SERVICE_TRAIN_END로만 학습하므로 몇 번 돌려도 같다. 바뀌는 것은 26/27 경기가 쌓이며 갱신되는 피처뿐
+    서비스 모델은 ≤SERVICE_TRAIN_END로만 학습하므로 다시 학습하지 않고 model.json 계수를 읽는다 (numpy·pandas만).
+    바뀌는 것은 26/27 경기가 쌓이며 갱신되는 피처뿐
     """
     stale = history[history.result.notna()].date.max()
     print(f"[데이터] 시즌별 경기 수: {history.groupby('season').size().to_dict()} | 마지막 끝난 경기 {stale.date()}")
@@ -498,7 +603,7 @@ def predict_only(history):
         print("[예측] 예정 경기 없음 (fixtures.csv가 비어 있음) → predictions.csv 만들지 않음")
         return None
     check_fresh(history, fixtures)
-    model = train_service_model(history)
+    model = load_service_model()
     out = predict_fixtures(history, model, fixtures)
     pd.set_option("display.width", 200)
     print("\n[예정 경기 예측]")
@@ -534,10 +639,12 @@ def last_before_kickoff(hist_dir=None):
 
 
 if __name__ == "__main__":
-    import sys
     history = load_matches()
     if "--predict-only" in sys.argv:                    # 매일 배치: python step3_model.py --predict-only
         predict_only(history)
+        sys.exit(0)
+    if "--train-service" in sys.argv:                   # ④만: model.json 다시 만들기
+        train_service_model(history)
         sys.exit(0)
     print("[데이터] 시즌별 경기 수:", history.groupby("season").size().to_dict())
 

@@ -107,19 +107,26 @@ adj_xgf = xgf − 상대의 경기 전 평균 실점 xG + 리그 평균 xG
 
 ### model.json
 
-학습된 숫자만 담아 Python이 아닌 환경에서도 같은 계산을 할 수 있게 했다.
+학습된 숫자만 담아 Python이 아닌 환경에서도 같은 계산을 할 수 있게 했다. 위치는 `model/model.json`(git에 올림, 계수뿐이라 데이터 없음).
 
 ```
-{ "features": ["log_att", "log_opp_dfn", "elo_diff"], "max_goals": 10, "odds_margin": 0.05,
+{ "version": "xg-poisson-v1", "features": ["log_att", "log_opp_dfn", "elo_diff"], "max_goals": 10, "odds_margin": 0.05,
   "home_goals": { "mean": [...], "scale": [...], "coef": [...], "intercept": 0.366 },
-  "away_goals": { ... } }
+  "away_goals": { ... },
+  "elo_baseline": { "version": "elo-baseline-v1", "k": 30, "hfa": 60, "start": 1500, "train_end": 2025, "fit_exclude": [2020],
+                    "classes": [0, 1, 2], "intercept": [...], "coef": [...] },
+  "training": { "seasons": [2016, 2025], "matches": 3800, "trained_at": "...Z", "python": "...", "platform": "...",
+                "libraries": { "numpy": "...", "pandas": "...", "scikit-learn": "...", "scipy": "..." } } }
 ```
 
 ```
 λ = exp( intercept + Σ coef_i × (x_i − mean_i) / scale_i )
+Elo 기준선 확률 = softmax( Elo 차이/100 × coef + intercept )   (열 순서 classes)
 ```
 
-주의: model.json에는 계수만 있다. 입력 att·dfn·Elo를 만드는 계산(EWMA, 사전값, Elo 갱신)과 `LOG_FLOOR`는 들어 있지 않다.
+- 만들기: `python model/step3_model.py --train-service` (scikit-learn 필요). 같은 `MODEL_VERSION`인데 계수가 1e-12보다 바뀌면 저장하지 않고 멈춘다 → 버전을 올린다
+- 매일 배치(`--predict-only`, `export_outputs.py`)는 다시 학습하지 않고 이 파일만 읽어 numpy·pandas로 계산한다 (`requirements-batch.txt`). 버전·피처·학습 범위가 코드와 다르면 멈춘다
+- 주의: model.json에는 계수만 있다. 입력 att·dfn·Elo를 만드는 계산(EWMA, 사전값, Elo 갱신)과 `LOG_FLOOR`는 들어 있지 않다.
 
 ## 검증 결과
 
