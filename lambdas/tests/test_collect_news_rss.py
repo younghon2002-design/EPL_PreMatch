@@ -114,9 +114,13 @@ def test_parse_date(value, expected):
     ("https://www.bbc.co.uk/sport/football/articles/c0000000001o?at_medium=RSS&at_campaign=rss",
      "https://www.bbc.co.uk/sport/football/articles/c0000000001o"),
     ("https://www.skysports.com/football/news/11661/13600001/slug",
-     "https://www.skysports.com/football/news/11095/13600001/slug"),
+     "https://www.skysports.com/football/news/13600001/slug"),
     ("https://www.skysports.com/football/news/11670/13600001/slug",
-     "https://www.skysports.com/football/news/11095/13600001/slug"),
+     "https://www.skysports.com/football/news/13600001/slug"),
+    # 11-25 확인한 301 Location 모양 (이미 정규화된 주소는 그대로)
+    ("https://www.skysports.com/football/news/13600001/slug", "https://www.skysports.com/football/news/13600001/slug"),
+    ("https://www.skysports.com/football/news/13600001/2026-slug-with-numbers",
+     "https://www.skysports.com/football/news/13600001/2026-slug-with-numbers"),
     ("http://WWW.NYTIMES.com/athletic/7700001/2026/11/25/x/#comments",
      "https://www.nytimes.com/athletic/7700001/2026/11/25/x/"),
     ("https://www.skysports.com/watch/video/13600003/x", "https://www.skysports.com/watch/video/13600003/x"),
@@ -164,7 +168,7 @@ def test_same_sky_article_from_two_feeds_is_one_article():
     saka = [a for a in merged.values() if "Saka" in a.title]
     assert len(saka) == 1
     saka = saka[0]
-    assert saka.url == "https://www.skysports.com/football/news/11095/13600001/made-up-saka-fitness-boost-before-chelsea-clash"
+    assert saka.url == "https://www.skysports.com/football/news/13600001/made-up-saka-fitness-boost-before-chelsea-clash"
     assert saka.feed_ids == {"sky-pl", "sky-57"} and saka.feed_team_ids == {ARS}
     assert saka.team_ids == [ARS, CHE]          # 구단 피드 + 공통 피드 요약문의 별칭
     assert saka.summary_src.startswith("Made-up text")  # 요약문이 있는 쪽을 쓴다

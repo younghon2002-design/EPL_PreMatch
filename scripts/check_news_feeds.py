@@ -8,7 +8,7 @@
 
 feeds      lambdas/collect_news/feeds.json의 피드마다 HTTP 코드·바이트·항목 수·description 있는 비율·72시간 안 항목 수·
            뺀 항목(라이브·영상 등)·발행 시각 범위. 구단 피드가 안 되면 대안 slug(ALTERNATIVES)를 차례로 시도한다.
-           피드 사이 같은 기사 수, Sky 정규화 주소(구역 11095)가 열리는지(기사 3건)도 본다
+           피드 사이 같은 기사 수, Sky 정규화 주소(구역 번호를 뺀 주소)가 열리는지(기사 3건)도 본다
 probe-sky  Sky RSS 번호 범위를 돌며 채널 설명("Arsenal News" 등)으로 구단 번호를 찾는다
 gemini     .env의 GEMINI_API_KEY로 모델 목록(flash)과, 실제 프롬프트로 기사 3건 묶음 요청 1번(모델마다)
 
@@ -140,8 +140,7 @@ def command_feeds(args):
             parsed, articles = result
             groups.append(articles)
             if feed.source == "sky":
-                sky_items += [i.link for i in parsed.items if "/football/news/" in i.link
-                              and "/football/news/11095/" not in i.link]
+                sky_items += [i.link for i in parsed.items if rss.SKY_NEWS_PATH.match(urlsplit(i.link).path)]
     merged = rss.merge_all(groups)
     shared = sum(1 for a in merged.values() if len(a.feed_ids) > 1)
     league_wide = sum(1 for a in merged.values() if not a.team_ids)

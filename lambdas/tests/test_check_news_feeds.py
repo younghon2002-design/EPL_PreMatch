@@ -55,7 +55,7 @@ def test_feeds_command(script, monkeypatch, capsys, tmp_path):
               script.ATHLETIC.format("brighton-hove-albion"): fixture_bytes("news/athletic_arsenal.xml"),
               urls["bbc-64"]: b"<html>not rss</html>"}
     calls = []
-    monkeypatch.setattr(script, "get", fake_get(lambda u: by_url.get(u, 200 if "/football/news/11095/" in u else 404),
+    monkeypatch.setattr(script, "get", fake_get(lambda u: by_url.get(u, 200 if "/football/news/13600" in u else 404),
                                                calls))
     script.command_feeds(argparse.Namespace(only=None))
     out = capsys.readouterr().out
@@ -63,7 +63,7 @@ def test_feeds_command(script, monkeypatch, capsys, tmp_path):
     assert "bbc-pl" in paste and "desc=" in paste and "72h=" in paste
     assert "athletic-397" in paste and "대안 https://www.nytimes.com/athletic/rss/football/brighton-hove-albion/" in paste
     assert "bbc-64" in paste and "not an RSS" in paste
-    assert "Sky 정규화 200 /football/news/11095/13600001/" in paste
+    assert "Sky 정규화 200 /football/news/13600001/" in paste
     assert f"정상 6/{len(table.feeds)}" in paste  # bbc-pl·sky-pl·athletic-57·61·397(대안)·sky-66
     report = json.loads(saved_text(tmp_path))
     assert report["summary"]["inSeveralFeeds"] >= 1  # Saka 기사(sky-pl, sky-66)와 순위 기사(Athletic 두 곳)

@@ -6,7 +6,8 @@
 
 기사 키(article_id)는 정규화한 주소의 SHA-256(64자 hex, news_articles.article_id)이고, 저장하는 url도 정규화한 주소라
 article_id = sha256(url)이 유지된다. 정규화: https, 호스트 소문자, 쿼리·조각 제거(BBC ?at_medium=RSS…),
-Sky /football/news/{구역}/{번호}/{slug}의 구역을 11095로(같은 기사가 피드마다 구역 번호만 달라서, 11-03 샘플).
+Sky /football/news/{구역}/{번호}/{slug}에서 구역 번호를 뺀 /football/news/{번호}/{slug}(같은 기사가 피드마다 구역 번호만
+달라서, 11-03 샘플. 11-25 확인: 구역을 바꾼 주소는 301이고 Location이 구역 없는 이 형태다).
 
 팀 태깅 (11-25 결정, 계획 1절 (A)):
     구단 피드에 나온 기사 = 그 팀 (여러 구단 피드에 나오면 모두)
@@ -35,8 +36,7 @@ MAX_SUMMARY_SRC = 1000
 WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실행에 Athletic 200건×20을 다 요약하지 않게)
 FUTURE_TOLERANCE = timedelta(hours=1)
 LEAGUE_WIDE_TEAMS = 5
-SKY_NEWS_PATH = re.compile(r"^/football/news/\d+/(\d+)/(.*)$")
-SKY_CANONICAL_SECTION = "11095"
+SKY_NEWS_PATH = re.compile(r"^/football/news/\d+/(\d+)/(.*)$")  # 구역 번호가 있는 Sky 기사 경로
 # 별칭 바로 뒤에 오면 그 팀이 아니다 (여자 팀)
 NOT_THE_CLUB_AFTER = r"(?!\s+(?:Women|WFC|Ladies)\b)"
 _DOCTYPE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)", re.IGNORECASE)
@@ -219,7 +219,7 @@ def normalize_url(link):
     if host == "skysports.com" or host.endswith(".skysports.com"):
         match = SKY_NEWS_PATH.match(path)
         if match:
-            path = f"/football/news/{SKY_CANONICAL_SECTION}/{match.group(1)}/{match.group(2)}"
+            path = f"/football/news/{match.group(1)}/{match.group(2)}"
     return urlunsplit(("https", host, path, "", ""))
 
 
