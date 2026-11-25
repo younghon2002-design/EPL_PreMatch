@@ -285,12 +285,40 @@ def test_some_feeds_failing_is_partial_and_the_rest_is_summarized(store, caplog)
     with caplog.at_level("WARNING"):
         result, _ = run(store, feeds)
     assert result["status"] == "partial" and result["feedsOk"] == 4
-    assert [f["feed"] for f in result["failed"]] == ["athletic-61"]
+    assert [(f["feed"], f["runs"]) for f in result["failed"]] == [("athletic-61", 1)]
     assert result["problem"] == "failed feeds: athletic-61"
     assert result["ai"]["summarized"] == ALL_TITLES - 1  # 그 피드에만 있던 기사 1건 빼고 평소대로
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     bundle = raw(store, result)
     assert bundle["feeds"]["athletic-61"] == {"status": 404, "error": result["failed"][0]["error"]}
+
+
+def test_consecutive_feed_failures_are_counted_in_the_problem(store):
+    broken = {"athletic-61": http.NetworkError("GET u failed: TimeoutError: timed out"),
+              "sky-57": fixture_bytes("news/doctype.xml")}
+    for hour in range(3):
+        result, _ = run(store, FakeFeeds(**broken), now=NOW + timedelta(hours=hour))
+    assert [(f["feed"], f["runs"]) for f in result["failed"]] == [("sky-57", 3), ("athletic-61", 3)]
+    assert result["problem"] == "failed feeds: sky-57 (3 runs), athletic-61 (3 runs)"
+    result, _ = run(store, FakeFeeds(**{"athletic-61": broken["athletic-61"]}), now=NOW + timedelta(hours=3))
+    assert result["problem"] == "failed feeds: athletic-61 (4 runs)"  # sky-57은 다시 됐다
+    result, _ = run(store, FakeFeeds(**broken), now=NOW + timedelta(hours=4))
+    assert result["problem"] == "failed feeds: sky-57, athletic-61 (5 runs)"  # sky-57은 처음부터 다시 센다
+
+
+def test_runs_that_skip_a_feed_neither_count_nor_reset_it(store):
+    broken = FakeFeeds(**{"athletic-61": http.HttpError("u", 404, "missing")})
+    run(store, broken)
+    run(store, FakeFeeds(), event={"feeds": ["bbc-pl"]}, now=NOW + timedelta(hours=1))
+    result, _ = run(store, broken, now=NOW + timedelta(hours=2))
+    assert [(f["feed"], f["runs"]) for f in result["failed"]] == [("athletic-61", 2)]
+
+
+def test_feed_failure_streak_only_reads_the_state_window(store):
+    broken = FakeFeeds(**{"athletic-61": http.HttpError("u", 404, "missing")})
+    run(store, broken, now=NOW - timedelta(hours=74))
+    result, _ = run(store, broken)
+    assert result["failed"][0]["runs"] == 1
 
 
 def test_every_feed_failing_is_failed(store, caplog):

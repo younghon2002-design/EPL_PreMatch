@@ -5,7 +5,7 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
 흐름:
   1. 이번 실행의 원본 자리를 잡는다(같은 분의 두 번째 실행은 외부 호출 전에 멈춘다)
   2. 상태: 최근 STATE_HOURS시간의 자기 원본(news)을 읽어 기사별로 접는다(본 적 있음, 요약 성공, 실패 횟수, 팀),
-     최근 24시간에 보낸 Gemini 요청 수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
+     최근 24시간에 보낸 Gemini 요청 수, 피드별 연속 실패 횟수. 원본을 읽다 저장소 오류가 나면 예외로 끝난다
      (빈 상태로 이미 요약한 기사를 다시 요약해 한도를 쓰지 않게)
   3. 피드를 차례로 받는다(호출 사이 FEED_INTERVAL_SECONDS). 피드 하나가 실패하면(HTTP 오류·연결·크기 초과·XML 아님·
      DOCTYPE) 그 피드만 run.failed에 남기고 다음 피드로 간다
@@ -31,7 +31,10 @@ status (11-25 결정, 피드는 서로 독립):
   failed   성공한 피드 0개 / 공통 피드(BBC PL·Sky 11661)가 받은 것 모두 실패 / 시간 부족(피드·요약) → ERROR 한 줄
   partial  피드 일부 실패 / 429·503·AI 실패·설정 오류로 요약 못 한 기사 → WARNING 한 줄(설정 오류는 ERROR)
   success  그 밖. 우리 상한·하루 예산·요약 끔으로 미룬 것만 있어도 success(다음 실행이 이어서)
-  run.problem: partial·failed의 한 줄. 실패한 피드, 요약을 멈춘 이유, 실패 건수.
+  run.problem: partial·failed의 한 줄. 실패한 피드와 연속 실패 횟수(예: sky-57 (6 runs), 11-25 결정: 피드 일부 실패는
+  알람이 없으므로 오래 죽은 피드가 error에 드러나게), 요약을 멈춘 이유, 실패 건수.
+  연속 실패: 최근 STATE_HOURS시간 원본에서 그 피드가 잇따라 실패한 실행 수 + 이번. 그 피드를 받은 실행에서 되면 0부터.
+  그 피드를 부르지 않은 실행(event feeds)은 세지도 끊지도 않는다
   load-to-rds가 collection_runs.error에 쓴다(partial은 'collector run partial: …')
 
 원본 묶음 news (raw/news/{날짜}/{HHmm}.json):
@@ -44,7 +47,7 @@ status (11-25 결정, 피드는 서로 독립):
                    "ai": {"status": "ok", "titleKo", "summaryKo", "reason", "model"}
                        | {"status": "failed" | "deferred", "reason"} | null(이번에 시도하지 않음)}],
      "run": {"collector": "collect-news", "status": "success" | "partial" | "failed", "calls": 피드 호출 수,
-             "failed": [{"feed", "error", "at"}], "failedDates": [], "stoppedBy": null,
+             "failed": [{"feed", "error", "at", "runs": 연속 실패 횟수}], "failedDates": [], "stoppedBy": null,
              "skipped": {"overTime": [피드 id]}, "problem": 한 줄 | 없음,
              "ai": {"model", "requests": 보낸 요청 수, "batchSize", "candidates", "summarized", "titleOnly", "failed",
                     "deferred", "gaveUp", "stoppedBy", "error", "used24h", "dailyLimit", "maxRequests"}}}
@@ -59,7 +62,7 @@ event:
 import hashlib
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from collect_news import rss, summarize
@@ -168,6 +171,7 @@ class Known:
 class State:
     articles: dict        # article_id → Known
     used_24h: int         # 최근 24시간 보낸 요청 수
+    streaks: dict = field(default_factory=dict)  # 피드 id → 지금까지 잇따라 실패한 실행 수
     unreadable: int = 0   # 묶음 모양이 아니어서 건너뛴 원본
 
 
@@ -198,6 +202,12 @@ def fold(state, bundle, saved_at, now):
     ai = run.get("ai") if isinstance(run.get("ai"), dict) else {}
     if saved_at >= now - DAY and isinstance(ai.get("requests"), int):
         state.used_24h += ai["requests"]
+    failed = {f.get("feed") for f in run.get("failed") or [] if isinstance(f, dict)}
+    for feed_id, meta in (bundle.get("feeds") or {}).items():
+        if feed_id in failed:
+            state.streaks[feed_id] = state.streaks.get(feed_id, 0) + 1
+        elif isinstance(meta, dict) and "error" not in meta:
+            state.streaks.pop(feed_id, None)
     for article in bundle.get("articles") or []:
         if not isinstance(article, dict) or not isinstance(article.get("articleId"), str):
             continue
@@ -291,7 +301,8 @@ class _Run:
     def fail(self, feed, status, error):
         error = error[:MAX_ERROR_LENGTH]
         self.feed_meta[feed.id] = {"status": status, "error": error}
-        self.failed.append({"feed": feed.id, "error": error, "at": self.now.isoformat()})
+        self.failed.append({"feed": feed.id, "error": error, "at": self.now.isoformat(),
+                            "runs": self.state.streaks.get(feed.id, 0) + 1})
 
     # 기사
 
@@ -419,7 +430,8 @@ class _Run:
     def problem(self):
         parts = []
         if self.failed:
-            parts.append("failed feeds: " + ", ".join(f["feed"] for f in self.failed))
+            parts.append("failed feeds: " + ", ".join(
+                f"{f['feed']} ({f['runs']} runs)" if f["runs"] > 1 else f["feed"] for f in self.failed))
         if self.over_time:
             parts.append(f"over time: {len(self.over_time)} feeds not fetched")
         stop = self.ai["stoppedBy"]
