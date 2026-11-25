@@ -77,6 +77,270 @@ function Get-RuleState([string]$Name) {
 
 function Get-AccountId { return Invoke-Aws sts get-caller-identity --query Account --output text }
 
+function Get-FirstLine([string]$Text) {
+    return ($Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+}
+
+# Runs the AWS CLI and returns @{ Code; Out; Err } instead of throwing (for "does not exist" answers). stdout and
+# stderr are kept apart; nothing is printed. Use only for calls without secret arguments.
+function Invoke-AwsCapture {
+    $awsArgs = @($args)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'  # PowerShell 5.1 turns redirected stderr into an error under 'Stop'
+    try { $all = & aws @awsArgs 2>&1 } finally { $ErrorActionPreference = $previous }
+    $code = $LASTEXITCODE
+    $out = (@($all) | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n"
+    $err = (@($all) | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n"
+    return @{ Code = $code; Out = $out.Trim(); Err = $err.Trim() }
+}
+
+# ---------- 8-b web tier: stacks epl-asg (security groups, target group, launch template, ASG) and epl-alb ----------
+$AsgStack = 'epl-asg'
+$AlbStack = 'epl-alb'
+$AsgName = 'epl-asg'
+$AsgAutoStopAction = 'epl-asg-autostop'
+$WebSecretId = 'epl/web-db'
+$DashboardUrl = 'https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards/dashboard/epl-demo'
+
+# Stack status, or $null when the stack does not exist. Other failures throw.
+function Get-StackStatus([string]$Name) {
+    $r = Invoke-AwsCapture cloudformation describe-stacks --stack-name $Name --query 'Stacks[0].StackStatus' --output text
+    if ($r.Code -eq 0) { return $r.Out }
+    if ($r.Err -match 'does not exist') { return $null }
+    throw "aws cloudformation describe-stacks failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
+}
+
+function Get-StackParameters([string]$StackName) {
+    $json = Invoke-Aws cloudformation describe-stacks --stack-name $StackName --query 'Stacks[0].Parameters' --output json
+    $map = @{}
+    foreach ($p in ($json | ConvertFrom-Json)) { $map[$p.ParameterKey] = $p.ParameterValue }
+    return $map
+}
+
+# create-stack / update-stack with the parameters in a temporary JSON file (PowerShell 5.1 strips double quotes from
+# native arguments; list values such as SubnetIds hold commas). Returns $false when there is nothing to update.
+# The parameters of epl-asg and epl-alb hold no secrets.
+function Start-StackChange([string]$StackName, [string]$TemplatePath, [hashtable]$Parameters, [switch]$Create) {
+    $file = [IO.Path]::GetTempFileName()
+    try {
+        $list = @($Parameters.Keys | Sort-Object | ForEach-Object { [ordered]@{ ParameterKey = $_; ParameterValue = "$($Parameters[$_])" } })
+        [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $list -Depth 3), (New-Object Text.UTF8Encoding $false))
+        $verb = 'update-stack'
+        if ($Create) { $verb = 'create-stack' }
+        $r = Invoke-AwsCapture cloudformation $verb --stack-name $StackName --template-body "file://$TemplatePath" --parameters "file://$file"
+        if ($r.Code -eq 0) { return $true }
+        if (-not $Create -and $r.Err -match 'No updates are to be performed') { return $false }
+        throw "aws cloudformation $verb $StackName failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
+    } finally {
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+    }
+}
+
+# Polls until the stack is no longer *_IN_PROGRESS. Returns the final status, 'DELETED' when it is gone, or 'TIMEOUT'.
+# $Progress (optional) runs on every poll, e.g. to print the instance refresh percentage.
+function Wait-StackStable([string]$StackName, [int]$TimeoutMinutes = 30, [scriptblock]$Progress) {
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    while ($true) {
+        $status = Get-StackStatus $StackName
+        if ($null -eq $status) { return 'DELETED' }
+        if ($status -notmatch '_IN_PROGRESS$') { return $status }
+        if ((Get-Date) -gt $deadline) { return 'TIMEOUT' }
+        if ($Progress) { & $Progress $status }
+        Start-Sleep -Seconds 20
+    }
+}
+
+# The reasons CloudFormation gave for failed resources (no secrets: these stacks have no secret parameters)
+function Show-StackFailures([string]$StackName, [int]$Count = 5) {
+    $r = Invoke-AwsCapture cloudformation describe-stack-events --stack-name $StackName --output json
+    if ($r.Code -ne 0) { return }
+    $events = ($r.Out | ConvertFrom-Json).StackEvents | Where-Object { $_.ResourceStatus -match 'FAILED' } | Select-Object -First $Count
+    foreach ($e in $events) {
+        $reason = "$($e.ResourceStatusReason)"
+        if ($reason.Length -gt 200) { $reason = $reason.Substring(0, 200) }
+        Write-Host "   $($e.LogicalResourceId) $($e.ResourceStatus): $reason"
+    }
+}
+
+# @{ Min; Desired; Max; Instances = @(@{ Id; State; Health; Version }) }, or $null when the group does not exist
+function Get-AsgState {
+    $json = Invoke-Aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names $AsgName --output json
+    $groups = @(($json | ConvertFrom-Json).AutoScalingGroups)
+    if ($groups.Count -eq 0) { return $null }
+    $g = $groups[0]
+    $instances = @($g.Instances | Where-Object { $_ } | ForEach-Object {
+        @{ Id = $_.InstanceId; State = $_.LifecycleState; Health = $_.HealthStatus; Version = "$($_.LaunchTemplate.Version)" }
+    })
+    return @{ Min = [int]$g.MinSize; Desired = [int]$g.DesiredCapacity; Max = [int]$g.MaxSize; Instances = $instances }
+}
+
+function Set-AsgSize([int]$Min, [int]$Desired) {
+    Invoke-Aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName --min-size $Min --desired-capacity $Desired | Out-Null
+}
+
+# Waits until the group has no instances at all (terminated ones leave the list). Returns $false on timeout.
+function Wait-AsgEmpty([int]$TimeoutMinutes = 10) {
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    while ((Get-Date) -lt $deadline) {
+        $state = Get-AsgState
+        if ($null -eq $state -or $state.Instances.Count -eq 0) { return $true }
+        Start-Sleep -Seconds 15
+    }
+    return $false
+}
+
+# Waits until at least $Count targets of the group are healthy. Returns $false on timeout.
+function Wait-TargetsHealthy([string]$TargetGroupArn, [int]$Count, [int]$TimeoutMinutes = 12) {
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    while ($true) {
+        $states = Invoke-Aws elbv2 describe-target-health --target-group-arn $TargetGroupArn --query 'TargetHealthDescriptions[].TargetHealth.State' --output text
+        $healthy = @(($states -split '\s+') | Where-Object { $_ -eq 'healthy' }).Count
+        if ($healthy -ge $Count) { return $true }
+        if ((Get-Date) -gt $deadline) { return $false }
+        Start-Sleep -Seconds 15
+    }
+}
+
+# One-shot scheduled action that sets the group to 0 if the session ends by itself (Learner Lab stops EC2 at the end,
+# and the ASG would replace the stopped instances). session-end.ps1 removes it. Run again with more minutes when the
+# Learner Lab timer was extended.
+function Set-AsgAutoStop([int]$Minutes = 220) {
+    $at = (Get-Date).ToUniversalTime().AddMinutes($Minutes)
+    Invoke-Aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name $AsgName `
+        --scheduled-action-name $AsgAutoStopAction --start-time $at.ToString('yyyy-MM-ddTHH:mm:ssZ') `
+        --min-size 0 --desired-capacity 0 | Out-Null
+    return $at.AddHours(9).ToString('HH:mm') + ' KST'
+}
+
+function Remove-AsgAutoStop {
+    $n = Invoke-Aws autoscaling describe-scheduled-actions --auto-scaling-group-name $AsgName `
+        --scheduled-action-names $AsgAutoStopAction --query 'length(ScheduledUpdateGroupActions)' --output text
+    if ([int]$n -gt 0) {
+        Invoke-Aws autoscaling delete-scheduled-action --auto-scaling-group-name $AsgName --scheduled-action-name $AsgAutoStopAction | Out-Null
+        return $true
+    }
+    return $false
+}
+
+# ---------- deploy-asg.ps1 pieces without AWS calls (infra/tests/infra-aws.Tests.ps1) ----------
+
+function Get-Sha256Hex([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
+
+# artifacts/web/<name>-<first 12 hex of sha256>.<extension>. The same bytes always get the same key.
+function Get-ArtifactKey([string]$Name, [string]$Sha256, [string]$Extension) {
+    if ($Sha256 -notmatch '^[0-9a-f]{64}$') { throw "Not a sha256: $Sha256" }
+    return "artifacts/web/$Name-$($Sha256.Substring(0, 12)).$Extension"
+}
+
+# Flyway migration file names inside a Spring Boot jar, in version order (V10 after V9)
+function Get-JarMigrations([string]$JarPath) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($JarPath)
+    try {
+        $names = @($zip.Entries | ForEach-Object { $_.FullName } |
+            Where-Object { $_ -match '^BOOT-INF/classes/db/migration/(V\d+__[^/]+\.sql)$' } |
+            ForEach-Object { $_.Substring('BOOT-INF/classes/db/migration/'.Length) })
+    } finally {
+        $zip.Dispose()
+    }
+    return @($names | Sort-Object { [int]($_ -replace '^V(\d+)__.*$', '$1') })
+}
+
+# Migrations in $New that $Old does not have
+function Compare-Migrations([string[]]$Old, [string[]]$New) {
+    return @($New | Where-Object { @($Old) -notcontains $_ })
+}
+
+function Test-NoCarriageReturn([string]$Path) {
+    return -not ([IO.File]::ReadAllBytes($Path) -contains 13)
+}
+
+# Parameters of stack epl-asg. Only names, keys, sha256 values and settings: the password stays in Secrets Manager.
+function New-AsgStackParameters($Base, [string]$VpcId, [string]$ImageId, $Artifacts, [string]$ModelVersion,
+                                [string]$InstanceType, [int]$JavaMaxRamPercentage) {
+    return @{
+        VpcId = $VpcId; SubnetIds = $Base['SubnetIds']; RdsSecurityGroupId = $Base['RdsSecurityGroupId']
+        BucketName = $Base['BucketName']; DbEndpoint = $Base['DbEndpoint']; DbSecretId = $WebSecretId
+        ImageId = $ImageId; InstanceType = $InstanceType; JavaMaxRamPercentage = $JavaMaxRamPercentage
+        PredictionModelVersion = $ModelVersion
+        JarKey = $Artifacts.Jar.Key; JarSha256 = $Artifacts.Jar.Sha
+        BootstrapKey = $Artifacts.Bootstrap.Key; BootstrapSha256 = $Artifacts.Bootstrap.Sha
+        UnitKey = $Artifacts.Unit.Key; UnitSha256 = $Artifacts.Unit.Sha
+        CaKey = $Artifacts.Ca.Key; CaSha256 = $Artifacts.Ca.Sha
+    }
+}
+
+# ---------- billed leftovers (session-end.ps1, check-leftovers.ps1) ----------
+
+# Reads what can still cost money while the lab is off. Read-only calls.
+function Get-LeftoverData {
+    $lbs = Invoke-Aws elbv2 describe-load-balancers --query 'LoadBalancers[].LoadBalancerName' --output text
+    $running = Invoke-Aws ec2 describe-instances --filters 'Name=instance-state-name,Values=pending,running,stopping,shutting-down' `
+        --query 'Reservations[].Instances[].[InstanceId,State.Name]' --output text
+    $publicIps = Invoke-Aws ec2 describe-network-interfaces --query 'NetworkInterfaces[?Association.PublicIp!=null].[NetworkInterfaceId,InterfaceType]' --output text
+    $eips = Invoke-Aws ec2 describe-addresses --query 'Addresses[].PublicIp' --output text
+    $nats = Invoke-Aws ec2 describe-nat-gateways --filter 'Name=state,Values=pending,available' --query 'NatGateways[].NatGatewayId' --output text
+    $volumes = Invoke-Aws ec2 describe-volumes --filters 'Name=status,Values=available' --query 'Volumes[].VolumeId' --output text
+    $rds = Invoke-Aws rds describe-db-instances --db-instance-identifier $DbInstanceId --query 'DBInstances[0].DBInstanceStatus' --output text
+    $asg = Get-AsgState
+    return @{
+        LoadBalancers = $lbs; AlbStack = (Get-StackStatus $AlbStack); RunningInstances = $running; PublicIps = $publicIps
+        ElasticIps = $eips; NatGateways = $nats; FreeVolumes = $volumes; RdsStatus = $rds
+        AsgDesired = $(if ($asg) { $asg.Desired } else { 0 }); AsgInstances = $(if ($asg) { $asg.Instances.Count } else { 0 })
+    }
+}
+
+function Test-Present($Text) { return -not [string]::IsNullOrWhiteSpace("$Text") -and "$Text".Trim() -ne 'None' }
+
+# Turns Get-LeftoverData output into findings @{ Item; Detail; Fix }. Empty when nothing is left.
+function Get-LeftoverFindings($Data) {
+    $findings = @()
+    if (Test-Present $Data.LoadBalancers) {
+        $findings += @{ Item = 'load balancer'; Detail = "$($Data.LoadBalancers)"; Fix = "aws cloudformation delete-stack --stack-name $AlbStack" }
+    }
+    if ($Data.AlbStack) {
+        $findings += @{ Item = "stack $AlbStack"; Detail = "$($Data.AlbStack)"; Fix = "aws cloudformation delete-stack --stack-name $AlbStack" }
+    }
+    if ($Data.AsgDesired -gt 0 -or $Data.AsgInstances -gt 0) {
+        $findings += @{ Item = "ASG $AsgName"; Detail = "desired $($Data.AsgDesired), instances $($Data.AsgInstances)"
+            Fix = "aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName --min-size 0 --desired-capacity 0" }
+    }
+    if (Test-Present $Data.RunningInstances) {
+        $findings += @{ Item = 'EC2 not stopped'; Detail = (("$($Data.RunningInstances)" -split "`r?`n") -join '; ')
+            Fix = 'stop it (spare epl-web: aws ec2 stop-instances) or set the ASG to 0' }
+    }
+    if (Test-Present $Data.PublicIps) {
+        $findings += @{ Item = 'public IPv4 in use'; Detail = (("$($Data.PublicIps)" -split "`r?`n") -join '; ')
+            Fix = 'it goes away with the instance / ALB that holds it' }
+    }
+    if (Test-Present $Data.ElasticIps) {
+        $findings += @{ Item = 'elastic IP'; Detail = "$($Data.ElasticIps)"; Fix = 'release it in the EC2 console after checking what it is' }
+    }
+    if (Test-Present $Data.NatGateways) {
+        $findings += @{ Item = 'NAT gateway'; Detail = "$($Data.NatGateways)"; Fix = 'delete it in the VPC console (this project never makes one)' }
+    }
+    if (Test-Present $Data.FreeVolumes) {
+        $findings += @{ Item = 'unattached EBS volume'; Detail = "$($Data.FreeVolumes)"; Fix = 'check it in the EC2 console, then delete it' }
+    }
+    if (@('stopped', 'stopping') -notcontains "$($Data.RdsStatus)".Trim()) {
+        $findings += @{ Item = 'RDS not stopped'; Detail = "$($Data.RdsStatus)"; Fix = "aws rds stop-db-instance --db-instance-identifier $DbInstanceId" }
+    }
+    return $findings
+}
+
+# Prints the result. $true when nothing billed by the hour is left (RDS storage, S3 and the secret are daily costs).
+function Test-BilledLeftovers {
+    $findings = @(Get-LeftoverFindings (Get-LeftoverData))
+    if ($findings.Count -eq 0) {
+        Write-Host '   No ALB, ASG instance, running EC2, public IPv4, elastic IP, NAT gateway or free EBS volume left; RDS stopping/stopped'
+        return $true
+    }
+    foreach ($f in $findings) {
+        Write-Warning "Left: $($f.Item) ($($f.Detail)). Fix: $($f.Fix)"
+    }
+    return $false
+}
+
 # Synchronous Lambda invoke. Returns @{ FunctionError; Body }. Payload goes through a temp file (PowerShell 5.1 strips
 # double quotes from native arguments).
 function Invoke-Fn([string]$Name, [string]$PayloadJson) {
