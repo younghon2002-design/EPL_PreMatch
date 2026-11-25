@@ -96,6 +96,32 @@ def test_unusable_feeds_are_feed_errors(body, message):
         rss.parse_feed(body)
 
 
+AMPLIFY = ('<!ENTITY a "' + "A" * 1000 + '"><!ENTITY b "' + "&a;" * 100 + '"><!ENTITY c "' + "&b;" * 100 + '">')
+
+
+@pytest.mark.parametrize("xml, encoding", [
+    ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE rss [<!ENTITY a "AAAA">]><rss><channel><title>&a;</title>'
+     '</channel></rss>', "utf-16"),
+    # 1.2MB 안팎에서 1천만 자로 펼쳐지던 입력 (11-25 리뷰 실험): 펼치기 전에 멈춘다
+    (f'<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE rss [{AMPLIFY}]><rss><channel><description>&c;</description>'
+     f'</channel></rss>', "utf-16"),
+    (f'<?xml version="1.0" encoding="UTF-16LE"?><!DOCTYPE rss [{AMPLIFY}]><rss/>', "utf-16-le"),
+    ('<!DOCTYPE rss SYSTEM "http://example.invalid/x.dtd"><rss/>', "utf-8"),
+    ('<!DOCTYPE rss><rss/>', "utf-8"),
+])
+def test_declarations_are_refused_in_any_encoding(xml, encoding):
+    # 7-1 리뷰 M1: 바이트 정규식은 UTF-16 피드의 DOCTYPE을 보지 못했다
+    with pytest.raises(rss.FeedError, match="DOCTYPE or ENTITY"):
+        rss.parse_feed(xml.encode(encoding))
+
+
+def test_entity_text_inside_cdata_is_not_a_declaration():
+    body = (b'<rss><channel><title>t</title><item><title>How &lt;!ENTITY works</title><description><![CDATA[<!ENTITY '
+            b'and <!DOCTYPE are just words here]]></description></item></channel></rss>')
+    parsed = rss.parse_feed(body)  # 옛 바이트 정규식은 이 피드 전체를 거부했다
+    assert len(parsed.items) == 1 and parsed.items[0].title == "How"  # 그다음은 clean_text가 HTML 선언으로 보고 벗긴다
+
+
 @pytest.mark.parametrize("encoding, message", [
     ("EUC-KR", "multi-byte encodings are not supported"), ("utf-32", "multi-byte"), ("Shift_JIS", "multi-byte"),
     ("x-bogus", "LookupError: unknown encoding"),

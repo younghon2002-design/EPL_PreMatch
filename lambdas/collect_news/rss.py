@@ -26,6 +26,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 FEEDS_FILE = Path(__file__).with_name("feeds.json")
 SOURCES = ("bbc", "sky", "athletic")  # news_articles.source CHECK (V1)
@@ -40,7 +41,6 @@ LEAGUE_WIDE_TEAMS = 5
 SKY_NEWS_PATH = re.compile(r"^/football/news/\d+/(\d+)/(.*)$")  # 구역 번호가 있는 Sky 기사 경로
 # 별칭 바로 뒤에 오면 그 팀이 아니다 (여자 팀)
 NOT_THE_CLUB_AFTER = r"(?!\s+(?:Women|WFC|Ladies)\b)"
-_DOCTYPE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)", re.IGNORECASE)
 
 
 class FeedError(Exception):
@@ -189,17 +189,32 @@ def _reason(error):
     return f"{type(error).__name__}: {str(error)[:MAX_REASON]}"
 
 
+def reject_declarations(body):
+    """DOCTYPE·ENTITY 선언이 있으면 FeedError. expat가 선언을 읽는 순간 처리기가 멈추므로 엔티티를 펼치기 전이고,
+    expat가 문서 인코딩(UTF-16 등)을 풀고 본 것이라 바이트 정규식과 달리 인코딩으로 우회되지 않는다(7-1 리뷰 M1).
+    CDATA·주석 안의 '<!ENTITY' 글자는 선언이 아니라 걸리지 않는다."""
+    parser = expat.ParserCreate()
+
+    def reject(*_):
+        raise FeedError("feed has a DOCTYPE or ENTITY declaration")
+
+    parser.StartDoctypeDeclHandler = reject
+    # 엔티티 선언은 DOCTYPE 안에만 올 수 있어 위 처리기가 먼저 멈춘다. 아래 둘은 그 가정이 깨질 때를 위한 덧막이다
+    parser.EntityDeclHandler = reject
+    parser.UnparsedEntityDeclHandler = reject
+    parser.Parse(body, True)
+
+
 def parse_feed(body):
     """RSS 2.0 바이트 → Parsed. 쓸 수 없는 피드는 FeedError (그 피드만 실패, 실행은 계속).
-    DOCTYPE·ENTITY가 있으면 읽지 않는다(엔티티 확장 공격을 표준 라이브러리 파서에 넘기지 않게).
+    먼저 expat로 한 번 읽어 DOCTYPE·ENTITY가 있으면 멈춘다(reject_declarations, 엔티티 확장 공격을 막는다).
     선언한 인코딩을 읽을 수 없거나(EUC-KR 같은 멀티바이트·모르는 이름) 항목을 읽다 어떤 예외가 나도 FeedError다."""
     if len(body) > MAX_FEED_BYTES:
         raise FeedError(f"feed too large: {len(body)} bytes (max {MAX_FEED_BYTES})")
-    if _DOCTYPE.search(body):
-        raise FeedError("feed has a DOCTYPE or ENTITY declaration")
     try:
+        reject_declarations(body)
         root = ElementTree.fromstring(body)
-    except ElementTree.ParseError as e:
+    except (ElementTree.ParseError, expat.ExpatError) as e:
         raise FeedError(f"feed is not XML: {e}") from None
     except (ValueError, LookupError) as e:  # pyexpat: multi-byte encodings are not supported / unknown encoding
         raise FeedError(f"feed encoding is not readable: {_reason(e)}") from None
