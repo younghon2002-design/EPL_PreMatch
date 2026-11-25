@@ -9,7 +9,9 @@
 feeds      lambdas/collect_news/feeds.json의 피드마다 HTTP 코드·바이트·항목 수·description 있는 비율·72시간 안 항목 수·
            뺀 항목(라이브·영상 등)·발행 시각 범위. 구단 피드가 안 되면 대안 slug(ALTERNATIVES)를 차례로 시도한다.
            피드 사이 같은 기사 수, Sky 정규화 주소(구역 번호를 뺀 주소)가 열리는지(기사 3건)도 본다
-probe-sky  Sky RSS 번호 범위를 돌며 채널 설명("Arsenal News" 등)으로 구단 번호를 찾는다
+probe-sky  Sky RSS 번호 범위를 돌며 채널 설명("Arsenal News" 등)으로 구단 번호를 찾는다. 채널 이름에 팀이 없으면
+           (그냥 "SkySports") 항목 제목에 나온 팀 이름·별칭 횟수로 후보 팀을 보이고, 72시간 안 항목 수·가장 새 항목의
+           나이로 방치된 채널인지 본다
 gemini     .env의 GEMINI_API_KEY로 모델 목록(flash)과, 실제 프롬프트로 기사 3건 묶음 요청 1번(모델마다)
 
 수집 함수의 파서·주소 정규화·프롬프트(lambdas/collect_news)를 그대로 쓴다. 호출 사이 1초, User-Agent는 다른 수집 함수와 같고,
@@ -19,6 +21,7 @@ gemini     .env의 GEMINI_API_KEY로 모델 목록(flash)과, 실제 프롬프�
 
 import argparse
 import json
+from collections import Counter
 import os
 import sys
 import time
@@ -184,6 +187,7 @@ def line_of(row):
 
 def command_probe_sky(args):
     table = rss.load_table()
+    now = utc_now()
     found, rows = {}, []
     print(f"Sky RSS {args.start}~{args.end} ({args.end - args.start + 1}번 호출, 1초 간격)")
     for number in range(args.start, args.end + 1):
@@ -191,27 +195,48 @@ def command_probe_sky(args):
         row = {"number": number, "status": status, "location": location}
         if body is not None:
             try:
-                parsed = rss.parse_feed(body)
-                row.update(channel=parsed.description, items=len(parsed.items))
-                teams = sorted(rss.teams_in(parsed.description, table.teams))
-                row["teams"] = teams
-                for team_id in teams:
+                row.update(probe_row(rss.parse_feed(body), table, now))
+                for team_id in row["teams"]:
                     found.setdefault(team_id, []).append(number)
             except rss.FeedError as e:
                 row["error"] = str(e)
         rows.append(row)
-        if row.get("channel") or status != 404:
-            print(f"{number} {status} {row.get('channel', row.get('error', ''))} {row.get('teams', '')}")
+        if row.get("channel") is not None or status != 404:
+            print(probe_line(row) if row.get("channel") is not None else f"{number} {status} {row.get('error', '')}")
     missing = [t.team_id for t in table.teams if t.team_id not in found]
-    path = save("probe-sky", {"rows": rows, "found": found, "missing": missing})
+    # 못 찾은 팀이 채널 이름 없는 번호의 제목 후보 1위인 곳: (번호, 제목에 나온 횟수, 72시간 안 항목 수)
+    by_title = {t: [(r["number"], r["titleTeams"][0][1], r["recent72h"]) for r in rows
+                    if r.get("titleTeams") and r["titleTeams"][0][0] == t] for t in missing}
+    path = save("probe-sky", {"rows": rows, "found": found, "missing": missing, "missingByTitle": by_title})
     print("\n===== 붙여 줄 부분 (probe-sky) =====")
     for row in rows:
-        if row.get("channel"):
-            print(f"{row['number']} items={row['items']} [{row['channel'][:50]}] teams={row['teams']}")
+        if row.get("channel") is not None:
+            print(probe_line(row))
     print(f"팀 → 번호: {found}")
     print(f"못 찾은 팀(team_id): {missing}")
+    print(f"못 찾은 팀의 제목 후보 (번호, 제목 횟수, 72시간 안 항목): {by_title}")
     print(f"404가 아닌 오류: {[(r['number'], r['status']) for r in rows if r['status'] not in (200, 404)]}")
     print(f"===== 끝 (자세한 결과: {path.relative_to(ROOT)}) =====")
+
+
+def probe_row(parsed, table, now):
+    """Sky 채널 하나: 채널 이름의 팀, 이름에 팀이 없으면 항목 제목에 나온 팀 횟수(많은 순 3팀), 72시간 안 항목 수."""
+    channel = parsed.description or parsed.title
+    teams = sorted(rss.teams_in(channel, table.teams))
+    dates = [i.published for i in parsed.items if i.published is not None]
+    row = {"channel": channel, "items": len(parsed.items), "teams": teams,
+           "recent72h": sum(1 for d in dates if d >= now - rss.WINDOW),
+           "newestHoursAgo": hours_ago(max(dates), now) if dates else None}
+    if not teams:
+        counts = Counter(t for i in parsed.items for t in rss.teams_in(i.title, table.teams))
+        row["titleTeams"] = [[t, n] for t, n in counts.most_common(3)]
+    return row
+
+
+def probe_line(row):
+    line = (f"{row['number']} items={row['items']} 72h={row['recent72h']} new={row['newestHoursAgo']}h "
+            f"[{row['channel'][:50]}] teams={row['teams']}")
+    return line + (f" 제목 후보={row['titleTeams']}" if "titleTeams" in row else "")
 
 
 # gemini

@@ -70,14 +70,31 @@ def test_feeds_command(script, monkeypatch, capsys, tmp_path):
     assert all(h is None or "User-Agent" not in h for _, h in calls)  # 기본 헤더는 get 안에서 붙인다
 
 
-def test_probe_sky_command(script, monkeypatch, capsys):
+def plain_sky_channel(titles):
+    """채널 이름이 그냥 SkySports인 피드 (11-25 확인에서 많았던 모양)."""
+    items = "".join(f"<item><title><![CDATA[{title}]]></title><link>https://www.skysports.com/football/news/11690/"
+                    f"1360{n:04d}/x</link><pubDate>{date}</pubDate></item>" for n, (title, date) in enumerate(titles))
+    return (f"<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>SkySports</title>"
+            f"<link>http://www.skysports.com</link><description></description>{items}</channel></rss>").encode()
+
+
+def test_probe_sky_command(script, monkeypatch, capsys, tmp_path):
+    recent, stale = "Wed, 25 Nov 2026 08:00:00 GMT", "Mon, 02 Mar 2026 08:00:00 GMT"
+    brentford = plain_sky_channel([("Made-up: Brentford sign a striker", recent), ("Made-up: Brentford win", recent),
+                                   ("Made-up: Brentford and Chelsea draw", stale)])
     calls = []
     monkeypatch.setattr(script, "get", fake_get(
-        lambda u: fixture_bytes("news/sky_arsenal.xml") if u.endswith("/11670") else 404, calls))
-    script.command_probe_sky(argparse.Namespace(start=11668, end=11671))
+        lambda u: fixture_bytes("news/sky_arsenal.xml") if u.endswith("/11670")
+        else brentford if u.endswith("/11690") else 404, calls))
+    script.command_probe_sky(argparse.Namespace(start=11668, end=11690))
     out = capsys.readouterr().out
-    assert [u for u, _ in calls] == [script.SKY.format(n) for n in range(11668, 11672)]
-    assert "팀 → 번호: {57: [11670]}" in out and "[Arsenal News]" in out
+    assert [u for u, _ in calls] == [script.SKY.format(n) for n in range(11668, 11691)]
+    paste = out.split("===== 붙여 줄 부분 (probe-sky) =====")[1]
+    assert "팀 → 번호: {57: [11670]}" in paste and "[Arsenal News] teams=[57]" in paste
+    assert "11690 items=3 72h=2 new=4.0h [SkySports] teams=[] 제목 후보=[[402, 3], [61, 1]]" in paste
+    assert "(번호, 제목 횟수, 72시간 안 항목): {1044: []," in paste and " 402: [(11690, 3, 2)]," in paste
+    report = json.loads(saved_text(tmp_path))
+    assert report["missingByTitle"]["402"] == [[11690, 3, 2]]
 
 
 def models_body():
