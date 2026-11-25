@@ -92,8 +92,9 @@ class CsvSource:
 #   matches.home_xg·away_xg는 쓰지 않는다 (football-data.co.uk 출처라 모델 학습 xG와 다르다)
 # ─────────────────────────────────────────────
 def _xg(side):
-    return (f"(SELECT (e->>'value')::float8 FROM jsonb_array_elements(ms.{side}_stats) e "
-            f"WHERE e->>'type' = 'expected_goals' LIMIT 1)")
+    # 통계 행이 없거나(LEFT JOIN), 배열이 아니거나(JSON null), expected_goals가 없거나 값이 null이면 NULL → NaN
+    # 값은 문자열("1.23")이든 숫자든 float로. jsonb_array_elements는 JSON null에서 오류가 나서 jsonpath(lax)를 쓴다
+    return (f"(jsonb_path_query_first(ms.{side}_stats, 'lax $[*] ? (@.type == \"expected_goals\").value') #>> '{{}}')::float8")
 
 
 _TEAMS_JOIN = """
