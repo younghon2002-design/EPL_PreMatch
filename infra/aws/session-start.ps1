@@ -127,7 +127,7 @@ if ($appDeployed -and -not $SkipModelOutputs) {
 # 7
 if ($appDeployed) {
     Invoke-Aws events enable-rule --name $LoaderRule | Out-Null
-    Write-Host '7. Loader schedule enabled (every 10 minutes)'
+    Write-Host '7. Loader schedule enabled (every 5 minutes)'
 }
 
 # 8
