@@ -25,7 +25,8 @@ collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿
 파싱이 끝난 뒤에만 한 트랜잭션으로 upsert하고, 실패하면 롤백한 뒤 run을 failed로 남긴다.
 적재가 끝나면 상태를 정한다 (run_status):
     failed   원본 묶음의 run.status가 failed(수집 실패)이고 넣은 것이 없음
-    partial  수집 실패인데 일부 넣음 / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
+    partial  수집 실패인데 일부 넣음 / run.status가 partial(수집 함수가 일부만 못 했다고 남김: 늦은 재수집 실패,
+             뉴스 피드 일부 실패·요약 못 함) / 예상 밖 이유로 건너뛴 행이 있음 / 데이터가 빠진 warnings가 있음
     success  그 밖 (notFinished처럼 예상된 건너뛰기, unmappedStarters 같은 매핑 품질 경고(MAPPING_WARNINGS)만 있으면 success)
 결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
 
@@ -117,6 +118,8 @@ class LoadError(Exception):
 
 # collection_runs.error에서 수집 실패 이유 부분의 상한 (전체는 runs.MAX_ERROR_LENGTH)
 MAX_COLLECTOR_REASON_LENGTH = 500
+# 수집 함수가 run.problem에 남긴 한 줄(partial·failed의 이유, 이름·건수만)의 상한
+MAX_PROBLEM_LENGTH = 300
 MAX_STOPPED_BY_LENGTH = 120
 
 
@@ -145,6 +148,8 @@ def _collector_summary(run, backfill=None):
     summary = {"status": run.get("status"), "calls": run.get("calls"), "failed": len(run.get("failed") or []),
                "failedDates": len(run.get("failedDates") or []), "stoppedBy": run.get("stoppedBy"),
                "skipped": {k: len(v) for k, v in (run.get("skipped") or {}).items() if isinstance(v, list)}}
+    if isinstance(run.get("problem"), str) and run["problem"]:
+        summary["problem"] = run["problem"][:MAX_PROBLEM_LENGTH]
     backfill_summary = _backfill_summary(backfill)
     if backfill_summary is not None:
         summary["backfill"] = backfill_summary
@@ -169,19 +174,31 @@ def collector_failure(collector):
         parts.append(f"backfill problems {backfill['problems']}")
     if backfill.get("missing"):
         parts.append(f"backfill missing {backfill['missing']}")
+    if collector.get("problem"):
+        parts.append(collector["problem"])
     text = "collector run failed: " + (", ".join(parts) if parts else "no reason recorded")
     return text[:MAX_COLLECTOR_REASON_LENGTH]
+
+
+def collector_partial(collector):
+    """수집 함수가 run.status partial로 남긴 실행의 이유 한 줄: 수집 함수가 쓴 run.problem, 없으면 실패한 호출 수."""
+    reason = collector.get("problem") or (f"failed calls {collector['failed']}" if collector["failed"]
+                                          else "no reason recorded")
+    return ("collector run partial: " + reason)[:MAX_COLLECTOR_REASON_LENGTH]
 
 
 def run_status(result, collector_run, expected_skips, collector_backfill=None):
     """(status, error 요약 또는 None). 모양은 이 모듈 맨 위."""
     collector = _collector_summary(collector_run, collector_backfill)
     collector_failed = collector is not None and collector["status"] == "failed"
+    collector_partial_run = collector is not None and collector["status"] == "partial"
     unexpected = {k: v for k, v in result.skipped_by.items() if v and k not in expected_skips}
     missing = {k: v for k, v in result.warnings.items() if v and k not in MAPPING_WARNINGS}
     problems = []
     if collector_failed:
         problems.append(collector_failure(collector))
+    elif collector_partial_run:
+        problems.append(collector_partial(collector))
     if unexpected:
         problems.append(f"skippedBy {unexpected}")
     if missing:
