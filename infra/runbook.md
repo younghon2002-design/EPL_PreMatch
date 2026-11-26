@@ -288,7 +288,22 @@ SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 
 
 **대안**: Secrets Manager에서 키를 못 읽으면(`summaries stopped: missingKey (... SECRET_ID ...)`, ERROR) 7절 `deploy-app.ps1 -ApiKeySource env`(`.env`의 `GEMINI_API_KEY`도 넘긴다). 모델을 바꿀 때는 `deploy-app.ps1 -GeminiModel <이름>`(404면 `summaries stopped: model`).
 
-**되돌리기**: `aws events disable-rule --name epl-collect-news`로 예약만 끈다(이미 넣은 기사는 그대로, 30일 뒤 지워진다).
+**되돌리기**: `aws events disable-rule --name epl-collect-news`로 예약만 끈다(이미 넣은 기사는 그대로 남는다. 11-26부터 기사는 지우지 않는다).
+
+**실패한 뉴스 원본 다시 적재** (11-26: 적재가 30일 지난 기사를 지우려다 `permission denied for table news_articles`로 실패했다. 원본 `raw/news/2026-11-26/1226.json` 등)
+
+- 고친 적재(`deploy-app.ps1`)를 배포한 **뒤에** 한다
+- key를 지정한 적재는 pending의 시도 횟수를 보지 않는다(`handler.resolve` → `load_key`로 바로 간다. `pending.key_states`·`MAX_ATTEMPTS`는 pending 모드에서만 쓴다). 그래서 pending에서 3번 실패해 `gaveUp`이 된 원본도 적재된다. 성공하면 run에 `details.skippedBy`가 남아 그 뒤 pending이 '완료'로 본다
+- 그날 다른 뉴스 원본도 같은 이유로 실패했고, 고친 적재를 배포하기 전까지 쌓인 원본도 같다. 같은 기사가 두 원본에 있으면 나중에 적재한 쪽의 `team_ids`가 남으므로, 그 원본을 **모두 시각 순으로** 적재한다(이미 된 것을 다시 해도 결과가 같다)
+
+```powershell
+. .\infra\aws\common.ps1
+(Invoke-Fn epl-load-to-rds '{"source": "news", "key": "raw/news/2026-11-26/1226.json"}').Body | Select-Object key, status, upserted, summarized
+# 여러 개: 날짜 폴더의 키를 시각 순으로 (aws s3 ls 출력의 마지막 칸이 파일 이름)
+$bucket = (Get-StackOutputs epl-base)['BucketName']
+$keys = foreach ($day in '2026-11-26') { aws s3 ls "s3://$bucket/raw/news/$day/" | ForEach-Object { "raw/news/$day/" + ($_ -split '\s+')[-1] } }
+foreach ($k in ($keys | Sort-Object)) { (Invoke-Fn epl-load-to-rds ('{"source": "news", "key": "' + $k + '"}')).Body | Select-Object key, status, upserted }
+```
 
 **확인 (다음 AWS 세션, 7-1 리뷰 M6)**: :20 예약 실행 중에 `session-start.ps1`을 돌리면 5단계가 `skipped: already running`을 출력하는지, 그리고 그 시각의 예약 이벤트가 버려졌는지(`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name AsyncEventsDropped --dimensions Name=FunctionName,Value=epl-collect-news --start-time <UTC> --end-time <UTC> --period 300 --statistics Sum`) 본다. 비동기 throttle 재시도가 `MaximumEventAgeInSeconds`(60초)까지 간다는 것은 AWS 문서 기준이고 아직 실측하지 않았다
 

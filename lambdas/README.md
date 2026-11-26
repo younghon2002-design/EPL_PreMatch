@@ -75,7 +75,7 @@
 | `football-data-uk-history` | collect-football-data-uk (`{"mode": "history"}`) | fduk_results(V8): 2011/12~2025/26 결과. 15시즌 CSV를 JSON 묶음 하나에 담는다(아래 'Elo 기준선') |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
-| `news` | collect-news | news_articles (V1): 새 기사 insert, 같은 기사는 team_ids만 바꾸고 한국어 제목·요약은 비었을 때만 채운다. 발행 30일 지난 기사는 넣지 않고 지운다(아래 '뉴스 수집') |
+| `news` | collect-news | news_articles (V1): 새 기사 insert, 같은 기사는 team_ids만 바꾸고 한국어 제목·요약은 비었을 때만 채운다. 지우지 않고 계속 보관한다(11-26, 아래 '뉴스 수집') |
 | `model-predictions` (.csv) | model-batch (팀원 모델 배치, 업로드 도구가 올림) | prediction_history(모든 계산), predictions(`xg-poisson-v1` 표시 행). 경기는 시즌 + 홈·원정 API-Football 팀 ID로 찾는다(아래 '팀원 모델 결과') |
 | `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀원 팀 객체 `{apifootballId, name}`을 `teams.apifootball_id`로 찾아 우리 팀 요약으로 바꾸고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
 
@@ -285,13 +285,12 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=n
 | `success` | 그 밖. 우리 상한·하루 예산·요약 끔으로 미룬 것만 있어도 | INFO |
 
   `run.problem`이 partial·failed의 한 줄이다: 실패한 피드와 연속 실패 횟수(`failed feeds: sky-57 (6 runs)`), 요약을 멈춘 이유(`summaries stopped: rateLimited (…)`), 서버 오류로 미룬 건수(`summaries deferred after server errors: 10 (HTTP 500 …)`), 한 건씩 돌린 건수(`blocked batches, one by one next run: 10`), 실패 건수. load-to-rds가 collection_runs `error`에 `collector run partial: …`(또는 failed)로 남긴다. 연속 실패는 그 피드를 받은 실행에서 되면 처음부터, 그 피드를 부르지 않은 실행(event `feeds`)은 세지도 끊지도 않는다
-- **적재** (`load_to_rds/news.py`): 같은 기사는 `team_ids`만 원본 값으로, `title_ko`·`summary_ko`는 비었을 때만 채운다(좋은 요약을 나중 원본이 지우지 않게), 제목·요약문·발행 시각은 처음 값. 원본 `fetchedAt` 기준 30일 지난 기사는 넣지 않고(`olderThanRetention`, 예상된 건너뛰기) 같은 트랜잭션에서 지운다(`deleted`). `fetchedAt`이 지금보다 1시간 넘게 미래인 원본은 적재하지 않는다(ParseError, 7-1 리뷰 L3). teams에 없는 팀 ID는 빼고 `unknownTeam` 경고. url은 매체 호스트(`news.HOSTS`, feeds.json과 같다)이고 따옴표·`<>`·공백이 없어야 한다(아니면 ParseError). 제어 문자·서로게이트가 든 한국어 제목·요약은 그 값만 null로 두고 `badAiText` 경고(원본 전체를 막지 않게, 7-1 리뷰 H1). 마이그레이션은 없다(V1 열 그대로)
+- **적재** (`load_to_rds/news.py`): 같은 기사는 `team_ids`만 원본 값으로, `title_ko`·`summary_ko`는 비었을 때만 채운다(좋은 요약을 나중 원본이 지우지 않게), 제목·요약문·발행 시각은 처음 값. **기사는 지우지 않는다**(11-26 결정): 적재 사용자 `epl_loader`에는 DELETE 권한이 없고(최소 권한), 11-25에 넣은 '30일 지난 기사 지우기'가 11-26 첫 AWS 적재를 `permission denied for table news_articles`로 모두 실패시켰다. 30일 넘은 기사를 거르는 것(`olderThanRetention`)과 미래 `fetchedAt` 거절(7-1 리뷰 L3, 삭제 기준을 지키려던 것)도 함께 뺐다. `test_loader_role.py`가 epl_loader로 뉴스를 적재하고, 적재 코드에 DELETE·TRUNCATE 문장이 없는지 본다. teams에 없는 팀 ID는 빼고 `unknownTeam` 경고. url은 매체 호스트(`news.HOSTS`, feeds.json과 같다)이고 따옴표·`<>`·공백이 없어야 한다(아니면 ParseError). 제어 문자·서로게이트가 든 한국어 제목·요약은 그 값만 null로 두고 `badAiText` 경고(원본 전체를 막지 않게, 7-1 리뷰 H1). 마이그레이션은 없다(V1 열 그대로)
 - **알려진 한계** (7-1 리뷰에서 기록만 한 것):
   - 출력 검사는 모양만 본다. 묶음 10건 안에서 한 기사의 인젝션이 다른 기사의 번역을 그럴듯하게 바꾸면 잡지 못한다(기사별 대조·묶음 크기 줄이기는 하지 않았다). 화면은 `titleKo`·`summaryKo`·`title`을 글자로만 그려야 한다(HTML로 그리지 않는다)
   - LabRole을 모든 함수가 같이 쓰므로 최소 권한이 아니다. collect-news도 `epl/api-keys` 전체(`APIFOOTBALL_KEY` 포함)를 읽어 둔다
   - `deploy-app.ps1 -ApiKeySource env`면 `GEMINI_API_KEY`가 Lambda 환경변수에 평문으로 들어간다(runbook 7절 대안, 콘솔 구성 화면을 캡처하지 않는다)
   - 수집 예약은 늘 ENABLED이고 세션 밖에서는 Learner Lab이 EventBridge를 멈추는 것(11-01 실측)에 기댄다. session-end 뒤 End Lab 전까지는 계속 돈다
-  - 30일 삭제 경계(`published_at < cutoff`의 `<`·`<=`)는 테스트가 가르지 않는다(1초 차이라 그대로 둔다)
 - **event**: `{"summarize": false}`(기사만), `{"feeds": ["bbc-pl"]}`(그 피드만), `{"aiMaxRequests": 3}`(이번 실행 요청 상한). AWS는 `epl-collect-news`, `cron(20 * * * ? *)`(1시간마다 :20, 3분 뒤 적재가 받는다), 420초, 예약 동시성 1(겹친 호출은 throttle: 예약 이벤트는 60초 안에 못 돌면 버리고, session-start는 `skipped: already running`, 7-1 리뷰 M6)
 
 **V9 적용 먼저**: load-to-rds는 `collection_runs.details`·`partial`과 `lineups.fetched_at`(V7), `fduk_results`(V8), Elo features 키 `eloHome`·`eloAway`와 `prediction_history`·`model_results`(V9)를 쓴다. 그래서 연결하자마자 `flyway_schema_history`에서 V9 이상이 적용됐는지 확인하고, 아니면 아무것도 쓰지 않고 `LoadError`로 끝난다. 로컬 개발 DB는 적재 전에 리포 루트에서 `docker compose run --rm flyway`(또는 backend `bootRun`)로 마이그레이션을 적용한다. RDS는 V8까지는 backend 배포(Flyway)가 Lambda 배포보다 먼저면 됐다(옛 코드가 새 DB에서도 돌았다). **V9는 다르다**: V9 DB에서 옛 코드(V8 요구)가 Elo를 계산하면 키가 다른 features를 '바뀐 값'으로 보고 열린 경기를 옛 키와 새 `predicted_at`으로 다시 쓴다. 그래서 예약 적재를 끈 채 backend(V9) → Lambda를 잇달아 배포하고 다시 켠다(`infra/runbook.md` 1-b).

@@ -105,8 +105,8 @@ LOADERS = {
                                     api_football.read_bundle),
     "api-football-lineups": Loader("collect-lineups", api_football.parse_official, api_football.upsert_official,
                                    api_football.read_bundle),
-    # 뉴스 (load_to_rds/news.py): 발행 30일 지난 기사는 규칙대로 넣지 않는다
-    news.SOURCE: Loader(news.COLLECTOR, news.parse, news.upsert, expected_skips=EXPECTED_SKIPS | news.EXPECTED_SKIPS),
+    # 뉴스 (load_to_rds/news.py): 지우지 않고 계속 보관한다 (11-26, epl_loader에 DELETE 없음)
+    news.SOURCE: Loader(news.COLLECTOR, news.parse, news.upsert),
     # 킥오프 뒤에 계산한 줄은 규칙대로 쓰지 않는다 (load_to_rds/model_predictions.py)
     "model-predictions": Loader(model_predictions.COLLECTOR, model_predictions.parse, model_predictions.upsert,
                                 model_predictions.read_csv, expected_skips=EXPECTED_SKIPS | {"afterKickoff"}),

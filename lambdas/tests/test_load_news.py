@@ -24,12 +24,6 @@ REPOSITORY_BY_TEAM = ("SELECT * FROM news_articles WHERE team_ids @> ARRAY[CAST(
                       "ORDER BY published_at DESC, article_id LIMIT :limit OFFSET :offset")
 
 
-@pytest.fixture(autouse=True)
-def loader_clock(monkeypatch):
-    # 적재 쪽 '지금'을 픽스처 시각 뒤로 고정한다 (fetchedAt 미래 검사가 실제 시계에 따라 흔들리지 않게)
-    monkeypatch.setattr(news, "utc_now", lambda: NOW + timedelta(days=1))
-
-
 def load(store, connect, key):
     return loader.handler({"source": news.SOURCE, "key": key}, None, store=store, connect=connect)
 
@@ -47,8 +41,8 @@ def by_team(query, team, limit=20, offset=0):
 def test_collect_then_load_then_team_57_answers(store, connect, query):
     collected, _ = collect(store)
     result = load(store, connect, collected["key"])
-    assert (result["status"], result["upserted"], result["summarized"], result["deleted"]) == (
-        "success", ALL_TITLES, ALL_TITLES, 0)
+    assert (result["status"], result["upserted"], result["summarized"]) == ("success", ALL_TITLES, ALL_TITLES)
+    assert "deleted" not in result  # 11-26: 지우지 않는다
     arsenal = by_team(query, 57)
     assert [a["title"] for a in arsenal] == [
         "Made-up: Saka fitness boost before Chelsea clash", "Arsenal and Chelsea meet in a test of nerve",
@@ -139,27 +133,24 @@ def test_a_later_summary_never_replaces_an_earlier_one(store, connect, query, la
         [target["ai"]["titleKo"], target["ai"]["summaryKo"]]]
 
 
-@pytest.mark.parametrize("ahead, loaded", [(timedelta(minutes=59), True), (timedelta(hours=1, minutes=1), False)])
-def test_a_raw_from_the_future_is_refused(store, connect, query, monkeypatch, ahead, loaded):
-    # 7-1 리뷰 L3: fetchedAt이 틀린(미래) 원본은 30일 삭제 기준도 미래라 새 기사까지 지우고 success였다
-    monkeypatch.setattr(news, "utc_now", lambda: NOW)
+def test_a_raw_with_a_future_fetched_at_loads_and_removes_nothing(store, connect, query):
+    # 7-1 리뷰 L3의 미래 원본 거절은 30일 삭제 기준을 지키려던 것이라 삭제와 함께 뺐다 (11-26)
+    query("INSERT INTO news_articles (article_id, source, title, url, published_at) VALUES "
+          "(repeat('a', 64), 'bbc', 'old', 'https://example.invalid/old', :at)", at=NOW - timedelta(days=400))
     collected, _ = collect(store, event={"feeds": ["sky-pl"]})
     bundle = storage.load_raw(store, collected["key"])
-    bundle["fetchedAt"] = (NOW + ahead).isoformat()
+    bundle["fetchedAt"] = (NOW + timedelta(days=60)).isoformat()
     key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
-    if loaded:
-        assert load(store, connect, key)["status"] == "success"
-        return
-    with pytest.raises(ParseError, match="more than 1 hour in the future"):
-        load(store, connect, key)
-    assert runs(query)[0][1] == "failed" and query("SELECT count(*) FROM news_articles") == [[0]]
+    assert load(store, connect, key)["status"] == "success"
+    assert query("SELECT title FROM news_articles WHERE article_id = repeat('a', 64)") == [["old"]]
 
 
-def test_thirty_day_retention(store, connect, query):
+def test_old_articles_are_kept_and_nothing_is_deleted(store, connect, query):
+    # 11-26: epl_loader에는 DELETE 권한이 없다. 30일 삭제가 뉴스 적재를 permission denied로 모두 실패시켜 뺐다
     query("INSERT INTO news_articles (article_id, source, title, url, published_at) VALUES "
-          "(repeat('a', 64), 'bbc', 'old', 'https://example.invalid/old', :at), "
-          "(repeat('b', 64), 'bbc', 'kept', 'https://example.invalid/kept', :kept)",
-          at=NOW - timedelta(days=30, minutes=1), kept=NOW - timedelta(days=29))
+          "(repeat('a', 64), 'bbc', 'a year ago', 'https://example.invalid/old', :at), "
+          "(repeat('b', 64), 'bbc', 'last month', 'https://example.invalid/month', :month)",
+          at=NOW - timedelta(days=400), month=NOW - timedelta(days=31))
     collected, _ = collect(store)
     bundle = storage.load_raw(store, collected["key"])
     old = copy.deepcopy(bundle["articles"][0])
@@ -168,10 +159,11 @@ def test_thirty_day_retention(store, connect, query):
     bundle["articles"].append(old)
     key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
     result = load(store, connect, key)
-    assert result["status"] == "success" and result["deleted"] == 1
-    assert result["skippedBy"] == {"olderThanRetention": 1}  # 예상된 건너뛰기
-    assert query("SELECT title FROM news_articles WHERE article_id IN (repeat('a', 64), repeat('b', 64))") == [["kept"]]
-    assert query("SELECT count(*) FROM news_articles WHERE url LIKE '%very-old'") == [[0]]
+    assert result["status"] == "success" and "deleted" not in result
+    assert result["skippedBy"] == {} and result["upserted"] == len(bundle["articles"])
+    assert sorted(r[0] for r in query("SELECT title FROM news_articles WHERE article_id IN (repeat('a', 64), "
+                                      "repeat('b', 64))")) == ["a year ago", "last month"]
+    assert query("SELECT count(*) FROM news_articles WHERE url LIKE '%very-old'") == [[1]]
 
 
 def test_unknown_team_ids_are_dropped_with_a_warning(store, connect, query):

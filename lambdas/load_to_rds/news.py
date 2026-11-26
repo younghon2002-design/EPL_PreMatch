@@ -4,10 +4,10 @@
     team_ids              원본 값으로 바꾼다 (수집 함수가 이전 원본과 합친 팀이다)
     title_ko, summary_ko  이미 있으면 그대로, 없을 때만 원본 값 (좋은 요약을 나중 원본의 null이 덮지 않게)
     title, summary_src, url, published_at, source  처음 값 그대로 (요약한 제목과 어긋나지 않게)
-보관 (11-25 결정): 발행 30일이 지난 기사는 넣지 않고(olderThanRetention, 예상된 건너뛰기), 같은 트랜잭션에서
-원본의 fetchedAt 기준 30일이 지난 행을 지운다(details.deleted). 기준을 DB 시각이 아니라 원본 시각으로 두어 같은 원본을
-다시 적재해도 결과가 같다. 다만 옛 원본을 다시 적재하면 그 원본 기준으로는 30일 안인 옛 기사가 다음 뉴스 적재까지
-다시 보이고(그때 지워진다), fetchedAt이 지금보다 1시간 넘게 미래인 원본은 ParseError로 적재하지 않는다(FUTURE_TOLERANCE).
+보관 (11-26 결정): 기사는 지우지 않고 계속 둔다. 적재 사용자 epl_loader에는 DELETE 권한이 없다(infra/sql/loader-role.sql,
+최소 권한). 11-25에 정한 '30일 지난 기사 지우기'는 11-26 첫 AWS 적재에서 permission denied로 뉴스 적재를 모두 실패시켜
+뺐다. 수집은 발행 72시간 안 기사만 내보내므로 30일 넘은 기사를 따로 거르지도 않는다. 화면(/api/news)은 최신순 페이지라
+쌓여도 앞 페이지는 같다.
 teams에 없는 팀 ID는 빼고 warnings unknownTeam(→ partial). 원본 모양이 다르면 ParseError로 아무것도 쓰지 않는다.
 url은 https이고 그 매체의 호스트(HOSTS)이며 따옴표·<>·공백이 없어야 한다(7-1 리뷰 M3, 화면의 '원문 보기' 링크).
 수집 실행의 status·problem(run)은 적재 쪽 run_status가 collection_runs에 남긴다(partial이면 'collector run partial: …').
@@ -17,7 +17,6 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_utc, counters_of
@@ -30,10 +29,6 @@ SOURCES = ("bbc", "sky", "athletic")  # news_articles.source CHECK (V1)
 HOSTS = {"bbc": ("www.bbc.co.uk", "www.bbc.com"), "sky": ("www.skysports.com",), "athletic": ("www.nytimes.com",)}
 # 수집 함수가 %XX로 바꾸는 문자 (collect_news/rss.PATH_SAFE 밖): 화면 링크의 속성을 깨는 따옴표·<>·공백·백틱
 URL_UNSAFE = re.compile(r"[\"'<>`\s\\]")
-RETENTION = timedelta(days=30)
-# fetchedAt이 지금보다 이만큼 넘게 미래면 적재하지 않는다 (7-1 리뷰 L3: 시계가 틀린 원본이 모든 기사를 지우고 success였다)
-FUTURE_TOLERANCE = timedelta(hours=1)
-EXPECTED_SKIPS = frozenset({"olderThanRetention"})
 
 
 @dataclass(frozen=True)
@@ -47,19 +42,6 @@ class NewsRow:
     summary_ko: str | None
     url: str
     published_at: object
-
-
-class NewsRows(Rows):
-    """parse 결과. cutoff: 이 시각보다 먼저 발행된 행을 지운다 (원본 fetchedAt - RETENTION)."""
-
-    def __init__(self, rows, skipped, collector_run, cutoff, warnings=None):
-        super().__init__(rows, skipped, warnings, collector_run=collector_run)
-        self.cutoff = cutoff
-
-
-def utc_now():
-    """적재 쪽 지금 (테스트가 바꾼다)."""
-    return datetime.now(timezone.utc)
 
 
 def _text(value, what, required=False):
@@ -76,10 +58,6 @@ def parse(payload):
     fetched = as_utc(payload.get("fetchedAt"), "fetchedAt")
     if fetched is None:
         raise ParseError("news bundle has no fetchedAt")
-    if fetched > utc_now() + FUTURE_TOLERANCE:
-        raise ParseError(f"news bundle fetchedAt {fetched.isoformat()} is more than 1 hour in the future "
-                         f"(its 30-day deletion would remove newer articles)")
-    cutoff = fetched - RETENTION
     rows, skipped, warnings = [], SkipCounter(), SkipCounter()
     for i, article in enumerate(payload["articles"]):
         what = f"articles[{i}]"
@@ -100,9 +78,6 @@ def parse(payload):
         team_ids = article.get("teamIds")
         if not isinstance(team_ids, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in team_ids):
             raise ParseError(f"{what}.teamIds must be a list of integers")
-        if published < cutoff:
-            skipped.add("olderThanRetention")
-            continue
         ai = article.get("ai") if isinstance(article.get("ai"), dict) else {}
         ok = ai.get("status") == "ok"
         rows.append(NewsRow(article["articleId"], article["source"], sorted(set(team_ids)),
@@ -111,7 +86,7 @@ def parse(payload):
                             _text(article.get("summarySrc"), f"{what}.summarySrc") or None,
                             _ai_text(ai.get("summaryKo"), f"{what}.ai.summaryKo", warnings) if ok else None,
                             url, published))
-    return NewsRows(rows, skipped.counts, payload.get("run"), cutoff, warnings.counts)
+    return Rows(rows, skipped.counts, warnings.counts, collector_run=payload.get("run"))
 
 
 def _ai_text(value, what, warnings):
@@ -134,12 +109,6 @@ ON CONFLICT (article_id) DO UPDATE SET
     summary_ko = COALESCE(news_articles.summary_ko, EXCLUDED.summary_ko)
 """
 
-DELETE_OLD = """
-WITH gone AS (DELETE FROM news_articles WHERE published_at < :cutoff RETURNING 1)
-SELECT count(*) FROM gone
-"""
-
-
 def upsert(con, rows):
     skipped, warnings = counters_of(rows)
     known = {r[0] for r in con.run("SELECT team_id FROM teams")}
@@ -152,5 +121,4 @@ def upsert(con, rows):
             params["team_ids"] = [t for t in row.team_ids if t in known]
         con.run(UPSERT, **params)
         summarized += row.title_ko is not None
-    deleted = con.run(DELETE_OLD, cutoff=rows.cutoff)[0][0]
-    return LoadResult(len(rows), skipped.counts, warnings.counts, {"summarized": summarized, "deleted": deleted})
+    return LoadResult(len(rows), skipped.counts, warnings.counts, {"summarized": summarized})

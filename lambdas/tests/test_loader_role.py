@@ -4,12 +4,18 @@ Testcontainers PostgreSQL 16에 마이그레이션 소유자(test)로 파일을 
 epl_loader로 접속해 적재는 되고 지우기·테이블 만들기는 거절되는지 본다. 비밀번호는 테스트용 값만 쓴다.
 """
 
+import ast
+import re
+from datetime import timedelta
+
 import pg8000.native
 import pytest
 
 from common import storage
 from conftest import LAMBDAS_DIR, fixture_json
 from load_to_rds import handler as loader
+from load_to_rds import news
+from test_collect_news_handler import ALL_TITLES, NOW, env, run as collect  # noqa: F401
 
 SQL_FILE = LAMBDAS_DIR.parent / "infra" / "sql" / "loader-role.sql"
 TEST_PASSWORD = "loader-test-only-password"
@@ -69,6 +75,29 @@ def test_the_loader_role_cannot_delete_or_change_the_schema(loader_connect, sql)
     finally:
         con.close()
     assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE or "must be owner" in str(raised.value)
+
+
+def test_the_loader_role_can_load_news(store, loader_connect, query):
+    # 11-26 AWS: news 적재가 30일 지난 기사를 지우려다 'permission denied for table news_articles'로 실패했다
+    collected, _ = collect(store)
+    query("INSERT INTO news_articles (article_id, source, title, url, published_at) VALUES "
+          "(repeat('a', 64), 'bbc', 'old', 'https://example.invalid/old', :at)", at=NOW - timedelta(days=400))
+    result = loader.handler({"source": news.SOURCE, "key": collected["key"]}, None, store=store, connect=loader_connect)
+    assert result["status"] == "success" and result["upserted"] == ALL_TITLES
+    assert query("SELECT count(*) FROM news_articles")[0][0] == ALL_TITLES + 1  # 옛 기사도 그대로
+
+
+DELETING_SQL = re.compile(r"\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+TABLE\b", re.IGNORECASE)
+
+
+def test_loader_code_sends_no_delete():
+    # epl_loader에는 DELETE·TRUNCATE·DDL 권한이 없다: 적재 코드의 SQL 문자열에 그런 문장이 있으면 AWS에서만 실패한다
+    found = []
+    for path in sorted((LAMBDAS_DIR / "load_to_rds").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and DELETING_SQL.search(node.value):
+                found.append(f"{path.name}:{node.lineno}")
+    assert found == []
 
 
 def test_the_sql_file_holds_no_password():
