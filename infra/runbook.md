@@ -290,6 +290,38 @@ SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 
 
 **확인 (다음 AWS 세션, 7-1 리뷰 M6)**: :20 예약 실행 중에 `session-start.ps1`을 돌리면 5단계가 `skipped: already running`을 출력하는지, 그리고 그 시각의 예약 이벤트가 버려졌는지(`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name AsyncEventsDropped --dimensions Name=FunctionName,Value=epl-collect-news --start-time <UTC> --end-time <UTC> --period 300 --statistics Sum`) 본다. 비동기 throttle 재시도가 `MaximumEventAgeInSeconds`(60초)까지 간다는 것은 AWS 문서 기준이고 아직 실측하지 않았다
 
+## 1-e. 5단계 배포 (예상 선발 rule-v1, keyPlayers·선수 사진, gzip)
+
+**이 절을 하는 조건**: 리포가 5단계 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks` 통과). 마이그레이션이 없어(V10 없음) `deploy-asg.ps1 -AllowMigration`도, 적재 예약 끄기도 필요 없다: 옛 적재 코드는 새 단계를 모르고, 새 적재 코드는 V9로 충분하다. 웹(새 응답 필드·gzip)과 Lambda(적재 뒤 예상 선발) 중 무엇을 먼저 배포해도 깨지는 것이 없다.
+
+1. 평소처럼 `set-credentials.ps1` → `session-start.ps1 -Web asg`
+2. Lambda 배포 후 예상 선발만 한 번 계산 (예정 경기가 있으면 `written`이 0보다 크다):
+
+```powershell
+.\infra\aws\deploy-app.ps1
+. .\infra\aws\common.ps1
+$r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, trigger, targets, lineups, hitCount, basis
+```
+
+3. 웹 배포(끊김 없는 교체, 10절): `.\infra\aws\deploy-asg.ps1`
+4. 확인 (EC2 psql 또는 `infra/ec2-deploy.md` ④):
+
+```sql
+SELECT l.match_id, m.matchday, m.kickoff_at, l.team_id, jsonb_array_length(l.players) AS n, l.fetched_at
+FROM lineups l JOIN matches m USING (match_id) WHERE l.kind = 'predicted' ORDER BY m.kickoff_at, l.team_id;  -- 앞으로 7일(12·13라운드), 팀당 보통 11
+SELECT status, item_count, details->'basis', details->'short', left(error, 200) FROM collection_runs
+WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
+```
+
+   ALB로 `/api/matches/{예정 경기 id}/lineups`(`kind` predicted, `method` rule-v1), `/api/teams/57`(`keyPlayers` 5명, `photoUrl`), `/api/players/{id}`(`photoUrl`, `attShare`, `seasonStats.appearances`). gzip은 `curl.exe -sI -H "Accept-Encoding: gzip" http://<ALB>/api/matches`에 `Content-Encoding: gzip`
+5. 경기 당일: 공식 선발이 들어오면(킥오프 약 25분 전) 그 팀 예상 행이 더는 바뀌지 않고, 공식·실제 행에 `hit_count`가 채워진다:
+
+```sql
+SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official', 'actual') AND hit_count IS NOT NULL ORDER BY match_id DESC LIMIT 20;
+```
+
+**되돌리기**: Lambda만 옛 zip으로 다시 배포하면(`deploy-app.ps1`을 옛 커밋에서) 예상 선발 계산이 멈춘다. 이미 쓴 predicted 행은 그대로 남는다(화면에 보인다). 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절).
+
 ## 2. 세션 시작
 
 ```powershell

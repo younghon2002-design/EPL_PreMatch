@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md)에 있다.
 
 ## 형식
 
@@ -76,7 +76,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | API | 응답 | 세부 |
 | --- | --- | --- |
 | `GET /api/teams` | `{items: [팀 요약]}` | 영문 `name` 순 |
-| `GET /api/teams/{id}` | `{team, startingXI, squad: {gkp, def, mid, fwd}, unavailable, upcomingMatches}` | `squad`는 status가 `u`·`n`이 아닌 선수, 각 포지션 목록은 출전 시간 많은 순 → 이름순. `unavailable`은 status가 `i`·`s`·`d`인 선수만(같은 순서, 2-2b 변경). `startingXI`는 아래 '시즌 주요 선발'. `upcomingMatches`는 지금 이후 킥오프하는 현재 시즌 경기, 킥오프 순 최대 5개 |
+| `GET /api/teams/{id}` | `{team, startingXI, squad: {gkp, def, mid, fwd}, unavailable, upcomingMatches, keyPlayers}` | `squad`는 status가 `u`·`n`이 아닌 선수, 각 포지션 목록은 출전 시간 많은 순 → 이름순. `unavailable`은 status가 `i`·`s`·`d`인 선수만(같은 순서, 2-2b 변경), 5단계부터 원소마다 `attShare`·`dfnShare`. `startingXI`는 아래 '시즌 주요 선발'. `upcomingMatches`는 지금 이후 킥오프하는 현재 시즌 경기, 킥오프 순 최대 5개. `keyPlayers`는 아래 '핵심 선수와 기여 비중'(5단계) |
 | `GET /api/matches` | `{items: [경기 요약]}` | 경기 요약은 `{id, season, matchday, kickoffAt, status, home, away, homeScore, awayScore, prediction}`, `prediction`은 표시용 예측(2-2b 보완). 킥오프 오름차순 |
 | `GET /api/standings` | `{items: [순위 행]}` | `position` 순. 행마다 `updatedAt` |
 | `GET /api/players?sort=goals\|assists\|points&limit=` | `{items: [순위 행]}` | 기본 `sort=goals`. `points`는 공격포인트(goals + assists)이며 FPL 포인트가 아니다. 표시 순서는 기준값 → 출전 시간 적은 순 → `webName` 순. `rank`는 공동 순위: 기준값이 같으면 같은 `rank`, 다음 `rank`는 그 인원만큼 건너뛴다(1, 1, 3). 2-2b 변경 |
@@ -88,13 +88,45 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | API | 응답 | 세부 |
 | --- | --- | --- |
 | `GET /api/matches/{id}` | `{match, predictionHistory, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`이고 확률은 `match.prediction` 하나뿐이다(최상위 `prediction`은 2-2b 보완에서 제거). `predictionHistory`는 그 확률의 변화 기록(9-a, 위 '예측 이력'). `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals}`(득점 많은 순 → 이름순, 기록 없으면 `[]`). `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`이다. 외부 API 원본이므로 프론트는 텍스트로만 렌더링한다(HTML로 삽입하지 않는다). `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}`, `aiPick`은 `match.prediction`으로 판정 |
-| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, grid, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `grid`는 API-Football 경기장 위치 `"행:열"`(예 `"4:2"`)로 `official`·`actual`에만 있다. 행 1이 골키퍼이고 숫자가 클수록 앞쪽이며, 열 1은 그 팀의 왼쪽(왼쪽 풀백 쪽)이다. 4-2-3-1이면 행이 5개라 `line`(줄 4개)과 다를 수 있다. `predicted`는 `formation`처럼 DB 값과 무관하게 `null`이고, 값이 없는 행도 `null`이다. 선수 매핑에 실패한 자리는 `id`·`webName`이 `null`이어도 `grid`는 있다. `inPredicted`는 `official`·`actual`일 때만 값이 있고, 그때도 매핑에 실패한 자리(`id`가 `null`)는 예상 선발에 있었는지 알 수 없어 `null`이다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
+| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, grid, badge, inPredicted}`, 줄(GKP→FWD) → `order` 순. `predicted`는 5단계부터 적재 뒤 계산 rule-v1이 만든다(아래 '예상 선발 rule-v1'). `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `grid`는 API-Football 경기장 위치 `"행:열"`(예 `"4:2"`)로 `official`·`actual`에만 있다. 행 1이 골키퍼이고 숫자가 클수록 앞쪽이며, 열 1은 그 팀의 왼쪽(왼쪽 풀백 쪽)이다. 4-2-3-1이면 행이 5개라 `line`(줄 4개)과 다를 수 있다. `predicted`는 `formation`처럼 DB 값과 무관하게 `null`이고, 값이 없는 행도 `null`이다. 선수 매핑에 실패한 자리는 `id`·`webName`이 `null`이어도 `grid`는 있다. `inPredicted`는 `official`·`actual`일 때만 값이 있고, 그때도 매핑에 실패한 자리(`id`가 `null`)는 예상 선발에 있었는지 알 수 없어 `null`이다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
 | `GET /api/matches/{id}/players/{playerId}` | `{player, thisMatch, recent}` | `player`는 `{id, webName, position, team, status, news, chanceOfPlayingNext}`. `thisMatch`는 그 경기 기록 `{started, minutes, goals, assists, yellowCards, redCards, saves, bps, xg, xa}` 또는 `null`. `recent`는 그 경기 킥오프 **이전**의 종료 경기 최근 5개(최신순). 선수가 두 팀 중 하나에 지금 소속이거나 그 경기 기록이 두 팀 중 하나 소속으로 있어야 하고, 아니면 404 |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
 | `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, basis, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적'. `basis`는 9-a에서 추가, 항상 `"live"` |
-| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog}` | `player`는 서랍 필드 + `newsAddedAt`. `seasonStats`는 `players` 시즌 누적 `{minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
+| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog}` | `player`는 서랍 필드 + `newsAddedAt`, 5단계부터 `photoUrl`·`attShare`·`dfnShare`·`shareRank`(아래 '핵심 선수와 기여 비중'). `seasonStats`는 `players` 시즌 누적 `{appearances, minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`이고, `appearances`(5단계)만 이번 시즌 `player_match_stats` 행 수(= `matchLog` 길이. 0분 기록은 저장하지 않으므로 출전 경기 수)다. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
 
 `recent`·`matchLog` 한 줄은 `{matchId, matchday, kickoffAt, status, opponent, homeAway, homeScore, awayScore, stats}`이다. `homeAway`·`opponent`는 그 경기 당시 소속(`player_match_stats.team_id`) 기준이라 이적한 선수도 맞게 나온다. `stats`는 `thisMatch`와 같은 모양이다.
+
+## 예상 선발 rule-v1 (`/api/matches/{id}/lineups`의 `predicted`, 5단계)
+
+`lambdas/load_to_rds/predicted_lineups.py`가 적재 뒤(5분 예약·세션 시작·수동 `{"mode": "lineups"}`) 계산해 `lineups`(`kind = predicted`, `method = rule-v1`)에 쓴다. 규칙은 기획서 6-1과 `lambdas/README.md` '예상 선발 rule-v1'. 응답 모양은 2-2b 그대로다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 어느 경기 | 이번 시즌 `SCHEDULED`·`TIMED`이고 킥오프가 7일 안인 경기의 두 팀(그 팀 선수가 있을 때). 킥오프가 지나거나 그 팀 `official`·`actual`이 들어오면 더는 바뀌지 않는다(적중 수의 기준). 공식 선발이 먼저 들어온 팀은 `predicted`가 없다 |
+| `line`·`order` | `line`은 지금 FPL 포지션(GKP·DEF·MID·FWD). `order`는 줄 안에서 선수 id 순이라 왼쪽→오른쪽 뜻이 없다(FPL에 위치 정보가 없음). 같은 줄은 화면이 균등 분할한다 |
+| `badge` | `"doubtful"`(FPL 출전 불투명 `d`이고 다음 경기 출전 가능성 50% 이상 또는 모름) 또는 `null` |
+| `grid`·`formation` | 항상 `null` (2-2b) |
+| 선수 수 | 보통 11명. 같은 포지션에서 채울 선수가 없으면 그 자리는 비어 11명보다 적다 |
+| `hitCount` | `official`·`actual` 행에만: 예상 선발에도 있던 선수 수(매핑 실패 자리는 세지 않음, 분모는 11). 적재 단계가 쓰고, 공식·실제가 다시 적재돼 선수가 바뀌면 다시 센다. 그 경기에 `predicted`가 없으면 `null` |
+| `inPredicted` | 2-2b 그대로. `official`·`actual`에서 `true`인 자리 수가 `hitCount`다 |
+
+## 핵심 선수와 기여 비중 (`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, 5단계)
+
+🔸 **`attShare`·`dfnShare`의 정의는 잠정이다**. 정의는 팀원(모델 담당)이 정하고, 답이 오면 `PlayerShareService` 하나만 바꾼다. 지금 식(후보 ②):
+
+| 값 | 잠정 식 |
+| --- | --- |
+| `attShare` | 이번 시즌 **그 팀 소속**(`player_match_stats.team_id`) 경기에서 선수 Σ(xg + xa) ÷ 그 팀 경기 전체 Σ(xg + xa) |
+| `dfnShare` | GKP·DEF 선수(지금 FPL 포지션)의 그 팀 소속 출전 시간 ÷ 그 팀 경기의 GKP·DEF 출전 시간 합. 다른 포지션은 0 |
+| null | 분모가 0이면(그 팀 기록이 없음, 시즌 초 등) `null`. 분모가 있는데 그 팀 기록이 없는 선수는 `0` |
+| 숫자 | 0~1 실수, 반올림하지 않는다. 퍼센트는 프론트가 만든다 |
+
+| 필드 | 규칙 |
+| --- | --- |
+| `keyPlayers` (팀 상세) | `[{id, webName, position, status, chanceOfPlayingNext, xg, xa, attShare, dfnShare, photoUrl}]` 최대 5명. 지금 그 팀 소속이고 status가 `u`·`n`이 아닌 GKP 밖의 선수(부상·결장 `i`·`s`·`d`도 넣는다). `attShare`(null은 맨 뒤) → xg + xa → 그 팀 소속 출전 시간(모두 많은 순) → `webName` → `id`. `position`·`status`는 FPL 코드 그대로(`GKP`…, `a`…). `xg`·`xa`는 비중과 같은 출처인 **그 팀 소속 경기 합**이라 선수 페이지 `seasonStats.xg`(FPL 시즌 누적, 이적 전 팀 포함)와 다를 수 있다. 그 팀 기록이 없으면 `null` |
+| `unavailable[]` (팀 상세·경기 상세) | 기존 필드 + `attShare`·`dfnShare`(그 선수 지금 소속 팀의 비중) |
+| `player.attShare`·`dfnShare`·`shareRank` (선수 페이지) | 지금 소속 팀의 비중. `shareRank`는 그 팀 스쿼드(status `u`·`n` 제외) 안 `attShare` 공동 순위(1, 1, 3). 비중이 `null`이거나 선수가 스쿼드 밖(`u`·`n`)이면 `null` |
+| `photoUrl` (`keyPlayers[]`, 선수 페이지 `player`) | API-Football 선수 사진 `https://media.api-sports.io/football/players/{players.apifootball_id}.png`. 짝(`apifootball_id`, V6)이 없으면 `null`이고 프론트가 이니셜을 그린다. 다른 사이트 사진은 쓰지 않는다 |
 
 ## 9-a API 요약 (팀원 모델 결과)
 

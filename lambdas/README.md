@@ -325,7 +325,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=n
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열. `true`·`false`는 대소문자와 관계없이 불리언이라 `--set refetch=False`도 거짓이다). `collect_match_stats`의 `refetch`는 불리언만 받는다(문자열 `"false"`는 오류). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
-load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래) 중 하나다.
+load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래), `{"mode": "lineups"}`(예상 선발 rule-v1만 다시 계산, 아래) 중 하나다. 적재가 커밋된 뒤에는 같은 실행에서 Elo 기준선 → 예상 선발 순으로 필요할 때만 계산한다(`handler.AFTER_LOAD_STEPS`, 하나가 실패해도 다른 것과 적재 결과는 그대로).
 
 **밀린 원본 적재 (`pending` 모드, 5분마다 예약 실행(`cron(3/5)`, 라인업 수집 3분 뒤)·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
 
@@ -359,6 +359,21 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=elo
 ```
 
 AWS에서는 과거 시즌을 Lambda로 받지 않고, 로컬에서 받은 묶음 파일을 S3의 같은 키로 올린 뒤 `{"source": "football-data-uk-history"}`로 적재한다(학습한 바이트와 같게, `infra/runbook.md` 1절).
+
+**예상 선발 rule-v1** (5단계, `load_to_rds/lineup_rule.py`(규칙, 순수 파이썬)·`predicted_lineups.py`(DB), `docs/intent/stage-5-players-lineups.md`, PLAN 6-1)
+
+- 대상: 이번 시즌 `SCHEDULED`·`TIMED`이고 쓰는 순간 킥오프 전, 킥오프가 7일 안인 경기의 두 팀(그 팀 `players`가 있을 때). 그 팀 `official`·`actual` 행이 들어오면 쓰지 않는다: 킥오프가 지나거나 공식 선발이 오면 고정된다(적중 수의 기준). collect-fpl이 2시간마다 돌아 공식 발표 뒤에 고쳐진 FPL 상태가 예상에 섞이는 것을 막는다. 세션을 늦게 켜 공식이 먼저 들어온 팀은 예상 없이 '예상 → 실제'가 아닌 '공식 → 실제'로 간다. 예상 행이 이미 있는 경기는 7일 창 밖으로 밀려도(일정 변경) 킥오프 전·열린 경기인 동안 계속 고친다. 연기·중단·취소된 경기의 행은 쓰지도 지우지도 않는다
+- 규칙(팀 하나): 대상 킥오프 전에 끝난 그 팀 경기 중 가장 최근 '유효' 경기(FPL 선발 11명, 지금 포지션으로 GKP 1명, backend `StartingXiCalculator`와 같은 기준)의 선발 → 지금 그 팀 소속이 아님(이적)·status `i`·`s`·`u`·`n`·`chance_of_playing_next` 50 미만은 뺀다. `d`는 50 이상이거나 모르면 남기고 `badge: "doubtful"` → 빈자리는 같은 포지션에서 지금 그 팀·가용·아직 안 뽑힌 선수 중 그 팀 소속 이번 시즌 출전 시간 → FPL 누적 출전 시간 → 선발 수(모두 많은 순) → 이름 → id 순. 후보가 없으면 그 자리는 비운다(다른 포지션으로 채우지 않음). 유효 경기가 없으면(시즌 첫 경기) GKP 1 + 4-3-3을 같은 순서로, 후보 출전 시간이 모두 0이면 만들지 않는다(`skipped.noMinutes`). 후보 GK는 보통 0분이라 이름순이 된다
+- 같은 주 두 경기(예: 12라운드 11-27~29와 13라운드 12-01~03): 둘 다 같은 직전 경기·지금 상태로 만든다. 첫 경기가 끝나 fpl-history·bootstrap이 들어오면 둘째 경기는 아직 고정 전이라 다시 계산된다. 직전 끝난 경기의 fpl-history가 아직 없으면(`notReady`) 이미 있는 예상 행은 그대로 둔다(옛 경기로 오락가락하지 않게). 그 경기 킥오프 뒤 48시간(`NOT_READY_HOURS`)이 지나도 없으면 기록이 오지 않는 것으로 보고 그 전 유효 경기로 다시 계산한다
+- 슬롯: `{player_id, line, order, badge, grid: null, pick}`. `line` = 지금 FPL 포지션, `order` = 줄 안 선수 id 순(뜻 없음, 같은 11명이면 같은 jsonb), `pick` = `kept`·`filled`·`seasonTop`(API에는 내리지 않음). 행은 `formation` null, `method` `rule-v1`, `fetched_at` = 그 값을 낸 계산 시각. 같은 슬롯·같은 method면 쓰지 않는다(다시 돌려도 행이 늘거나 바뀌지 않음)
+- 적중 수: 같은 트랜잭션에서 `official`·`actual` 행 중 그 (경기, 팀) predicted가 있는 것의 `hit_count` = 두 목록에 모두 있는 null 아닌 선수 수. 값이 같으면 쓰지 않고 그 행의 `fetched_at`은 건드리지 않는다. 공식·실제가 다시 적재돼 선수가 바뀌면 그 적재 뒤에 고쳐진다
+- 언제: (1) `fpl-bootstrap`·`fpl-history`·`football-data-matches`·`api-football-fixtures`·`api-football-lineups` 적재(넣은 행 > 0)가 마지막 성공한 계산보다 늦게 끝났거나 (2) 대상 중 예상 행이 없는 (경기, 팀)이 있을 때(시간이 지나 창에 새로 들어온 경기). 적재는 값이 같아도 행 수를 세므로 실제로는 2시간마다, 라인업 창에서는 5분마다 돈다(쿼리 몇 번, 1초 안). 실패 뒤 60분 백오프, 15분 안의 `running`은 건너뜀, Lambda 남은 시간 20초 미만이면 다음 실행에 넘긴다. `{"mode": "lineups"}`는 언제나 계산한다
+- 기록: `collection_runs`의 `source = 'predicted-lineups'`(`/api/meta/freshness`에 항목 하나). status는 success·failed만이고, 11명을 못 채운 팀(`short`)·`notReady`·`basis`(previous·seasonTop·gapMax)·`skipped`는 details에 둔다(`key`·`skippedBy`는 넣지 않는다: pending·Elo·freshness가 그 키로 적재 행을 가려낸다). 결과에는 `"lineups": {...}`로 붙는다
+- 테스트는 `@pytest.mark.lineups`에서만 적재 뒤에 돈다(`tests/conftest.py`의 `no_lineups_unless_marked`, Elo와 같은 방식)
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=lineups
+```
 
 **팀원 모델 결과** (9-a, `docs/intent/stage-9a-model-link.md`, `load_to_rds/model_predictions.py`·`model_results.py`, `tools/upload_model_outputs.py`)
 
