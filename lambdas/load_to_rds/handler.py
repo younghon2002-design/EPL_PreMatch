@@ -12,10 +12,11 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
     model-ratings·model-simulation·model-performance → model_results                     (model-batch, 9-a 업로드 도구)
 
-event (다섯 중 하나):
+event (여섯 중 하나):
     {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
                                                                 "sources": [...]를 주면 그 원본 종류만)
     {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
+    {"mode": "lineups"}                                         적재 없이 예상 선발 rule-v1만 다시 계산 (수동, 언제나 계산)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
@@ -30,10 +31,11 @@ collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿
     success  그 밖 (notFinished처럼 예상된 건너뛰기, unmappedStarters 같은 매핑 품질 경고(MAPPING_WARNINGS)만 있으면 success)
 결과에도 같은 status를 넣는다(run_local.py는 failed면 종료 코드 1).
 
-Elo 기준선 (load_to_rds/elo_baseline.py): 적재가 커밋된 뒤 같은 연결로 필요할 때만 계산해 결과에 "elo"로 붙인다.
-Elo가 실패해도 적재 결과와 status는 그대로이고, 실패는 ERROR 로그(epl-failed-runs)와
-collection_runs(source elo-baseline)에 남는다.
-mode elo만 Elo 결과의 status(success·failed)가 결과 status다.
+적재 뒤 계산 (AFTER_LOAD_STEPS, 순서대로): 적재가 커밋된 뒤 같은 연결로 필요할 때만 계산해 결과에 붙인다.
+    Elo 기준선 (load_to_rds/elo_baseline.py)          → "elo",     collection_runs source elo-baseline
+    예상 선발 rule-v1 (load_to_rds/predicted_lineups.py) → "lineups", collection_runs source predicted-lineups
+하나가 실패해도 다른 단계와 적재 결과·status는 그대로이고, 실패는 ERROR 로그(epl-failed-runs)와 그 source의
+collection_runs에 남는다. mode elo·lineups만 그 단계 결과의 status(success·failed)가 결과 status다.
 """
 
 import logging
@@ -46,7 +48,7 @@ import pg8000.native
 from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         model_predictions, model_results, news, pending)
+                         model_predictions, model_results, news, pending, predicted_lineups)
 
 log = logging.getLogger(__name__)
 
@@ -292,6 +294,7 @@ class AfterLoadStep:
 # 순서대로 돈다. 각 단계의 실패는 다음 단계와 적재 결과를 바꾸지 않는다
 AFTER_LOAD_STEPS = (
     AfterLoadStep("elo", "elo_baseline", elo_baseline),
+    AfterLoadStep("lineups", "predicted_lineups", predicted_lineups),
 )
 
 
@@ -324,24 +327,35 @@ def handle_pending(event, context, store, connect, now=None):
         db.close_quietly(con)
 
 
-def handle_elo(event, connect):
+def handle_manual_step(event, connect, mode, module):
+    """적재 없이 적재 뒤 계산 하나만 (mode elo·lineups). 언제나 계산한다."""
     unknown = sorted(set(event) - {"mode"})
     if unknown:
-        raise LoadError(f"Unknown elo event field: {', '.join(unknown)} (known: mode)")
+        raise LoadError(f"Unknown {mode} event field: {', '.join(unknown)} (known: mode)")
     con = connect()
     try:
         check_schema(con)
-        return {"mode": "elo", **elo_baseline.maybe_run(con, lock_id=LOAD_LOCK_ID, forced=True)}
+        return {"mode": mode, **module.maybe_run(con, lock_id=LOAD_LOCK_ID, forced=True)}
     finally:
         db.close_quietly(con)
 
 
-MODES = ("pending", "elo")
+def handle_elo(event, connect):
+    return handle_manual_step(event, connect, "elo", elo_baseline)
+
+
+def handle_lineups(event, connect):
+    return handle_manual_step(event, connect, "lineups", predicted_lineups)
+
+
+MODES = ("pending", "elo", "lineups")
 
 
 def handler(event, context, *, store=None, connect=db.connect, now=None):
     if isinstance(event, dict) and event.get("mode") == "elo":
         return handle_elo(event, connect)
+    if isinstance(event, dict) and event.get("mode") == "lineups":
+        return handle_lineups(event, connect)
     store = store or storage.from_env()
     if isinstance(event, dict) and "mode" in event:
         if event["mode"] not in MODES:

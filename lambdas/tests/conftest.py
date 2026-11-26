@@ -162,3 +162,15 @@ def no_elo_unless_marked(request, monkeypatch):
         from load_to_rds import elo_baseline
 
         monkeypatch.setattr(elo_baseline, "maybe_run", lambda con, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def no_lineups_unless_marked(request, monkeypatch):
+    """적재 뒤 예상 선발(load_to_rds/predicted_lineups.py)은 @pytest.mark.lineups 테스트에서만 돈다.
+
+    Elo와 같은 이유: 기존 적재 테스트가 세는 collection_runs 행에 predicted-lineups 행이 섞이지 않게 끈다.
+    """
+    if request.node.get_closest_marker("lineups") is None:
+        from load_to_rds import predicted_lineups
+
+        monkeypatch.setattr(predicted_lineups, "maybe_run", lambda con, **kwargs: None)
