@@ -187,21 +187,74 @@ function Show-StackFailures([string]$StackName, [int]$Count = 5) {
     }
 }
 
-# @{ Min; Desired; Max; Instances = @(@{ Id; State; Health; Version }) }, or $null when the group does not exist
+# @{ Min; Desired; Max; LaunchTemplateId; LaunchTemplateVersion (what new instances launch with);
+#    Instances = @(@{ Id; State; Health; Version; Az }) }, or $null when the group does not exist
 function Get-AsgState {
     $json = Invoke-Aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names $AsgName --output json
     $groups = @(($json | ConvertFrom-Json).AutoScalingGroups)
     if ($groups.Count -eq 0) { return $null }
     $g = $groups[0]
     $instances = @($g.Instances | Where-Object { $_ } | ForEach-Object {
-        @{ Id = $_.InstanceId; State = $_.LifecycleState; Health = $_.HealthStatus; Version = "$($_.LaunchTemplate.Version)" }
+        @{ Id = $_.InstanceId; State = $_.LifecycleState; Health = $_.HealthStatus; Version = "$($_.LaunchTemplate.Version)"
+           Az = $_.AvailabilityZone }
     })
-    return @{ Min = [int]$g.MinSize; Desired = [int]$g.DesiredCapacity; Max = [int]$g.MaxSize; Instances = $instances }
+    return @{ Min = [int]$g.MinSize; Desired = [int]$g.DesiredCapacity; Max = [int]$g.MaxSize
+              LaunchTemplateId = "$($g.LaunchTemplate.LaunchTemplateId)"; LaunchTemplateVersion = "$($g.LaunchTemplate.Version)"
+              Instances = $instances }
 }
 
+# Minimum and desired size in one call (update-auto-scaling-group: the API the session scripts used on 11-26)
 function Set-AsgSize([int]$Min, [int]$Desired) {
     Invoke-Aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName --min-size $Min --desired-capacity $Desired | Out-Null
 }
+
+# The launch template version new instances of the group launch with (also update-auto-scaling-group)
+function Set-AsgLaunchTemplateVersion([string]$TemplateId, [string]$Version) {
+    Invoke-Aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName `
+        --launch-template "LaunchTemplateId=$TemplateId,Version=$Version" | Out-Null
+}
+
+# Terminates one instance of the group and lowers the desired size by one. The group deregisters it from the target
+# group first and waits the deregistration delay (30 s, asg.yaml), so requests in flight finish. Returns $false when
+# Learner Lab does not allow the call (autoscaling:TerminateInstanceInAutoScalingGroup); other failures throw.
+function Remove-AsgInstance([string]$Id) {
+    $r = Invoke-AwsCapture autoscaling terminate-instance-in-auto-scaling-group --instance-id $Id --should-decrement-desired-capacity
+    if ($r.Code -eq 0) { return $true }
+    if ($r.Err -match 'AccessDenied|not authorized') { return $false }
+    throw "aws autoscaling terminate-instance-in-auto-scaling-group failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
+}
+
+# Target id -> state (initial, healthy, unhealthy, draining, unused) of the target group
+function Get-TargetStates([string]$TargetGroupArn) {
+    $text = Invoke-Aws elbv2 describe-target-health --target-group-arn $TargetGroupArn `
+        --query 'TargetHealthDescriptions[].[Target.Id,TargetHealth.State]' --output text
+    $map = @{}
+    foreach ($line in ($text -split "`r?`n")) {
+        $parts = $line.Trim() -split '\s+'
+        if ($parts.Count -ge 2) { $map[$parts[0]] = $parts[1] }
+    }
+    return $map
+}
+
+# Messages of scaling activities that failed at or after $Since (a launch that cannot start: capacity, template).
+# Empty when there are none or when the call is not allowed (it only makes a failure show up sooner).
+function Get-FailedLaunches([datetime]$Since) {
+    $r = Invoke-AwsCapture autoscaling describe-scaling-activities --auto-scaling-group-name $AsgName --max-items 10 `
+        --query 'Activities[].[StartTime,StatusCode,StatusMessage]' --output json
+    if ($r.Code -ne 0 -or -not $r.Out) { return @() }
+    $failed = @()
+    $list = $r.Out | ConvertFrom-Json  # not @(...): PowerShell 5.1 would wrap the whole array as one item
+    foreach ($a in $list) {
+        if ($a.Count -ge 2 -and $a[1] -eq 'Failed' -and ([datetime]$a[0]).ToUniversalTime() -ge $Since) {
+            $failed += (Get-FirstLine "$($a[2])")
+        }
+    }
+    return $failed
+}
+
+# Clock and wait used by the instance replacement (the Pester simulator replaces both)
+function Get-UtcNow { return (Get-Date).ToUniversalTime() }
+function Wait-Poll([int]$Seconds) { Start-Sleep -Seconds $Seconds }
 
 # Waits until the group has no instances at all (terminated ones leave the list). Returns $false on timeout.
 function Wait-AsgEmpty([int]$TimeoutMinutes = 10) {

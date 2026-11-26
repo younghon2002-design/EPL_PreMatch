@@ -209,6 +209,41 @@ Describe 'Existence checks go through common.ps1 only' {
     }
 }
 
+Describe 'ASG and target group readers' {
+    It 'Get-TargetStates maps target id to state' {
+        Mock Invoke-Aws { "i-1`thealthy`ni-2`tdraining`r`ni-3`tinitial" }
+        $m = Get-TargetStates 'arn:tg'
+        $m['i-1'] | Should Be 'healthy'
+        $m['i-2'] | Should Be 'draining'
+        $m['i-3'] | Should Be 'initial'
+        $m.Count | Should Be 3
+    }
+    It 'Get-TargetStates is empty for an empty target group' {
+        Mock Invoke-Aws { '' }
+        (Get-TargetStates 'arn:tg').Count | Should Be 0
+    }
+    It 'Get-FailedLaunches keeps failed activities since the round started (one or many)' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Err = ''; Out = '[["2026-12-01T00:05:00+00:00","Failed","Launching a new EC2 instance failed: InsufficientInstanceCapacity"],["2026-12-01T00:01:00+00:00","Failed","old"],["2026-12-01T00:06:00+00:00","Successful","ok"]]' } }
+        $f = @(Get-FailedLaunches ([datetime]'2026-12-01T00:02:00Z').ToUniversalTime())
+        $f.Count | Should Be 1
+        $f[0] | Should Match 'InsufficientInstanceCapacity'
+        Mock Invoke-AwsCapture { @{ Code = 0; Err = ''; Out = '[["2026-12-01T00:05:00+00:00","Failed","only one"]]' } }
+        @(Get-FailedLaunches ([datetime]'2026-12-01T00:02:00Z').ToUniversalTime()).Count | Should Be 1
+    }
+    It 'Get-FailedLaunches is empty when the call is not allowed' {
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'AccessDenied' } }
+        @(Get-FailedLaunches (Get-Date)).Count | Should Be 0
+    }
+    It 'Remove-AsgInstance: $true, $false when not allowed, throws otherwise' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = ''; Err = '' } }
+        Remove-AsgInstance 'i-1' | Should Be $true
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (AccessDenied) when calling the TerminateInstanceInAutoScalingGroup operation: User is not authorized' } }
+        Remove-AsgInstance 'i-1' | Should Be $false
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (ValidationError): Instance Id not found' } }
+        { Remove-AsgInstance 'i-1' } | Should Throw 'Instance Id not found'
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"
