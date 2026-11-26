@@ -70,6 +70,10 @@ public class Player {
 	@Column(precision = 5, scale = 2)
 	private BigDecimal xa;
 
+	/** API-Football 선수 ID (V6, 라인업 매핑으로 찾은 짝). 짝이 없으면 null */
+	@Column(name = "apifootball_id")
+	private Integer apifootballId;
+
 	protected Player() {
 	}
 
@@ -143,6 +147,10 @@ public class Player {
 
 	public BigDecimal getXa() {
 		return xa;
+	}
+
+	public Integer getApifootballId() {
+		return apifootballId;
 	}
 
 }
