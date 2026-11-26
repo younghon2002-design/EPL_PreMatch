@@ -1,6 +1,7 @@
 # Deploys the web tier (stack epl-asg): jar -> S3 -> launch template version -> instance replacement. ASCII only.
 # infra/runbook.md 1-c (first time) and 10 'web deploy and migrations'. Prints no secrets.
-#   1 epl-base outputs, default VPC, current epl-asg parameters (if the stack exists). UPDATE_ROLLBACK_FAILED stops
+#   1 epl-base outputs, default VPC, current epl-asg parameters (if the stack exists). UPDATE_ROLLBACK_FAILED stops.
+#     What an interrupted replacement left is undone first (Restore-AsgDeploy: protection, raised min, version)
 #   2 secret epl/web-db {"username", "password"} from .env.aws RDS_MASTER_PASSWORD: created when missing, replaced only
 #     with -UpdateDbSecret. The value goes through a temporary file that is deleted at once; never printed
 #   3 bootJar (frontend included) unless -SkipBuild / -JarKey; jar, web-bootstrap.sh, epl-app.service and the RDS CA
@@ -50,6 +51,7 @@ if ($stackStatus) {
     $current = Get-StackParameters $AsgStack
 }
 Write-Host "1. $AsgStack is $(if ($stackStatus) { $stackStatus } else { 'not deployed yet' })"
+if ($stackStatus -and (Restore-AsgDeploy)) { Write-Host '1. What an interrupted replacement left was undone (above)' }
 
 # 2
 $secretExists = (Invoke-AwsLookup 'ResourceNotFoundException' secretsmanager describe-secret --secret-id $WebSecretId --query Name --output text).Found

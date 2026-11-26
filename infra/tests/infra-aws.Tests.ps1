@@ -11,6 +11,8 @@ $EplNoAws = Join-Path $env:TEMP "epl-pester-no-aws-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $EplNoAws | Out-Null
 [IO.File]::WriteAllText((Join-Path $EplNoAws 'aws.cmd'), "@echo off`r`necho fake aws (Pester): no AWS calls in tests 1>&2`r`nexit /b 255`r`n", [Text.Encoding]::ASCII)
 $env:PATH = "$EplNoAws;$env:PATH"
+# deploy-asg's state file goes to a temporary file, never to data/
+$DeployStatePath = Join-Path $env:TEMP "epl-pester-deploy-state-$([guid]::NewGuid()).json"
 
 Describe 'infra/aws scripts' {
     $scripts = Get-ChildItem -LiteralPath $awsDir -Filter *.ps1
@@ -309,6 +311,7 @@ function New-AsgSim {
                            Protected = $false; Launched = $clock.AddHours(-1); Replacing = $false })
     }
     if ($Desired -lt 0) { $Desired = $list.Count }
+    Remove-AsgDeployState
     $global:EplSim = @{ Min = $Min; Desired = $Desired; Max = $Max; Version = $Version; Instances = $list
         Clock = $clock; Next = 1; HealthyAfter = $HealthyAfter; BadVersion = $BadVersion; FlapVersion = $FlapVersion
         ScaleInAboveMin = [bool]$ScaleInAboveMin; ScaleInOnCalls = [bool]$ScaleInOnCalls; ScaleOutAtPoll = $ScaleOutAtPoll; Polls = 0
@@ -620,6 +623,68 @@ Describe 'Invoke-AsgReplacement (simulated group, no AWS)' {
         $global:EplSim.Desired | Should Be 1
     }
 
+    foreach ($reading in $readings) {
+        It "cut off while the new one boots ($reading): min stays raised, old protected, state kept; Restore-AsgDeploy undoes it (D1, D7)" {
+            New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Reading $reading -ScaleInAboveMin -ScaleInOnCalls `
+                -FailOn @{ 'Get-TargetStates' = 3 }
+            { Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' } | Should Throw 'simulated failure in Get-TargetStates'
+            $global:EplSim.Min | Should Be 2
+            $global:EplSim.Desired | Should Be 2
+            @(Get-SimProtected) -join ',' | Should Be 'i-old1'
+            $global:EplSim.Version | Should Be '6'
+            $st = Read-AsgDeployState
+            $st.origMin | Should Be 1
+            $st.raisedMin | Should Be 2
+            Restore-AsgDeploy | Should Be $true
+            @(Get-SimLive | ForEach-Object { $_.Id }) -join ',' | Should Be 'i-old1'
+            $global:EplSim.Min | Should Be 1
+            $global:EplSim.Desired | Should Be 1
+            @(Get-SimProtected).Count | Should Be 0
+            Read-AsgDeployState | Should Be $null
+            $global:EplSim.Log -contains 'terminate i-old1' | Should Be $false
+            $global:EplSim.MinHealthy | Should Be 1
+        }
+    }
+
+    It 'a closed window (no finally) leaves the same state, and Restore-AsgDeploy also brings the old version back' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '7'
+        Set-AsgProtection @('i-old1') $true
+        Set-AsgSize 2 2
+        Write-AsgDeployState ([ordered]@{ group = 'epl-asg'; origMin = 1; raisedMin = 2; startedAt = $global:EplSim.Clock.ToString('o'); revertVersion = '6'; protected = @('i-old1') })
+        Restore-AsgDeploy | Should Be $true
+        $global:EplSim.Version | Should Be '6'
+        @(Get-SimLive | ForEach-Object { $_.Id }) -join ',' | Should Be 'i-old1'
+        $global:EplSim.Min | Should Be 1
+        @(Get-SimProtected).Count | Should Be 0
+    }
+
+    It 'cut off after the new one is healthy: protection off, min back, no state left' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -FailOn @{ 'Set-AsgProtection' = 3 }
+        { Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' } | Should Throw 'simulated failure in Set-AsgProtection'
+        @(Get-SimProtected).Count | Should Be 0
+        $global:EplSim.Min | Should Be 1
+        Read-AsgDeployState | Should Be $null
+        $global:EplSim.MinHealthy | Should Be 1
+    }
+
+    It 'an error in the cleanup does not hide the error that stopped the replacement' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -FailOn @{ 'Get-TargetStates' = 2; 'Set-AsgLaunchTemplateVersion' = 1 }
+        { Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' } | Should Throw 'simulated failure in Get-TargetStates'
+        Assert-MockCalled Write-Warning -Scope It -ParameterFilter { $Message -match 'Cleanup after the replacement failed.*Restore-AsgDeploy' }
+    }
+
+    It 'Restore-AsgDeploy: nothing to undo gives $false; a state file that does not fit leaves min alone' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1
+        Restore-AsgDeploy | Should Be $false
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+        Set-AsgSize 2 2
+        Write-AsgDeployState ([ordered]@{ group = 'epl-asg'; origMin = 1; raisedMin = 5; startedAt = $global:EplSim.Clock.ToString('o'); revertVersion = ''; protected = @() })
+        Restore-AsgDeploy | Should Be $true
+        $global:EplSim.Min | Should Be 2
+        Read-AsgDeployState | Should Be $null
+        Assert-MockCalled Write-Warning -Scope It -ParameterFilter { $Message -match 'does not fit' }
+    }
+
     It 'the default wait is shorter than the health check grace period of asg.yaml (no health replacement while waiting)' {
         $param = (Get-Command Invoke-AsgReplacement).ScriptBlock.Ast.Body.ParamBlock.Parameters |
             Where-Object { $_.Name.VariablePath.UserPath -eq 'HealthyMinutes' }
@@ -789,6 +854,10 @@ Describe 'deploy-asg.ps1 without instance refresh' {
     It 'with 0 instances it stops after the version (no replacement call)' {
         $steps | Should Match 'if \(\$live\.Count -eq 0\) \{\s+Write-Host "7\. 0 instances: nothing to replace'
     }
+    It 'undoes an interrupted replacement first, before the secret and the uploads' {
+        $deploy.IndexOf('(Restore-AsgDeploy)') | Should BeGreaterThan 0
+        $deploy.IndexOf('(Restore-AsgDeploy)') | Should BeLessThan $deploy.IndexOf('secretsmanager describe-secret')
+    }
     It 'stops on UPDATE_ROLLBACK_FAILED with the recovery commands' {
         $deploy | Should Match "stackStatus -eq 'UPDATE_ROLLBACK_FAILED'\) \{ Show-RollbackFailedHelp"
         $steps | Should Match "final -eq 'UPDATE_ROLLBACK_FAILED'"
@@ -876,3 +945,4 @@ Describe 'Get-LeftoverFindings' {
 
 $env:PATH = $EplSavedPath
 Remove-Item -LiteralPath $EplNoAws -Recurse -Force
+Remove-Item -LiteralPath $DeployStatePath -ErrorAction SilentlyContinue

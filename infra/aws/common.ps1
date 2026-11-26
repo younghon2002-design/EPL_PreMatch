@@ -317,6 +317,25 @@ function Remove-AsgAutoStop {
 }
 
 # ---------- deploy-asg.ps1 instance replacement (no StartInstanceRefresh: Learner Lab denied it on 11-26) ----------
+# What a running replacement must remember if it is cut off (window closed, Ctrl+C, network): the min before it, the min
+# it raised, the version to go back to. data/ is not committed. Restore-AsgDeploy reads it; session-start/end remove it.
+$DeployStatePath = Join-Path $RepoRoot 'data\deploy-asg-state.json'
+
+function Write-AsgDeployState($State) {
+    $dir = Split-Path -Parent $DeployStatePath
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    [IO.File]::WriteAllText($DeployStatePath, (ConvertTo-Json -InputObject $State -Depth 3), (New-Object Text.UTF8Encoding $false))
+}
+
+function Read-AsgDeployState {
+    if (-not (Test-Path -LiteralPath $DeployStatePath)) { return $null }
+    return (Get-Content -LiteralPath $DeployStatePath -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+
+function Remove-AsgDeployState {
+    if (Test-Path -LiteralPath $DeployStatePath) { Remove-Item -LiteralPath $DeployStatePath }
+}
+
 # Only update-auto-scaling-group (min, desired, launch template version), set-instance-protection and read calls
 # (no terminate-instance-in-auto-scaling-group). infra/tests/infra-aws.Tests.ps1 runs it on a simulator.
 
@@ -366,7 +385,10 @@ function Show-RollbackFailedHelp {
 # included. On every way out that is not a success, the group goes back to the old instances' launch template version
 # when no new-version instance got healthy in this run.
 # A round never starts when desired + 1 would pass the maximum or when epl-asg-autostop is due before the round can end.
-# Returns @{ Ok; Reason; Replaced }. Protection comes off and min goes back on the way out (finally).
+# Returns @{ Ok; Reason; Replaced }. On the way out (finally) protection comes off and min goes back, except when it is
+# cut off while a new instance is not healthy yet (error, Ctrl+C): then min stays raised and the serving instances stay
+# protected, so nothing can take them, data/deploy-asg-state.json keeps the old min, and Restore-AsgDeploy (or the next
+# deploy-asg.ps1) undoes it. A closed window leaves the same state without the finally.
 function Invoke-AsgReplacement {
     param([string]$TargetGroupArn, [string]$Version, [string[]]$ReplaceIds = @(), [int]$HealthyMinutes = 9,
           [int]$DrainMinutes = 5, [int]$TimeoutMinutes = 30, [int]$PollSeconds = 15, [int]$HealthyPolls = 2)
@@ -383,6 +405,8 @@ function Invoke-AsgReplacement {
     $replaced = 0
     $everHealthy = $false
     $protectedIds = @{}
+    $phase = 'between'   # waiting / failing: a new instance is not healthy yet; swap: one is
+    $runStarted = (Get-UtcNow).ToString('o')
     try {
         for ($round = 1; $round -le $initialOld.Count + 2; $round++) {
             $s = Get-AsgState
@@ -407,8 +431,11 @@ function Invoke-AsgReplacement {
             foreach ($id in $serving) { $protectedIds[$id] = $true }
             $before = @{}
             foreach ($i in $s.Instances) { $before[$i.Id] = $true }
+            Write-AsgDeployState ([ordered]@{ group = $AsgName; origMin = $origMin; raisedMin = $d + 1; startedAt = $runStarted
+                revertVersion = $(if ($mayRevert -and -not $everHealthy) { $oldVersion } else { '' }); protected = @($protectedIds.Keys) })
             $roundStart = Get-UtcNow
             Write-Host "   $(Get-Date -Format HH:mm:ss) round $($round): min/desired $($d + 1), protected $($serving -join ', '), old $(($old | ForEach-Object { "$($_.Id) (v$($_.Version))" }) -join ', ')"
+            $phase = 'waiting'
             Set-AsgSize ($d + 1) ($d + 1)
             # 2 wait for a new instance that is healthy on $HealthyPolls polls in a row
             $roundDeadline = $roundStart.AddMinutes($HealthyMinutes)
@@ -444,6 +471,7 @@ function Invoke-AsgReplacement {
             }
             if (-not $healthy) {
                 # the protected (serving) instances stay; desired back to their number removes only unprotected ones
+                $phase = 'failing'
                 Write-Warning "Round $round failed: $why. The protected (serving) instances are not touched"
                 $cur = Get-AsgState
                 $keep = [Math]::Max($origMin, @($cur.Instances | Where-Object { (Test-AsgLive $_) -and $_.Protected }).Count)
@@ -456,9 +484,11 @@ function Invoke-AsgReplacement {
                     }
                     Wait-Poll $PollSeconds
                 }
+                $phase = 'between'
                 return @{ Ok = $false; Reason = $why; Replaced = $replaced }
             }
             $everHealthy = $true
+            $phase = 'swap'
             # 3 only one old instance stays unprotected, then desired - 1
             $cur = Get-AsgState
             $targets = Get-TargetStates $TargetGroupArn
@@ -500,6 +530,7 @@ function Invoke-AsgReplacement {
                 $replaced++
                 Write-Host "   $(Get-Date -Format HH:mm:ss) $($victim.Id) gone ($replaced replaced)"
             }
+            $phase = 'between'
         }
         return @{ Ok = $false; Reason = "stopped after $($initialOld.Count + 2) rounds"; Replaced = $replaced }
     } finally {
@@ -510,13 +541,64 @@ function Invoke-AsgReplacement {
                 Set-AsgLaunchTemplateVersion $s.LaunchTemplateId $oldVersion
                 Write-Host "   group back on launch template version $oldVersion (what the old instances run; the new version never got healthy)"
             }
-            $still = @($s.Instances | Where-Object { $_.Protected -and $protectedIds[$_.Id] -and (Test-AsgLive $_) } | ForEach-Object { $_.Id })
-            if ($still.Count -gt 0) { Set-AsgProtection $still $false }
-            if ($s -and $s.Min -gt $origMin) { Set-AsgMin $origMin }
+            if ($phase -eq 'waiting' -or $phase -eq 'failing') {
+                # cut off before a new instance was healthy: lowering min now would let the scale-in alarm act while
+                # the serving instances are the only healthy ones. Leave it all for Restore-AsgDeploy
+                Write-Warning "Stopped before a new instance was healthy: min stays $($s.Min) and the serving instance(s) stay protected (nothing can take them). Undo it with: . .\infra\aws\common.ps1; Restore-AsgDeploy   (deploy-asg.ps1 does that first when run again)"
+            } else {
+                $still = @($s.Instances | Where-Object { $_.Protected -and $protectedIds[$_.Id] -and (Test-AsgLive $_) } | ForEach-Object { $_.Id })
+                if ($still.Count -gt 0) { Set-AsgProtection $still $false }
+                if ($s -and $s.Min -gt $origMin) { Set-AsgMin $origMin }
+                Remove-AsgDeployState
+            }
         } catch {
-            Write-Warning "Cleanup after the replacement failed ($(Get-FirstLine "$_")). Check the group by hand: protection (aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names $AsgName --query `"AutoScalingGroups[0].Instances[].[InstanceId,ProtectedFromScaleIn]`" --output text), min $origMin"
+            Write-Warning "Cleanup after the replacement failed ($(Get-FirstLine "$_")). Undo it with: . .\infra\aws\common.ps1; Restore-AsgDeploy   (min before the deploy: $origMin)"
         }
     }
+}
+
+# Undoes what a cut-off replacement left (deploy-asg.ps1 runs it first; it also works by hand): the protected instances
+# stay and serve, the unprotected ones the replacement launched leave (desired back to the protected count), protection
+# comes off, min goes back to the value before the deploy and the group to the old launch template version when the new
+# one never got healthy (both from data/deploy-asg-state.json, used only when its raised min is the group's min now and
+# it is less than 12 hours old). Returns $true when there was something to undo.
+function Restore-AsgDeploy([int]$WaitMinutes = 10, [int]$PollSeconds = 15) {
+    $state = Read-AsgDeployState
+    $s = Get-AsgState
+    if ($null -eq $s) { Remove-AsgDeployState; return $false }
+    $protected = @($s.Instances | Where-Object { (Test-AsgLive $_) -and $_.Protected })
+    if ($protected.Count -eq 0 -and $null -eq $state) { return $false }
+    Write-Host "   undoing an interrupted replacement: protected $(@($protected | ForEach-Object { $_.Id }) -join ', '), min $($s.Min), desired $($s.Desired)"
+    $origMin = $s.Min
+    if ($state) {
+        $age = ((Get-UtcNow) - [datetime]::Parse("$($state.startedAt)", $null, [Globalization.DateTimeStyles]::RoundtripKind)).TotalHours
+        if ("$($state.group)" -ne $AsgName -or [int]$state.raisedMin -ne $s.Min -or $age -gt 12) {
+            Write-Warning "$DeployStatePath does not fit the group now (min $($s.Min), raised $($state.raisedMin), $([int]$age) h old): min and version stay as they are"
+            $state = $null
+        } else {
+            $origMin = [int]$state.origMin
+            if ("$($state.revertVersion)" -and $s.LaunchTemplateVersion -ne "$($state.revertVersion)") {
+                Set-AsgLaunchTemplateVersion $s.LaunchTemplateId "$($state.revertVersion)"
+                Write-Host "   group back on launch template version $($state.revertVersion)"
+            }
+        }
+    }
+    if ($protected.Count -gt 0) {
+        $keep = [Math]::Max($origMin, $protected.Count)
+        if (@($s.Instances | Where-Object { (Test-AsgLive $_) -and -not $_.Protected }).Count -gt 0 -or $s.Desired -ne $keep) {
+            Set-AsgSize $origMin $keep
+            $until = (Get-UtcNow).AddMinutes($WaitMinutes)
+            while (@((Get-AsgState).Instances | Where-Object { (Test-AsgLive $_) -and -not $_.Protected }).Count -gt 0) {
+                if ((Get-UtcNow) -gt $until) { Write-Warning "Unprotected instance(s) still leaving after $WaitMinutes min"; break }
+                Wait-Poll $PollSeconds
+            }
+        }
+        Set-AsgProtection @($protected | ForEach-Object { $_.Id }) $false
+    }
+    if ((Get-AsgState).Min -gt $origMin) { Set-AsgMin $origMin }
+    Remove-AsgDeployState
+    Write-Host "   done: min $origMin, protection off"
+    return $true
 }
 
 # deploy-asg.ps1 steps 5-8 (a function so that infra/tests/infra-aws.Tests.ps1 runs them on the simulator):
