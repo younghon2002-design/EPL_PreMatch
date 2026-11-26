@@ -6,7 +6,7 @@
 | --- | --- |
 | `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
 | `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개, 예약 실행, 알람 |
-| `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 바뀐 버전은 instance refresh로 교체 (1-c, 10절) |
+| `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 스택은 시작 템플릿 버전만 바꾸고, 인스턴스 교체는 스크립트가 한다(새 것 먼저, 1-c, 10절) |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절). `-Web asg`면 `epl-alb` 스택(ALB·확장 정책·대시보드)을 만들고 ASG를 1대로 |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절). ASG 0대, `epl-alb` 삭제, 남은 과금 리소스 확인 |
 | `infra/aws/check-leftovers.ps1` | 시간 과금 리소스가 남았는지 확인만 (3절) |
@@ -212,7 +212,9 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 | ALB·ASG | 서비스 연결 역할 `AWSServiceRoleForElasticLoadBalancing`·`AWSServiceRoleForAutoScaling` 둘 다 있음. ALB 0개, ASG 한도 500 |
 | LabRole | LabInstanceProfile → LabRole. `simulate-principal-policy`로 `secretsmanager:GetSecretValue`·`s3:GetObject`·`ssm:UpdateInstanceInformation`·`ssmmessages:CreateControlChannel`·`ssmmessages:OpenDataChannel`·`ec2messages:GetMessages` 모두 allowed |
 | 대시보드 | 0개, 권한 OK |
-| 아직 | instance refresh, SSM 실제 연결, 콘솔 출력은 첫 ASG 인스턴스 때 (아래 4) |
+| instance refresh | **11-26 안 됨**: `autoscaling:StartInstanceRefresh` 권한이 없어 `epl-asg` 업데이트와 롤백이 모두 실패했다(10절 'UPDATE_ROLLBACK_FAILED일 때'). 교체는 `deploy-asg.ps1`이 직접 한다(10절) |
+| 11-26 된 것 | `update-auto-scaling-group`(session-start·end), `ec2 terminate-instances`(시연), 목표 추적 확장 1→3·self-healing·축소 3→1 |
+| 아직 | `terminate-instance-in-auto-scaling-group` 권한(10절 '권한 확인'), SSM 실제 연결, 콘솔 출력 |
 
 **순서**
 
@@ -229,7 +231,7 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
    - 부팅 로그: `aws ec2 get-console-output --instance-id <id> --latest --output text`에 `epl-bootstrap ... 6/6 done jar=…` (콘솔 출력 권한 확인)
    - SSM: `aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus]" --output text`가 `Online`이면 콘솔 EC2 → 연결 → Session Manager로 들어간다. 안 되면 디버깅은 콘솔 출력, psql은 예비 epl-web
    - TLS: 인스턴스 안(SSM)에서 `infra/ec2-deploy.md` ④의 `pg_stat_ssl` 쿼리 → ASG 인스턴스 연결의 `ssl`이 `t`
-   - instance refresh: 10절의 '작은 변경 배포'를 한 번 (`describe-instance-refreshes`가 Successful)
+   - 무중단 교체: 10절의 '무중단 시험'을 한 번 (`http_req_failed` 0%)
 5. `.\infra\aws\session-end.ps1` → 마지막 줄이 '남은 과금 리소스 없음'
 6. 여기까지 되면 PLAN 12절 표와 이 표의 '아직'을 채운다. ASG가 확인되면 예비 epl-web은 중지한 채 두고(종료하지 않는다), `session-start.ps1`의 기본 `-Web`을 `asg`로 바꾸는 작은 커밋을 한다(intent 8)
 
@@ -303,7 +305,7 @@ SELECT status, item_count, left(error, 200) FROM collection_runs WHERE source = 
 $r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, trigger, targets, lineups, hitCount, basis
 ```
 
-3. 웹 배포(끊김 없는 교체, 10절): `.\infra\aws\deploy-asg.ps1`
+3. 웹 배포(끊김 없는 교체, 10절): `.\infra\aws\deploy-asg.ps1`. 11-26 실패 뒤 첫 배포라면 먼저 10절 '스택 기록과 실제 ASG 확인'
 4. 확인 (EC2 psql 또는 `infra/ec2-deploy.md` ④):
 
 ```sql
@@ -555,23 +557,99 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 .\infra\aws\deploy-asg.ps1 -SkipBuild           # 이미 만든 backend\build\libs\app.jar
 .\infra\aws\deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar   # 되돌리기 (S3에 남은 jar, 30일)
 .\infra\aws\deploy-asg.ps1 -InstanceType t3.small                  # 설정만 바꿔도 새 Launch Template 버전 → 교체
+.\infra\aws\deploy-asg.ps1 -SkipBuild -ReplaceInstances            # 같은 버전이어도 모두 교체 (무중단 시험, -UpdateDbSecret 뒤)
 ```
 
-1. 지금 스택 값, 비밀 `epl/web-db`(없으면 만든다)
+1. 지금 스택 값, 비밀 `epl/web-db`(없으면 만든다). 스택이 `UPDATE_ROLLBACK_FAILED`면 복구 명령을 출력하고 멈춘다(아래)
 2. jar·부트스트랩·서비스 파일·CA 묶음을 `artifacts/web/<이름>-<sha12>`로 올린다(같은 바이트면 건너뜀). jar 옆 `app-<sha12>.json`에 커밋·마이그레이션 목록
 3. **마이그레이션 검사**: 새 jar에 지금 jar에 없는 `V*.sql`이 있으면 멈춘다(아래)
-4. 스택 갱신 → CloudFormation이 instance refresh를 한다: **새 인스턴스를 먼저 띄우고**, ALB 헬스 체크를 넘은 뒤 옛 것을 내린다(등록 해제 30초 동안 하던 요청은 끝낸다). 끊김 없음. 30초마다 상태와 진행 %를 출력한다
-5. 새 인스턴스가 정상이 안 되면 refresh가 실패하고 **스택이 스스로 되돌아간다**(옛 Launch Template 버전). `-TimeoutMinutes`(30)을 넘기면 스크립트가 취소한다(되돌림)
-6. 끝나면 최소·원하는 대수를 배포 전 값으로 다시 넣는다(되돌림 때는 템플릿 값 0으로 돌아가기 때문). 대상 정상·버전·ALB readiness 확인
+4. **스택 갱신**: 시작 템플릿 새 버전을 만들고 ASG가 그 버전을 쓰게 한다. CloudFormation은 인스턴스를 교체하지 않는다(11-26: Learner Lab이 `StartInstanceRefresh`를 막아 instance refresh를 뺐다). 그래서 실패·롤백도 버전만 되돌리고 서비스 중인 인스턴스는 건드리지 않는다. 15분이 넘으면 취소(되돌림)
+5. **버전 맞추기**: ASG가 가리키는 버전이 스택 출력 `LaunchTemplateVersion`과 다르면 맞춘다(11-26처럼 롤백을 건너뛴 뒤 어긋난 것도 여기서 고친다)
+6. **교체** (`common.ps1`의 `Invoke-AsgReplacement`). 옛 버전 인스턴스마다 한 라운드:
+   - 최소·원하는 대수를 하나 올린다 → 새 인스턴스가 **대상 그룹에서 healthy**가 될 때까지 기다린다(15초마다, 최대 12분. scaling activity가 Failed면 바로 실패)
+   - 최소를 원래대로 → 옛 인스턴스 하나를 `terminate-instance-in-auto-scaling-group --should-decrement-desired-capacity`로 내린다. ASG가 대상 그룹에서 빼고, 등록 해제 30초 동안 하던 요청을 끝낸 뒤 종료한다. 대상 그룹·ASG에서 사라질 때까지 기다린다(최대 5분)
+   - 최소도 올리는 이유: 부하가 낮으면 축소 알람이 이미 ALARM이라 1분마다 대수를 되돌린다. 종료 정책(OldestLaunchTemplate)은 **지금 서비스 중인 옛 것**을 먼저 고른다. 새 것이 부팅 중이면 정상 대상이 0이 된다
+   - 걸리는 시간: 1대 7~8분, 2대 13~15분. 전체 상한은 `-TimeoutMinutes`(30)
+7. 끝나면 정상 대상 수·버전·ALB readiness를 확인한다
 
-인스턴스가 0대일 때 배포하면 교체 없이 끝나고, 다음 `session-start.ps1 -Web asg`가 새 버전으로 띄운다. 인스턴스가 있는데 `epl-alb`가 없으면 멈춘다. 부하 시연 중에는 배포하지 않는다.
+| 경우 | 동작 |
+| --- | --- |
+| 새 인스턴스가 healthy가 안 됨(시간 초과·시작 실패) | 옛 인스턴스는 **건드리지 않는다**. 이번 배포에서 새 버전이 한 번도 healthy가 안 됐으면 ASG를 옛 버전으로 되돌린다. 최소를 원래대로 하고, 이번 라운드의 새 인스턴스만 지운다. 종료 코드 1. 원인은 `aws ec2 get-console-output --instance-id <id> --latest --output text` |
+| 지금 대수가 최대(3) | 부하 중이라는 뜻이다. 아무것도 바꾸지 않고 멈춘다(종료 코드 1). 축소된 뒤 다시 |
+| 교체 중 확장·축소 | 라운드마다 상태를 다시 읽는다. 확장된 인스턴스는 새 버전으로 뜬다. 최대에 닿으면 멈추고, 다시 실행하면 남은 옛 것만 교체한다 |
+| 0대(세션 밖) | 스택 갱신·버전 맞추기만 하고 끝난다. 다음 `session-start.ps1 -Web asg`가 새 버전으로 띄운다. `epl-alb`가 없어도 된다 |
+| 지정 종료 권한 없음 | 경고한 뒤 '원하는 대수 줄이기'로 바꾼다. ASG는 현재 버전이 아닌 것을 먼저 지운다. 1대 교체는 결과가 같다. 2대 이상이면 AZ 균형 때문에 새 것이 지워질 수 있어 라운드를 한 번 더 돈다 |
+| 중간에 끊김(창 닫음 등) | 같은 명령을 다시 실행한다. 같은 jar면 스택은 그대로이고 남은 옛 것만 교체한다. 최소가 올라간 채로 남아도 다음 session-start·end가 다시 정한다 |
+| `epl-asg-autostop`이 배포 시간 안 | 경고한다. 먼저 `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>` |
 
-**작은 변경 배포 확인**(1-c 4): 화면 문구 하나를 바꾼 jar로 배포하면서 PC에서 `k6 run -e BASE_URL=http://<ALB> -e PROFILE=demo -e PEAK=1 -e HOLD=8 infra/loadtest/demo.js`를 돌린다. `http_req_failed`가 0이면 '끊기지 않음', 아니면 실패 시각을 적는다(완성 기준).
+인스턴스가 있는데 `epl-alb`가 없으면 멈춘다(대상 그룹 헬스를 볼 수 없다). 부하 시연 중에는 배포하지 않는다.
+
+**한계**: 교체하는 1~3분 동안은 옛 서버와 새 서버가 함께 응답한다. 새 화면(index.html)이 옛 서버에 없는 JS 파일을 부르면 흰 화면이 날 수 있다. 새로고침하면 된다. 대상 그룹 stickiness는 쓰지 않는다(11-26 영훈 결정). k6는 API만 불러 이 경우를 세지 않는다.
+
+**무중단 시험** (1-c 4, 다음 세션). 화면에서 바뀐 것이 없어도 된다.
+
+```powershell
+.\backend\gradlew.bat -p backend bootJar
+k6 run -e BASE_URL=http://<ALB> -e PROFILE=demo -e PEAK=1 -e HOLD=12 infra/loadtest/demo.js   # 다른 창. PEAK 1 = 대상당 약 420회/분(확장 기준 600 밑)
+.\infra\aws\deploy-asg.ps1 -SkipBuild -ReplaceInstances    # k6 '유지' 구간에 시작
+```
+
+k6 끝의 `http_req_failed`가 0%면 '끊기지 않음'(완성 기준)이다. 아니면 실패한 시각과 그때의 교체 단계(스크립트 출력)를 적는다.
+
+**권한 확인** (Lab 세션에서 한 번, 읽기·감지만. 결과는 1-c 표에 적는다)
+
+```powershell
+$role = (aws sts get-caller-identity --query Arn --output text) -replace '^arn:aws:sts::(\d{12}):assumed-role/([^/]+)/.*$', 'arn:aws:iam::$1:role/$2'
+aws iam simulate-principal-policy --policy-source-arn $role --action-names autoscaling:StartInstanceRefresh autoscaling:UpdateAutoScalingGroup autoscaling:TerminateInstanceInAutoScalingGroup autoscaling:DescribeScalingActivities autoscaling:DescribeScheduledActions elasticloadbalancing:DescribeTargetHealth ec2:CreateLaunchTemplateVersion ec2:DescribeLaunchTemplateVersions cloudformation:UpdateStack cloudformation:ContinueUpdateRollback cloudformation:DetectStackDrift --query "EvaluationResults[].[EvalActionName,EvalDecision]" --output text
+```
+
+- `StartInstanceRefresh`가 deny로 나와야 이 시뮬레이션을 믿는다(11-26에 실제로 막혔다)
+- allowed로 나오거나 `simulate-principal-policy`가 막히면 아래로 본다. ASG가 0대일 때 돌린다(바뀌는 것 없음)
+
+```powershell
+aws autoscaling start-instance-refresh --auto-scaling-group-name epl-probe-none     # 기대: AccessDenied (교정용)
+aws autoscaling terminate-instance-in-auto-scaling-group --instance-id i-0000000000000000f --should-decrement-desired-capacity
+# 권한 있음: ValidationError(인스턴스 없음)   권한 없음: AccessDenied → deploy-asg는 '원하는 대수 줄이기'로 바꾼다
+```
+
+**스택 기록과 실제 ASG 확인** (11-26 `--resources-to-skip AutoScalingGroup` 뒤 첫 배포 전. 읽기·감지만)
+
+```powershell
+aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].[StackStatus,LastUpdatedTime]" --output text
+aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Outputs[?OutputKey=='LaunchTemplateVersion'].OutputValue" --output text
+aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Parameters[?ParameterKey=='JarKey'].ParameterValue" --output text
+aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names epl-asg --query "AutoScalingGroups[0].[LaunchTemplate.LaunchTemplateName,LaunchTemplate.Version,MinSize,MaxSize,DesiredCapacity,length(Instances)]" --output text
+aws ec2 describe-launch-template-versions --launch-template-name epl-asg --query "LaunchTemplateVersions[].[VersionNumber,DefaultVersion,CreateTime]" --output text
+foreach ($v in (aws ec2 describe-launch-template-versions --launch-template-name epl-asg --query "LaunchTemplateVersions[].VersionNumber" --output text) -split '\s+') { $ud = aws ec2 describe-launch-template-versions --launch-template-name epl-asg --versions $v --query "LaunchTemplateVersions[0].LaunchTemplateData.UserData" --output text; "$v " + (([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ud)) -split "`n" | Where-Object { $_ -match 'jar-key' }) -join ' ').Trim() }
+aws cloudformation describe-stack-events --stack-name epl-asg --max-items 40 --query "StackEvents[].[Timestamp,LogicalResourceId,ResourceStatus]" --output text
+$d = aws cloudformation detect-stack-drift --stack-name epl-asg --query StackDriftDetectionId --output text
+aws cloudformation describe-stack-drift-detection-status --stack-drift-detection-id $d --query "[DetectionStatus,StackDriftStatus]" --output text
+aws cloudformation describe-stack-resource-drifts --stack-name epl-asg --stack-resource-drift-status-filters MODIFIED DELETED --query "StackResourceDrifts[].[LogicalResourceId,StackResourceDriftStatus]" --output text
+```
+
+- user data에는 비밀이 없다(버킷·키·sha·비밀 이름만)
+- 드리프트 감지 상태가 `DETECTION_COMPLETE`가 될 때까지 30초쯤 뒤 다시 본다. 감지가 AccessDenied면 건너뛴다(위 명령으로 충분하다)
+- 스택 이벤트에 11-26 `LaunchTemplate UPDATE_COMPLETE`가 있으면 시작 템플릿 새 버전 권한은 있다
+
+| 결과 | 뜻 | 할 일 |
+| --- | --- | --- |
+| ASG 버전 = 스택 출력 버전, 그 버전의 jar = 스택 `JarKey` | 맞음 | 없음 |
+| ASG 버전 ≠ 스택 출력 버전 | 11-26 업데이트가 ASG를 새 버전으로 바꾼 뒤 롤백이 건너뛰어졌다 | 다음 `deploy-asg.ps1`의 버전 맞추기(5)가 고친다. 그 전에 `session-start.ps1 -Web asg`를 하면 먼저 `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --launch-template "LaunchTemplateName=epl-asg,Version=<스택 출력 버전>"` |
+| 스택 출력 버전의 jar ≠ 스택 `JarKey` | 스택 기록 자체가 어긋났다 | 배포하지 말고 결과를 Claude에게 보낸다 |
+
+**스택이 `UPDATE_ROLLBACK_FAILED`일 때** (11-26에 한 번)
+
+1. 이유를 본다: `aws cloudformation describe-stack-events --stack-name epl-asg --max-items 20 --query "StackEvents[].[Timestamp,LogicalResourceId,ResourceStatus,ResourceStatusReason]" --output text`
+2. 롤백을 끝낸다. ASG만 건너뛰고, 인스턴스는 그대로라 사이트는 계속 열려 있다: `aws cloudformation continue-update-rollback --stack-name epl-asg --resources-to-skip AutoScalingGroup`
+3. 몇 분 뒤 `aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].StackStatus" --output text`가 `UPDATE_ROLLBACK_COMPLETE`
+4. 위 '스택 기록과 실제 ASG 확인'을 하고 다시 `deploy-asg.ps1`
+
+instance refresh를 뺀 뒤 롤백이 실패할 수 있는 곳은 하나다. 11-26 뒤 **첫** 배포의 롤백은 스택에 기록된 옛 템플릿(refresh 정책 있음)을 쓴다(AWS 문서 기준, 실측 아님). 그 업데이트가 실패하면 위 절차로 빠져나온다. 한 번 성공한 뒤로는 롤백도 버전만 되돌린다.
 
 **여러 대와 Flyway**
 
 - 새 인스턴스 여러 대가 동시에 떠도 안전하다: Flyway(12.4)가 PostgreSQL advisory 잠금으로 한 대만 적용한다(`FlywayConcurrentMigrateTests`). 긴 마이그레이션을 기다리던 인스턴스는 약 50초 뒤 실패·종료하고 systemd가 다시 띄운다
-- 위험은 **섞인 버전**이다. refresh·되돌림 동안 옛 jar가 새 스키마에서 돈다. 옛 코드가 읽는 열을 지우거나 이름을 바꾸면 그동안 오류가 나고(되돌림 때는 `ddl-auto=validate`로 시작도 못 한다), 기본값 없는 NOT NULL 열은 옛 코드의 INSERT를 깬다. 그래서 **expand/contract**로만 한다
+- 위험은 **섞인 버전**이다. 교체·되돌림 동안 옛 jar가 새 스키마에서 돈다. 옛 코드가 읽는 열을 지우거나 이름을 바꾸면 그동안 오류가 나고(되돌림 때는 `ddl-auto=validate`로 시작도 못 한다), 기본값 없는 NOT NULL 열은 옛 코드의 INSERT를 깬다. 그래서 **expand/contract**로만 한다
 
 | 마이그레이션 | 하는 법 |
 | --- | --- |

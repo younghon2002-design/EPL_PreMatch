@@ -590,7 +590,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | IAM | 사용자·그룹·역할 생성 불가 | Lambda는 LabRole, EC2는 LabInstanceProfile |
 | 리전 | us-east-1, us-west-2만 | us-east-1로 통일 (키페어 vockey 사용 가능) |
 | EC2 | nano\~large, 동시 최대 9대, 총 32 vCPU. 20대 이상 동시 실행 시도 시 계정 비활성화·리소스 삭제 | Auto Scaling 최대 용량을 작게(예: 1\~3대) 고정 → 8-b 최대 3(템플릿 MaxValue). 11-25 확인: t3.micro·t3.small dry-run 허용(LabInstanceProfile·상세 모니터링·IMDSv2·unlimited), 둘 다 1a·1b 제공. 한도 값은 Service Quotas 조회가 거부돼 문서 값 사용 |
-| ALB·Auto Scaling | 11-25 확인: 서비스 연결 역할(ELB·Auto Scaling) 이미 있음, Launch Template dry-run 허용, ASG 한도 500 | 새 스택 `epl-asg`(상시)·`epl-alb`(세션마다). 실제 생성·instance refresh는 8-b 첫 배포에서 확인 |
+| ALB·Auto Scaling | 11-25 확인: 서비스 연결 역할(ELB·Auto Scaling) 이미 있음, Launch Template dry-run 허용, ASG 한도 500 | 새 스택 `epl-asg`(상시)·`epl-alb`(세션마다). 11-26: instance refresh는 `StartInstanceRefresh` 권한이 없어 안 됨 → 교체는 `deploy-asg.ps1`이 `update-auto-scaling-group`·`terminate-instance-in-auto-scaling-group`으로 직접 한다 |
 | Systems Manager | 11-25 권한 시뮬레이션: LabRole에 Session Manager 권한 allowed | 웹 서버에 SSH를 열지 않고 Session Manager·콘솔 출력으로 본다. 실제 연결은 첫 ASG 인스턴스에서 확인 |
 | RDS 사양 | nano\~medium(버스터블), gp2 100GB 이하, 향상된 모니터링 미지원 | db.t3.micro 수준, 생성 시 향상된 모니터링 체크 해제 |
 | Lambda | 동시 실행 최대 10개 | 수집 함수를 순차 실행 |
@@ -643,7 +643,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 크레딧 소진 | 계정이 멈춰 시연 불가 | 작업 종료 체크리스트, ALB·Auto Scaling은 시연 직전만, 1주차 사용액 실측 |
 | ALB 방치 | 세션이 꺼진 동안에도 시간 과금(하루 약 $0.78) | ALB는 세션마다 만들고 지우는 별도 스택, `session-end.ps1`이 지우고 남은 과금 리소스를 확인, 다음 세션 시작이 남은 ALB를 경고(8-b) |
 | 웹 서버 교체 반복 | RDS가 꺼졌거나 늦게 떠서 헬스 체크 실패 → ASG가 끝없이 교체 | 헬스 경로는 DB를 보지 않는 readiness, 유예 600초, ASG는 RDS가 뜬 뒤에만 올리고 RDS는 ASG가 0대가 된 뒤 멈춤(8-b) |
-| 웹 배포 실패 | 깨진 jar로 서비스 중단 | CloudFormation instance refresh(새 인스턴스 먼저, 실패하면 스택 되돌림), 마이그레이션은 추가만·나눠서(8-b) |
+| 웹 배포 실패 | 깨진 jar로 서비스 중단 | `deploy-asg.ps1`의 스크립트 교체: 새 인스턴스가 대상 그룹에서 healthy가 된 뒤에만 옛 것을 내리고, 안 되면 옛 것은 그대로 두고 옛 버전으로 되돌림. 스택은 시작 템플릿 버전만 바꿔 롤백도 인스턴스를 건드리지 않음. 마이그레이션은 추가만·나눠서(8-b) |
 | 세션 제약 | 데이터 공백, 시연 직전 데이터가 오래됨 | 7일 백필, 시연 당일 절차. 경기 시간에 세션이 꺼져 있으면 공식 선발은 건너뛰고 예상 → 실제 2단계로 운영, 시연할 경기는 세션을 켜 둠 |
 | football-data.org 제한 | 분당 10회, 무료 플랜은 지연 제공 | 대회 단위 목록 조회, 캐싱, 라이브 통계·공식 선발은 API-Football이 맡음 |
 | API-Football 하루 100회 한도 | 경기 통계·공식 선발이 빠짐 | 경기 통계는 경기당 1회, 공식 선발은 경기당 최대 7회(35분 전부터 5분마다. 토요일 6경기면 최대 42회, 실측대로면 18~24회 + 경기 통계 6회), 호출 수 기록(9절). 학습용 과거 xG는 각자 계정으로 모아 서비스 한도와 분리 |
@@ -661,6 +661,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-26 | 웹 배포는 instance refresh 대신 스크립트 교체(`deploy-asg.ps1` → `Invoke-AsgReplacement`): 대수 +1(최소도 +1) → 새 것 healthy → 최소 복구 → 옛 것 지정 종료(감소, 등록 해제 30초). 최대 대수면 멈춤, 0대면 버전만. asg.yaml에서 `AutoScalingInstanceRefresh`를 뺐다 | 11-26 Learner Lab이 `StartInstanceRefresh`를 막아 업데이트·롤백이 모두 실패했다. CloudFormation `AutoScalingRollingUpdate`도 SuspendProcesses 등 미확인 권한을 쓰고, 신호 없이는 ALB 헬스를 보지 않으며, 롤백이 다시 교체를 해 같은 실패에 빠질 수 있다. 스크립트는 11-26에 된 API(`update-auto-scaling-group`)로 되고, 실패해도 옛 인스턴스를 건드리지 않는다. 최소를 함께 올리는 것은 저부하에서 이미 ALARM인 축소 알람이 서비스 중인 옛 것을 먼저 지우지 않게 하려는 것 |
 | 11-26 | (5단계) 예상 선발 rule-v1은 load-to-rds 적재 뒤에 계산한다(새 Lambda 없음). 대상은 7일 안 SCHEDULED·TIMED, 고정은 킥오프 또는 그 팀 공식 선발 도착 중 먼저. 적중 수는 같은 단계가 `hit_count`에 쓰고 공식·실제가 바뀌면 다시 센다 | 적재와 같은 잠금·같은 실행이라 AWS 작업이 없다. collect-fpl이 2시간마다라 공식 발표 뒤 FPL 상태가 예상에 섞이는 것을 막는다(공식이 먼저 온 팀은 예상 없이 2단계). intent의 'SCHEDULED'는 football-data 실데이터가 TIMED라 둘 다로 읽었다 |
 | 11-26 | (5단계) `/api/players/{id}`는 새 데이터만 더하고(`photoUrl`, 비중·순위, `appearances`), `games`·`nextMatch` 같은 모양 차이는 프론트가 매핑한다. 선수 사진은 `players.apifootball_id`로 주소를 만든다(마이그레이션 없음). 슈팅(`shots`)은 저장하지 않는다(V10 없음) | 같은 값을 두 이름으로 내리면 계약이 둘이 된다. 로컬 원본의 사진 주소가 모두 같은 형식. 슈팅은 B 범위(출전 시간·골·도움·xG) 밖이고 V10·재적재·교체 선수 짝 문제가 붙는다 |
 | 11-26 | (5단계) `keyPlayers`는 GK·u·n 빼고 공격 기여 비중 상위 5명, 비중은 백엔드가 조회 때 계산. 정의는 팀원이 정하고, 그 전에는 잠정식(그 팀 소속 경기의 Σ(xg+xa) 비중, GKP·DEF 출전 시간 비중)으로 둔다. 부상·결장 목록에도 같은 비중 | 이적에 맞고 분모가 팀이 실제 만든 값이라 합이 1을 넘지 않는다. 팀원 문서·프론트 문구와 같은 뜻. 팀원 배치(RdsSource)도 같은 식을 쓰면 화면과 모델 보정이 같아진다 |
