@@ -58,35 +58,38 @@ def parse(payload):
     fetched = as_utc(payload.get("fetchedAt"), "fetchedAt")
     if fetched is None:
         raise ParseError("news bundle has no fetchedAt")
-    rows, skipped, warnings = [], SkipCounter(), SkipCounter()
-    for i, article in enumerate(payload["articles"]):
-        what = f"articles[{i}]"
-        if not isinstance(article, dict):
-            raise ParseError(f"{what} must be an object")
-        url = _text(article.get("url"), f"{what}.url", required=True)
-        if not url.startswith("https://"):
-            raise ParseError(f"{what}.url must start with https://")
-        if article.get("articleId") != hashlib.sha256(url.encode("utf-8")).hexdigest():
-            raise ParseError(f"{what}.articleId is not sha256(url)")
-        if article.get("source") not in SOURCES:
-            raise ParseError(f"{what}.source must be one of {SOURCES}")
-        if urlsplit(url).hostname not in HOSTS[article["source"]] or URL_UNSAFE.search(url):
-            raise ParseError(f"{what}.url is not a {article['source']} article link")
-        published = as_utc(article.get("publishedAt"), f"{what}.publishedAt")
-        if published is None:
-            raise ParseError(f"{what}.publishedAt is missing")
-        team_ids = article.get("teamIds")
-        if not isinstance(team_ids, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in team_ids):
-            raise ParseError(f"{what}.teamIds must be a list of integers")
-        ai = article.get("ai") if isinstance(article.get("ai"), dict) else {}
-        ok = ai.get("status") == "ok"
-        rows.append(NewsRow(article["articleId"], article["source"], sorted(set(team_ids)),
-                            _text(article.get("title"), f"{what}.title", required=True),
-                            _ai_text(ai.get("titleKo"), f"{what}.ai.titleKo", warnings) if ok else None,
-                            _text(article.get("summarySrc"), f"{what}.summarySrc") or None,
-                            _ai_text(ai.get("summaryKo"), f"{what}.ai.summaryKo", warnings) if ok else None,
-                            url, published))
+    skipped, warnings = SkipCounter(), SkipCounter()
+    rows = [read_article(article, f"articles[{i}]", warnings) for i, article in enumerate(payload["articles"])]
     return Rows(rows, skipped.counts, warnings.counts, collector_run=payload.get("run"))
+
+
+def read_article(article, what, warnings):
+    """원본 기사 하나 → NewsRow. 모양이 틀리면 ParseError(원본 전체를 멈춘다), 값 하나만 빠지면 warnings."""
+    if not isinstance(article, dict):
+        raise ParseError(f"{what} must be an object")
+    url = _text(article.get("url"), f"{what}.url", required=True)
+    if not url.startswith("https://"):
+        raise ParseError(f"{what}.url must start with https://")
+    if article.get("articleId") != hashlib.sha256(url.encode("utf-8")).hexdigest():
+        raise ParseError(f"{what}.articleId is not sha256(url)")
+    if article.get("source") not in SOURCES:
+        raise ParseError(f"{what}.source must be one of {SOURCES}")
+    if urlsplit(url).hostname not in HOSTS[article["source"]] or URL_UNSAFE.search(url):
+        raise ParseError(f"{what}.url is not a {article['source']} article link")
+    published = as_utc(article.get("publishedAt"), f"{what}.publishedAt")
+    if published is None:
+        raise ParseError(f"{what}.publishedAt is missing")
+    team_ids = article.get("teamIds")
+    if not isinstance(team_ids, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in team_ids):
+        raise ParseError(f"{what}.teamIds must be a list of integers")
+    ai = article.get("ai") if isinstance(article.get("ai"), dict) else {}
+    ok = ai.get("status") == "ok"
+    return NewsRow(article["articleId"], article["source"], sorted(set(team_ids)),
+                   _text(article.get("title"), f"{what}.title", required=True),
+                   _ai_text(ai.get("titleKo"), f"{what}.ai.titleKo", warnings) if ok else None,
+                   _text(article.get("summarySrc"), f"{what}.summarySrc") or None,
+                   _ai_text(ai.get("summaryKo"), f"{what}.ai.summaryKo", warnings) if ok else None,
+                   url, published)
 
 
 def _ai_text(value, what, warnings):

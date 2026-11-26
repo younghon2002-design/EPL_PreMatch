@@ -246,14 +246,17 @@ def parse_feed(body):
     if root.tag != "rss" or channel is None:
         raise FeedError(f"not an RSS 2.0 feed (root {root.tag!r})")
     try:
-        items = tuple(Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
-                           clean_text(node.findtext("description"), MAX_SUMMARY_SRC),
-                           parse_date(node.findtext("pubDate")))
-                      for node in channel.findall("item"))
+        items = tuple(read_item(node) for node in channel.findall("item"))
         return Parsed(clean_text(channel.findtext("title"), MAX_TITLE),
                       clean_text(channel.findtext("description"), MAX_TITLE), items)
     except Exception as e:  # noqa: BLE001 - 피드 내용이 어떤 예외를 내도 그 피드만 실패로 남긴다 (피드는 서로 독립)
         raise FeedError(f"feed items are not readable: {_reason(e)}") from None
+
+
+def read_item(node):
+    """RSS <item> 하나 → Item (제목·요약문은 HTML을 벗기고 길이를 자른다)."""
+    return Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
+                clean_text(node.findtext("description"), MAX_SUMMARY_SRC), parse_date(node.findtext("pubDate")))
 
 
 # 주소
