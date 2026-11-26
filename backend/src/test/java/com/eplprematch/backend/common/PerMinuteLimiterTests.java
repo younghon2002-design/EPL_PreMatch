@@ -72,8 +72,22 @@ class PerMinuteLimiterTests {
 	}
 
 	@Test
+	void theKeyCapCanBeSetPerLimiter() {
+		MovableClock clock = new MovableClock();
+		PerMinuteLimiter limiter = new PerMinuteLimiter(1, clock, 5);
+		for (int i = 0; i < 5; i++) {
+			limiter.tryAcquire("k-" + i);
+		}
+		assertThat(limiter.keys()).isEqualTo(5);
+		limiter.tryAcquire("k-5");
+		limiter.tryAcquire("k-6");   // 6개를 넘은 뒤라 지금 창도 비운다
+		assertThat(limiter.keys()).isLessThanOrEqualTo(6);
+	}
+
+	@Test
 	void limitMustBePositive() {
 		assertThatThrownBy(() -> new PerMinuteLimiter(0, Clock.systemUTC())).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PerMinuteLimiter(1, Clock.systemUTC(), 0)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
@@ -91,6 +105,18 @@ class PerMinuteLimiterTests {
 		empty.setRemoteAddr("10.0.0.1");
 		empty.addHeader("X-Forwarded-For", " , ");
 		assertThat(ClientAddress.of(empty)).isEqualTo("10.0.0.1");
+	}
+
+	@Test
+	void withSeveralForwardedLinesTheLastValueOfTheLastLineCounts() {
+		// 11-27 리뷰 C1: getHeader는 첫 줄만 준다. 클라이언트가 첫 줄을 지어 보내도 ALB가 붙인 끝 값을 쓴다
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.setRemoteAddr("172.31.5.6");
+		request.addHeader("X-Forwarded-For", "6.6.6.6");
+		request.addHeader("X-Forwarded-For", "7.7.7.7, 203.0.113.10");
+		assertThat(ClientAddress.of(request)).isEqualTo("203.0.113.10");
+		request.addHeader("X-Forwarded-For", " ");                              // 빈 마지막 줄은 건너뛴다
+		assertThat(ClientAddress.of(request)).isEqualTo("203.0.113.10");
 	}
 
 }

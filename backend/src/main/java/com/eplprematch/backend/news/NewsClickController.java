@@ -22,21 +22,31 @@ import com.eplprematch.backend.common.PerMinuteLimiter;
  * (UPDATE … SET click_count = click_count + 1: 동시에 눌러도 빠지지 않는다). 누가 눌렀는지·IP는 DB·로그에 남기지 않는다.
  * <ul>
  * <li>Origin 헤더가 있으면 이 사이트(요청의 Host)와 같아야 한다. 다르면 403 (다른 사이트가 숨겨서 부르는 것을 막는다)</li>
- * <li>IP당 분당 CLICKS_PER_IP_PER_MINUTE번까지(메모리, 서버마다). 넘으면 429. '같은 브라우저 하루 1회'는 프론트(localStorage)가
- * 맡는다. 발표장은 같은 와이파이라 'IP·기사당 1회'는 쓰지 않는다</li>
+ * <li>제한은 두 겹이다(메모리, 서버마다, 11-27 리뷰 C2). IP·기사당 분당 CLICKS_PER_IP_ARTICLE_PER_MINUTE번: 한 사람이 한 기사를
+ * 되풀이해 올리는 것을 막는다. IP당 분당 CLICKS_PER_IP_PER_MINUTE번(모든 기사 합): 발표장처럼 여러 사람이 공인 IP 하나를 함께
+ * 써도 막히지 않을 만큼 넉넉하게 둔다. 넘으면 429. '같은 브라우저 하루 1회'는 프론트(localStorage)가 맡는다</li>
  * <li>id가 64자 소문자 16진수가 아니면 400, 그런 기사가 없으면 404</li>
+ * <li>확인 순서: 403 → 429(IP) → 400 → 429(IP·기사) → 404. 기사 id는 형식을 본 뒤에만 제한 키로 쓴다</li>
  * </ul>
  */
 @RestController
 class NewsClickController {
 
-	static final int CLICKS_PER_IP_PER_MINUTE = 30;
+	static final int CLICKS_PER_IP_PER_MINUTE = 300;
+
+	static final int CLICKS_PER_IP_ARTICLE_PER_MINUTE = 10;
+
+	/** IP·기사 키의 상한 (IP 하나가 기사 여러 개를 누르면 키도 그만큼 는다) */
+	static final int MAX_IP_ARTICLE_KEYS = 50_000;
 
 	private static final Pattern ARTICLE_ID = Pattern.compile("[0-9a-f]{64}");
 
 	private final NewsArticleRepository articles;
 
-	private final PerMinuteLimiter limiter = new PerMinuteLimiter(CLICKS_PER_IP_PER_MINUTE, Clock.systemUTC());
+	private final PerMinuteLimiter perIp = new PerMinuteLimiter(CLICKS_PER_IP_PER_MINUTE, Clock.systemUTC());
+
+	private final PerMinuteLimiter perIpArticle = new PerMinuteLimiter(CLICKS_PER_IP_ARTICLE_PER_MINUTE, Clock.systemUTC(),
+			MAX_IP_ARTICLE_KEYS);
 
 	NewsClickController(NewsArticleRepository articles) {
 		this.articles = articles;
@@ -47,12 +57,17 @@ class NewsClickController {
 		if (!sameSite(request)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Origin is not this site");
 		}
-		if (!limiter.tryAcquire(ClientAddress.of(request))) {
+		String ip = ClientAddress.of(request);
+		if (!perIp.tryAcquire(ip)) {
 			throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-					"More than " + CLICKS_PER_IP_PER_MINUTE + " clicks a minute; try again later");
+					"More than " + CLICKS_PER_IP_PER_MINUTE + " clicks a minute from this address; try again later");
 		}
 		if (!ARTICLE_ID.matcher(id).matches()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "id must be 64 lower-case hex characters");
+		}
+		if (!perIpArticle.tryAcquire(ip + " " + id)) {
+			throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+					"More than " + CLICKS_PER_IP_ARTICLE_PER_MINUTE + " clicks a minute on this article; try again later");
 		}
 		if (articles.addClick(id) == 0) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Article not found");
