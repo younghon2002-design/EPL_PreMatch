@@ -96,6 +96,45 @@ Describe 'session-start news step' {
     }
 }
 
+Describe 'Invoke-AwsLookup (the one place that asks whether something exists)' {
+    $missing = 'An error occurred (ResourceNotFoundException) when calling the GetFunction operation: Function not found: x'
+    It 'returns stdout when the call works' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = 'epl-collect-news'; Err = '' } }
+        $r = Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name epl-collect-news
+        $r.Found | Should Be $true
+        $r.Out | Should Be 'epl-collect-news'
+    }
+    It 'passes the aws arguments on without the pattern' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = ($args -join '|'); Err = '' } }
+        (Invoke-AwsLookup 'x' events describe-rule --name 'a b').Out | Should Be 'events|describe-rule|--name|a b'
+    }
+    It 'reads a matching error as not found' {
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = $missing } }
+        (Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name x).Found | Should Be $false
+    }
+    It 'throws on any other failure, naming only the service and command' {
+        Mock Invoke-AwsCapture { @{ Code = 255; Out = ''; Err = 'An error occurred (ExpiredTokenException) when calling the GetFunction operation: expired' } }
+        { Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name secret-arg } |
+            Should Throw 'aws lambda get-function failed (exit 255): An error occurred (ExpiredTokenException)'
+        try { Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name secret-arg } catch { $m = "$_" }
+        $m | Should Not Match 'secret-arg'
+    }
+    It 'Get-StackStatus: status, or $null when the stack does not exist' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = 'UPDATE_ROLLBACK_COMPLETE'; Err = '' } }
+        Get-StackStatus 'epl-asg' | Should Be 'UPDATE_ROLLBACK_COMPLETE'
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id epl-alb does not exist' } }
+        Get-StackStatus 'epl-alb' | Should Be $null
+    }
+    It 'Get-RuleState: state, $null when missing, throws on a strange answer' {
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = 'DISABLED'; Err = 'some CLI warning' } }
+        Get-RuleState 'epl-load-to-rds' | Should Be 'DISABLED'
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (ResourceNotFoundException) when calling the DescribeRule operation: Rule x does not exist' } }
+        Get-RuleState 'epl-load-to-rds' | Should Be $null
+        Mock Invoke-AwsCapture { @{ Code = 0; Out = 'MAYBE'; Err = '' } }
+        { Get-RuleState 'epl-load-to-rds' } | Should Throw 'unexpected state'
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

@@ -44,11 +44,7 @@ if ($stackStatus) {
 Write-Host "1. $AsgStack is $(if ($stackStatus) { $stackStatus } else { 'not deployed yet' })"
 
 # 2
-$secret = Invoke-AwsCapture secretsmanager describe-secret --secret-id $WebSecretId --query Name --output text
-$secretExists = $secret.Code -eq 0
-if (-not $secretExists -and $secret.Err -notmatch 'ResourceNotFoundException') {
-    throw "aws secretsmanager describe-secret failed (exit $($secret.Code)): $(Get-FirstLine $secret.Err)"
-}
+$secretExists = (Invoke-AwsLookup 'ResourceNotFoundException' secretsmanager describe-secret --secret-id $WebSecretId --query Name --output text).Found
 if (-not $secretExists -or $UpdateDbSecret) {
     $tmp = [IO.Path]::GetTempFileName()
     try {

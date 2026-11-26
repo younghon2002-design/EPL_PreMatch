@@ -54,25 +54,12 @@ function Get-StackOutputs([string]$StackName) {
 
 # State of an EventBridge rule ('ENABLED' or 'DISABLED'), or $null when the rule does not exist (app stack not deployed).
 # Any other failure (expired credentials, network) throws: reading it as "no rule" could leave the loader schedule on
-# while RDS is stopped.
+# while RDS is stopped. The state comes from stdout only: a CLI warning on stderr must not become part of it.
 function Get-RuleState([string]$Name) {
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'  # PowerShell 5.1 turns redirected stderr into an error under 'Stop'
-    try { $out = & aws events describe-rule --name $Name --query State --output text 2>&1 } finally {
-        $ErrorActionPreference = $previous
-    }
-    $code = $LASTEXITCODE
-    $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
-    if ($code -eq 0) {
-        # stdout only: a CLI warning on stderr must not become part of the state
-        $state = ((@($out) | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
-            ForEach-Object { "$_" }) -join "`n").Trim()
-        if (@('ENABLED', 'DISABLED') -notcontains $state) { throw "aws events describe-rule returned an unexpected state" }
-        return $state
-    }
-    if ($text -match 'ResourceNotFoundException') { return $null }
-    $first = ($text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
-    throw "aws events describe-rule failed (exit $code): $first"
+    $r = Invoke-AwsLookup 'ResourceNotFoundException' events describe-rule --name $Name --query State --output text
+    if (-not $r.Found) { return $null }
+    if (@('ENABLED', 'DISABLED') -notcontains $r.Out) { throw "aws events describe-rule returned an unexpected state" }
+    return $r.Out
 }
 
 function Get-AccountId { return Invoke-Aws sts get-caller-identity --query Account --output text }
@@ -94,6 +81,23 @@ function Invoke-AwsCapture {
     return @{ Code = $code; Out = $out.Trim(); Err = $err.Trim() }
 }
 
+# The one place that asks AWS whether something exists (a stack, a rule, a function, a secret, an S3 key):
+#   Invoke-AwsLookup <not-found pattern> <aws arguments...>
+# Returns @{ Found = $true; Out = <stdout> }, or @{ Found = $false; Out = '' } when the call failed and its stderr
+# matches the pattern. Any other failure (expired credentials, access denied, network) throws with the exit code and
+# the first stderr line, so a broken session is never read as "not there".
+# Never call aws with 2>$null for this: Windows PowerShell 5.1 under 'Stop' turns redirected native stderr into a
+# terminating NativeCommandError (11-26 session-start step 5). Invoke-AwsCapture lowers the preference around the call.
+# Read calls without secret arguments only: the error names the service and command, never the arguments.
+function Invoke-AwsLookup {
+    $notFound = [string]$args[0]
+    $awsArgs = @($args | Select-Object -Skip 1)
+    $r = Invoke-AwsCapture @awsArgs
+    if ($r.Code -eq 0) { return @{ Found = $true; Out = $r.Out } }
+    if ($notFound -and $r.Err -match $notFound) { return @{ Found = $false; Out = '' } }
+    throw "aws $($awsArgs[0]) $($awsArgs[1]) failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
+}
+
 # ---------- 8-b web tier: stacks epl-asg (security groups, target group, launch template, ASG) and epl-alb ----------
 $AsgStack = 'epl-asg'
 $AlbStack = 'epl-alb'
@@ -104,10 +108,9 @@ $DashboardUrl = 'https://us-east-1.console.aws.amazon.com/cloudwatch/home?region
 
 # Stack status, or $null when the stack does not exist. Other failures throw.
 function Get-StackStatus([string]$Name) {
-    $r = Invoke-AwsCapture cloudformation describe-stacks --stack-name $Name --query 'Stacks[0].StackStatus' --output text
-    if ($r.Code -eq 0) { return $r.Out }
-    if ($r.Err -match 'does not exist') { return $null }
-    throw "aws cloudformation describe-stacks failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
+    $r = Invoke-AwsLookup 'does not exist' cloudformation describe-stacks --stack-name $Name --query 'Stacks[0].StackStatus' --output text
+    if ($r.Found) { return $r.Out }
+    return $null
 }
 
 function Get-StackParameters([string]$StackName) {
