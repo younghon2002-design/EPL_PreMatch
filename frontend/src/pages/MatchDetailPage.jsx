@@ -7,7 +7,7 @@ import { daysLeft, formatShortDateTime } from '../lib/time.js'
 import { MULTIPLIER_NOTICE, historyReason, predictionPercents, toPercents } from '../lib/prob.js'
 import { summarize } from '../lib/poisson.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
-import { STATUS_BADGE, STATUS_LABEL, absenceLine, normalizePlayer } from '../lib/players.js'
+import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/players.js'
 import { josa } from '../lib/teams.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import ProbBar from '../components/common/ProbBar.jsx'
@@ -16,6 +16,7 @@ import StateMessage from '../components/common/StateMessage.jsx'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ShareDialog from '../components/match/ShareDialog.jsx'
+import Lineups from '../components/match/Lineups.jsx'
 import styles from './MatchDetailPage.module.css'
 
 const SECTIONS = [
@@ -24,6 +25,7 @@ const SECTIONS = [
   ['factors', '확률의 근거'],
   ['fans', '사용자 픽'],
   ['history', '확률 변화'],
+  ['lineups', '라인업'],
   ['absences', '결장·부상'],
 ]
 
@@ -81,6 +83,7 @@ function MatchDetailPage() {
       ) : (
         <StateMessage>AI 확률 준비 중이에요. 예측은 킥오프 14일 전에 공개돼요.</StateMessage>
       )}
+      <Lineups match={m} />
       <Absences unavailable={data.unavailable} names={names} finished={isFinished(m)} />
 
       <div className={styles.footNote}>
@@ -436,7 +439,7 @@ function Absences({ unavailable, names, finished }) {
                     {p.id ? <Link to={`/players/${p.id}`} className={styles.absName}>{p.name}</Link> : <span className={styles.absName}>{p.name}</span>}
                     <span className={styles.absLine}>{absenceLine(p)}</span>
                   </div>
-                  <span className={`badge ${STATUS_BADGE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
+                  <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
                 </li>
               ))}
             </ul>

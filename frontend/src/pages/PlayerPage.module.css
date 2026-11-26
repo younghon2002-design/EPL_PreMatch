@@ -74,3 +74,33 @@
     grid-template-columns: 1fr;
   }
 }
+
+.news {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.season {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.season li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.season strong {
+  font-size: 15px;
+  color: var(--text);
+}

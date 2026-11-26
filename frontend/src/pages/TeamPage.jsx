@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
@@ -7,7 +7,9 @@ import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
 import { formatShortDate, formatShortDateTime } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
-import { STATUS_BADGE, STATUS_LABEL, normalizePlayer } from '../lib/players.js'
+import { STATUS_BADGE, normalizePlayer, sharePct, statusLabel } from '../lib/players.js'
+import { rowsByLine } from '../lib/lineup.js'
+import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import { teamHeroImage } from '../config/images.js'
@@ -18,10 +20,16 @@ import styles from './TeamPage.module.css'
 
 const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값)
 
-// 팀 상세 (시안 Team): 레이팅 · 지표 추이 · 주요 선수 · 다음 경기 · 최근 경기
+const SQUAD_GROUPS = [['gkp', '골키퍼'], ['def', '수비수'], ['mid', '미드필더'], ['fwd', '공격수']]
+const LINE_OF = { gkp: 'GKP', def: 'DEF', mid: 'MID', fwd: 'FWD' }
+
+// 팀 상세 (시안 Team, 기획서 팀 페이지): 레이팅 · 지표 추이 · 시즌 주요 선발 · 주요 선수 · 스쿼드 · 부상·결장 · 다음·최근 경기
+// 레이팅은 팀 상세 응답이 아니라 /api/ratings(팀원 모델 결과)에서 이 팀을 찾는다
 function TeamPage() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const { data, error, loading, reload } = useApi((signal) => api.team(id, signal), [id])
+  const ratings = useApi((signal) => api.ratings(signal), [])
   const { items: matches } = useSeason()
 
   if (loading && !data) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중이에요</StateMessage></div>
@@ -35,13 +43,16 @@ function TeamPage() {
     )
   }
 
-  const { team, rating } = data
+  const { team } = data
+  const rating = ratings.data?.items?.find((r) => r.team.id === team.id) ?? null
   const trend = rating?.trend ?? []
   const first = trend[0]
   const players = (data.keyPlayers ?? []).map(normalizePlayer)
-  const out = players.filter((p) => p.status === 'out' && p.attShare)
-  const lostShare = out.reduce((s, p) => s + p.attShare, 0)
-  const next = nextMatch(matches, team.id)
+  const unavailable = (data.unavailable ?? []).map(normalizePlayer)
+  const out = unavailable.filter((p) => p.status === 'out' && (p.attShare || p.dfnShare))
+  const lostAtt = Math.min(1, out.reduce((s, p) => s + (p.attShare ?? 0), 0))
+  const lostDfn = Math.min(1, out.reduce((s, p) => s + (p.dfnShare ?? 0), 0))
+  const next = data.upcomingMatches?.[0] ?? nextMatch(matches, team.id)
   const recent = matches
     .filter((m) => isFinished(m) && (m.home.id === team.id || m.away.id === team.id))
     .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt))
@@ -92,13 +103,20 @@ function TeamPage() {
             </section>
           )}
 
+          <StartingXI xi={data.startingXI} team={team} onPick={(pid) => navigate(`/players/${pid}`)} />
+
           <section className="panel" aria-labelledby="players-title">
             <h2 className="panel-title" id="players-title">주요 선수</h2>
-            <p className="panel-sub">팀 공격 기여 비중 = (선수 xG + xA) ÷ (팀 xG + xA) · 결장하면 예측에 반영돼요</p>
+            <p className="panel-sub">공격 기여 = 팀 xG + xA 중 이 선수 몫 · 수비 기여 = 수비 쪽 출전 시간 몫 · 선수가 빠질 때 예측 보정에 쓰는 비중이에요 (정의 확정 전)</p>
             {out.length > 0 && rating && (
               <p className={styles.alert}>
-                현재 결장 반영: <strong>{out.map((p) => p.name).join(', ')}</strong> (공격 기여 {Math.round(lostShare * 100)}%) → 다음 경기 공격력{' '}
-                {rating.att.toFixed(2)} → <strong>{(rating.att * (1 - ABSENCE_ALPHA * lostShare)).toFixed(2)}</strong>
+                결장 중: <strong>{out.map((p) => p.name).join(', ')}</strong> → 다음 경기 공격력 {rating.att.toFixed(2)} →{' '}
+                <strong>{(rating.att * (1 - ABSENCE_ALPHA * lostAtt)).toFixed(2)}</strong>
+                {lostDfn > 0 && (
+                  <>
+                    {' '}· 수비력(실점) {rating.dfn.toFixed(2)} → <strong>{(rating.dfn * (1 + ABSENCE_ALPHA * lostDfn)).toFixed(2)}</strong>
+                  </>
+                )}
               </p>
             )}
             {players.length === 0 ? (
@@ -112,7 +130,8 @@ function TeamPage() {
                       <th>상태</th>
                       <th className="num">xG</th>
                       <th className="num">xA</th>
-                      <th>공격 기여 비중</th>
+                      <th>공격 기여</th>
+                      <th className="num">수비 기여</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -127,15 +146,16 @@ function TeamPage() {
                             </div>
                           </div>
                         </td>
-                        <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{STATUS_LABEL[p.status]}</span></td>
+                        <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span></td>
                         <td className="num strong">{p.xg?.toFixed(1) ?? '—'}</td>
                         <td className="num strong">{p.xa?.toFixed(1) ?? '—'}</td>
                         <td>
                           <span className={styles.share}>
                             <span className={styles.shareTrack}><i style={{ width: `${Math.min(100, (p.attShare ?? 0) * 330)}%` }} /></span>
-                            <strong>{Math.round((p.attShare ?? 0) * 100)}%</strong>
+                            <strong>{sharePct(p.attShare)}</strong>
                           </span>
                         </td>
+                        <td className="num">{p.dfnShare ? sharePct(p.dfnShare) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -143,10 +163,13 @@ function TeamPage() {
               </div>
             )}
           </section>
+
+          <Squad squad={data.squad} />
         </div>
 
         <aside>
           {next && <NextMatch match={next} team={team} />}
+          <Unavailable list={unavailable} />
           <section className="panel">
             <h2 className="panel-title">최근 경기</h2>
             {recent.length === 0 && <p className="note">아직 끝난 경기가 없어요</p>}
@@ -173,6 +196,89 @@ function TeamPage() {
         </aside>
       </div>
     </div>
+  )
+}
+
+// 시즌 주요 선발: 줄 구성(lineConfig)은 화면 배치용이라 포메이션 이름으로 쓰지 않는다 (conventions '시즌 주요 선발')
+function StartingXI({ xi, team, onPick }) {
+  if (!xi) return null
+  const players = Object.entries(xi.lines ?? {}).flatMap(([k, list]) => list.map((p, i) => ({ ...p, line: LINE_OF[k], order: i + 1 })))
+  if (!players.length) return null
+  const rows = rowsByLine(players).map((row) =>
+    row.map((p) => ({ key: p.id, id: p.id, name: p.webName, badge: p.status === 'd' ? 'doubtful' : null, changed: false, unknown: false })))
+  const out = players.filter((p) => p.status === 'i' || p.status === 's')
+  return (
+    <section className="panel" aria-labelledby="xi-title">
+      <h2 className="panel-title" id="xi-title">시즌 주요 선발</h2>
+      <p className="panel-sub">
+        {xi.basis === 'fpl-starts'
+          ? `이번 시즌 ${xi.matchCount}경기 선발 기록에서 가장 많이 나온 줄 구성(${xi.configMatches}경기)과 선발 수로 골랐어요`
+          : '아직 경기별 선발 기록이 없어 시즌 누적 출전으로 고른 기본 배치예요'}
+      </p>
+      <div className={styles.xi}>
+        <Pitch rows={rows} onPick={onPick} label={`${team.nameKo} 시즌 주요 선발`} />
+      </div>
+      <p className="note">
+        줄은 FPL 포지션 기준이라 실제 포메이션과 다를 수 있어요 · 선수를 누르면 선수 페이지로 가요
+        {out.length > 0 && ` · 지금 결장: ${out.map((p) => p.webName).join(', ')}`}
+      </p>
+    </section>
+  )
+}
+
+function Squad({ squad }) {
+  if (!squad) return null
+  return (
+    <section className="panel" aria-labelledby="squad-title">
+      <h2 className="panel-title" id="squad-title">1군 스쿼드</h2>
+      <p className="panel-sub">포지션별 출전 시간 순 · 이적·임대(FPL u)와 미등록(n) 선수는 빠져 있어요</p>
+      <div className={styles.squad}>
+        {SQUAD_GROUPS.map(([key, label]) => (
+          <div key={key}>
+            <h3 className={styles.squadTitle}>{label} <span className="muted">{squad[key]?.length ?? 0}</span></h3>
+            <ul className="list-plain">
+              {(squad[key] ?? []).map(normalizePlayer).map((p) => (
+                <li key={p.id} className={styles.squadItem}>
+                  <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                  {p.status !== 'available' && <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>}
+                  <span className={styles.squadMeta}>{p.starts}선발 · {p.minutes?.toLocaleString()}분</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Unavailable({ list }) {
+  return (
+    <section className="panel" aria-labelledby="out-title">
+      <h2 className="panel-title" id="out-title">부상·결장</h2>
+      {list.length === 0 ? (
+        <p className="note">알려진 부상·결장이 없어요</p>
+      ) : (
+        <ul className={`list-plain ${styles.outList}`}>
+          {list.map((p) => (
+            <li key={p.id}>
+              <div className={styles.outHead}>
+                <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+              </div>
+              {p.note && <p className={styles.outNews}>{p.note}</p>}
+              <p className={styles.outMeta}>
+                {p.position}
+                {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
+                {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
+                {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="note">부상 정보: FPL</p>
+    </section>
   )
 }
 

@@ -7,7 +7,6 @@ import matches from './matches.json'
 import standings from './standings.json'
 import teams from './teams.json'
 import freshness from './freshness.json'
-import teamDetail from './team-detail.json'
 import accuracy from './accuracy.json'
 import detailFinished from './match-detail-finished.json'
 import detailScheduled from './match-detail-scheduled.json'
@@ -15,9 +14,8 @@ import history from './prediction-history.json'
 import ratings from './ratings.json'
 import simulation from './simulation.json'
 import performance from './performance.json'
-import {
-  ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, playerGames, seeded, squadFor,
-} from './samples.js'
+import { ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, seeded } from './samples.js'
+import { lineupsFor, matchPlayer, playerPage, teamPlayers } from './players.js'
 import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
 import { store } from '../local/store.js'
@@ -29,7 +27,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const TEAM_BY_ID = Object.fromEntries(teams.items.map((t) => [t.id, t]))
 const TEAM_BY_TLA = Object.fromEntries(teams.items.map((t) => [t.tla, t]))
-const RATING_BY_ID = Object.fromEntries(ratings.items.map((r) => [r.team.id, r]))
 
 // 팬 투표 샘플: 확률이 높은 쪽으로 조금 더 몰리게 (경기마다 같은 값)
 const votes = new Map()
@@ -50,14 +47,7 @@ function voteCounts(m) {
   return votes.get(m.id)
 }
 
-function squadOf(team) {
-  const played = matches.items.filter((m) => isFinished(m) && (m.home.id === team.id || m.away.id === team.id)).length
-  return squadFor(team, RATING_BY_ID[team.id], played)
-}
-
-function absencesFor(team) {
-  return squadOf(team).filter((p) => p.status !== 'available')
-}
+const absencesFor = (team) => teamPlayers(team, matches.items).unavailable
 
 function matchDetail(m) {
   const base = isFinished(m) ? detailFinished : detailScheduled
@@ -116,6 +106,15 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     const found = matches.items.find((x) => x.id === Number(m[1]))
     return found ? ok(matchDetail(found)) : notFound(p)
   }
+  if ((m = p.match(/^\/api\/matches\/(\d+)\/lineups$/))) {
+    const found = matches.items.find((x) => x.id === Number(m[1]))
+    return found ? ok(lineupsFor(found, matches.items)) : notFound(p)
+  }
+  if ((m = p.match(/^\/api\/matches\/(\d+)\/players\/(\d+)$/))) {
+    const found = matches.items.find((x) => x.id === Number(m[1]))
+    const body = found && matchPlayer(found, Number(m[2]), TEAM_BY_ID, matches.items)
+    return body ? ok(body) : notFound(p)
+  }
   if ((m = p.match(/^\/api\/matches\/(\d+)\/vote$/)) && method === 'POST') {
     const found = matches.items.find((x) => x.id === Number(m[1]))
     if (!found) return notFound(p)
@@ -134,23 +133,11 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     const team = TEAM_BY_ID[Number(m[1])]
     if (!team) return notFound(p)
     const upcoming = matches.items.filter((x) => !isFinished(x) && (x.home.id === team.id || x.away.id === team.id)).slice(0, 5)
-    const squad = squadOf(team)
-    return ok({ ...teamDetail, team, upcomingMatches: upcoming, unavailable: squad.filter((s) => s.status !== 'available'),
-      keyPlayers: squad.filter((s) => s.position !== 'GK').sort((a, b) => b.attShare - a.attShare).slice(0, 5),
-      rating: RATING_BY_ID[team.id] ?? null })
+    return ok({ team, ...teamPlayers(team, matches.items), upcomingMatches: upcoming })
   }
   if ((m = p.match(/^\/api\/players\/(\d+)$/))) {
-    const id = Number(m[1])
-    const team = TEAM_BY_ID[Math.floor(id / 100)]
-    const player = team && squadOf(team).find((s) => s.id === id)
-    if (!player) return notFound(p)
-    const squad = squadOf(team).sort((a, b) => b.attShare - a.attShare)
-    const teamMatches = matches.items
-      .filter((x) => isFinished(x) && (x.home.id === team.id || x.away.id === team.id))
-      .map((x) => ({ id: x.id, kickoffAt: x.kickoffAt, opponent: x.home.id === team.id ? x.away : x.home, venue: x.home.id === team.id ? 'HOME' : 'AWAY' }))
-    const next = matches.items.find((x) => !isFinished(x) && (x.home.id === team.id || x.away.id === team.id)) ?? null
-    return ok({ player: { ...player, team, shareRank: squad.findIndex((s) => s.id === id) + 1 }, games: playerGames(player, teamMatches),
-      nextMatch: next, rating: RATING_BY_ID[team.id] ?? null })
+    const body = playerPage(Number(m[1]), TEAM_BY_ID, matches.items)
+    return body ? ok(body) : notFound(p)
   }
   if (p === '/api/ratings') return ok(ratings)
   if (p === '/api/simulation') return ok(simulation)

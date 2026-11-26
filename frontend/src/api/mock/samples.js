@@ -1,4 +1,5 @@
-// mock 전용 '샘플' 값. 실제 데이터가 아직 없는 부분(선수 기록, 결장, 예측 게임 참여자, 운영 기록, 뉴스 제목)을
+// mock 전용 '샘플' 값. 실제 데이터가 아직 없는 부분(결장, 예측 게임 참여자, 운영 기록, 뉴스 제목)을
+// (선수·라인업 샘플은 players.js)
 // 시안처럼 [ ] 자리 표시로 채운다. 확률·레이팅·시뮬레이션·모델 성적은 샘플이 아니라 모델로 계산한 값이다 (gen 스크립트)
 
 // 같은 값이 매번 나오게 하는 간단한 난수
@@ -11,61 +12,13 @@ export function seeded(seed) {
   }
 }
 
-const POS = ['FW', 'MF', 'FW', 'MF', 'DF', 'DF', 'MF', 'GK']
-const POS_KO = { FW: '공격수', MF: '미드필더', DF: '수비수', GK: '골키퍼' }
-
-// 결장 샘플 (시안과 같은 경우: 아스날 선수 2 부상, 뉴캐슬 수비수 출전 의심, 리즈 공격수 결장)
+// 결장 샘플 (관리자 화면). 같은 선수가 mock/players.js의 FPL 상태(i·s·d)로도 들어 있다
 export const ABSENCES = [
   { tla: 'ARS', n: 2, status: 'out', attShare: 0.18, dfnShare: 0, since: '2026-11-09', source: '[출처]' },
   { tla: 'NEW', n: 5, status: 'doubt', attShare: 0, dfnShare: 0.09, since: '2026-11-17', source: '[출처]' },
   { tla: 'LEE', n: 1, status: 'out', attShare: 0.21, dfnShare: 0, since: '2026-11-12', source: '[출처]' },
+  { tla: 'CHE', n: 4, status: 'out', attShare: 0.12, dfnShare: 0, since: '2026-11-16', source: '[출처] 징계' },
 ]
-
-/** 팀별 주요 선수 8명 (이름은 자리 표시) */
-export function squadFor(team, rating, matchesPlayed = 10) {
-  const rnd = seeded(team.id * 7919)
-  const teamXg = (rating?.att ?? 1.4) * matchesPlayed
-  const raw = POS.map((p, i) => {
-    const base = p === 'FW' ? 0.32 : p === 'MF' ? 0.18 : p === 'DF' ? 0.06 : 0.005
-    return base * (0.7 + rnd() * 0.6) * (i < 2 ? 1.25 : 1)
-  })
-  const sum = raw.reduce((a, b) => a + b, 0)
-  return POS.map((pos, i) => {
-    const n = i + 1
-    const share = raw[i] / sum
-    const xg = Math.round(teamXg * share * 0.62 * 10) / 10
-    const xa = Math.round(teamXg * share * 0.38 * 10) / 10
-    const absence = ABSENCES.find((a) => a.tla === team.tla && a.n === n)
-    const minutes = Math.round((pos === 'GK' ? 900 : 640 + rnd() * 260) * (matchesPlayed / 10))
-    return {
-      id: team.id * 100 + n,
-      name: `[선수 ${n}]`,
-      position: pos,
-      positionKo: POS_KO[pos],
-      number: null,
-      status: absence?.status ?? 'available',
-      attShare: Math.round(share * 100) / 100,
-      dfnShare: absence?.dfnShare ?? 0,
-      xg,
-      xa,
-      appearances: Math.min(matchesPlayed, Math.round(minutes / 85)),
-      minutes,
-      since: absence?.since ?? null,
-    }
-  })
-}
-
-/** 선수 경기별 기록 샘플 */
-export function playerGames(player, teamMatches) {
-  const rnd = seeded(player.id)
-  return teamMatches.slice(-5).reverse().map((m) => {
-    const min = Math.round(60 + rnd() * 30)
-    const per = (player.xg / Math.max(player.appearances, 1)) * (0.5 + rnd())
-    const aper = (player.xa / Math.max(player.appearances, 1)) * (0.5 + rnd())
-    return { matchId: m.id, kickoffAt: m.kickoffAt, opponent: m.opponent, venue: m.venue, minutes: min,
-      xg: Math.round(per * 10) / 10, xa: Math.round(aper * 10) / 10, shots: Math.round(per * 5 + rnd() * 2) }
-  })
-}
 
 /** 뉴스 샘플: 시안처럼 제목·요약은 자리 표시. 모양은 docs/api 뉴스 응답과 같다 */
 export function newsSample(teamsByTla, now = Date.parse('2026-11-19T04:30:00Z')) {

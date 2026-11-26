@@ -5,16 +5,18 @@ import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
 import { formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
-import { STATUS_BADGE, STATUS_LABEL, normalizePlayer } from '../lib/players.js'
+import { POS_KO, STATUS_BADGE, normalizePlayer, sharePct, statusLabel } from '../lib/players.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import styles from './PlayerPage.module.css'
 
 const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값, 검증 전)
-const POS_KO = { FW: '공격수', MF: '미드필더', DF: '수비수', GK: '골키퍼' }
+const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d))
 
-// 선수 상세 (시안 Player): 기록 · 결장이 예측에 미치는 영향 · 경기별 기록. 선수 사진은 쓰지 않는다
+// 선수 상세 (시안 Player): 시즌 기록 · 결장이 예측에 미치는 영향 · 경기별 기록
+// 응답 {player, seasonStats, upcoming, matchLog} → 화면 값: 출전·xG·xA ← seasonStats, 경기별 ← matchLog(최신순으로 뒤집기),
+// 다음 경기 ← upcoming[0], 상태 소식 날짜 ← player.newsAddedAt
 function PlayerPage() {
   const { id } = useParams()
   const { data, error, loading, reload } = useApi((signal) => api.player(id, signal), [id])
@@ -33,7 +35,11 @@ function PlayerPage() {
 
   const p = normalizePlayer(data.player)
   const team = p.team
-  const per90 = (v) => (p.minutes ? ((v / p.minutes) * 90).toFixed(2) : '—')
+  const st = data.seasonStats ?? {}
+  const games = [...(data.matchLog ?? [])].reverse()
+  const next = data.upcoming?.[0] ?? null
+  const per90 = (v) => (st.minutes && v != null ? ((v / st.minutes) * 90).toFixed(2) : '—')
+  const gk = p.position === 'GK'
 
   return (
     <div className="page">
@@ -45,86 +51,104 @@ function PlayerPage() {
           <h1 className={styles.name}>{p.name}</h1>
           <p className="muted">
             <Link to={`/teams/${team.id}`}>{team.nameKo}</Link> · {POS_KO[p.position] ?? p.position}
-            {p.number ? ` · 등번호 ${p.number}` : ''}
           </p>
         </div>
         <div className={styles.status}>
-          <span className={`badge ${STATUS_BADGE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
-          {p.since && p.status !== 'available' && <span className="small muted">{formatShortDate(`${p.since}T12:00:00Z`)}부터</span>}
+          <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+          {p.status !== 'available' && p.newsAddedAt && <span className="small muted">{formatShortDate(p.newsAddedAt)} 소식</span>}
         </div>
+        {p.note && <p className={styles.news}>{p.note}</p>}
       </section>
 
       <div className="tiles">
         <div className="tile">
           <p className="tile-label">출전</p>
-          <p className="tile-value">{p.appearances}경기</p>
-          <p className="tile-note">{p.minutes?.toLocaleString()}분</p>
+          <p className="tile-value">{st.appearances ?? 0}경기</p>
+          <p className="tile-note">{(st.minutes ?? 0).toLocaleString()}분 · 선발 {st.starts ?? 0}</p>
         </div>
         <div className="tile">
           <p className="tile-label">xG (기대 득점)</p>
-          <p className="tile-value">{p.xg?.toFixed(1)}</p>
-          <p className="tile-note">90분당 {per90(p.xg)}</p>
+          <p className="tile-value">{num(st.xg)}</p>
+          <p className="tile-note">90분당 {per90(st.xg)}</p>
         </div>
         <div className="tile">
           <p className="tile-label">xA (기대 도움)</p>
-          <p className="tile-value">{p.xa?.toFixed(1)}</p>
-          <p className="tile-note">90분당 {per90(p.xa)}</p>
+          <p className="tile-value">{num(st.xa)}</p>
+          <p className="tile-note">90분당 {per90(st.xa)}</p>
         </div>
         <div className="tile">
           <p className="tile-label">팀 공격 기여 비중</p>
-          <p className={`tile-value ${styles.accent}`}>{Math.round((p.attShare ?? 0) * 100)}%</p>
-          {data.player.shareRank && <p className="tile-note">팀 내 {data.player.shareRank}위</p>}
+          <p className={`tile-value ${styles.accent}`}>{sharePct(p.attShare)}</p>
+          <p className="tile-note">
+            {p.shareRank ? `팀 내 ${p.shareRank}위` : '순위 없음'}
+            {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
+          </p>
         </div>
       </div>
 
+      <ul className={`list-plain ${styles.season}`} aria-label="시즌 기록">
+        <li><span>골</span><strong>{st.goals ?? 0}</strong></li>
+        <li><span>도움</span><strong>{st.assists ?? 0}</strong></li>
+        {gk ? <li><span>선방</span><strong>{st.saves ?? 0}</strong></li> : null}
+        {(gk || p.position === 'DF') && <li><span>클린시트</span><strong>{st.cleanSheets ?? 0}</strong></li>}
+        <li><span>경고</span><strong>{st.yellowCards ?? 0}</strong></li>
+        <li><span>퇴장</span><strong>{st.redCards ?? 0}</strong></li>
+      </ul>
+
       <div className={styles.cols}>
-        <Impact player={p} team={team} next={data.nextMatch} ratings={ratings.data} />
+        <Impact player={p} team={team} next={next} ratings={ratings.data} />
         <section className="panel" aria-labelledby="games-title">
           <h2 className="panel-title" id="games-title">경기별 기록</h2>
-          <p className="panel-sub">최근 출전 {data.games.length}경기</p>
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>날짜</th>
-                  <th>상대</th>
-                  <th className="num">출전</th>
-                  <th className="num">xG</th>
-                  <th className="num">xA</th>
-                  <th className="num">슈팅</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.games.map((g) => (
-                  <tr key={g.matchId}>
-                    <td className="muted">{formatShortDate(g.kickoffAt).replace(/\(.\)/, '')}</td>
-                    <td>
-                      <strong>{shortName(g.opponent)}</strong> <span className="muted">{g.venue === 'HOME' ? '홈' : '원정'}</span>
-                    </td>
-                    <td className="num">{g.minutes}분</td>
-                    <td className="num strong">{g.xg.toFixed(1)}</td>
-                    <td className="num strong">{g.xa.toFixed(1)}</td>
-                    <td className="num">{g.shots}</td>
+          <p className="panel-sub">이번 시즌 출전 {games.length}경기 · 최신순</p>
+          {games.length === 0 ? (
+            <p className="note">이번 시즌 출전 기록이 없어요</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>날짜</th>
+                    <th>상대</th>
+                    <th className="num">출전</th>
+                    <th className="num">골·도움</th>
+                    <th className="num">xG</th>
+                    <th className="num">xA</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="note">선수 기록: API-Football · 부상 정보: FPL</p>
+                </thead>
+                <tbody>
+                  {games.map((g) => (
+                    <tr key={g.matchId}>
+                      <td className="muted">{formatShortDate(g.kickoffAt).replace(/\(.\)/, '')}</td>
+                      <td>
+                        <strong>{shortName(g.opponent)}</strong> <span className="muted">{g.homeAway === 'HOME' ? '홈' : '원정'}</span>
+                      </td>
+                      <td className="num">{g.stats?.minutes ?? 0}분{g.stats?.started === false ? ' (교체)' : ''}</td>
+                      <td className="num">{g.stats?.goals ?? 0}·{g.stats?.assists ?? 0}</td>
+                      <td className="num strong">{num(g.stats?.xg)}</td>
+                      <td className="num strong">{num(g.stats?.xa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="note">선수 기록·부상 정보: FPL</p>
         </section>
       </div>
     </div>
   )
 }
 
-// 이 선수가 빠지면: 공격력 × (1 − 0.5 × 기여 비중) → 같은 모델 식으로 예상 득점·승리 확률을 다시 계산
+// 이 선수가 빠지면: 공격력 × (1 − 0.5 × 공격 기여), 실점(수비력) × (1 + 0.5 × 수비 기여)
+// → 같은 모델 식으로 예상 득점·승리 확률을 다시 계산 (step3_model.apply_absences와 같은 식)
 function Impact({ player: p, team, next, ratings }) {
   const share = p.attShare ?? 0
-  if (!next || !ratings?.model || share === 0) {
+  const dshare = p.dfnShare ?? 0
+  if (!next || !ratings?.model || (share === 0 && dshare === 0)) {
     return (
       <section className="panel">
         <h2 className="panel-title">결장이 예측에 미치는 영향</h2>
-        <p className="note">{share === 0 ? '공격 기여 비중이 없어 공격력 보정에는 영향이 없어요' : '다음 경기 예측이 나오면 계산해요'}</p>
+        <p className="note">{share === 0 && dshare === 0 ? '공격·수비 기여 비중이 없어 예측 보정에는 영향이 없어요' : '다음 경기와 팀 레이팅이 나오면 계산해요'}</p>
       </section>
     )
   }
@@ -132,19 +156,21 @@ function Impact({ player: p, team, next, ratings }) {
   const mine = ratings.items.find((r) => r.team.id === team.id)
   const opp = ratings.items.find((r) => r.team.id === (home ? next.away.id : next.home.id))
   if (!mine || !opp) return null
-  const after = { ...mine, att: mine.att * (1 - ABSENCE_ALPHA * share) }
+  const after = { ...mine, att: mine.att * (1 - ABSENCE_ALPHA * share), dfn: mine.dfn * (1 + ABSENCE_ALPHA * dshare) }
   const calc = (me) => {
     const [lh, la] = home ? expectedGoals(ratings.model, me, opp) : expectedGoals(ratings.model, opp, me)
     const s = summarize(lh, la)
-    return { xg: home ? lh : la, win: home ? s.pHome : s.pAway }
+    return { xg: home ? lh : la, xga: home ? la : lh, win: home ? s.pHome : s.pAway }
   }
   const b = calc(mine)
   const a = calc(after)
   const rows = [
-    [`${team.nameKo} 공격력`, mine.att.toFixed(2), after.att.toFixed(2)],
+    share > 0 && [`${team.nameKo} 공격력`, mine.att.toFixed(2), after.att.toFixed(2)],
+    dshare > 0 && [`${team.nameKo} 수비력 (실점, 낮을수록 좋음)`, mine.dfn.toFixed(2), after.dfn.toFixed(2)],
     [`${team.nameKo} 예상 득점`, b.xg.toFixed(2), a.xg.toFixed(2)],
+    dshare > 0 && [`${team.nameKo} 예상 실점`, b.xga.toFixed(2), a.xga.toFixed(2)],
     [`${team.nameKo} 승리 확률`, `${Math.round(b.win * 100)}%`, `${Math.round(a.win * 100)}%`],
-  ]
+  ].filter(Boolean)
   const oppTeam = home ? next.away : next.home
   return (
     <section className="panel" aria-labelledby="impact-title">
@@ -163,7 +189,10 @@ function Impact({ player: p, team, next, ratings }) {
         ))}
       </ul>
       <p className={styles.formula}>
-        공격력 × (1 − {ABSENCE_ALPHA} × {Math.round(share * 100)}%) — 빠진 몫의 절반은 대체 선수가 메운다고 가정했어요. 이 비율은 아직 검증 전인 가정값이에요.
+        {share > 0 && <>공격력 × (1 − {ABSENCE_ALPHA} × {sharePct(share)})</>}
+        {share > 0 && dshare > 0 && ' · '}
+        {dshare > 0 && <>실점 × (1 + {ABSENCE_ALPHA} × {sharePct(dshare)})</>}
+        {' '}— 빠진 몫의 절반은 대체 선수가 메운다고 가정했어요. 이 비율은 아직 검증 전인 가정값이에요.
       </p>
       <Link to={`/matches/${next.id}`} className="link-btn">
         {next.home.nameKo} vs {next.away.nameKo} 예측 보기
