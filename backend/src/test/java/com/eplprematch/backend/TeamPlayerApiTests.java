@@ -294,6 +294,27 @@ class TeamPlayerApiTests {
 	}
 
 	@Test
+	void aTransferredPlayersRecordsStayWithTheTeamHePlayedFor() throws Exception {
+		// 11-27 리뷰 K1. Moss(99211)는 990002에 리버풀(64)로 뛰고 맨유(66)로 이적했다. 비중은 player_match_stats.team_id가
+		// 그 팀인 행만 쓴다: 맨유에는 그 팀 소속 기록이 하나도 없어 Moss의 비중·순위는 null이다(리버풀 기록이 맨유로 따라오면
+		// attShare 1, shareRank 1이 된다). 리버풀 분모에는 Moss의 기록이 남는다: 선발 11명 × (xg 0.05 + xa 0.04) + 득점 0.35
+		// + 도움 0.30 = 1.64, Ward 0.09 / 1.64 = 0.0549 (Moss를 빼면 0.09 / 1.55 = 0.0581)
+		call("/api/players/99211").andExpect(status().isOk())
+			.andExpect(jsonPath("$.player.team.id").value(66))
+			.andExpect(jsonPath("$.player.attShare").value(nullValue()))
+			.andExpect(jsonPath("$.player.dfnShare").value(nullValue()))
+			.andExpect(jsonPath("$.player.shareRank").value(nullValue()));
+		call("/api/teams/66").andExpect(status().isOk())
+			.andExpect(jsonPath("$.keyPlayers[?(@.webName == 'Moss')].xg", contains(nullValue())))
+			.andExpect(jsonPath("$.keyPlayers[?(@.webName == 'Moss')].attShare", contains(nullValue())));
+		call("/api/teams/64").andExpect(status().isOk())
+			.andExpect(jsonPath("$.keyPlayers[*].webName", not(hasItem("Moss"))));
+		call("/api/players/99210").andExpect(status().isOk())
+			.andExpect(jsonPath("$.player.team.id").value(64))
+			.andExpect(jsonPath("$.player.attShare").value(near(0.0549)));
+	}
+
+	@Test
 	void unknownPlayerIs404() throws Exception {
 		call("/api/players/999").andExpect(status().isNotFound())
 			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
