@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { predictionPercents } from '../../lib/prob.js'
 import { formatShortDateTime } from '../../lib/time.js'
 import Icon from '../common/Icon.jsx'
+import { readFeatures, xgText } from '../../lib/features.js'
 import styles from './ShareDialog.module.css'
 
 // 예측 공유 (시안 ShareCard 1200×630). 링크 복사 · 이미지 저장(캔버스로 직접 그림) · 기기 공유
 function ShareDialog({ match: m, onClose }) {
   const [msg, setMsg] = useState(null)
   const pct = predictionPercents(m.prediction)
-  const f = m.prediction?.features
+  const f = readFeatures(m.prediction?.features) // 예상 득점이 없는 모델(elo)이면 VS
   const url = `${window.location.origin}/matches/${m.id}`
 
   useEffect(() => {
@@ -63,7 +64,7 @@ function ShareDialog({ match: m, onClose }) {
             <strong>{m.home.nameKo}</strong>
             <span className={styles.cardXg}>
               <small>예상 득점</small>
-              {f ? `${f.xgHome.toFixed(2)} : ${f.xgAway.toFixed(2)}` : 'VS'}
+              {xgText(f) ?? 'VS'}
             </span>
             <strong>{m.away.nameKo}</strong>
           </div>
@@ -134,7 +135,7 @@ function drawCard(m, pct, f, host) {
   g.fillText('예상 득점', 600, 226)
   g.fillStyle = v('--text')
   g.font = `800 64px ${font}`
-  g.fillText(f ? `${f.xgHome.toFixed(2)} : ${f.xgAway.toFixed(2)}` : 'VS', 600, 286)
+  g.fillText(xgText(f) ?? 'VS', 600, 286)
   let x = 64
   const W = 1072
   ;[v('--prob-home'), v('--prob-draw'), v('--prob-away')].forEach((col, i) => {

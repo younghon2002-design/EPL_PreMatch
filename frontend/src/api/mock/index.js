@@ -1,9 +1,11 @@
-// mock 모드(`npm run dev:mock`)용 가짜 서버. 응답 모양은 docs/api 예시와 frontend/API_PROPOSAL.md를 따른다
+// mock 모드(`npm run dev:mock`)용 가짜 서버. 응답 모양은 docs/api 예시(2-2a·2-2b·5·9-a)와 conventions.md를 따른다
+// 실제 서버처럼 섞어 둔다 (PR #1 리뷰 M3): 1~2라운드 종료 경기는 예측 없음(null), 12라운드부터는 Elo 기준선 예측
+// (features = eloHome·eloAway·eloDiff, 소수 Elo, 일부는 features null), 나머지는 xg-poisson-v1 예측(features에 예상 득점까지)
 // - 모델로 계산한 값 (11-19 데이터, 서비스 모델 ≤2025 학습, 모두 경기 전 정보만 사용):
 //     matches.json(1~10라운드는 경기 전 예측 재현) · prediction-history.json · ratings.json · simulation.json · performance.json
 // - 샘플 값 (samples.js): 선수·결장·예측 게임 참여자·운영 기록·뉴스 제목 → 시안처럼 [ ] 자리 표시
 // 프로필·포인트·예측 게임·상점·알림 설정은 mock이 아니라 src/api/local이 처리한다 (실제 모드와 같은 코드, C1)
-import matches from './matches.json'
+import rawMatches from './matches.json'
 import standings from './standings.json'
 import teams from './teams.json'
 import freshness from './freshness.json'
@@ -15,7 +17,7 @@ import ratings from './ratings.json'
 import simulation from './simulation.json'
 import performance from './performance.json'
 import { ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, seeded } from './samples.js'
-import { lineupsFor, matchPlayer, playerPage, teamPlayers } from './players.js'
+import { lineupsFor, matchPlayer, playerPage, scorersFor, teamPlayers } from './players.js'
 import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
 import { store } from '../local/store.js'
@@ -25,6 +27,20 @@ const fail = (status, title, detail) => ({ status, body: { title, status, detail
 const notFound = (path) => fail(404, 'Not Found', `${path} not found`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// 표시 예측 모양을 실제 서버처럼: 예측 없음 · Elo 기준선(xG 키 없음) · features null · xg-poisson 섞기
+function serverShape(m) {
+  if (m.status === 'FINISHED' && m.matchday <= 2) return { ...m, prediction: null }
+  if (m.matchday >= 12 && m.prediction) {
+    const f = m.prediction.features ?? {}
+    const eloHome = (f.eloHome ?? 1500) + 0.66324816549
+    const eloAway = (f.eloAway ?? 1500) + 0.1182736
+    const features = m.id % 7 === 0 ? null : { eloAway, eloDiff: Math.round((eloHome - eloAway) / 100 * 1e4) / 1e4, eloHome }
+    return { ...m, prediction: { ...m.prediction, modelVersion: 'elo-baseline-v1', features } }
+  }
+  return m
+}
+const matches = { items: rawMatches.items.map(serverShape) }
+
 const TEAM_BY_ID = Object.fromEntries(teams.items.map((t) => [t.id, t]))
 const TEAM_BY_TLA = Object.fromEntries(teams.items.map((t) => [t.tla, t]))
 
@@ -32,10 +48,11 @@ const TEAM_BY_TLA = Object.fromEntries(teams.items.map((t) => [t.tla, t]))
 const votes = new Map()
 function voteCounts(m) {
   if (!votes.has(m.id)) {
-    const p = m.prediction
+    const p = m.prediction ?? { pHome: 0.4, pDraw: 0.27, pAway: 0.33 }
     const rnd = seeded(m.id)
     const total = 600 + Math.round(rnd() * 500)
-    if (!p) votes.set(m.id, { home: 0, draw: 0, away: 0 })
+    if (m.id % 11 === 0) votes.set(m.id, { home: 0, draw: 0, away: 0 }) // 투표 0
+    else if (m.id % 13 === 0) votes.set(m.id, { home: 300, draw: 120, away: 300 }) // 최다 동률 → fanPick SPLIT
     else {
       const w = [p.pHome ** 1.3, p.pDraw ** 1.8, p.pAway ** 1.3]
       const s = w[0] + w[1] + w[2]
@@ -49,30 +66,46 @@ function voteCounts(m) {
 
 const absencesFor = (team) => teamPlayers(team, matches.items).unavailable
 
+// 경기 상세 (2-2b 예시 3·5 + 9-a 예시 2 모양). result는 FINISHED일 때만: 예측이 없으면 aiPick·aiHit null,
+// 투표 0이면 fanPick null, 최다 동률이면 'SPLIT'이고 그때 fanHit null (conventions '모델 성적')
 function matchDetail(m) {
   const base = isFinished(m) ? detailFinished : detailScheduled
   const row = (teamId) => standings.items.find((r) => r.team.id === teamId) ?? null
   const v = voteCounts(m)
   const total = v.home + v.draw + v.away
   let result = null
-  if (isFinished(m) && m.prediction) {
+  if (isFinished(m)) {
     const actual = m.homeScore > m.awayScore ? 'HOME' : m.homeScore === m.awayScore ? 'DRAW' : 'AWAY'
-    const aiPick = topOutcome(m.prediction)
-    const fanPick = total ? ['HOME', 'DRAW', 'AWAY'][[v.home, v.draw, v.away].indexOf(Math.max(v.home, v.draw, v.away))] : null
-    result = { actual, aiPick, aiHit: aiPick === actual, fanPick, fanHit: fanPick === actual }
+    const aiPick = m.prediction ? topOutcome(m.prediction) : null
+    const top = Math.max(v.home, v.draw, v.away)
+    const leaders = ['HOME', 'DRAW', 'AWAY'].filter((_, i) => [v.home, v.draw, v.away][i] === top)
+    const fanPick = !total ? null : leaders.length > 1 ? 'SPLIT' : leaders[0]
+    result = { actual, aiPick, aiHit: aiPick ? aiPick === actual : null, fanPick,
+      fanHit: fanPick && fanPick !== 'SPLIT' ? fanPick === actual : null }
+  }
+  const h2h = matches.items.filter((x) => isFinished(x) && x.kickoffAt < m.kickoffAt &&
+    [x.home.id, x.away.id].sort().join() === [m.home.id, m.away.id].sort().join()).slice(-5).reverse()
+  const homeWins = h2h.filter((x) => (x.homeScore > x.awayScore ? x.home.id : x.homeScore < x.awayScore ? x.away.id : null) === m.home.id).length
+  const awayWins = h2h.filter((x) => (x.homeScore > x.awayScore ? x.home.id : x.homeScore < x.awayScore ? x.away.id : null) === m.away.id).length
+  const stat = (k) => {
+    const rnd = seeded(m.id * 3 + k)
+    const shots = 6 + Math.round(rnd() * 12)
+    return [{ type: 'Shots on Goal', value: Math.round(shots * (0.25 + rnd() * 0.25)) }, { type: 'Total Shots', value: shots },
+      { type: 'Ball Possession', value: `${k ? 100 - (40 + (m.id % 21)) : 40 + (m.id % 21)}%` },
+      { type: 'expected_goals', value: (0.4 + rnd() * 2).toFixed(2) }]
   }
   return {
     ...base,
     match: { ...m, updatedAt: '2026-11-19T04:17:22Z' },
-    scorers: { home: [], away: [] },
+    predictionHistory: m.prediction ? history[m.id] ?? [] : [],
+    scorers: isFinished(m) ? scorersFor(m, matches.items) : { home: [], away: [] },
     comparison: { home: row(m.home.id), away: row(m.away.id) },
-    headToHead: { matches: [], homeWins: 0, draws: 0, awayWins: 0 },
-    unavailable: { home: isFinished(m) ? [] : absencesFor(m.home), away: isFinished(m) ? [] : absencesFor(m.away) },
-    stats: null,
+    headToHead: { matches: h2h, homeWins, draws: h2h.length - homeWins - awayWins, awayWins },
+    unavailable: { home: absencesFor(m.home), away: absencesFor(m.away) },
+    stats: isFinished(m) && m.id % 5 !== 0 ? { home: stat(0), away: stat(1), fetchedAt: '2026-11-19T01:00:00Z' } : null,
     modelScore: accuracy,
     vote: { ...v, total, open: isOpen(m) },
     result,
-    predictionHistory: history[m.id] ?? [],
   }
 }
 

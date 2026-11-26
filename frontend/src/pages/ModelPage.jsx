@@ -8,6 +8,9 @@ import ModelPending from '../components/common/ModelPending.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
 import styles from './ModelPage.module.css'
 
+/** 숫자면 소수 d자리, 아니면 '—' (모델 결과 파일에 빠진 값이 있어도 화면이 멈추지 않게) */
+const fx = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—')
+
 // 모델 › 성적: 26/27 경기 전 예측의 적중률·log loss·보정, 공개 전 walk-forward 검증 기록
 // 두 가지 성적을 나눠 보여 준다
 //  - 재현(basis: replay, /api/predictions/performance): 같은 모델로 경기 전 정보만 써서 다시 계산한 값. 1라운드부터 있음
@@ -51,14 +54,14 @@ function ModelPage() {
         </div>
         <div className="tile">
           <p className="tile-label">가장 높게 본 결과가 맞은 비율</p>
-          <p className="tile-value">{(data.accuracy * 100).toFixed(1)}%</p>
+          <p className="tile-value">{fx(data.accuracy * 100, 1)}%</p>
           <p className="tile-note">축구는 55% 안팎이 현실적인 상한</p>
         </div>
         <div className="tile">
           <p className="tile-label">log loss (낮을수록 좋음)</p>
-          <p className="tile-value">{ll.model.toFixed(3)}</p>
+          <p className="tile-value">{fx(ll.model, 3)}</p>
           <p className="tile-note">
-            Elo {ll.elo.toFixed(3)}
+            Elo {fx(ll.elo, 3)}
             {ll.odds !== null && ll.odds !== undefined ? ` · 배당사 ${ll.odds.toFixed(3)}` : ' · 배당사 자료는 26/27 없음'}
           </p>
         </div>
@@ -122,12 +125,12 @@ function ModelPage() {
                   <tr key={w.season}>
                     <td className="strong">{w.season}</td>
                     <td className="num">
-                      <strong className={styles.ours}>{w.model.toFixed(4)}</strong> <span className="muted">({w.modelRps.toFixed(4)})</span>
+                      <strong className={styles.ours}>{fx(w.model, 4)}</strong> <span className="muted">({fx(w.modelRps, 4)})</span>
                     </td>
-                    <td className="num">{w.elo.toFixed(4)}</td>
-                    <td className="num">{w.odds.toFixed(4)}</td>
+                    <td className="num">{fx(w.elo, 4)}</td>
+                    <td className="num">{fx(w.odds, 4)}</td>
                     <td className="num">
-                      {w.league.toFixed(4)} <span className="muted">({w.leagueRps.toFixed(4)})</span>
+                      {fx(w.league, 4)} <span className="muted">({fx(w.leagueRps, 4)})</span>
                     </td>
                     <td>{w.verdict}</td>
                   </tr>
@@ -163,7 +166,7 @@ function LiveRecord({ state }) {
           </div>
           <div className="tile">
             <p className="tile-label">가장 높게 본 결과가 맞은 비율</p>
-            <p className="tile-value">{(acc.rate * 100).toFixed(1)}%</p>
+            <p className="tile-value">{fx(acc.rate * 100, 1)}%</p>
             <p className="tile-note">{acc.hits}경기 적중</p>
           </div>
           {d.logLoss?.model !== null && d.logLoss?.model !== undefined && (

@@ -5,6 +5,7 @@ import { useSeason } from '../../hooks/useSeason.js'
 import { useApi } from '../../hooks/useApi.js'
 import { api } from '../../api/endpoints.js'
 import { formatShortDateTime } from '../../lib/time.js'
+import { LEAGUE_LOGO } from '../../config/images.js'
 import styles from './SectionHero.module.css'
 
 // 섹션 헤더: 상단 메뉴 갈래의 로고·제목·설명 + 오른쪽 버튼 + 하위 탭. 모바일에서는 하위 탭만 남긴다 (시안 Mobile)
@@ -14,8 +15,8 @@ function SectionHero({ menu }) {
     <section className={styles.hero} aria-label={hero.title}>
       <div className={styles.inner}>
         <div className={styles.top}>
-          {hero.logo ? (
-            <img className={styles.logo} src="/brand/premier-league-lion.png" alt="" width="52" height="64" />
+          {hero.logo && LEAGUE_LOGO ? (
+            <img className={styles.logo} src={LEAGUE_LOGO} alt="" width="52" height="64" />
           ) : (
             <span className={styles.icon}>
               <Icon name={menu.icon} size={24} />

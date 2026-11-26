@@ -69,3 +69,8 @@ export function daysLeft(iso, now = new Date()) {
   const days = Math.floor(diff / 86400000)
   return days === 0 ? '오늘' : `${days}일 남음`
 }
+
+/** 킥오프까지 남은 시간(일, 소수). 지났으면 음수 */
+export function daysUntil(iso, now = new Date()) {
+  return (new Date(iso).getTime() - now.getTime()) / 86400000
+}

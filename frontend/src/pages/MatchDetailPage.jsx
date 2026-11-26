@@ -3,9 +3,9 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
-import { daysLeft, formatShortDateTime } from '../lib/time.js'
+import { daysLeft, daysUntil, formatShortDateTime } from '../lib/time.js'
 import { MULTIPLIER_NOTICE, historyReason, predictionPercents, toPercents } from '../lib/prob.js'
-import { summarize } from '../lib/poisson.js'
+import { readFeatures, scoreSummary, xgText } from '../lib/features.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
 import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/players.js'
 import { josa } from '../lib/teams.js'
@@ -19,17 +19,8 @@ import ShareDialog from '../components/match/ShareDialog.jsx'
 import Lineups from '../components/match/Lineups.jsx'
 import styles from './MatchDetailPage.module.css'
 
-const SECTIONS = [
-  ['overview', '개요'],
-  ['scores', '스코어 확률표'],
-  ['factors', '확률의 근거'],
-  ['fans', '사용자 픽'],
-  ['history', '확률 변화'],
-  ['lineups', '라인업'],
-  ['absences', '결장·부상'],
-]
-
 // 경기 상세 (시안 Detail · MobileDetail). 확률은 표시용 예측(match.prediction) 하나만 쓴다
+// 예측이 없거나(null) features가 모델마다 달라도(elo: Elo만, xg-poisson: 예상 득점까지) 있는 것만 그린다
 function MatchDetailPage() {
   const { id } = useParams()
   const { data, error, loading, reload } = useApi((signal) => api.match(id, signal), [id])
@@ -49,8 +40,19 @@ function MatchDetailPage() {
 
   const m = data.match
   const pred = m.prediction
-  const f = pred?.features
+  const f = readFeatures(pred?.features)
+  const rows = pred ? factorRows(f) : []
+  const history = pred ? data.predictionHistory ?? [] : []
   const names = { home: m.home.nameKo, away: m.away.nameKo }
+  const sections = [
+    ['overview', '개요', true],
+    ['scores', '스코어 확률표', f.hasXg],
+    ['factors', '확률의 근거', rows.length > 0],
+    ['fans', '사용자 픽', true],
+    ['history', '확률 변화', history.length > 0],
+    ['lineups', '라인업', true],
+    ['absences', '결장·부상', !isFinished(m)],
+  ].filter((x) => x[2])
 
   return (
     <div className="page">
@@ -63,26 +65,22 @@ function MatchDetailPage() {
         )}
       </div>
 
-      <Header match={m} result={data.result} />
+      <Header match={m} result={data.result} features={f} />
 
-      {pred ? (
-        <>
-          <nav className={styles.sections} aria-label="경기 상세 바로가기">
-            {SECTIONS.map(([key, label]) => (
-              <a key={key} href={`#${key}`}>{label}</a>
-            ))}
-          </nav>
-          <Overview match={m} features={f} unavailable={data.unavailable} />
-          <div className={styles.twoCol}>
-            {f && <ScoreTable features={f} names={names} />}
-            {f && <Factors features={f} names={names} />}
-          </div>
-          <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
-          <ProbHistory history={data.predictionHistory ?? []} names={names} />
-        </>
-      ) : (
-        <StateMessage>AI 확률 준비 중이에요. 예측은 킥오프 14일 전에 공개돼요.</StateMessage>
+      <nav className={styles.sections} aria-label="경기 상세 바로가기">
+        {sections.map(([key, label]) => (
+          <a key={key} href={`#${key}`}>{label}</a>
+        ))}
+      </nav>
+      {pred ? <Overview match={m} features={f} unavailable={data.unavailable} /> : <NoPrediction match={m} />}
+      {(f.hasXg || rows.length > 0) && (
+        <div className={f.hasXg && rows.length ? styles.twoCol : ''}>
+          {f.hasXg && <ScoreTable features={f} names={names} />}
+          {rows.length > 0 && <Factors rows={rows} names={names} />}
+        </div>
       )}
+      <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
+      <ProbHistory history={history} names={names} />
       <Lineups match={m} />
       <Absences unavailable={data.unavailable} names={names} finished={isFinished(m)} />
 
@@ -98,9 +96,9 @@ function MatchDetailPage() {
   )
 }
 
-function Header({ match: m, result }) {
+function Header({ match: m, result, features: f }) {
   const pred = m.prediction
-  const f = pred?.features
+  const xg = xgText(f)
   const done = isFinished(m)
   const left = daysLeft(m.kickoffAt)
   const status =
@@ -111,7 +109,7 @@ function Header({ match: m, result }) {
       <p className={styles.meta}>
         프리미어리그 · {formatShortDateTime(m.kickoffAt)}
         {status ? ` · ${status}` : ''}
-        {done && result && (
+        {done && typeof result?.aiHit === 'boolean' && (
           <span className={`badge ${result.aiHit ? 'badge-accent' : ''} ${styles.hit}`}>{result.aiHit ? 'AI 적중' : 'AI 빗나감'}</span>
         )}
       </p>
@@ -124,14 +122,12 @@ function Header({ match: m, result }) {
               <span className={styles.score}>
                 {m.homeScore} : {m.awayScore}
               </span>
-              {f && <span className={styles.centerSub}>예상 득점 {f.xgHome.toFixed(2)} : {f.xgAway.toFixed(2)}</span>}
+              {xg && <span className={styles.centerSub}>예상 득점 {xg}</span>}
             </>
-          ) : f ? (
+          ) : xg ? (
             <>
               <span className={styles.centerLabel}>예상 득점</span>
-              <span className={styles.score}>
-                {f.xgHome.toFixed(2)} : {f.xgAway.toFixed(2)}
-              </span>
+              <span className={styles.score}>{xg}</span>
             </>
           ) : (
             <span className={styles.score}>VS</span>
@@ -160,39 +156,61 @@ function TeamSide({ team, side }) {
   )
 }
 
+// 예측이 없을 때 상태별 안내 (종료·진행 중 경기에 '14일 전 공개'가 나오지 않게)
+function NoPrediction({ match: m }) {
+  const days = daysUntil(m.kickoffAt)
+  const text =
+    m.status === 'POSTPONED'
+      ? '연기된 경기예요. 새 일정이 정해지면 예측을 다시 계산해요.'
+      : !isOpen(m)
+        ? '이 경기는 킥오프 전 AI 예측 기록이 없어요.'
+        : days > 14
+          ? '예측은 킥오프 14일 전에 공개돼요.'
+          : 'AI 확률 준비 중이에요. 다음 계산 때 나와요.'
+  return <StateMessage>{text}</StateMessage>
+}
+
 function Overview({ match: m, features: f, unavailable }) {
-  const s = f ? summarize(f.xgHome, f.xgAway) : null
+  const s = scoreSummary(f)
+  const likely = s ? s.likelyScore : f.likelyScore
+  const over = f.pOver25 ?? s?.pOver25 ?? null
   const outs = [...(unavailable?.home ?? []), ...(unavailable?.away ?? [])].map(normalizePlayer)
   const applied = outs.filter((p) => p.status === 'out').length
-  return (
-    <div className="tiles three">
-      <div className="tile">
+  const tiles = [
+    likely && (
+      <div className="tile" key="likely">
         <p className="tile-label">가장 가능성 높은 스코어</p>
         <p className="tile-value">
-          {s ? s.likelyScore.replace('-', ' - ') : '—'}
+          {likely.replace('-', ' - ')}
           {s && <small>{(s.pLikely * 100).toFixed(1)}%</small>}
         </p>
         {isFinished(m) && <p className="tile-note">실제 {m.homeScore} - {m.awayScore}</p>}
       </div>
-      <div className="tile">
+    ),
+    over != null && (
+      <div className="tile" key="over">
         <p className="tile-label">3골 이상 (오버 2.5)</p>
-        <p className="tile-value">{f ? `${Math.round(f.pOver25 * 100)}%` : '—'}</p>
+        <p className="tile-value">{Math.round(over * 100)}%</p>
         {isFinished(m) && <p className="tile-note">실제 {m.homeScore + m.awayScore}골</p>}
       </div>
-      <div className="tile">
+    ),
+    !isFinished(m) && ( // 결장은 지금 상태라 끝난 경기에는 보이지 않는다
+      <div className="tile" key="abs">
         <p className="tile-label">결장 반영</p>
         <p className={styles.tileText}>
           {outs.length ? `확정 결장 ${applied}명 반영 · 출전 의심 ${outs.length - applied}명` : '반영할 결장 없음'}
         </p>
         <p className="tile-note">출전 의심은 확정되면 다시 계산해요</p>
       </div>
-    </div>
-  )
+    ),
+  ].filter(Boolean)
+  if (!tiles.length) return null
+  return <div className={`tiles ${tiles.length === 3 ? 'three' : ''}`}>{tiles}</div>
 }
 
 // 스코어 확률표 0~4골 (확률은 예상 득점으로 다시 계산: 모델과 같은 포아송 방식)
 function ScoreTable({ features: f, names }) {
-  const M = useMemo(() => summarize(f.xgHome, f.xgAway).matrix, [f.xgHome, f.xgAway])
+  const M = useMemo(() => scoreSummary(f).matrix, [f])
   const N = 5
   const max = Math.max(...M.slice(0, N).flatMap((r) => r.slice(0, N)))
   return (
@@ -236,25 +254,31 @@ function ScoreTable({ features: f, names }) {
   )
 }
 
-function Factors({ features: f, names }) {
-  const rows = [
+// 확률의 근거: 두 팀 값이 모두 숫자인 지표만 (elo 예측이면 Elo 한 줄)
+function factorRows(f) {
+  return [
     { label: '공격력 (상대 보정 xG 득점)', note: '경기당 만들어 내는 기회의 질 · 높을수록 강해요', h: f.attHome, a: f.attAway, fmt: (v) => v.toFixed(2), better: 'high', max: 2.6 },
     { label: '수비력 (상대 보정 xG 실점)', note: '경기당 내주는 기회의 질 · 낮을수록 강해요 (막대는 강한 쪽이 길게)', h: f.dfnHome, a: f.dfnAway, fmt: (v) => v.toFixed(2), better: 'low', max: 2.6 },
-    { label: 'Elo 레이팅', note: '실제 결과로 쌓은 전력 점수', h: f.eloHome, a: f.eloAway, fmt: (v) => String(v), better: 'high', min: 1350, max: 1950 },
-  ]
+    { label: 'Elo 레이팅', note: '실제 결과로 쌓은 전력 점수', h: f.eloHome, a: f.eloAway, fmt: (v) => String(Math.round(v)), better: 'high', min: 1350, max: 1950 },
+  ].filter((r) => r.h != null && r.a != null)
+}
+
+function Factors({ rows, names }) {
   const bar = (r, v) => {
     if (r.better === 'low') return Math.max(0.06, Math.min(1, (r.max - v) / (r.max - 0.5)))
     const lo = r.min ?? 0
     return Math.max(0.06, Math.min(1, (v - lo) / (r.max - lo)))
   }
-  const wins = rows.map((r) => (r.better === 'low' ? r.a < r.h : r.a > r.h))
-  const awayWins = wins.filter(Boolean).length
-  const leader = awayWins >= 2 ? names.away : names.home
-  const count = awayWins >= 2 ? awayWins : 3 - awayWins
-  const summary =
-    count === 3
-      ? `${josa(leader, '이', '가')} 공격·수비·Elo 세 지표에서 모두 앞서요.`
-      : `${josa(leader, '이', '가')} 세 지표 중 ${count}개에서 앞서요.`
+  const ahead = (r) => (r.h === r.a ? null : (r.better === 'low' ? r.a < r.h : r.a > r.h) ? 'away' : 'home')
+  const away = rows.filter((r) => ahead(r) === 'away').length
+  const home = rows.filter((r) => ahead(r) === 'home').length
+  const leader = away > home ? names.away : names.home
+  const count = Math.max(away, home)
+  let summary
+  if (away === home) summary = '두 팀 지표가 비슷해요.'
+  else if (rows.length === 1) summary = `${leader}의 ${rows[0].label}가 더 높아요 (${Math.abs(Math.round(rows[0].h - rows[0].a))}점 차).`
+  else if (count === rows.length) summary = `${josa(leader, '이', '가')} ${rows.length}개 지표에서 모두 앞서요.`
+  else summary = `${josa(leader, '이', '가')} ${rows.length}개 지표 중 ${count}개에서 앞서요.`
   return (
     <section className="panel" id="factors" aria-labelledby="factors-title">
       <h2 className="panel-title" id="factors-title">확률의 근거</h2>
@@ -275,7 +299,7 @@ function Factors({ features: f, names }) {
           </div>
         ))}
       </div>
-      <p className={styles.summary}>{summary} 홈 이점은 모델의 홈·원정 득점 식에 따로 들어가 있어요.</p>
+      <p className={styles.summary}>{summary} 홈 이점은 모델 식에 따로 들어가 있어요.</p>
     </section>
   )
 }
@@ -329,9 +353,9 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
     <section className="panel" id="fans" aria-labelledby="fans-title">
       <div className="panel-head">
         <div>
-          <h2 className="panel-title" id="fans-title">모델 vs 사용자들</h2>
+          <h2 className="panel-title" id="fans-title">{model ? '모델 vs 사용자들' : '사용자 픽'}</h2>
           <p className="panel-sub">
-            팬 투표 {vote?.total?.toLocaleString() ?? 0}명의 픽 비율과 모델 확률 비교
+            팬 투표 {vote?.total?.toLocaleString() ?? 0}명의 픽 비율{model ? '과 모델 확률 비교' : ''}
             {!reveal && ' · 픽하면 사용자 비율이 공개돼요'}
           </p>
         </div>
@@ -348,7 +372,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
         </div>
       )}
       {mine && <p className={styles.voted}>내 픽: {{ HOME: `${names.home} 승`, DRAW: '무승부', AWAY: `${names.away} 승` }[mine]}</p>}
-      {!open && <p className="note">킥오프 후에는 픽할 수 없어요{result?.fanPick ? ` · 사용자 다수 픽 ${result.fanHit ? '적중' : '빗나감'}` : ''}</p>}
+      {!open && <p className="note">킥오프 후에는 픽할 수 없어요{fanResult(result)}</p>}
       {err && <p className={styles.err} role="alert">{err}</p>}
 
       <div className={styles.compare}>
@@ -358,6 +382,13 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
       {insight && <p className={styles.insight}>{insight}</p>}
     </section>
   )
+}
+
+// 사용자 다수 픽 결과: 동률(SPLIT)이거나 투표가 없으면(null) 적중·빗나감을 말하지 않는다
+function fanResult(result) {
+  if (!result?.fanPick) return ''
+  if (result.fanPick === 'SPLIT') return ' · 사용자 픽 동률'
+  return typeof result.fanHit === 'boolean' ? ` · 사용자 다수 픽 ${result.fanHit ? '적중' : '빗나감'}` : ''
 }
 
 function CompareRow({ label, pct, soft }) {

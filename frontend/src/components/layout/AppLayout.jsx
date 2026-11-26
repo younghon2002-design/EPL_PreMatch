@@ -6,6 +6,7 @@ import SectionHero from './SectionHero.jsx'
 import BottomNav from './BottomNav.jsx'
 import Footer from './Footer.jsx'
 import SearchDialog from './SearchDialog.jsx'
+import ErrorBoundary from '../common/ErrorBoundary.jsx'
 import styles from './AppLayout.module.css'
 
 // 모든 화면 공통: 상단 메뉴 → 섹션 헤더(제목 + 하위 탭) → 화면 → 하단 고지 (+ 모바일 하단 탭)
@@ -25,7 +26,9 @@ function AppLayout() {
       <MainNav activeKey={menu?.key} onSearch={() => setSearching(true)} />
       {showHero && <SectionHero menu={menu} />}
       <main id="main" className={styles.main}>
-        <Outlet />
+        <ErrorBoundary key={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
       <Footer />
       <BottomNav activeKey={bottomKey} />

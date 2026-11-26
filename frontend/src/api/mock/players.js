@@ -50,6 +50,7 @@ function teamLogs(team, allMatches) {
     const rnd = seeded(m.id * 31 + team.id)
     const home = m.home.id === team.id
     const conceded = home ? m.awayScore : m.homeScore
+    const scored = home ? m.homeScore : m.awayScore
     const teamXg = 0.8 + rnd() * 1.4
     const recent = k >= finished.length - 2 // 최근 2경기: 결장 중인 선수(i·s)는 빠짐
     const rows = new Map()
@@ -68,15 +69,41 @@ function teamLogs(team, allMatches) {
       const xg = r2(teamXg * p.weight * 0.62 * f * (0.5 + rnd()))
       const xa = r2(teamXg * p.weight * 0.38 * f * (0.5 + rnd()))
       rows.set(p.id, {
-        started, minutes, goals: rnd() < xg ? 1 : 0, assists: rnd() < xa ? 1 : 0,
+        started, minutes, goals: 0, assists: 0,
         yellowCards: rnd() < 0.08 ? 1 : 0, redCards: 0,
         saves: p.position === 'GKP' ? 1 + Math.round(rnd() * 4) : 0,
         bps: Math.round(8 + rnd() * 25), xg, xa,
         cleanSheet: conceded === 0 && minutes >= 60 && (p.position === 'GKP' || p.position === 'DEF'),
       })
     })
+    // 실제 스코어만큼 골·도움을 나눠 준다 (공격 기여 가중치 × 출전 시간, 같은 경기면 같은 결과)
+    const pool = roster.filter((p) => rows.has(p.id) && p.weight > 0)
+    const pick = (exclude) => {
+      const cands = pool.filter((p) => p.id !== exclude)
+      const total = cands.reduce((a, p) => a + p.weight * rows.get(p.id).minutes, 0)
+      let r = rnd() * total
+      return cands.find((p) => (r -= p.weight * rows.get(p.id).minutes) <= 0) ?? cands[0]
+    }
+    for (let g = 0; g < (scored ?? 0) && pool.length > 1; g++) {
+      const scorer = pick(null)
+      rows.get(scorer.id).goals += 1
+      if (rnd() < 0.7) rows.get(pick(scorer.id).id).assists += 1
+    }
     return { match: m, rows }
   })
+}
+
+/** 경기 상세 scorers {home, away}: 골 넣은 선수 {id, webName, goals} (득점 많은 순 → 이름순) */
+export function scorersFor(m, allMatches) {
+  const side = (team) => {
+    const log = teamLogs(team, allMatches).find(({ match }) => match.id === m.id)
+    if (!log) return []
+    const names = new Map(rosterFor(team).map((p) => [p.id, p.webName]))
+    return [...log.rows].filter(([, s]) => s.goals > 0)
+      .map(([id, s]) => ({ id, webName: names.get(id), goals: s.goals }))
+      .sort((a, b) => b.goals - a.goals || a.webName.localeCompare(b.webName))
+  }
+  return { home: side(m.home), away: side(m.away) }
 }
 
 const logRow = (m, teamId, s) => ({

@@ -10,6 +10,7 @@ import { predictionPercents, probOf, topOutcome } from '../lib/prob.js'
 import { shortName } from '../lib/teams.js'
 import ProbBar from '../components/common/ProbBar.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
+import { readFeatures, xgText } from '../lib/features.js'
 import styles from './ResultsPage.module.css'
 
 const FIRST = 6
@@ -117,7 +118,7 @@ function ResultCard({ match: m, xgReal }) {
   const pActual = pred ? probOf(pred, actual) : null
   const hit = pred && topOutcome(pred) === actual
   const verdict = !pred ? null : hit ? ['적중', 'badge-accent'] : pActual < 0.3 ? ['이변', 'badge-warning'] : ['빗나감', '']
-  const f = pred?.features
+  const xg = xgText(readFeatures(pred?.features)) // elo 예측에는 예상 득점이 없다
   return (
     <article className={`panel ${styles.card}`}>
       <div className={styles.cardTop}>
@@ -140,8 +141,8 @@ function ResultCard({ match: m, xgReal }) {
       )}
       <div className={styles.foot}>
         <span>
-          {f ? `예상 득점 ${f.xgHome.toFixed(2)} : ${f.xgAway.toFixed(2)}` : ''}
-          {f && xgReal ? ` → 실제 xG ${xgReal[0].toFixed(1)} : ${xgReal[1].toFixed(1)}` : ''}
+          {xg ? `예상 득점 ${xg}` : ''}
+          {xg && xgReal ? ` → 실제 xG ${xgReal[0].toFixed(1)} : ${xgReal[1].toFixed(1)}` : ''}
         </span>
         <Link to={`/matches/${m.id}`} className="link-btn">다시 보기</Link>
       </div>

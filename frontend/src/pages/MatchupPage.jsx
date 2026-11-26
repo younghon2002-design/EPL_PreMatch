@@ -31,6 +31,7 @@ function MatchupPage() {
   if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중이에요</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
+  if (!home || !away) return <div className="page"><StateMessage>팀 레이팅이 두 팀 이상 있어야 비교할 수 있어요</StateMessage></div>
 
   return (
     <div className={`page ${styles.narrow}`}>

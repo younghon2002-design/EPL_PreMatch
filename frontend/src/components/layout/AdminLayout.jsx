@@ -1,4 +1,5 @@
 import { Link, Outlet } from 'react-router-dom'
+import ErrorBoundary from '../common/ErrorBoundary.jsx'
 import styles from './AdminLayout.module.css'
 
 // 관리자 화면 전용 틀 (시안 Admin). 일반 메뉴·하단 탭 없이 운영 메뉴만
@@ -18,7 +19,9 @@ function AdminLayout() {
         </div>
       </header>
       <main id="main">
-        <Outlet />
+        <ErrorBoundary>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   )
