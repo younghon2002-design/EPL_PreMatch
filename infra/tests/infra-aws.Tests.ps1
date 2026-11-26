@@ -244,6 +244,271 @@ Describe 'ASG and target group readers' {
     }
 }
 
+# ---------- Invoke-AsgReplacement on a simulated group (no AWS) ----------
+# The simulator keeps one group in $global:EplSim. Each Wait-Poll moves the clock and steps it: new instances become
+# healthy after HealthyAfter polls (never when they run BadVersion), terminating ones drain for DrainPolls polls and
+# then leave. Desired changes launch into the AZ with fewer instances and terminate like the real group: the AZ with
+# the most instances, then not on the current version, then the oldest. ScaleInAboveMin plays the target tracking
+# scale-in alarm that is already in ALARM at low traffic (desired - 1 every poll while desired > min).
+
+function New-AsgSim {
+    param([object[]]$Instances = @(), [int]$Min = 1, [int]$Desired = -1, [int]$Max = 3, [string]$Version = '7',
+          [int]$HealthyAfter = 4, [string]$BadVersion = '', [switch]$DenyTerminate, [switch]$ScaleInAboveMin,
+          [int]$DrainPolls = 2)
+    $list = New-Object System.Collections.ArrayList
+    foreach ($i in $Instances) {
+        [void]$list.Add(@{ Id = $i.Id; Version = $i.Version; State = 'InService'; Az = $i.Az; Tg = 'healthy'; Age = 99; Drain = 0 })
+    }
+    if ($Desired -lt 0) { $Desired = $list.Count }
+    $global:EplSim = @{ Min = $Min; Desired = $Desired; Max = $Max; Version = $Version; Instances = $list
+        Clock = [datetime]'2026-12-01T00:00:00'; Next = 1; HealthyAfter = $HealthyAfter; BadVersion = $BadVersion
+        DenyTerminate = [bool]$DenyTerminate; ScaleInAboveMin = [bool]$ScaleInAboveMin; DrainPolls = $DrainPolls
+        MaxDesired = $Desired; MinHealthy = @($list).Count; ScaleIns = 0; Log = (New-Object System.Collections.ArrayList) }
+}
+
+function Get-SimLive { @($global:EplSim.Instances | Where-Object { $_.State -notmatch '^Terminat' }) }
+function Get-SimHealthy { @(Get-SimLive | Where-Object { $_.Tg -eq 'healthy' }).Count }
+
+function Stop-SimInstance($i) {
+    $i.State = 'Terminating'
+    $i.Tg = 'draining'
+    $i.Drain = 0
+    [void]$global:EplSim.Log.Add("terminate $($i.Id)")
+}
+
+function Sync-AsgSim {
+    $sim = $global:EplSim
+    while (@(Get-SimLive).Count -lt $sim.Desired) {
+        $live = Get-SimLive
+        $a = @($live | Where-Object { $_.Az -eq 'a' }).Count
+        $b = @($live | Where-Object { $_.Az -eq 'b' }).Count
+        $id = "i-new$($sim.Next)"
+        $sim.Next++
+        [void]$sim.Instances.Add(@{ Id = $id; Version = $sim.Version; State = 'InService'; Az = $(if ($b -lt $a) { 'b' } else { 'a' })
+                                    Tg = 'initial'; Age = 0; Drain = 0 })
+        [void]$sim.Log.Add("launch $id v$($sim.Version)")
+    }
+    while (@(Get-SimLive).Count -gt $sim.Desired) {
+        $live = Get-SimLive
+        $perAz = @{}
+        foreach ($i in $live) { $perAz[$i.Az] = 1 + [int]$perAz[$i.Az] }
+        $victim = @($live | Sort-Object @{ Expression = { -$perAz[$_.Az] } }, @{ Expression = { [int]($_.Version -eq $sim.Version) } },
+                                        @{ Expression = { -$_.Age } })[0]
+        Stop-SimInstance $victim
+    }
+}
+
+function Step-AsgSim {
+    $sim = $global:EplSim
+    foreach ($i in @($sim.Instances)) {
+        $i.Age++
+        if ($i.State -match '^Terminat') {
+            $i.Drain++
+            if ($i.Drain -ge $sim.DrainPolls) { $sim.Instances.Remove($i) }
+        } elseif ($i.Tg -eq 'initial' -and $i.Age -ge $sim.HealthyAfter) {
+            if ($sim.BadVersion -and $i.Version -eq $sim.BadVersion) { $i.Tg = 'unhealthy' } else {
+                $i.Tg = 'healthy'
+                [void]$sim.Log.Add("healthy $($i.Id)")
+            }
+        }
+    }
+    if ($sim.ScaleInAboveMin -and $sim.Desired -gt $sim.Min) {
+        $sim.Desired--
+        $sim.ScaleIns++
+        [void]$sim.Log.Add('scale-in')
+        Sync-AsgSim
+    }
+    $h = Get-SimHealthy
+    if ($h -lt $sim.MinHealthy) { $sim.MinHealthy = $h }
+}
+
+function Get-SimLogIndex([string]$Line) { return $global:EplSim.Log.IndexOf($Line) }
+
+Describe 'Invoke-AsgReplacement (simulated group, no AWS)' {
+    Mock Get-UtcNow { $global:EplSim.Clock }
+    Mock Wait-Poll { $global:EplSim.Clock = $global:EplSim.Clock.AddSeconds($Seconds); Step-AsgSim }
+    Mock Get-AsgState {
+        $s = $global:EplSim
+        @{ Min = $s.Min; Desired = $s.Desired; Max = $s.Max; LaunchTemplateId = 'lt-1'; LaunchTemplateVersion = $s.Version
+           Instances = @($s.Instances | ForEach-Object { @{ Id = $_.Id; State = $_.State; Health = 'Healthy'; Version = $_.Version; Az = $_.Az } }) }
+    }
+    Mock Get-TargetStates { $m = @{}; foreach ($i in $global:EplSim.Instances) { $m[$i.Id] = $i.Tg }; $m }
+    Mock Set-AsgSize {
+        $s = $global:EplSim
+        $s.Min = $Min
+        $s.Desired = $Desired
+        if ($Desired -gt $s.MaxDesired) { $s.MaxDesired = $Desired }
+        [void]$s.Log.Add("size $Min/$Desired")
+        Sync-AsgSim
+    }
+    Mock Remove-AsgInstance {
+        $s = $global:EplSim
+        if ($s.DenyTerminate) { return $false }
+        $i = @($s.Instances | Where-Object { $_.Id -eq $Id -and $_.State -notmatch '^Terminat' })[0]
+        if (-not $i) { throw "no live instance $Id" }
+        Stop-SimInstance $i
+        $s.Desired--
+        [void]$s.Log.Add("remove $Id")
+        return $true
+    }
+    Mock Set-AsgLaunchTemplateVersion { $global:EplSim.Version = $Version; [void]$global:EplSim.Log.Add("version $Version") }
+    Mock Get-FailedLaunches { @() }
+    Mock Write-Host {}
+    Mock Write-Warning {}
+
+    It 'one instance: the new one first, the old one only after the new one is healthy, never without a healthy target' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $r.Replaced | Should Be 1
+        $live = @(Get-SimLive)
+        $live.Count | Should Be 1
+        $live[0].Version | Should Be '7'
+        $live[0].Tg | Should Be 'healthy'
+        $global:EplSim.Desired | Should Be 1
+        $global:EplSim.Min | Should Be 1
+        $global:EplSim.MaxDesired | Should Be 2
+        $global:EplSim.MinHealthy | Should Be 1
+        (Get-SimLogIndex 'remove i-old1') | Should BeGreaterThan (Get-SimLogIndex 'healthy i-new1')
+        (Get-SimLogIndex 'healthy i-new1') | Should BeGreaterThan -1
+    }
+
+    It 'a new instance that never gets healthy: old untouched, group back on the old version, only the new one removed' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -BadVersion '7'
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $false
+        $r.Reason | Should Match 'healthy within 12 min'
+        $global:EplSim.Log -contains 'remove i-old1' | Should Be $false
+        $global:EplSim.Log -contains 'terminate i-old1' | Should Be $false
+        $global:EplSim.Version | Should Be '6'
+        $global:EplSim.Log -contains 'remove i-new1' | Should Be $true
+        @(Get-SimLive | ForEach-Object { $_.Id }) -join ',' | Should Be 'i-old1'
+        $global:EplSim.Desired | Should Be 1
+        $global:EplSim.Min | Should Be 1
+        $global:EplSim.MinHealthy | Should Be 1
+    }
+
+    It 'a launch that fails stops at once, the same way' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1
+        Mock Get-FailedLaunches { @('Launching a new EC2 instance failed: InsufficientInstanceCapacity') }
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $false
+        $r.Reason | Should Match 'launch failed: .*InsufficientInstanceCapacity'
+        $global:EplSim.Clock | Should Be ([datetime]'2026-12-01T00:00:15')
+        $global:EplSim.Version | Should Be '6'
+        $global:EplSim.Log -contains 'terminate i-old1' | Should Be $false
+        $global:EplSim.Desired | Should Be 1
+        Mock Get-FailedLaunches { @() }
+    }
+
+    It 'at the maximum (3 of 3, under load): changes nothing' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }, @{ Id = 'i-old2'; Version = '6'; Az = 'b' },
+                                @{ Id = 'i-old3'; Version = '6'; Az = 'a' }) -Min 1 -Max 3
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $false
+        $r.Reason | Should Match 'maximum \(3 of 3\)'
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+        Assert-MockCalled Set-AsgLaunchTemplateVersion -Times 0 -Exactly -Scope It
+        Assert-MockCalled Remove-AsgInstance -Times 0 -Exactly -Scope It
+        $global:EplSim.Desired | Should Be 3
+    }
+
+    It 'timeout in the second round: the old instance left is not touched, min back' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }, @{ Id = 'i-old2'; Version = '6'; Az = 'b' }) -Min 2 -HealthyAfter 8
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' -TimeoutMinutes 4
+        $r.Ok | Should Be $false
+        $r.Reason | Should Match 'timeout \(4 min\)'
+        $r.Replaced | Should Be 1
+        $global:EplSim.Log -contains 'terminate i-old2' | Should Be $false
+        @(Get-SimLive | ForEach-Object { $_.Id }) -contains 'i-old2' | Should Be $true
+        $global:EplSim.Version | Should Be '7'   # the first new instance got healthy: the version is not the problem
+        $global:EplSim.Min | Should Be 2
+        $global:EplSim.Desired | Should Be 2
+        $global:EplSim.MinHealthy | Should Be 2
+    }
+
+    It 'two instances: two rounds, never above the maximum, two healthy targets all the time' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }, @{ Id = 'i-old2'; Version = '6'; Az = 'b' }) -Min 2
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $r.Replaced | Should Be 2
+        $global:EplSim.MaxDesired | Should Be 3
+        $global:EplSim.MinHealthy | Should Be 2
+        @(Get-SimLive | Where-Object { $_.Version -eq '7' }).Count | Should Be 2
+        $global:EplSim.Desired | Should Be 2
+        $global:EplSim.Min | Should Be 2
+    }
+
+    It 'the scale-in alarm (already in ALARM at low traffic) cannot take the old instance while the new one boots' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -ScaleInAboveMin
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $global:EplSim.ScaleIns | Should Be 0
+        $global:EplSim.MinHealthy | Should Be 1
+        (Get-SimLogIndex 'terminate i-old1') | Should BeGreaterThan (Get-SimLogIndex 'healthy i-new1')
+    }
+
+    It 'terminate-instance-in-auto-scaling-group not allowed: lowers desired instead, the group drops the old version' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -DenyTerminate
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $live = @(Get-SimLive)
+        ($live | ForEach-Object { "$($_.Id) v$($_.Version)" }) -join ',' | Should Be 'i-new1 v7'
+        $global:EplSim.MinHealthy | Should Be 1
+        Assert-MockCalled Write-Warning -Times 1 -Exactly -Scope It -ParameterFilter { $Message -match 'not allowed' }
+    }
+
+    It 'already on the version: nothing to do' {
+        New-AsgSim -Instances @(@{ Id = 'i-cur1'; Version = '7'; Az = 'a' }) -Min 1
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $r.Replaced | Should Be 0
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+    }
+
+    It '0 instances (session ended): nothing to do, also with -ReplaceIds' {
+        New-AsgSim -Instances @() -Min 0 -Desired 0
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7'
+        $r.Ok | Should Be $true
+        $r.Replaced | Should Be 0
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' -ReplaceIds @()
+        $r.Ok | Should Be $true
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+        Assert-MockCalled Set-AsgLaunchTemplateVersion -Times 0 -Exactly -Scope It
+        Assert-MockCalled Remove-AsgInstance -Times 0 -Exactly -Scope It
+    }
+
+    It '-ReplaceIds replaces instances on the same version (zero-downtime test, new secret)' {
+        New-AsgSim -Instances @(@{ Id = 'i-cur1'; Version = '7'; Az = 'a' }) -Min 1
+        $r = Invoke-AsgReplacement -TargetGroupArn 'tg' -Version '7' -ReplaceIds @('i-cur1')
+        $r.Ok | Should Be $true
+        $r.Replaced | Should Be 1
+        @(Get-SimLive | ForEach-Object { $_.Id }) -join ',' | Should Be 'i-new1'
+        Assert-MockCalled Set-AsgLaunchTemplateVersion -Times 0 -Exactly -Scope It
+        $global:EplSim.MinHealthy | Should Be 1
+    }
+}
+
+Describe 'deploy-asg.ps1 without instance refresh' {
+    $deploy = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'deploy-asg.ps1')
+    It 'never asks for an instance refresh' { $deploy | Should Not Match 'instance-refresh' }
+    It 'updates the stack, puts the group on the stack version, then replaces' {
+        $stack = $deploy.IndexOf('Start-StackChange $AsgStack $template $params)')
+        $version = $deploy.IndexOf('Set-AsgLaunchTemplateVersion $asgOut')
+        $replace = $deploy.IndexOf('$r = Invoke-AsgReplacement')
+        $stack | Should BeGreaterThan 0
+        $version | Should BeGreaterThan $stack
+        $replace | Should BeGreaterThan $version
+    }
+    It 'with 0 instances it stops after the version (no replacement call)' {
+        $deploy | Should Match 'if \(\$live\.Count -eq 0\) \{\s+Write-Host "7\. 0 instances: nothing to replace'
+    }
+    It 'stops on UPDATE_ROLLBACK_FAILED with the recovery commands' {
+        $deploy | Should Match "stackStatus -eq 'UPDATE_ROLLBACK_FAILED'\) \{ Show-RollbackFailedHelp"
+        $deploy | Should Match "final -eq 'UPDATE_ROLLBACK_FAILED'"
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

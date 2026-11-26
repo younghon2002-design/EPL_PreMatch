@@ -1,15 +1,21 @@
-# Deploys the web tier (stack epl-asg): jar -> S3 -> launch template version -> instance refresh. ASCII only.
-# infra/runbook.md 1-c (first time) and 'web deploy and migrations'. Prints no secrets.
-#   1 epl-base outputs, default VPC, current epl-asg parameters (if the stack exists)
+# Deploys the web tier (stack epl-asg): jar -> S3 -> launch template version -> instance replacement. ASCII only.
+# infra/runbook.md 1-c (first time) and 10 'web deploy and migrations'. Prints no secrets.
+#   1 epl-base outputs, default VPC, current epl-asg parameters (if the stack exists). UPDATE_ROLLBACK_FAILED stops
 #   2 secret epl/web-db {"username", "password"} from .env.aws RDS_MASTER_PASSWORD: created when missing, replaced only
 #     with -UpdateDbSecret. The value goes through a temporary file that is deleted at once; never printed
 #   3 bootJar (frontend included) unless -SkipBuild / -JarKey; jar, web-bootstrap.sh, epl-app.service and the RDS CA
 #     bundle are uploaded under artifacts/web/<name>-<sha12> (same bytes = same key, skipped when present)
 #   4 new Flyway migrations compared with the jar the stack runs now: stops unless -AllowMigration (runbook)
-#   5 stack update. CloudFormation runs the instance refresh (new instances first, old ones leave after the new ones
-#     pass the ALB health check) and rolls the stack back when it fails. Timeout -> cancel (rollback)
-#     -Strategy recreate: the group goes to 0 first (outage, times printed), for breaking migrations only
-#   6 min/desired put back as they were (a rollback resets them to the template's 0), instances checked
+#   5 stack update: a new launch template version only. No instance refresh (Learner Lab denied
+#     autoscaling:StartInstanceRefresh on 11-26), so CloudFormation replaces nothing and its rollback only moves the
+#     version back. Timeout 15 min -> cancel. -Strategy recreate: the group goes to 0 first (outage, times printed),
+#     for breaking migrations only
+#   6 a failed update: sizes back, the failure reasons, recovery commands for UPDATE_ROLLBACK_FAILED; exit 1
+#   7 the group on the stack's version, then the replacement (Invoke-AsgReplacement in common.ps1): per old instance a
+#     new one first, the old one leaves after the new one is healthy in the target group and after draining. No new
+#     instance healthy: the old ones stay, the group goes back to their version, exit 1. 0 instances: nothing to do
+#     -ReplaceInstances: replace every instance even on the same version (zero-downtime test, new epl/web-db secret)
+#   8 healthy targets, versions, ALB readiness
 # Roll back to an earlier jar: -JarKey artifacts/web/app-<sha12>.jar (must still be in S3; artifacts/ expire in 30 days)
 param(
     [switch]$SkipBuild,
@@ -21,7 +27,8 @@ param(
     [ValidateSet('rolling', 'recreate')][string]$Strategy = 'rolling',
     [switch]$UpdateAmi,
     [switch]$UpdateDbSecret,
-    [int]$TimeoutMinutes = 30,
+    [switch]$ReplaceInstances,
+    [int]$TimeoutMinutes = 30,             # the whole replacement (step 7)
     [string]$BaseStack = 'epl-base'
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -39,6 +46,7 @@ $current = @{}
 if ($stackStatus) {
     if ($stackStatus -match '_IN_PROGRESS$') { throw "$AsgStack is $stackStatus; wait for it to finish" }
     if ($stackStatus -eq 'ROLLBACK_COMPLETE') { throw "$AsgStack failed on create (ROLLBACK_COMPLETE): aws cloudformation delete-stack --stack-name $AsgStack, then run this again" }
+    if ($stackStatus -eq 'UPDATE_ROLLBACK_FAILED') { Show-RollbackFailedHelp; throw "$AsgStack is UPDATE_ROLLBACK_FAILED: recover it first (runbook 10)" }
     $current = Get-StackParameters $AsgStack
 }
 Write-Host "1. $AsgStack is $(if ($stackStatus) { $stackStatus } else { 'not deployed yet' })"
@@ -173,12 +181,18 @@ if ($ram -eq 0 -and $current['JavaMaxRamPercentage']) { $ram = [int]$current['Ja
 if ($ram -eq 0) { $ram = 50 }
 $params = New-AsgStackParameters $base $vpc $imageId $artifacts $model $type $ram
 
-# 5
+# 5 stack update: the launch template version only (CloudFormation replaces no instance, asg.yaml)
 $before = Get-AsgState
 $running = 0
-if ($before) { $running = $before.Instances.Count }
+if ($before) { $running = @($before.Instances | Where-Object { Test-AsgLive $_ }).Count }
 if ($running -gt 0 -and -not (Get-StackStatus $AlbStack)) {
-    throw "$running instance(s) run but $AlbStack is missing: a refresh would only see EC2 status. Run session-start.ps1 -Web asg or set the group to 0 first"
+    throw "$running instance(s) run but $AlbStack is missing: the replacement needs the target group health. Run session-start.ps1 -Web asg or set the group to 0 first"
+}
+if ($running -gt 0) {
+    $stopAt = Get-AsgAutoStopTime
+    if ($stopAt -and $stopAt -lt (Get-UtcNow).AddMinutes($TimeoutMinutes + 15)) {
+        Write-Warning "$AsgAutoStopAction sets the group to 0 at $($stopAt.AddHours(9).ToString('HH:mm')) KST, inside this deploy. Extend it first: . .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>"
+    }
 }
 if ($Strategy -eq 'recreate' -and $running -gt 0) {
     Write-Host "5. recreate: group to 0 at $(Get-Date -Format HH:mm:ss) (outage starts)"
@@ -186,26 +200,19 @@ if ($Strategy -eq 'recreate' -and $running -gt 0) {
     if (-not (Wait-AsgEmpty 10)) { throw 'Instances did not terminate within 10 minutes' }
 }
 $template = Join-Path $PSScriptRoot 'asg.yaml'
-$progress = {
-    param($status)
-    $r = Invoke-AwsCapture autoscaling describe-instance-refreshes --auto-scaling-group-name $AsgName --max-records 1 `
-        --query 'InstanceRefreshes[0].[Status,PercentageComplete]' --output text
-    $refresh = ''
-    if ($r.Code -eq 0 -and $r.Out -and $r.Out -ne 'None') { $refresh = "  refresh $($r.Out -replace '\s+', ' ')%" }
-    Write-Host "   $(Get-Date -Format HH:mm:ss) $status$refresh"
-}
+$progress = { param($status) Write-Host "   $(Get-Date -Format HH:mm:ss) $status" }
 if (-not $stackStatus) {
     Write-Host "5. Creating $AsgStack (no instances yet)"
     Start-StackChange $AsgStack $template $params -Create | Out-Null
     $final = Wait-StackStable $AsgStack 15 $progress
 } else {
-    Write-Host "5. Updating $AsgStack ($Strategy, $running instance(s); new instances first, then the old ones leave)"
+    Write-Host "5. Updating $AsgStack (launch template version only; step 7 replaces the instances)"
     if (Start-StackChange $AsgStack $template $params) {
-        $final = Wait-StackStable $AsgStack $TimeoutMinutes $progress
+        $final = Wait-StackStable $AsgStack 15 $progress
         if ($final -eq 'TIMEOUT') {
-            Write-Warning "No result after $TimeoutMinutes minutes: cancelling (CloudFormation rolls back)"
+            Write-Warning 'No result after 15 minutes: cancelling (CloudFormation rolls back)'
             Invoke-Aws cloudformation cancel-update-stack --stack-name $AsgStack | Out-Null
-            $final = Wait-StackStable $AsgStack 45 $progress
+            $final = Wait-StackStable $AsgStack 30 $progress
         }
     } else {
         $final = 'UNCHANGED'
@@ -213,36 +220,72 @@ if (-not $stackStatus) {
     }
 }
 
-# 6
-$after = Get-AsgState
-if ($before -and $after -and ($after.Min -ne $before.Min -or $after.Desired -ne $before.Desired)) {
-    Set-AsgSize $before.Min $before.Desired
-    Write-Host "6. Group size put back to min $($before.Min) / desired $($before.Desired)"
-}
+# 6 stack result. A failed update or its rollback never touches the instances (no replacement in the template)
 $ok = @('CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UNCHANGED') -contains $final
 if (-not $ok) {
+    $after = Get-AsgState
+    if ($before -and $after -and ($after.Min -ne $before.Min -or $after.Desired -ne $before.Desired)) {
+        Set-AsgSize $before.Min $before.Desired
+        Write-Host "6. Group size put back to min $($before.Min) / desired $($before.Desired)"
+    }
     Show-StackFailures $AsgStack
+    if ($final -eq 'UPDATE_ROLLBACK_FAILED') {
+        Show-RollbackFailedHelp
+        throw "$AsgStack is UPDATE_ROLLBACK_FAILED (the running instances were not touched)"
+    }
     if ($final -eq 'UPDATE_ROLLBACK_COMPLETE') {
-        throw "Deploy failed and was rolled back: the instances run the previous version. Console output of a new instance: aws ec2 get-console-output --instance-id <id> --latest --output text"
+        throw 'Stack update failed and was rolled back. No instance was replaced: they run the previous version'
     }
     throw "$AsgStack ended as $final"
 }
+
+# 7 the group on the stack's launch template version (also fixes a group left on another version, e.g. after
+#   continue-update-rollback --resources-to-skip AutoScalingGroup on 11-26), sizes back (recreate), then the replacement
 $asgOut = Get-StackOutputs $AsgStack
+$target = $asgOut['LaunchTemplateVersion']
+$state = Get-AsgState
+if ($state.LaunchTemplateVersion -ne $target) {
+    Write-Host "7. The group launched version $($state.LaunchTemplateVersion); setting it to the stack's version $target"
+    Set-AsgLaunchTemplateVersion $asgOut['LaunchTemplateId'] $target
+}
+if ($before -and ($state.Min -ne $before.Min -or $state.Desired -ne $before.Desired)) {
+    Set-AsgSize $before.Min $before.Desired
+    Write-Host "7. Group size put back to min $($before.Min) / desired $($before.Desired)"
+}
+$live = @((Get-AsgState).Instances | Where-Object { Test-AsgLive $_ })
+if ($live.Count -eq 0) {
+    Write-Host "7. 0 instances: nothing to replace; the next session-start.ps1 -Web asg launches version $target"
+} else {
+    $ids = @()
+    $what = "the instance(s) not on version $target"
+    if ($ReplaceInstances -and $Strategy -ne 'recreate') {
+        $ids = @($live | ForEach-Object { $_.Id })
+        $what = "all $($live.Count) instance(s) (-ReplaceInstances)"
+    }
+    Write-Host "7. Replacing $what at $(Get-Date -Format HH:mm:ss): a new one first, the old one leaves after draining"
+    $r = Invoke-AsgReplacement -TargetGroupArn $asgOut['TargetGroupArn'] -Version $target -ReplaceIds $ids -TimeoutMinutes $TimeoutMinutes
+    if (-not $r.Ok) {
+        throw "Replacement stopped after $($r.Replaced) replaced: $($r.Reason). Instances that were not replaced keep serving. Run deploy-asg.ps1 again to go on (same jar: only the replacement runs)"
+    }
+    Write-Host "   $($r.Replaced) instance(s) replaced"
+}
+
+# 8 checks
 $want = 0
 if ($before) { $want = $before.Desired }
 if ($want -gt 0) {
     if (-not (Wait-TargetsHealthy $asgOut['TargetGroupArn'] $want 15)) { throw "Fewer than $want healthy targets after 15 minutes" }
     $state = Get-AsgState
-    $old = @($state.Instances | Where-Object { $_.Version -ne $asgOut['LaunchTemplateVersion'] })
+    $old = @($state.Instances | Where-Object { (Test-AsgLive $_) -and $_.Version -ne $target })
     if ($old.Count -gt 0) { Write-Warning "$($old.Count) instance(s) still on an older launch template version" }
     $dns = (Get-StackOutputs $AlbStack)['DnsName']
     $code = (Invoke-WebRequest -Uri "http://$dns/actuator/health/readiness" -UseBasicParsing -TimeoutSec 10).StatusCode
-    Write-Host "6. $want healthy target(s), ALB readiness $code. http://$dns"
+    Write-Host "8. $want healthy target(s), ALB readiness $code. http://$dns"
     if ($Strategy -eq 'recreate') { Write-Host "   outage ended by $(Get-Date -Format HH:mm:ss)" }
 } else {
-    Write-Host '6. No instances running: the next session-start -Web asg launches this version'
+    Write-Host '8. No instances running: the next session-start -Web asg launches this version'
 }
-Write-Host "Done in $([int]((Get-Date) - $started).TotalMinutes) min: $($artifacts.Jar.Key), launch template version $($asgOut['LaunchTemplateVersion'])"
+Write-Host "Done in $([int]((Get-Date) - $started).TotalMinutes) min: $($artifacts.Jar.Key), launch template version $target"
 if ($current.ContainsKey('JarKey') -and $current['JarKey'] -ne $artifacts.Jar.Key) {
     Write-Host "Roll back with: .\infra\aws\deploy-asg.ps1 -JarKey $($current['JarKey'])"
 }

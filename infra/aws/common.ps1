@@ -300,6 +300,164 @@ function Remove-AsgAutoStop {
     return $false
 }
 
+# ---------- deploy-asg.ps1 instance replacement (no StartInstanceRefresh: Learner Lab denied it on 11-26) ----------
+# Only update-auto-scaling-group (min, desired, launch template version), terminate-instance-in-auto-scaling-group
+# (with a fallback when it is not allowed) and read calls. infra/tests/infra-aws.Tests.ps1 runs it on a simulator.
+
+function Test-AsgLive($Instance) { return "$($Instance.State)" -notmatch '^(Terminat|Detach)' }
+
+# The old instance to remove next: from the AZ with the most live instances (keeps the two AZs even), then by id
+function Select-AsgOldInstance($Old, $All) {
+    $perAz = @{}
+    foreach ($i in @($All)) { if (Test-AsgLive $i) { $perAz["$($i.Az)"] = 1 + [int]$perAz["$($i.Az)"] } }
+    return @($Old | Sort-Object @{ Expression = { -[int]$perAz["$($_.Az)"] } }, @{ Expression = { $_.Id } })[0]
+}
+
+# epl-asg-autostop time (UTC), or $null when there is none
+function Get-AsgAutoStopTime {
+    $t = Invoke-Aws autoscaling describe-scheduled-actions --auto-scaling-group-name $AsgName `
+        --scheduled-action-names $AsgAutoStopAction --query 'ScheduledUpdateGroupActions[0].StartTime' --output text
+    if (-not (Test-Present $t)) { return $null }
+    return ([datetime]$t).ToUniversalTime()
+}
+
+# What to run when the stack is UPDATE_ROLLBACK_FAILED (runbook 10). The script never skips resources by itself.
+function Show-RollbackFailedHelp {
+    Write-Host "   $AsgStack is UPDATE_ROLLBACK_FAILED. CloudFormation does not replace instances, so the running ones are untouched."
+    Write-Host '   Recover (runbook 10, "UPDATE_ROLLBACK_FAILED"):'
+    Write-Host "     aws cloudformation describe-stack-events --stack-name $AsgStack --max-items 20 --query `"StackEvents[].[Timestamp,LogicalResourceId,ResourceStatus,ResourceStatusReason]`" --output text"
+    Write-Host "     aws cloudformation continue-update-rollback --stack-name $AsgStack --resources-to-skip AutoScalingGroup"
+    Write-Host '     then the launch template check of runbook 10, and deploy-asg.ps1 again (step 7 puts the group on the stack version)'
+}
+
+# Replaces the live instances that do not run launch template version $Version (or, with -ReplaceIds, exactly those
+# instances) without a gap. One round:
+#   1 min = desired = desired + 1. Min goes up too: at low traffic the target tracking scale-in alarm is already in
+#     ALARM and Auto Scaling acts on it every minute; it would take the desired size back and terminate an OLD instance
+#     (OldestLaunchTemplate) while the new one still boots, leaving no healthy target
+#   2 wait until an instance this round launched is healthy in the target group (-HealthyMinutes; a Failed scaling
+#     activity stops the wait at once)
+#   3 min back, then the old instance is terminated with --should-decrement-desired-capacity: the group deregisters it
+#     and waits the 30-second draining; wait until it has left the target group and the group (-DrainMinutes)
+# A round never starts when desired + 1 would pass the maximum (under load: nothing is changed, run it again later).
+# When no new instance gets healthy, the old instances are untouched: the group goes back to their launch template
+# version (only when no new-version instance got healthy yet in this run), min back, and only the instances of this
+# round are removed. Every round reads the group again, so scale-in or scale-out in between only changes the count.
+# Returns @{ Ok; Reason; Replaced }. Min is never left raised (finally).
+function Invoke-AsgReplacement {
+    param([string]$TargetGroupArn, [string]$Version, [string[]]$ReplaceIds = @(), [int]$HealthyMinutes = 12,
+          [int]$DrainMinutes = 5, [int]$TimeoutMinutes = 30, [int]$PollSeconds = 15)
+    $start = Get-AsgState
+    if ($null -eq $start) { return @{ Ok = $false; Reason = "group $AsgName not found"; Replaced = 0 } }
+    $byId = @($ReplaceIds | Where-Object { $_ })
+    $isOld = { param($i) if ($byId.Count -gt 0) { $byId -contains $i.Id } else { "$($i.Version)" -ne $Version } }
+    $initialOld = @($start.Instances | Where-Object { (Test-AsgLive $_) -and (& $isOld $_) })
+    if ($initialOld.Count -eq 0) { return @{ Ok = $true; Reason = 'nothing to replace'; Replaced = 0 } }
+    $origMin = $start.Min
+    $oldVersion = "$(($initialOld | Group-Object { "$($_.Version)" } | Sort-Object Count -Descending | Select-Object -First 1).Name)"
+    $deadline = (Get-UtcNow).AddMinutes($TimeoutMinutes)
+    $replaced = 0
+    $fallbackWarned = $false
+    try {
+        for ($round = 1; $round -le $initialOld.Count + 2; $round++) {
+            $s = Get-AsgState
+            $old = @($s.Instances | Where-Object { (Test-AsgLive $_) -and (& $isOld $_) })
+            if ($old.Count -eq 0) { return @{ Ok = $true; Reason = 'done'; Replaced = $replaced } }
+            if ((Get-UtcNow) -gt $deadline) {
+                return @{ Ok = $false; Reason = "timeout ($TimeoutMinutes min) with $($old.Count) old instance(s) left"; Replaced = $replaced }
+            }
+            $d = $s.Desired
+            if ($d + 1 -gt $s.Max) {
+                return @{ Ok = $false; Reason = "the group is at its maximum ($d of $($s.Max)): no room for a new instance first; run again after scale-in"; Replaced = $replaced }
+            }
+            $before = @{}
+            foreach ($i in $s.Instances) { $before[$i.Id] = $true }
+            $roundStart = Get-UtcNow
+            Write-Host "   $(Get-Date -Format HH:mm:ss) round $($round): min/desired $($d + 1), old $(($old | ForEach-Object { "$($_.Id) (v$($_.Version))" }) -join ', ')"
+            Set-AsgSize ($d + 1) ($d + 1)
+            $roundDeadline = $roundStart.AddMinutes($HealthyMinutes)
+            if ($roundDeadline -gt $deadline) { $roundDeadline = $deadline }
+            $healthy = $null
+            $why = $null
+            $shown = ''
+            while ($true) {
+                Wait-Poll $PollSeconds
+                $now = Get-AsgState
+                $targets = Get-TargetStates $TargetGroupArn
+                $new = @($now.Instances | Where-Object {
+                    -not $before[$_.Id] -and (Test-AsgLive $_) -and ($byId.Count -gt 0 -or "$($_.Version)" -eq $Version) })
+                $healthy = @($new | Where-Object { $targets[$_.Id] -eq 'healthy' })[0]
+                if ($healthy) { break }
+                $failedLaunches = @(Get-FailedLaunches $roundStart)
+                if ($failedLaunches.Count -gt 0) { $why = "launch failed: $($failedLaunches[0])"; break }
+                if ((Get-UtcNow) -gt $roundDeadline) {
+                    if ($roundDeadline -eq $deadline) {
+                        $why = "timeout ($TimeoutMinutes min) while waiting for a new instance"
+                    } else {
+                        $why = "no new instance became healthy within $HealthyMinutes min (boot log: aws ec2 get-console-output --instance-id <id> --latest --output text)"
+                    }
+                    break
+                }
+                $line = ($new | ForEach-Object { "$($_.Id) $($_.State)/$(if ($targets[$_.Id]) { $targets[$_.Id] } else { 'not registered' })" }) -join ', '
+                if (-not $line) { $line = 'waiting for the launch' }
+                if ($line -ne $shown) { Write-Host "   $(Get-Date -Format HH:mm:ss) new: $line"; $shown = $line }
+            }
+            if (-not $healthy) {
+                Write-Warning "Round $round failed: $why. The old instance(s) are left as they are"
+                if ($replaced -eq 0 -and $byId.Count -eq 0 -and $oldVersion -ne $Version) {
+                    Set-AsgLaunchTemplateVersion $start.LaunchTemplateId $oldVersion
+                    Write-Host "   group back on launch template version $oldVersion (what the old instances run)"
+                }
+                Set-AsgSize $origMin ($d + 1)
+                $cur = Get-AsgState
+                foreach ($i in @($cur.Instances | Where-Object { -not $before[$_.Id] -and (Test-AsgLive $_) })) {
+                    if (Remove-AsgInstance $i.Id) { Write-Host "   removed $($i.Id) (this round's new instance)" } else { break }
+                }
+                $cur = Get-AsgState
+                # nothing left to terminate (the launch failed) or terminate not allowed: the size itself goes back
+                if ($cur.Desired -gt $d) { Set-AsgSize $origMin $d }
+                return @{ Ok = $false; Reason = $why; Replaced = $replaced }
+            }
+            Set-AsgSize $origMin ($d + 1)
+            $cur = Get-AsgState
+            $oldNow = @($cur.Instances | Where-Object { (Test-AsgLive $_) -and (& $isOld $_) })
+            if ($oldNow.Count -eq 0) { continue }
+            $victim = Select-AsgOldInstance $oldNow $cur.Instances
+            Write-Host "   $(Get-Date -Format HH:mm:ss) $($healthy.Id) healthy; removing $($victim.Id) ($($victim.Az), v$($victim.Version)) after draining"
+            $viaSize = $false
+            if (-not (Remove-AsgInstance $victim.Id)) {
+                if (-not $fallbackWarned) {
+                    Write-Warning 'terminate-instance-in-auto-scaling-group is not allowed: lowering the desired size instead (the group terminates an instance that is not on the current version first)'
+                    $fallbackWarned = $true
+                }
+                Set-AsgSize $origMin $d
+                $viaSize = $true
+            }
+            $drainDeadline = (Get-UtcNow).AddMinutes($DrainMinutes)
+            while ($true) {
+                Wait-Poll $PollSeconds
+                $targets = Get-TargetStates $TargetGroupArn
+                $now = Get-AsgState
+                if ($viaSize) {
+                    $gone = @($now.Instances).Count -le $d -and -not (@($targets.Values) -contains 'draining')
+                } else {
+                    $gone = -not $targets.ContainsKey($victim.Id) -and -not (@($now.Instances | ForEach-Object { $_.Id }) -contains $victim.Id)
+                }
+                if ($gone) { break }
+                if ((Get-UtcNow) -gt $drainDeadline) {
+                    return @{ Ok = $false; Reason = "$($victim.Id) did not leave within $DrainMinutes min (draining or terminating)"; Replaced = $replaced }
+                }
+            }
+            $replaced++
+            Write-Host "   $(Get-Date -Format HH:mm:ss) $($victim.Id) gone ($replaced replaced)"
+        }
+        return @{ Ok = $false; Reason = "stopped after $($initialOld.Count + 2) rounds"; Replaced = $replaced }
+    } finally {
+        $s = Get-AsgState
+        if ($s -and $s.Min -gt $origMin) { Set-AsgSize $origMin $s.Desired }
+    }
+}
+
 # ---------- deploy-asg.ps1 pieces without AWS calls (infra/tests/infra-aws.Tests.ps1) ----------
 
 function Get-Sha256Hex([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }

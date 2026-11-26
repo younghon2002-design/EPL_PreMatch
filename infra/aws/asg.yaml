@@ -217,7 +217,7 @@ Resources:
                 Value: epl-asg
         # No secrets here: bucket, keys, sha256 values, the secret name and the DB endpoint only.
         # The jar key and sha256 are part of the user data, so every new jar makes a new launch template version
-        # and the instance refresh does not skip it.
+        # and deploy-asg.ps1 replaces the instances that run another version.
         UserData:
           Fn::Base64: !Sub |
             #!/bin/bash
@@ -241,17 +241,11 @@ Resources:
   # The scaling policy (requests per target) lives in epl-alb because it names the ALB.
   AutoScalingGroup:
     Type: AWS::AutoScaling::AutoScalingGroup
+    # No instance refresh / rolling update: Learner Lab denied autoscaling:StartInstanceRefresh on 11-26 (the update
+    # and its rollback both failed). A stack update only moves the group to the new launch template version (in place,
+    # nothing is replaced); deploy-asg.ps1 then replaces the instances itself: a new one first, the old one leaves
+    # after the new one is healthy in the target group (Invoke-AsgReplacement in common.ps1).
     UpdatePolicy:
-      # A new launch template version (new jar, AMI, settings) is rolled out by CloudFormation: new instances first,
-      # old ones leave after the new ones pass the ALB health check. If the refresh fails the stack rolls back and
-      # the group is put back on the previous version.
-      AutoScalingInstanceRefresh:
-        Strategy: Rolling
-        Preferences:
-          MinHealthyPercentage: 100
-          MaxHealthyPercentage: 200
-          InstanceWarmup: 240
-          SkipMatching: true
       # Keep the min/desired that the session scripts set (ignored during a rollback: deploy-asg.ps1 sets them again)
       AutoScalingScheduledAction:
         IgnoreUnmodifiedGroupSizeProperties: true
@@ -268,11 +262,13 @@ Resources:
       HealthCheckType: ELB
       HealthCheckGracePeriod: 600
       DefaultInstanceWarmup: 240
-      # Replacements launch before the old instance is terminated (no gap with one instance).
+      # Health replacements launch before the old instance is terminated (no gap with one instance).
       # Worst case 2 x 3 = 6 instances + the spare epl-web = 7, under the Learner Lab limit of 9
       InstanceMaintenancePolicy:
         MinHealthyPercentage: 100
         MaxHealthyPercentage: 200
+      # Scale-in (and deploy-asg.ps1's fallback when it may not terminate a given instance) removes instances that are
+      # not on the current launch template version first
       TerminationPolicies: [OldestLaunchTemplate, OldestInstance]
       MetricsCollection:
         - Granularity: 1Minute

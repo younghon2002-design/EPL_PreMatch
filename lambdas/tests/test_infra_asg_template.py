@@ -146,19 +146,23 @@ def test_health_check_does_not_depend_on_the_database(asg):
     assert props["TargetGroupARNs"] == [{"!Ref": "TargetGroup"}]
 
 
-def test_deploys_roll_out_new_instances_first_and_roll_back_on_failure(asg):
+def test_the_stack_never_replaces_instances_itself(asg):
     group = asg["Resources"]["AutoScalingGroup"]
-    refresh = group["UpdatePolicy"]["AutoScalingInstanceRefresh"]
-    assert refresh["Strategy"] == "Rolling"
-    prefs = refresh["Preferences"]
-    assert (prefs["MinHealthyPercentage"], prefs["MaxHealthyPercentage"]) == (100, 200)
-    assert prefs["SkipMatching"] is True
+    # 11-26: Learner Lab이 autoscaling:StartInstanceRefresh를 거부해 업데이트와 롤백이 모두 실패했다.
+    # 스택은 Launch Template 버전만 바꾸고, 교체는 deploy-asg.ps1이 한다(새 것 먼저, common.ps1 Invoke-AsgReplacement)
+    assert set(group["UpdatePolicy"]) == {"AutoScalingScheduledAction"}
     # 배포가 세션 스크립트의 최소·원하는 대수를 0으로 되돌리지 않게
     assert group["UpdatePolicy"]["AutoScalingScheduledAction"] == {"IgnoreUnmodifiedGroupSizeProperties": True}
+    assert "CreationPolicy" not in group
     # 헬스 실패 교체도 새 것을 먼저 (1대일 때 끊김 없음)
     assert group["Properties"]["InstanceMaintenancePolicy"] == {"MinHealthyPercentage": 100, "MaxHealthyPercentage": 200}
+    # 축소와 deploy-asg.ps1의 대체 경로(지정 종료가 막힐 때 desired 줄이기)는 현재 버전이 아닌 것부터 지운다
+    assert group["Properties"]["TerminationPolicies"] == ["OldestLaunchTemplate", "OldestInstance"]
     # Launch Template 버전을 따라간다 ($Latest가 아니라 숫자: 되돌림이 옛 버전으로 돌아갈 수 있게)
     assert group["Properties"]["LaunchTemplate"]["Version"] == {"!GetAtt": "LaunchTemplate.LatestVersionNumber"}
+    text = (AWS_DIR / "asg.yaml").read_text(encoding="utf-8")
+    assert "AutoScalingInstanceRefresh" not in text and "AutoScalingRollingUpdate" not in text
+    assert "AutoScalingReplacingUpdate" not in text
 
 
 def test_launch_template_uses_lab_profile_imdsv2_and_a_pinned_ami(asg):
@@ -183,7 +187,7 @@ def test_user_data_has_no_secrets_and_carries_the_jar_identity(asg):
     text = user_data(asg)
     assert not re.search(r"password|secretstring|token", text, re.IGNORECASE)
     assert "--db-secret-id \"${DbSecretId}\"" in text                       # 이름만 넘기고 값은 인스턴스가 읽는다
-    # jar가 바뀌면 user data가 바뀌어 새 버전이 생긴다 (SkipMatching이 건너뛰지 않게)
+    # jar가 바뀌면 user data가 바뀌어 새 버전이 생긴다 (deploy-asg.ps1이 다른 버전의 인스턴스를 교체하게)
     assert "${JarKey}" in text and "${JarSha256}" in text
     assert "sha256sum -c" in text and "set -euo pipefail" in text and "set -x" not in text
 
