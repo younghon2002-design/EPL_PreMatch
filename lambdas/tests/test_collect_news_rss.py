@@ -449,6 +449,28 @@ def test_a_bad_candidate_does_not_hide_a_good_one():
     assert thumbnail("athletic", xml) == NYT_IMG
 
 
+@pytest.mark.parametrize("width", ["\u00b2", "\u0663\u0664\u0660", "9" * 5000, "123456", "640px", "-640", " "])
+def test_a_width_that_is_not_a_short_ascii_number_is_unknown_not_a_feed_failure(width):
+    # 11-27 리뷰 N1: '²'.isdigit()은 True인데 int('²')는 ValueError, 4300자리 넘는 숫자도 int()가 거절해 피드 전체가 실패했다
+    assert thumbnail("sky", media_content(SKY_IMG, width)) == SKY_IMG
+    small = "https://e0.365dm.com/small.jpg"
+    # 폭을 모르는 후보는 폭을 아는 후보 뒤
+    assert thumbnail("sky", media_content(SKY_IMG, width) + media_thumbnail(small, 240)) == small
+
+
+def test_a_candidate_that_raises_is_dropped_alone(monkeypatch):
+    real = rss.image_of
+
+    def flaky(el):
+        if el.get("url") == "https://e0.365dm.com/bad.jpg":
+            raise RuntimeError("odd candidate")
+        return real(el)
+
+    monkeypatch.setattr(rss, "image_of", flaky)
+    xml = media_content("https://e0.365dm.com/bad.jpg", 640) + media_content(SKY_IMG, 768)
+    assert thumbnail("sky", xml) == SKY_IMG
+
+
 def test_choice_width_closest_to_640_then_kind_then_document_order():
     small, wide, mid = (f"https://e0.365dm.com/{n}.jpg" for n in ("small", "wide", "mid"))
     # 폭 240·1800·768 → 768이 640에 가장 가깝다 (형식과 순서는 상관없다)

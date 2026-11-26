@@ -52,6 +52,7 @@ MEDIA = "{http://search.yahoo.com/mrss/}"  # media:thumbnail·media:content 네�
 # load_to_rds/news.MAX_THUMBNAIL_URL만 바꾼다(같아야 한다, 테스트)
 MAX_THUMBNAIL_URL = 500
 THUMBNAIL_WIDTH = 640
+MAX_WIDTH_DIGITS = 5  # width 속성은 ASCII 숫자 5자리까지만 폭으로 읽는다(그 밖은 폭을 모르는 후보, 11-27 리뷰 N1)
 IMAGE_KINDS = ("content", "enclosure", "thumbnail")  # 폭이 같을 때 이 순서
 IMAGE_UNSAFE = re.compile(r"[\"'<>`\s\\]")  # 화면 img 속성을 깨는 문자 (news.URL_UNSAFE와 같다)
 WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실행에 Athletic 200건×20을 다 요약하지 않게)
@@ -290,23 +291,37 @@ def read_item(node):
 
 
 def image_candidates(node):
-    """item 안의 사진 후보 (media:group 안 포함, 문서 순서). 모양만 보고 주소 검사는 select_thumbnail이 한다."""
+    """item 안의 사진 후보 (media:group 안 포함, 문서 순서). 모양만 보고 주소 검사는 select_thumbnail이 한다.
+    후보 하나를 읽다 예외가 나면 그 후보만 버린다(사진 하나로 피드 전체를 실패로 만들지 않게)."""
     found = []
     for el in node.iter():
-        image_type = (el.get("type") or "").strip().lower().startswith("image/")
-        if el.tag == MEDIA + "thumbnail":
-            kind = "thumbnail"
-        elif el.tag == MEDIA + "content" and (el.get("medium") == "image" or image_type):
-            kind = "content"
-        elif el.tag == "enclosure" and image_type:
-            kind = "enclosure"
-        else:
+        try:
+            image = image_of(el)
+        except Exception:  # noqa: BLE001 - 이상한 후보 하나는 버리고 다음 후보를 본다
             continue
-        url = (el.get("url") or "").strip()
-        if url:
-            width = (el.get("width") or "").strip()
-            found.append(Image(url, kind, int(width) if width.isdigit() else None))
+        if image is not None:
+            found.append(image)
     return tuple(found)
+
+
+def image_of(el):
+    """item 안의 요소 하나 → Image, 사진 후보가 아니면 None. width는 ASCII 숫자 MAX_WIDTH_DIGITS자리까지만 읽는다:
+    str.isdigit()은 '²' 같은 글자도 숫자로 보는데 int()는 그것을 못 읽고, 아주 긴 숫자는 int()가 거절한다."""
+    image_type = (el.get("type") or "").strip().lower().startswith("image/")
+    if el.tag == MEDIA + "thumbnail":
+        kind = "thumbnail"
+    elif el.tag == MEDIA + "content" and (el.get("medium") == "image" or image_type):
+        kind = "content"
+    elif el.tag == "enclosure" and image_type:
+        kind = "enclosure"
+    else:
+        return None
+    url = (el.get("url") or "").strip()
+    if not url:
+        return None
+    width = (el.get("width") or "").strip()
+    readable = width.isascii() and width.isdecimal() and len(width) <= MAX_WIDTH_DIGITS
+    return Image(url, kind, int(width) if readable else None)
 
 
 def thumbnail_allowed(source, url, paths):
