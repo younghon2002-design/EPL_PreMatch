@@ -1,7 +1,7 @@
 // 결장·선수 정보 모양 맞추기. 백엔드(FPL: webName, position GKP·DEF·MID·FWD, status a·d·i·s·u·n)와
 // 예전 제안 모양(name, position GK·DF·MF·FW, status available·doubt·out) 둘 다 받는다
 const POS = { GKP: 'GK', DEF: 'DF', MID: 'MF', FWD: 'FW' }
-// status는 화면 로직용 3가지로 묶고(out = 예측에 반영되는 결장), 왜 빠졌는지는 reason으로 따로 둔다
+// status는 화면 로직용 3가지로 묶고(out = 확정 결장), 왜 빠졌는지는 reason으로 따로 둔다
 const STATUS = { a: 'available', d: 'doubt', i: 'out', s: 'out', u: 'out', n: 'out' }
 const REASON = { i: 'injury', s: 'suspension', u: 'unavailable', n: 'unavailable' }
 
@@ -30,12 +30,11 @@ export function statusLabel(p) {
   return STATUS_LABEL[p.status] ?? STATUS_LABEL.available
 }
 
-/** "MF · 공격 기여 18% · 반영됨" */
+/** "MF · 공격 기여 18%" (결장 보정은 아직 모델에 없어서 '반영됨'은 붙이지 않는다, 11-26) */
 export function absenceLine(p) {
   const parts = [p.position]
   if (p.attShare) parts.push(`공격 기여 ${Math.round(p.attShare * 100)}%`)
   if (p.dfnShare) parts.push(`수비 기여 ${Math.round(p.dfnShare * 100)}%`)
-  if (p.status === 'out' && (p.attShare || p.dfnShare)) parts.push('반영됨')
   if (p.note) parts.push(p.note)
   return parts.join(' · ')
 }

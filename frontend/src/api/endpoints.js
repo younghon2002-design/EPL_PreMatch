@@ -21,9 +21,12 @@ export const api = {
   standings: (signal) => request('/api/standings', { signal }),
   teams: (signal) => request('/api/teams', { signal }),
   team: (id, signal) => request(`/api/teams/${id}`, { signal }),
-  /** 뉴스 {items, page, size, hasNext}. 최신순만. 인자: team, page(0부터), size(최대 NEWS_MAX_SIZE, 넘으면 서버 400) */
+  /** 뉴스 {items, page, size, hasNext}. 인자: team, page(0부터), size(최대 NEWS_MAX_SIZE, 넘으면 서버 400)
+   *  sort=views(조회순)와 기사 imageUrl·views는 영훈에게 요청한 것 (11-26). 생기기 전에는 프론트가 쓰지 않는다 */
   news: (params = {}, signal) =>
     request(`/api/news${qs({ ...params, size: params.size && Math.min(params.size, NEWS_MAX_SIZE) })}`, { signal }),
+  /** 기사 클릭 수 +1 (조회순용, 요청 중인 API). VITE_NEWS_VIEWS=on일 때만 부른다 */
+  newsClick: (id) => request(`/api/news/${encodeURIComponent(id)}/click`, { method: 'POST' }),
   /** 라인업 {home, away}: 팀마다 {team, kind(predicted·official·actual), formation, method, hitCount, available, players} 또는 null */
   lineups: (id, signal) => request(`/api/matches/${id}/lineups`, { signal }),
   /** 라인업 선수 서랍 {player, thisMatch, recent} (그 경기 기록 + 그 경기 전 최근 5경기) */

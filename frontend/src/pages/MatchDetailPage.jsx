@@ -44,14 +44,15 @@ function MatchDetailPage() {
   const rows = pred ? factorRows(f) : []
   const history = pred ? data.predictionHistory ?? [] : []
   const names = { home: m.home.nameKo, away: m.away.nameKo }
+  // 순서 (시안 11-26 확정): 결론(개요) → 이유(근거) → 선수(라인업·결장) → 참여(사용자 픽) → 세부 숫자(스코어표·변화 기록)
   const sections = [
     ['overview', '개요', true],
-    ['scores', '스코어 확률표', f.hasXg],
     ['factors', '확률의 근거', rows.length > 0],
-    ['fans', '사용자 픽', true],
-    ['history', '확률 변화', history.length > 0],
     ['lineups', '라인업', true],
     ['absences', '결장·부상', !isFinished(m)],
+    ['fans', '사용자 픽', true],
+    ['scores', '스코어 확률표', f.hasXg],
+    ['history', '확률 변화', history.length > 0],
   ].filter((x) => x[2])
 
   return (
@@ -65,7 +66,7 @@ function MatchDetailPage() {
         )}
       </div>
 
-      <Header match={m} result={data.result} features={f} />
+      <Header match={m} result={data.result} features={f} rows={rows} names={names} />
 
       <nav className={styles.sections} aria-label="경기 상세 바로가기">
         {sections.map(([key, label]) => (
@@ -73,19 +74,15 @@ function MatchDetailPage() {
         ))}
       </nav>
       {pred ? <Overview match={m} features={f} unavailable={data.unavailable} /> : <NoPrediction match={m} />}
-      {(f.hasXg || rows.length > 0) && (
-        <div className={f.hasXg && rows.length ? styles.twoCol : ''}>
-          {f.hasXg && <ScoreTable features={f} names={names} />}
-          {rows.length > 0 && <Factors rows={rows} names={names} />}
-        </div>
-      )}
-      <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
-      <ProbHistory history={history} names={names} />
+      {rows.length > 0 && <Factors rows={rows} names={names} />}
       <Lineups match={m} />
       <Absences unavailable={data.unavailable} names={names} finished={isFinished(m)} />
+      <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
+      {f.hasXg && <ScoreTable features={f} names={names} />}
+      <ProbHistory history={history} names={names} />
 
       <div className={styles.footNote}>
-        <span>아직 반영되지 않은 것: 컵 대회 일정, 날씨, 심판</span>
+        <span>아직 확률에 넣지 않은 것: 결장·라인업, 컵 대회 일정, 날씨, 심판</span>
         <span>
           {MULTIPLIER_NOTICE}
           {pred ? ` · 모델 버전 ${pred.modelVersion} · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
@@ -96,7 +93,7 @@ function MatchDetailPage() {
   )
 }
 
-function Header({ match: m, result, features: f }) {
+function Header({ match: m, result, features: f, rows, names }) {
   const pred = m.prediction
   const xg = xgText(f)
   const done = isFinished(m)
@@ -142,6 +139,24 @@ function Header({ match: m, result, features: f }) {
           {done && <p className={styles.preNote}>킥오프 전 마지막 예측이에요 ({formatShortDateTime(pred.predictedAt)} 계산)</p>}
         </>
       )}
+      {pred && isOpen(m) && (
+        <>
+          <div className={styles.callout}>
+            <p className={styles.oneLine}>
+              {oneLine(pred, rows, names)}
+              {rows.length > 0 && <> <a href="#factors" className={styles.whyLink}>근거 보기</a></>}
+            </p>
+            <Link to="/game" className={`btn btn-primary ${styles.cta}`}>
+              이 경기 예측하기 <Icon name="chevron" size={14} stroke={2.4} />
+            </Link>
+          </div>
+          <a href="#lineups" className={styles.lineupNote}>
+            <span className="badge">라인업</span>
+            <span>예상 선발을 먼저 보여 주고, 공식 라인업이 발표되면 바꿔 보여 줘요</span>
+            <strong>라인업 보기</strong>
+          </a>
+        </>
+      )}
     </section>
   )
 }
@@ -154,6 +169,23 @@ function TeamSide({ team, side }) {
       <span className={styles.sideLabel}>{side}</span>
     </Link>
   )
+}
+
+const FACTOR_SHORT = ['공격력', '수비력', 'Elo']
+
+/** 개요 한 줄 요약: 가장 높은 결과 + 그 팀이 앞서는 지표 (지표가 없으면 확률만) */
+function oneLine(pred, rows, names) {
+  const [h, d, a] = predictionPercents(pred)
+  if (d >= h && d >= a) return '두 팀 전력이 비슷해서 무승부 가능성이 가장 높아요.'
+  const fav = h >= a ? 'home' : 'away'
+  const team = names[fav]
+  const leads = rows
+    .filter((r) => r.h !== r.a && (r.better === 'low' ? r.h < r.a : r.h > r.a) === (fav === 'home'))
+    .map((r) => FACTOR_SHORT[['att', 'dfn', 'elo'].indexOf(r.key)])
+  const result = fav === 'home' ? '홈 승리' : '원정 승리'
+  if (!leads.length) return `${team} 쪽 ${result} 가능성이 가장 높아요.`
+  const all = leads.length === rows.length && rows.length > 1 ? '모두 ' : ''
+  return `${josa(team, '이', '가')} ${leads.join('·')}에서 ${all}앞서 ${result} 가능성이 가장 높아요.`
 }
 
 // 예측이 없을 때 상태별 안내 (종료·진행 중 경기에 '14일 전 공개'가 나오지 않게)
@@ -196,11 +228,11 @@ function Overview({ match: m, features: f, unavailable }) {
     ),
     !isFinished(m) && ( // 결장은 지금 상태라 끝난 경기에는 보이지 않는다
       <div className="tile" key="abs">
-        <p className="tile-label">결장 반영</p>
+        <p className="tile-label">결장 정보</p>
         <p className={styles.tileText}>
-          {outs.length ? `확정 결장 ${applied}명 반영 · 출전 의심 ${outs.length - applied}명` : '반영할 결장 없음'}
+          {outs.length ? `확정 결장 ${applied}명 · 출전 의심 ${outs.length - applied}명` : '알려진 결장 없음'}
         </p>
-        <p className="tile-note">출전 의심은 확정되면 다시 계산해요</p>
+        <p className="tile-note">결장은 아직 확률 계산에 넣지 않았어요</p>
       </div>
     ),
   ].filter(Boolean)
@@ -257,9 +289,9 @@ function ScoreTable({ features: f, names }) {
 // 확률의 근거: 두 팀 값이 모두 숫자인 지표만 (elo 예측이면 Elo 한 줄)
 function factorRows(f) {
   return [
-    { label: '공격력 (상대 보정 xG 득점)', note: '경기당 만들어 내는 기회의 질 · 높을수록 강해요', h: f.attHome, a: f.attAway, fmt: (v) => v.toFixed(2), better: 'high', max: 2.6 },
-    { label: '수비력 (상대 보정 xG 실점)', note: '경기당 내주는 기회의 질 · 낮을수록 강해요 (막대는 강한 쪽이 길게)', h: f.dfnHome, a: f.dfnAway, fmt: (v) => v.toFixed(2), better: 'low', max: 2.6 },
-    { label: 'Elo 레이팅', note: '실제 결과로 쌓은 전력 점수', h: f.eloHome, a: f.eloAway, fmt: (v) => String(Math.round(v)), better: 'high', min: 1350, max: 1950 },
+    { key: 'att', label: '공격력 (상대 보정 xG 득점)', note: '경기당 만들어 내는 기회의 질 · 높을수록 강해요', h: f.attHome, a: f.attAway, fmt: (v) => v.toFixed(2), better: 'high', max: 2.6 },
+    { key: 'dfn', label: '수비력 (상대 보정 xG 실점)', note: '경기당 내주는 기회의 질 · 낮을수록 강해요 (막대는 강한 쪽이 길게)', h: f.dfnHome, a: f.dfnAway, fmt: (v) => v.toFixed(2), better: 'low', max: 2.6 },
+    { key: 'elo', label: 'Elo 레이팅', note: '실제 결과로 쌓은 전력 점수', h: f.eloHome, a: f.eloAway, fmt: (v) => String(Math.round(v)), better: 'high', min: 1350, max: 1950 },
   ].filter((r) => r.h != null && r.a != null)
 }
 
@@ -457,7 +489,7 @@ function Absences({ unavailable, names, finished }) {
   return (
     <section className="panel" id="absences" aria-labelledby="abs-title">
       <h2 className="panel-title" id="abs-title">결장·부상</h2>
-      <p className="panel-sub">확정된 결장은 확률에 반영돼요 · 출전 의심은 확정되면 반영</p>
+      <p className="panel-sub">확정 결장과 출전 의심 선수예요 · 결장은 아직 확률 계산에 넣지 않았어요</p>
       <div className={styles.absCols}>
         {[[names.home, home, styles.homeVal], [names.away, away, styles.awayVal]].map(([name, list, cls]) => (
           <div key={name}>

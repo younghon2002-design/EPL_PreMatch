@@ -29,6 +29,8 @@ export function newsSample(teamsByTla, now = Date.parse('2026-11-19T04:30:00Z'))
     ['CHE', null, '첼시 부상 소식 관련', 120],
     ['LIV', 'MUN', '리버풀 vs 맨유 프리뷰 관련', 180],
     ['TOT', null, '토트넘 관련', 300],
+    ['NEW', null, '뉴캐슬 수비진 점검 관련', 340],
+    ['ARS', null, '아스널 훈련 복귀 소식 관련', 420],
     ['ARS', null, '아스날 관련', 1060],
     ['LEE', null, '리즈 감독 인터뷰 관련', 1210],
     ['IPS', null, '입스위치 관련', 1485],
@@ -38,6 +40,8 @@ export function newsSample(teamsByTla, now = Date.parse('2026-11-19T04:30:00Z'))
     ['COV', null, '코번트리 관련', 2700],
     ['EVE', null, '에버턴 관련', 2950],
     ['BOU', 'NOT', '본머스 vs 노팅엄 관련', 3200],
+    ['ARS', null, '아스널 지난 경기 돌아보기 관련', 3400],
+    ['ARS', null, '아스널 유스 출신 선수 인터뷰 관련', 3700],
   ]
   return topics.map(([a, b, about, mins], i) => ({
     id: `sample-${i + 1}`,
