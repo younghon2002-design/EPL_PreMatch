@@ -134,19 +134,19 @@ class PlayerShareServiceTests {
 	void rankGoesByScoreThenWeightedMinutesThenNameThenId() {
 		// 공격 기록만 다르다(FWD·수비 분모는 DEF 한 명이 만든다)
 		TeamShares s = PlayerShareService.compute(List.of(100),
-				List.of(row(1, "FWD", 100, "0.10", null, 90),    // A: 같은 비중, 더 많이 뛰었다
-						row(2, "FWD", 100, "0.10", null, 30),    // B
+				List.of(row(1, "FWD", 100, "0.10", null, 90),    // Zed: 같은 비중, 더 많이 뛰었다 (이름은 뒤)
+						row(2, "FWD", 100, "0.10", null, 30),    // Amy
 						row(3, "FWD", 100, "0.05", null, 60),    // Cole: 아래 Abe와 모두 같다 → 이름순
 						row(4, "FWD", 100, "0.05", null, 60),    // Abe
 						row(5, "FWD", 100, "0.02", null, 10),    // Same(id 5)
 						row(6, "FWD", 100, "0.02", null, 10),    // Same(id 6) → id 순
 						row(7, "DEF", 100, null, null, 90)));
-		List<Player> roster = List.of(player(6, "Same", "FWD", "a"), player(2, "B", "FWD", "a"),
+		List<Player> roster = List.of(player(6, "Same", "FWD", "a"), player(2, "Amy", "FWD", "a"),
 				player(7, "Keeper", "DEF", "a"), player(3, "Cole", "FWD", "d"), player(5, "Same", "FWD", "a"),
-				player(1, "A", "FWD", "i"), player(4, "Abe", "FWD", "s"), player(8, "Gone", "FWD", "u"),
+				player(1, "Zed", "FWD", "i"), player(4, "Abe", "FWD", "s"), player(8, "Gone", "FWD", "u"),
 				player(9, "Unregistered", "GKP", "n"));
 		List<Integer> order = PlayerShareService.rank(roster, s).stream().map(Player::getPlayerId).toList();
-		// DEF(7)는 dfnShare 1 → 맨 앞. u·n은 빠지고 i·s·d는 남는다
+		// DEF(7)는 dfnShare 1 → 맨 앞. Zed(1)는 이름이 뒤지만 가중 출전 시간이 많아 Amy(2)보다 앞. u·n은 빠지고 i·s·d는 남는다
 		assertThat(order).containsExactly(7, 1, 2, 4, 3, 5, 6);
 	}
 
