@@ -1,9 +1,11 @@
 """collect_news/rss.py: 피드 표, RSS 파싱, 주소 정규화, 팀 태깅 (합성 픽스처 tests/fixtures/news, 네트워크 없음)."""
 
 import csv
+import dataclasses
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
+from xml.sax.saxutils import quoteattr
 
 import pytest
 
@@ -369,3 +371,120 @@ def test_final_team_ids():
     assert rss.final_team_ids(set(), set()) == []
     assert rss.final_team_ids({1, 2, 3}, {4}) == [1, 2, 3, 4]
     assert rss.final_team_ids({1, 2, 3}, {4, 5}) == []
+
+
+# 썸네일 (11-26): 후보 셋, 주소 검사, 고르기
+
+LINKS = {"bbc": "https://www.bbc.co.uk/sport/football/articles/c1", "sky": "https://www.skysports.com/football/news/1/x",
+         "athletic": "https://www.nytimes.com/athletic/1/2026/11/25/x/"}
+BBC_IMG = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/a.jpg"
+SKY_IMG = "https://e0.365dm.com/26/11/768x432/a.jpg?20261125"
+NYT_IMG = "https://static01.nyt.com/athletic/uploads/2026/11/a.jpg"
+
+
+def thumbnail(source, images_xml):
+    body = (f'<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title>t</title>'
+            f'<link>{LINKS[source]}</link><pubDate>{NOW.strftime("%a, %d %b %Y %H:%M:%S GMT")}</pubDate>'
+            f'{images_xml}</item></channel></rss>').encode("utf-8")
+    found, skipped = rss.articles_of(feed(f"{source}-pl", source), rss.parse_feed(body), TABLE, NOW)
+    assert len(found) == 1, skipped
+    return found[0].thumbnail_url
+
+
+def media_thumbnail(url, width=None):
+    return f'<media:thumbnail url={quoteattr(url)}' + (f' width="{width}"' if width else "") + "/>"
+
+
+def media_content(url, width=None, medium="image", type_=None):
+    attrs = f" url={quoteattr(url)}" + (f' width="{width}"' if width else "") + (f' medium="{medium}"' if medium else "")
+    return f"<media:content{attrs}" + (f' type="{type_}"' if type_ else "") + "/>"
+
+
+def enclosure(url, type_="image/jpeg"):
+    return f'<enclosure url={quoteattr(url)} type="{type_}" length="1"/>'
+
+
+@pytest.mark.parametrize("source, xml, expected", [
+    ("bbc", media_thumbnail(BBC_IMG, 240), BBC_IMG),                                  # BBC 모양
+    ("sky", enclosure(SKY_IMG), SKY_IMG),                                             # Sky 모양 (쿼리 그대로)
+    ("athletic", media_content(NYT_IMG, 1800), NYT_IMG),                               # Athletic 모양
+    ("athletic", media_content(NYT_IMG, medium=None, type_="image/jpeg"), NYT_IMG),    # medium 없이 type image/*
+    ("athletic", f"<media:group>{media_content(NYT_IMG, 600)}</media:group>", NYT_IMG),  # media:group 안
+    ("sky", enclosure(SKY_IMG, "IMAGE/JPG"), SKY_IMG),                                # type 대소문자
+])
+def test_the_three_picture_forms(source, xml, expected):
+    assert thumbnail(source, xml) == expected
+
+
+def test_no_picture_or_only_video_and_audio_gives_none():
+    assert thumbnail("bbc", "") is None
+    assert thumbnail("athletic", media_content("https://static01.nyt.com/v.mp4", medium="video", type_="video/mp4")) is None
+    assert thumbnail("sky", enclosure("https://e0.365dm.com/a.mp3", "audio/mpeg")) is None
+    assert thumbnail("bbc", '<media:thumbnail width="240"/>') is None   # url 없음
+
+
+@pytest.mark.parametrize("url", [
+    "http://ichef.bbci.co.uk/a.jpg",                          # https만
+    "https://ichef.bbci.co.uk.evil.example/a.jpg",            # 허용 호스트로 시작하는 다른 호스트
+    "https://evil.example/ichef.bbci.co.uk/a.jpg",
+    "https://e0.365dm.com/a.jpg",                             # 다른 매체(Sky)의 호스트
+    "javascript:alert(1)", "data:image/png;base64,AAAA", "//ichef.bbci.co.uk/a.jpg",
+    "https://user@ichef.bbci.co.uk/a.jpg", "https://ichef.bbci.co.uk:8443/a.jpg", "https://ichef.bbci.co.uk:x/a.jpg",
+    'https://ichef.bbci.co.uk/a".jpg', "https://ichef.bbci.co.uk/a b.jpg", "https://ichef.bbci.co.uk/a<b>.jpg",
+    "https://ichef.bbci.co.uk/a`b.jpg", "https://ichef.bbci.co.uk/a\\b.jpg",
+    "https://ichef.bbci.co.uk/" + "a" * (rss.MAX_THUMBNAIL_URL - len("https://ichef.bbci.co.uk/") + 1),  # 501자
+])
+def test_addresses_that_fail_the_check_give_none(url):
+    assert thumbnail("bbc", media_thumbnail(url)) is None
+
+
+def test_the_length_cap_is_inclusive():
+    url = "https://ichef.bbci.co.uk/" + "a" * (rss.MAX_THUMBNAIL_URL - len("https://ichef.bbci.co.uk/"))
+    assert len(url) == rss.MAX_THUMBNAIL_URL == 500
+    assert thumbnail("bbc", media_thumbnail(url)) == url
+
+
+def test_a_bad_candidate_does_not_hide_a_good_one():
+    xml = media_content("http://static01.nyt.com/a.jpg", 640) + media_content(NYT_IMG, 1800)
+    assert thumbnail("athletic", xml) == NYT_IMG
+
+
+def test_choice_width_closest_to_640_then_kind_then_document_order():
+    small, wide, mid = (f"https://e0.365dm.com/{n}.jpg" for n in ("small", "wide", "mid"))
+    # 폭 240·1800·768 → 768이 640에 가장 가깝다 (형식과 순서는 상관없다)
+    assert thumbnail("sky", media_thumbnail(small, 240) + media_content(wide, 1800) + media_content(mid, 768)) == mid
+    # 폭을 모르는 enclosure는 폭을 아는 것 뒤: 240과 1800 가운데 640에 가까운 240
+    assert thumbnail("sky", enclosure(mid) + media_thumbnail(small, 240) + media_content(wide, 1800)) == small
+    # 폭을 모르는 후보는 폭을 아는 후보 뒤
+    assert thumbnail("sky", enclosure(mid) + media_thumbnail(small, 240)) == small
+    # 같은 폭이면 media:content → enclosure → media:thumbnail, 그래도 같으면 문서 순서
+    same = [f"https://e0.365dm.com/{n}.jpg" for n in ("t", "c", "c2")]
+    assert thumbnail("sky", media_thumbnail(same[0], 640) + media_content(same[1], 640) + media_content(same[2], 640)) == same[1]
+    assert thumbnail("sky", enclosure(same[0]) + media_thumbnail(same[1])) == same[0]
+    assert thumbnail("sky", media_thumbnail(same[0]) + enclosure(same[1])) == same[1]
+
+
+def test_merging_keeps_the_first_picture_seen():
+    first = rss.articles_of(feed("bbc-pl", "bbc"), rss.parse_feed(fixture_bytes("news/bbc_pl.xml")), TABLE, NOW)[0]
+    with_picture = next(a for a in first if a.thumbnail_url)
+    without = dataclasses.replace(with_picture, thumbnail_url=None)
+    assert rss.merge(without, with_picture).thumbnail_url == with_picture.thumbnail_url
+    other = dataclasses.replace(with_picture, thumbnail_url="https://ichef.bbci.co.uk/other.jpg")
+    assert rss.merge(with_picture, other).thumbnail_url == with_picture.thumbnail_url
+
+
+def test_the_bbc_fixture_picture_comes_through():
+    found, _ = articles("bbc_pl.xml", feed("bbc-pl", "bbc"))
+    assert found["Arsenal and Chelsea meet in a test of nerve"].thumbnail_url == (
+        "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/test/made-up-0001.jpg")
+
+
+def test_feed_table_image_hosts(tmp_path):
+    assert {s: TABLE.paths[s]["imageHosts"] for s in rss.SOURCES} == {
+        "bbc": ["ichef.bbci.co.uk"], "sky": ["e0.365dm.com"], "athletic": ["static01.nyt.com"]}
+    data = json.loads(rss.FEEDS_FILE.read_text(encoding="utf-8"))
+    data["paths"]["bbc"]["imageHosts"] = ["Ichef.BBCI.co.uk"]
+    bad = tmp_path / "feeds.json"
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="imageHosts"):
+        rss.load_table(bad)

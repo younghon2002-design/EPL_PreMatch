@@ -115,6 +115,58 @@ def test_same_articles_again_make_no_ai_calls_and_no_rows(store):
     assert raw(store, result)["articles"] == [] and raw(store, result)["run"]["ai"]["candidates"] == 0
 
 
+# 썸네일 (11-26): 사진이 새로 생기거나 바뀐 기사는 다시 내보낸다, 없어진 것은 아니다
+
+PICTURE = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/test/made-up-0001.jpg"
+PREVIEW = "Arsenal and Chelsea meet in a test of nerve"
+
+
+def bbc_with(url):
+    body = fixture_bytes("news/bbc_pl.xml")
+    assert PICTURE.encode() in body
+    return body.replace(PICTURE.encode(), url.encode()) if url else body.replace(
+        f' url="{PICTURE}"'.encode(), b"")
+
+
+def test_the_raw_carries_the_picture(store):
+    result, _ = run(store)
+    articles = by_title(raw(store, result))
+    assert articles[PREVIEW]["thumbnailUrl"] == PICTURE
+    assert all("thumbnailUrl" in a for a in articles.values())
+    assert sum(1 for a in articles.values() if a["thumbnailUrl"]) == 1  # 다른 픽스처 사진은 허용 호스트 밖
+
+
+def test_a_picture_that_appears_later_sends_the_article_again_without_ai_calls(store):
+    run(store, feeds=FakeFeeds(**{"bbc-pl": bbc_with("https://example.invalid/not-allowed.jpg")}))
+    gemini = FakeGemini()
+    second, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=1))
+    assert gemini.calls == []  # 이미 요약한 기사: 요약 후보가 아니다
+    assert [a["title"] for a in raw(store, second)["articles"]] == [PREVIEW]
+    assert raw(store, second)["articles"][0]["thumbnailUrl"] == PICTURE
+    # 같은 사진이면 다시 내보내지 않는다
+    third, _ = run(store, gemini=gemini, now=NOW + timedelta(hours=2))
+    assert raw(store, third)["articles"] == []
+
+
+def test_a_changed_picture_is_sent_again_but_a_missing_one_is_not(store):
+    run(store)
+    changed = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/test/made-up-0002.jpg"
+    second, _ = run(store, feeds=FakeFeeds(**{"bbc-pl": bbc_with(changed)}), now=NOW + timedelta(hours=1))
+    assert [(a["title"], a["thumbnailUrl"]) for a in raw(store, second)["articles"]] == [(PREVIEW, changed)]
+    third, _ = run(store, feeds=FakeFeeds(**{"bbc-pl": bbc_with(None)}), now=NOW + timedelta(hours=2))
+    assert raw(store, third)["articles"] == []  # 사진이 빠진 것은 '바뀜'이 아니다 (적재가 옛 주소를 지킨다)
+
+
+def test_raws_from_before_the_thumbnail_change_count_as_no_picture(store):
+    first, _ = run(store)
+    bundle = raw(store, first)
+    for article in bundle["articles"]:
+        del article["thumbnailUrl"]  # 썸네일 전 수집 함수의 원본
+    (store.root / first["key"]).write_bytes(json.dumps(bundle).encode("utf-8"))  # put은 덮어쓰지 않는다
+    second, _ = run(store, now=NOW + timedelta(hours=1))
+    assert [a["title"] for a in raw(store, second)["articles"]] == [PREVIEW]
+
+
 # 상한·하루 예산·이어서 요약
 
 def test_request_limit_defers_and_the_next_run_continues(store, monkeypatch):

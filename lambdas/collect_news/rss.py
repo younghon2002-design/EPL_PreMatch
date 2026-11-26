@@ -2,7 +2,15 @@
 
 피드 표는 같은 폴더의 feeds.json 하나다(PLAN 7절, 7-1 intent): 팀마다 BBC·Sky·Athletic 구단 피드와 팀 이름·별칭·한국어 표기,
 공통 피드(BBC 프리미어리그·Sky 11661), 매체별로 빼는 경로(라이브 블로그·영상).
-쓰는 것은 제목·링크·요약문(description)·발행 시각뿐이다. 본문·사진(enclosure·media:content)은 읽지 않는다.
+쓰는 것은 제목·링크·요약문(description)·발행 시각과 사진 주소 하나(썸네일, 11-26)다. 본문은 읽지 않고 사진 파일도 받지 않는다.
+
+썸네일 (11-26 영훈 결정): item 안(media:group 안도)의 후보 셋 가운데 주소 검사를 통과한 것 하나를 고른다(select_thumbnail).
+    후보   media:thumbnail · media:content(medium="image" 또는 type image/*) · enclosure(type image/*). video·audio는 뺀다
+    검사   https만, MAX_THUMBNAIL_URL자 이하, userinfo·포트 없음, 따옴표·<>·공백·백틱·백슬래시 없음, 호스트는 매체별
+           feeds.json paths.*.imageHosts와 정확히 같아야 한다(밖이면 버린다). 쿼리는 그대로 둔다(Sky 캐시 번호)
+    고르기 가로 폭(width)이 THUMBNAIL_WIDTH(640)에 가장 가까운 것(폭을 모르면 뒤로) → media:content → enclosure →
+           media:thumbnail → 문서 순서. 카드 크기에 맞추되 BBC 240px 하나뿐이면 그것을 쓴다
+    없으면 None. DB의 CHECK(V10, 2048자)는 안전망이고 실제 상한은 여기와 load_to_rds/news.py가 관리한다
 
 기사 키(article_id)는 정규화한 주소의 SHA-256(64자 hex, news_articles.article_id)이고, 저장하는 url도 정규화한 주소라
 article_id = sha256(url)이 유지된다. 정규화: https, 호스트 소문자, 쿼리·조각·userinfo·포트 제거(BBC ?at_medium=RSS…),
@@ -39,6 +47,13 @@ MAX_FEED_BYTES = 3_000_000  # 11-03 가장 큰 피드(Athletic 구단 200건)가
 MAX_TITLE = 300
 MAX_SUMMARY_SRC = 1000
 MAX_REASON = 120  # FeedError 문장에 넣는 예외 문장 길이
+MEDIA = "{http://search.yahoo.com/mrss/}"  # media:thumbnail·media:content 네임스페이스
+# 썸네일 주소의 실제 상한 (V10 CHECK 2048자는 안전망). 피드 확인(check_news_feeds.py feeds --images) 뒤 여기와
+# load_to_rds/news.MAX_THUMBNAIL_URL만 바꾼다(같아야 한다, 테스트)
+MAX_THUMBNAIL_URL = 500
+THUMBNAIL_WIDTH = 640
+IMAGE_KINDS = ("content", "enclosure", "thumbnail")  # 폭이 같을 때 이 순서
+IMAGE_UNSAFE = re.compile(r"[\"'<>`\s\\]")  # 화면 img 속성을 깨는 문자 (news.URL_UNSAFE와 같다)
 WINDOW = timedelta(hours=72)  # 발행 72시간 안 기사만 다룬다 (첫 실행에 Athletic 200건×20을 다 요약하지 않게)
 FUTURE_TOLERANCE = timedelta(hours=1)
 LEAGUE_WIDE_TEAMS = 5
@@ -85,12 +100,21 @@ class FeedTable:
 
 
 @dataclass(frozen=True)
+class Image:
+    """RSS item의 사진 후보 하나 (검사 전)."""
+    url: str
+    kind: str                  # thumbnail | content | enclosure
+    width: int | None
+
+
+@dataclass(frozen=True)
 class Item:
     """RSS item 하나에서 쓰는 것."""
     title: str
     link: str
     description: str           # HTML을 벗긴 요약문, 없으면 ""
     published: datetime | None
+    images: tuple = ()         # Image, 문서 순서 (검사 전)
 
 
 @dataclass(frozen=True)
@@ -112,6 +136,7 @@ class Article:
     feed_team_ids: frozenset   # 이 기사가 나온 구단 피드의 팀
     alias_team_ids: frozenset  # 공통 피드에서 이름·별칭으로 찾은 팀
     feed_ids: frozenset        # 이 기사가 나온 피드
+    thumbnail_url: str | None = None  # 검사를 통과한 사진 주소 하나 (select_thumbnail)
 
     @property
     def team_ids(self):
@@ -157,7 +182,11 @@ def load_table(path=FEEDS_FILE):
         if (not isinstance(hosts, list) or not hosts
                 or not all(isinstance(h, str) and HOST.match(h) for h in hosts)):
             raise ValueError(f"paths.{s}.hosts must be a non-empty list of lower-case host names")
-        paths[s] = {"hosts": list(hosts), "keep": list(rule.get("keep", [])), "skip": list(rule.get("skip", []))}
+        image_hosts = rule.get("imageHosts", [])
+        if not isinstance(image_hosts, list) or not all(isinstance(h, str) and HOST.match(h) for h in image_hosts):
+            raise ValueError(f"paths.{s}.imageHosts must be a list of lower-case host names")
+        paths[s] = {"hosts": list(hosts), "keep": list(rule.get("keep", [])), "skip": list(rule.get("skip", [])),
+                    "imageHosts": list(image_hosts)}
     return FeedTable(tuple(feeds), tuple(teams), paths)
 
 
@@ -256,7 +285,56 @@ def parse_feed(body):
 def read_item(node):
     """RSS <item> 하나 → Item (제목·요약문은 HTML을 벗기고 길이를 자른다)."""
     return Item(clean_text(node.findtext("title"), MAX_TITLE), (node.findtext("link") or "").strip(),
-                clean_text(node.findtext("description"), MAX_SUMMARY_SRC), parse_date(node.findtext("pubDate")))
+                clean_text(node.findtext("description"), MAX_SUMMARY_SRC), parse_date(node.findtext("pubDate")),
+                image_candidates(node))
+
+
+def image_candidates(node):
+    """item 안의 사진 후보 (media:group 안 포함, 문서 순서). 모양만 보고 주소 검사는 select_thumbnail이 한다."""
+    found = []
+    for el in node.iter():
+        image_type = (el.get("type") or "").strip().lower().startswith("image/")
+        if el.tag == MEDIA + "thumbnail":
+            kind = "thumbnail"
+        elif el.tag == MEDIA + "content" and (el.get("medium") == "image" or image_type):
+            kind = "content"
+        elif el.tag == "enclosure" and image_type:
+            kind = "enclosure"
+        else:
+            continue
+        url = (el.get("url") or "").strip()
+        if url:
+            width = (el.get("width") or "").strip()
+            found.append(Image(url, kind, int(width) if width.isdigit() else None))
+    return tuple(found)
+
+
+def thumbnail_allowed(source, url, paths):
+    """썸네일 주소 검사 (모양은 이 모듈 맨 위 '썸네일')."""
+    if len(url) > MAX_THUMBNAIL_URL or IMAGE_UNSAFE.search(url) or not url.startswith("https://"):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.username is not None or parts.password is not None or port is not None or "@" in parts.netloc:
+        return False
+    return parts.hostname in (paths.get(source) or {}).get("imageHosts", ())
+
+
+def select_thumbnail(source, images, paths):
+    """검사를 통과한 후보 가운데 하나의 주소, 없으면 None (고르는 규칙은 이 모듈 맨 위)."""
+    allowed = [(i, image) for i, image in enumerate(images) if thumbnail_allowed(source, image.url, paths)]
+    if not allowed:
+        return None
+
+    def key(pair):
+        i, image = pair
+        far = abs(image.width - THUMBNAIL_WIDTH) if image.width is not None else 0
+        return image.width is None, far, IMAGE_KINDS.index(image.kind), i
+
+    return min(allowed, key=key)[1].url
 
 
 # 주소
@@ -354,16 +432,17 @@ def articles_of(feed, parsed, table, now, window=WINDOW):
                                                                           table.teams)
         article = Article(article_id(url), url, feed.source, item.title, item.description, item.published,
                           frozenset() if feed.team_id is None else frozenset({feed.team_id}), alias_ids,
-                          frozenset({feed.id}))
+                          frozenset({feed.id}), select_thumbnail(feed.source, item.images, table.paths))
         articles[article.article_id] = merge(articles.get(article.article_id), article)
     return list(articles.values()), skipped
 
 
 def merge(before, article):
-    """같은 기사(같은 article_id)를 합친다: 팀·피드는 합집합, 요약문은 있는 쪽, 제목·발행 시각은 먼저 본 것."""
+    """같은 기사(같은 article_id)를 합친다: 팀·피드는 합집합, 요약문·사진은 있는 쪽(먼저 본 것), 제목·발행 시각은 먼저 본 것."""
     if before is None:
         return article
     return replace(before, summary_src=before.summary_src or article.summary_src,
+                   thumbnail_url=before.thumbnail_url or article.thumbnail_url,
                    feed_team_ids=before.feed_team_ids | article.feed_team_ids,
                    alias_team_ids=before.alias_team_ids | article.alias_team_ids,
                    feed_ids=before.feed_ids | article.feed_ids)

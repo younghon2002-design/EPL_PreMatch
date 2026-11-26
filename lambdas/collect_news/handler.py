@@ -19,7 +19,10 @@ PLAN 7절·9절, docs/intent/stage-7-1-news.md. 피드 표는 feeds.json(rss.py)
      요청 수), 요청 사이 NEWS_AI_INTERVAL_SECONDS. 하루 요청 수는 성공·실패와 관계없이 보낸 요청(다시 보낸 것 포함)이다
      (11-25 확인: 실패한 요청도 AI Studio 사용량으로 잡힌다). 하루 한도가 태평양 시간 자정에 초기화돼도 '최근 24시간'은
      그보다 넉넉하게 센다
-  6. 원본에는 새 기사, 이번에 요약을 시도한 기사, 팀이 바뀐 기사만 넣는다. 같은 기사를 다시 받으면 넣지 않는다.
+  6. 원본에는 새 기사, 이번에 요약을 시도한 기사, 팀이 바뀐 기사, 사진 주소가 새로 생기거나 바뀐 기사(11-26)만 넣는다.
+     같은 기사를 다시 받으면 넣지 않는다. 사진이 없어진 것(null)은 '바뀜'으로 치지 않는다(적재가 옛 주소를 지키고,
+     RSS가 사진을 잠깐 빼먹을 때 깜빡이지 않게). 그래서 썸네일 배포 뒤 첫 실행은 72시간 안의 사진 있는 기사를 한 번씩
+     다시 내보낸다(요약 후보 조건은 그대로라 Gemini 요청은 늘지 않는다)
      넣을 기사가 없어도 원본은 남긴다(실행 기록이 collection_runs에 생기게). Gemini에 요청을 보낸 뒤 예상 밖 예외가 나면
      보낸 요청 수만 담은 최소 원본(status failed, 기사 없음)을 남기고 예외를 다시 던진다(save_request_count, 7-1 리뷰 M9)
 
@@ -53,7 +56,7 @@ status (11-25 결정, 피드는 서로 독립):
                           | {"status": 404 | "network" | 200, "error": "..."}},
      "itemsSkipped": {이유: 건수},                             72시간 밖·라이브·영상 등 (rss.articles_of)
      "articles": [{"articleId", "url", "source", "title", "summarySrc", "publishedAt", "feedIds", "feedTeamIds",
-                   "aliasTeamIds", "teamIds",
+                   "aliasTeamIds", "teamIds", "thumbnailUrl" (사진 주소 또는 null, rss.select_thumbnail),
                    "ai": {"status": "ok", "titleKo", "summaryKo", "reason", "model"}
                        | {"status": "failed" | "deferred", "reason"} | null(이번에 시도하지 않음)}],
                   deferred의 reason이 blocked·repeatedId면 이미 본 기사여도 넣는다(다음 실행이 한 건씩 보내게)
@@ -191,6 +194,7 @@ class Known:
     alias_team_ids: frozenset = frozenset()
     team_ids: tuple = ()
     solo: bool = False     # 마지막으로 차단·번호 중복 묶음에 있었다 → 다음에는 한 건씩 보낸다
+    thumbnail_url: str | None = None  # 원본에 thumbnailUrl 키가 있던 마지막 값 (썸네일 전 원본은 키가 없다)
 
 
 @dataclass
@@ -299,6 +303,9 @@ def fold(state, bundle, saved_at, now, max_requests):
         known.feed_team_ids |= frozenset(article.get("feedTeamIds") or [])
         known.alias_team_ids |= frozenset(article.get("aliasTeamIds") or [])
         known.team_ids = tuple(article.get("teamIds") or [])
+        if "thumbnailUrl" in article:
+            thumbnail = article["thumbnailUrl"]
+            known.thumbnail_url = thumbnail if isinstance(thumbnail, str) else None
         ai = article.get("ai") or {}
         status = ai.get("status")
         if status == "ok":
@@ -331,7 +338,11 @@ class Record:
     @property
     def emitted(self):
         tried = self.ai is not None and (self.ai["status"] != "deferred" or self.ai["reason"] in ISOLATE_REASONS)
-        return self.known is None or tried or tuple(self.team_ids) != self.known.team_ids
+        if self.known is None or tried or tuple(self.team_ids) != self.known.team_ids:
+            return True
+        # 사진이 새로 생기거나 바뀐 기사 (없어진 것은 아니다: 적재가 옛 주소를 지킨다)
+        thumbnail = self.article.thumbnail_url
+        return thumbnail is not None and thumbnail != self.known.thumbnail_url
 
 
 class _Run:
@@ -641,4 +652,4 @@ def article_of(record):
     return {"articleId": a.article_id, "url": a.url, "source": a.source, "title": a.title,
             "summarySrc": a.summary_src, "publishedAt": a.published.isoformat(), "feedIds": sorted(a.feed_ids),
             "feedTeamIds": sorted(record.feed_team_ids), "aliasTeamIds": sorted(record.alias_team_ids),
-            "teamIds": record.team_ids, "ai": record.ai}
+            "teamIds": record.team_ids, "thumbnailUrl": a.thumbnail_url, "ai": record.ai}
