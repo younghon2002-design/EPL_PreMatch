@@ -334,6 +334,46 @@ def test_switch_off_writes_no_picture_and_clears_the_stored_ones(store, connect,
     assert "thumbnailsCleared" not in result and picture_of(query) == PICTURE
 
 
+def test_sky_pictures_from_e0_e1_and_e2_are_kept(store, connect, query):
+    # 11-27 피드 확인: Sky 사진은 e0·e1·e2.365dm.com에 나뉘어 있었다(e0만이면 61%가 허용 밖)
+    collected, _ = collect(store)
+    bundle = storage.load_raw(store, collected["key"])
+    sky = [a for a in bundle["articles"] if a["source"] == "sky"]
+    assert len(sky) >= 1
+    for i, article in enumerate(sky):
+        article["thumbnailUrl"] = f"https://e{i % 3}.365dm.com/26/11/768x432/pic-{i}.jpg?20261127"
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    result = load(store, connect, key)
+    assert "badThumbnail" not in result["warnings"]
+    assert query("SELECT count(*) FROM news_articles WHERE source = 'sky' AND thumbnail_url LIKE 'https://e_.365dm.com/%'") == [[len(sky)]]
+
+
+def test_pictures_whose_host_is_no_longer_allowed_are_cleared_on_the_next_load(store, connect, query, monkeypatch):
+    # runbook 1-d '매체 하나 빼기': imageHosts에서 빼고 deploy-app만 하면 다음 뉴스 적재가 그 매체의 저장된 사진을 지운다
+    collected, _ = collect(store)
+    load(store, connect, collected["key"])
+    query("INSERT INTO news_articles (article_id, source, title, url, published_at, thumbnail_url) VALUES "
+          "(repeat('b', 64), 'sky', 'sky old', 'https://example.invalid/sky-old', :at, 'https://e2.365dm.com/old.jpg'), "
+          "(repeat('c', 64), 'bbc', 'bbc odd', 'https://example.invalid/bbc-odd', :at, 'https://e0.365dm.com/odd.jpg')",
+          at=NOW - timedelta(days=10))
+    bundle = storage.load_raw(store, collected["key"])
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    result = load(store, connect, key)
+    # e2는 Sky 허용 호스트라 그대로, BBC 기사에 붙은 Sky 호스트 사진은 지운다
+    assert result["thumbnailsNotAllowed"] == 1
+    assert picture_of(query, "sky old") == "https://e2.365dm.com/old.jpg" and picture_of(query, "bbc odd") is None
+    assert picture_of(query) == PICTURE
+    # Sky를 뺐다면: 그 매체의 저장된 사진만 지운다
+    monkeypatch.setitem(news.IMAGE_HOSTS, "sky", ())
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=2))
+    result = load(store, connect, key)
+    assert result["thumbnailsNotAllowed"] == 1 and picture_of(query, "sky old") is None
+    assert picture_of(query) == PICTURE
+    # 지울 것이 없으면 키도 없다
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=3))
+    assert "thumbnailsNotAllowed" not in load(store, connect, key)
+
+
 def test_a_wrong_switch_value_stops_the_news_load(store, connect, query, monkeypatch):
     monkeypatch.setenv("NEWS_THUMBNAILS", "maybe")
     collected, _ = collect(store)

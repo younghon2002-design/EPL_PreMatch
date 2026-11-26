@@ -10,6 +10,9 @@
 URL_UNSAFE 문자 없음). 어긋나면 그 사진만 null로 두고 warnings badThumbnail(→ partial). 사진 하나로 기사를 막지 않는다.
 끄는 스위치: 환경변수 NEWS_THUMBNAILS=off(app.yaml NewsThumbnails, deploy-app.ps1 -NewsThumbnails off)면 사진을 null로 쓰고,
 같은 트랜잭션에서 이미 저장된 사진도 모두 null로 바꾼다(details.thumbnailsCleared). epl_loader의 UPDATE 권한으로 된다.
+허용 밖 사진 (11-27): 켜져 있을 때도 적재마다 같은 트랜잭션에서, 그 매체의 IMAGE_HOSTS에 없는 호스트로 저장된 사진을 null로
+바꾼다(details.thumbnailsNotAllowed, 있을 때만). 매체 하나를 빼려면 feeds.json imageHosts와 IMAGE_HOSTS에서 빼고
+deploy-app.ps1만 하면 다음 뉴스 적재가 그 매체의 저장된 사진을 지운다(runbook 1-d '매체 하나 빼기').
 V10 전 DB(열 없음)에서는 뉴스 적재만 실패한다(다른 적재는 V9로 충분해 load_to_rds의 REQUIRED_SCHEMA_VERSION은 9 그대로).
 보관 (11-26 결정): 기사는 지우지 않고 계속 둔다. 적재 사용자 epl_loader에는 DELETE 권한이 없다(infra/sql/loader-role.sql,
 최소 권한). 11-25에 정한 '30일 지난 기사 지우기'는 11-26 첫 AWS 적재에서 permission denied로 뉴스 적재를 모두 실패시켜
@@ -39,7 +42,8 @@ HOSTS = {"bbc": ("www.bbc.co.uk", "www.bbc.com"), "sky": ("www.skysports.com",),
 URL_UNSAFE = re.compile(r"[\"'<>`\s\\]")
 # 매체별 사진 호스트와 주소 상한. collect_news/feeds.json paths.*.imageHosts·rss.MAX_THUMBNAIL_URL과 같아야 한다(테스트).
 # 상한은 여기서 관리한다(V10 CHECK 2048자는 안전망)
-IMAGE_HOSTS = {"bbc": ("ichef.bbci.co.uk",), "sky": ("e0.365dm.com",), "athletic": ("static01.nyt.com",)}
+IMAGE_HOSTS = {"bbc": ("ichef.bbci.co.uk",), "sky": ("e0.365dm.com", "e1.365dm.com", "e2.365dm.com"),
+               "athletic": ("static01.nyt.com",)}
 MAX_THUMBNAIL_URL = 500
 
 
@@ -166,6 +170,24 @@ WITH cleared AS (UPDATE news_articles SET thumbnail_url = NULL WHERE thumbnail_u
 SELECT count(*) FROM cleared
 """
 
+# 켜져 있을 때: 그 매체의 IMAGE_HOSTS 밖 호스트로 저장된 사진을 지운다 (같은 트랜잭션). 저장된 주소는 검사를 통과한
+# https 주소(userinfo·포트 없음)라 호스트는 'https://' 뒤 첫 / ? # 앞이다. 호스트를 못 읽는 주소도 지운다
+CLEAR_NOT_ALLOWED = """
+WITH cleared AS (
+    UPDATE news_articles SET thumbnail_url = NULL
+    WHERE thumbnail_url IS NOT NULL
+      AND NOT coalesce(source || ' ' || lower(substring(thumbnail_url from '^https://([^/?#]+)'))
+                       = ANY(CAST(:allowed AS text[])), false)
+    RETURNING 1)
+SELECT count(*) FROM cleared
+"""
+
+
+def allowed_pairs():
+    """CLEAR_NOT_ALLOWED의 '매체 호스트' 목록 (IMAGE_HOSTS에서, 적재할 때마다 읽는다)."""
+    return [f"{source} {host}" for source, hosts in IMAGE_HOSTS.items() for host in hosts]
+
+
 def upsert(con, rows):
     skipped, warnings = counters_of(rows)
     known = {r[0] for r in con.run("SELECT team_id FROM teams")}
@@ -184,4 +206,8 @@ def upsert(con, rows):
     details = {"summarized": summarized}
     if not pictures:
         details["thumbnailsCleared"] = con.run(CLEAR_THUMBNAILS)[0][0]
+    else:
+        removed = con.run(CLEAR_NOT_ALLOWED, allowed=allowed_pairs())[0][0]
+        if removed:
+            details["thumbnailsNotAllowed"] = removed
     return LoadResult(len(rows), skipped.counts, warnings.counts, details)

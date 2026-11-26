@@ -503,7 +503,7 @@ def test_the_bbc_fixture_picture_comes_through():
 
 def test_feed_table_image_hosts(tmp_path):
     assert {s: TABLE.paths[s]["imageHosts"] for s in rss.SOURCES} == {
-        "bbc": ["ichef.bbci.co.uk"], "sky": ["e0.365dm.com"], "athletic": ["static01.nyt.com"]}
+        "bbc": ["ichef.bbci.co.uk"], "sky": ["e0.365dm.com", "e1.365dm.com", "e2.365dm.com"], "athletic": ["static01.nyt.com"]}
     data = json.loads(rss.FEEDS_FILE.read_text(encoding="utf-8"))
     data["paths"]["bbc"]["imageHosts"] = ["Ichef.BBCI.co.uk"]
     bad = tmp_path / "feeds.json"

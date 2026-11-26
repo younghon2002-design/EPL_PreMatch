@@ -97,6 +97,16 @@ def test_the_loader_role_can_clear_thumbnails(store, loader_connect, query, monk
     assert result["status"] == "success" and result["thumbnailsCleared"] == 1
 
 
+def test_the_loader_role_can_clear_pictures_whose_host_is_not_allowed(store, loader_connect, query):
+    # 허용 밖 사진 지우기(11-27)도 UPDATE만 쓴다
+    collected, _ = collect(store)
+    query("INSERT INTO news_articles (article_id, source, title, url, published_at, thumbnail_url) VALUES "
+          "(repeat('c', 64), 'bbc', 'bbc odd', 'https://example.invalid/bbc-odd', :at, 'https://e0.365dm.com/odd.jpg')",
+          at=NOW - timedelta(days=10))
+    result = loader.handler({"source": news.SOURCE, "key": collected["key"]}, None, store=store, connect=loader_connect)
+    assert result["status"] == "success" and result["thumbnailsNotAllowed"] == 1
+
+
 DELETING_SQL = re.compile(r"\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+TABLE\b", re.IGNORECASE)
 
 

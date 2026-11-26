@@ -308,7 +308,7 @@ foreach ($k in ($keys | Sort-Object)) { (Invoke-Fn epl-load-to-rds ('{"source": 
 **뉴스 썸네일 (V10, 11-26)**: 수집이 RSS의 사진 주소 하나를 골라 원본에 남기고, 적재가 같은 규칙으로 다시 검사해 `news_articles.thumbnail_url`에 넣는다. `/api/news` 항목의 `thumbnailUrl`. 사진 파일은 받지 않는다(원 매체 서버). 규칙은 lambdas/README '썸네일'.
 
 - **배포 순서**: 새 적재는 V10 열(`thumbnail_url`)을 쓴다. V10보다 먼저 돌면 뉴스 적재만 `column thumbnail_url does not exist`로 실패한다(다른 적재는 V9로 충분해 그대로). 그래서 웹(`deploy-asg.ps1 -AllowMigration`, 첫 새 인스턴스가 V10 적용) **다음에** `deploy-app.ps1`. 순서를 어겼으면 V10 뒤 그 원본을 위 '실패한 뉴스 원본 다시 적재'로 넣는다
-- **허용 호스트 확인** (세션 전, PC에서, Lab 필요 없음): `lambdas\.venv\Scripts\python.exe scripts\check_news_feeds.py feeds --images`. '붙여 줄 부분'의 매체별 호스트·사진 비율·가장 긴 주소를 Claude에게 보내면 `feeds.json` `imageHosts`·`news.IMAGE_HOSTS`·상한(500자)을 맞춘다. 상한은 코드에서만 바꾼다(V10 CHECK 2048자는 안전망)
+- **허용 호스트 확인** (세션 전, PC에서, Lab 필요 없음): `lambdas\.venv\Scripts\python.exe scripts\check_news_feeds.py feeds --images`. '붙여 줄 부분'의 매체별 호스트·사진 비율·가장 긴 주소를 Claude에게 보내면 `feeds.json` `imageHosts`·`news.IMAGE_HOSTS`·상한(500자)을 맞춘다. 상한은 코드에서만 바꾼다(V10 CHECK 2048자는 안전망). 11-27에 한 번 했다: Sky 사진이 `e0` 53·`e1` 34·`e2` 50으로 나뉘어 `e0`만으로는 61%가 허용 밖이었다 → `e1`·`e2.365dm.com`을 더했다(영훈 결정)
 - **배포 뒤 확인**: 다음 수집(:20 또는 `Invoke-Fn epl-collect-news '{}'`)이 72시간 안의 사진 있는 기사를 한 번씩 다시 내보낸다(`articles`가 평소보다 크고 `ai.requests`는 늘지 않는다). 그 뒤 `/api/news?size=5`의 `thumbnailUrl`, 그리고
 
 ```sql
@@ -328,6 +328,15 @@ WHERE published_at > now() - interval '3 days' GROUP BY source;
 - 수집은 계속 사진 주소를 S3 원본에 남긴다(비공개). `-SkipBuild`는 이 PC의 마지막 빌드(`lambdas\build\lambda\manifest.json`)를 다시 쓴다. 빌드한 적이 없으면 빼고 돌린다
 - 다른 배포에서 `-NewsThumbnails`를 빼면 지금 값(off)이 그대로 남는다
 - **다시 켜기**: `.\infra\aws\deploy-app.ps1 -SkipBuild -NewsThumbnails on`. 지운 사진은 수집이 다시 내보내지 않으므로(같은 주소), 최근 3일 뉴스 원본을 시각 순으로 key 적재해 채운다(위 루프의 날짜를 셋으로). 안 하면 새 기사와 사진이 바뀐 기사부터 채워진다
+
+**매체 하나 빼기** (한 매체의 사진만 멈출 때. 다른 매체 사진은 그대로, 스위치는 켠 채)
+
+1. `lambdas/collect_news/feeds.json`의 `paths.<매체>.imageHosts`를 `[]`로, `lambdas/load_to_rds/news.py`의 `IMAGE_HOSTS["<매체>"]`를 `()`로 바꾼다. 둘은 같아야 한다(테스트 `test_loader_picture_rules_match_the_collector`). 테스트 뒤 커밋
+2. `.\infra\aws\deploy-app.ps1` (빌드 포함. 수집·적재가 둘 다 바뀐다)
+3. 확인: 다음 뉴스 적재가 그 매체의 저장된 사진을 null로 바꾼다. 바로 하려면 `. .\infra\aws\common.ps1; (Invoke-Fn epl-load-to-rds '{"source": "news"}').Body | Select-Object status, upserted, thumbnailsNotAllowed` (`thumbnailsNotAllowed` = 지운 수). 위 SQL에서 그 매체의 `with_picture`가 0이면 끝
+
+- 적재는 매번 '그 매체의 허용 호스트 밖으로 저장된 사진'을 지운다(11-27). 수집도 그 매체 사진을 더는 고르지 않아 다시 생기지 않는다
+- 되돌리기: 1의 목록을 되돌리고 2. 지운 사진은 '다시 켜기'처럼 최근 3일 원본을 key 적재하면 채워진다
 
 **확인 (다음 AWS 세션, 7-1 리뷰 M6)**: :20 예약 실행 중에 `session-start.ps1`을 돌리면 5단계가 `skipped: already running`을 출력하는지, 그리고 그 시각의 예약 이벤트가 버려졌는지(`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name AsyncEventsDropped --dimensions Name=FunctionName,Value=epl-collect-news --start-time <UTC> --end-time <UTC> --period 300 --statistics Sum`) 본다. 비동기 throttle 재시도가 `MaximumEventAgeInSeconds`(60초)까지 간다는 것은 AWS 문서 기준이고 아직 실측하지 않았다
 
