@@ -214,7 +214,7 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 | 대시보드 | 0개, 권한 OK |
 | instance refresh | **11-26 안 됨**: `autoscaling:StartInstanceRefresh` 권한이 없어 `epl-asg` 업데이트와 롤백이 모두 실패했다(10절 'UPDATE_ROLLBACK_FAILED일 때'). 교체는 `deploy-asg.ps1`이 직접 한다(10절) |
 | 11-26 된 것 | `update-auto-scaling-group`(session-start·end), `ec2 terminate-instances`(시연), 목표 추적 확장 1→3·self-healing·축소 3→1 |
-| 아직 | `terminate-instance-in-auto-scaling-group` 권한(10절 '권한 확인'), SSM 실제 연결, 콘솔 출력 |
+| 아직 | `set-instance-protection` 권한(교체가 쓰는 하나뿐인 새 권한, 10절 '권한 확인'), 종료 정책 해석(10절 '선택 실험', 안 해도 됨), SSM 실제 연결, 콘솔 출력 |
 
 **순서**
 
@@ -603,29 +603,40 @@ LabRole 시뮬레이션은 `secretsmanager:GetSecretValue`를 allowed로 보였�
 .\infra\aws\deploy-asg.ps1 -SkipBuild -ReplaceInstances            # 같은 버전이어도 모두 교체 (무중단 시험, -UpdateDbSecret 뒤)
 ```
 
-1. 지금 스택 값, 비밀 `epl/web-db`(없으면 만든다). 스택이 `UPDATE_ROLLBACK_FAILED`면 복구 명령을 출력하고 멈춘다(아래)
-2. jar·부트스트랩·서비스 파일·CA 묶음을 `artifacts/web/<이름>-<sha12>`로 올린다(같은 바이트면 건너뜀). jar 옆 `app-<sha12>.json`에 커밋·마이그레이션 목록
+1. 지금 스택 값을 읽는다. 스택이 `UPDATE_ROLLBACK_FAILED`면 복구 명령을 출력하고 멈춘다(아래)
+   - 앞 배포가 **끊긴 흔적**(`data/deploy-asg-state.json`, 또는 축소 보호가 걸린 인스턴스)이 있으면 먼저 되돌린다(`Restore-AsgDeploy`, 아래 표 '중간에 끊김')
+   - **바꾸기 전 검사** (`Assert-AsgDeployReady`). 인스턴스가 있을 때 하나라도 어긋나면 비밀·업로드·스택을 건드리기 전에 멈춘다(종료 코드 1)
+     - `epl-alb`가 있다(교체가 대상 그룹 헬스를 본다)
+     - `epl-asg-autostop`이 배포 상한(스택 15분 + `-TimeoutMinutes` 30분 + 5분) 안에 걸리지 않는다
+     - rolling이면 축소 보호(`autoscaling:SetInstanceProtection`)가 허용된다. 그룹에 없는 인스턴스 id로 물어서 바뀌는 것은 없다
+     - rolling이면 지금 대수 + 1이 최대(3)를 넘지 않는다
+2. 비밀 `epl/web-db`(없으면 만든다). jar·부트스트랩·서비스 파일·CA 묶음을 `artifacts/web/<이름>-<sha12>`로 올린다(같은 바이트면 건너뜀). jar 옆 `app-<sha12>.json`에 커밋·마이그레이션 목록
 3. **마이그레이션 검사**: 새 jar에 지금 jar에 없는 `V*.sql`이 있으면 멈춘다(아래)
-4. **스택 갱신**: 시작 템플릿 새 버전을 만들고 ASG가 그 버전을 쓰게 한다. CloudFormation은 인스턴스를 교체하지 않는다(11-26: Learner Lab이 `StartInstanceRefresh`를 막아 instance refresh를 뺐다). 그래서 실패·롤백도 버전만 되돌리고 서비스 중인 인스턴스는 건드리지 않는다. 15분이 넘으면 취소(되돌림)
-5. **버전 맞추기**: ASG가 가리키는 버전이 스택 출력 `LaunchTemplateVersion`과 다르면 맞춘다(11-26처럼 롤백을 건너뛴 뒤 어긋난 것도 여기서 고친다)
-6. **교체** (`common.ps1`의 `Invoke-AsgReplacement`). 옛 버전 인스턴스마다 한 라운드:
-   - 최소·원하는 대수를 하나 올린다 → 새 인스턴스가 **대상 그룹에서 healthy**가 될 때까지 기다린다(15초마다, 최대 12분. scaling activity가 Failed면 바로 실패)
-   - 최소를 원래대로 → 옛 인스턴스 하나를 `terminate-instance-in-auto-scaling-group --should-decrement-desired-capacity`로 내린다. ASG가 대상 그룹에서 빼고, 등록 해제 30초 동안 하던 요청을 끝낸 뒤 종료한다. 대상 그룹·ASG에서 사라질 때까지 기다린다(최대 5분)
-   - 최소도 올리는 이유: 부하가 낮으면 축소 알람이 이미 ALARM이라 1분마다 대수를 되돌린다. 종료 정책(OldestLaunchTemplate)은 **지금 서비스 중인 옛 것**을 먼저 고른다. 새 것이 부팅 중이면 정상 대상이 0이 된다
+4. **스택 갱신**: 시작 템플릿 새 버전을 만들고 ASG가 그 버전을 쓰게 한다. CloudFormation은 인스턴스를 교체하지 않는다(11-26: Learner Lab이 `StartInstanceRefresh`를 막아 instance refresh를 뺐다). 15분이 넘으면 취소(되돌림). 실패하면 대수와 ASG의 시작 템플릿 버전을 배포 전으로 되돌린다(롤백은 MinSize를 템플릿의 0으로 되돌릴 수 있고, `UPDATE_ROLLBACK_FAILED`는 ASG를 새 버전에 남길 수 있다)
+5. **버전 맞추기**: ASG가 가리키는 버전이 스택 출력 `LaunchTemplateVersion`과 다르면 맞춘다(11-26처럼 롤백을 건너뛴 뒤 어긋난 것도 여기서 고친다). 대수를 배포 전으로 되돌리는 것은 `-Strategy recreate` 뒤에만 한다(rolling 중에 일어난 확장은 그대로 둔다)
+6. **교체** (`common.ps1`의 `Invoke-AsgReplacement`). 옛 인스턴스마다 한 라운드:
+   - 서비스 중인 인스턴스(옛 것, 앞 라운드의 새 것)에 **축소 보호**를 건다 → 최소·원하는 대수를 하나 올린다. 보호된 인스턴스는 축소 알람이나 원하는 대수 감소로 지워지지 않는다(헬스 교체만 예외). 그래서 종료 정책(OldestLaunchTemplate)을 어떻게 읽든 ASG가 고를 수 있는 것은 보호가 없는 인스턴스뿐이다
+   - 새 인스턴스가 **대상 그룹에서 15초 간격 2번 연속 healthy**가 될 때까지 기다린다. 최대 9분이다. ASG 헬스 유예(600초)보다 짧아서 기다리는 동안 헬스 교체가 끼지 않는다. scaling activity가 Failed면 바로 실패
+   - 새 것을 보호하고 옛 것 하나만 보호를 푼다(대상 그룹에서 healthy가 아닌 옛 것 → 인스턴스가 많은 AZ → id 순). 최소를 원래대로, 원하는 대수를 지금 값 −1로 한 번에 바꾼다. ASG가 지울 수 있는 것은 그 옛 것 하나뿐이다. 대상 그룹에서 빼고 등록 해제 30초 동안 하던 요청을 끝낸 뒤 종료한다. 대상 그룹·ASG에서 사라질 때까지 기다린다(최대 5분, 전체 상한 안)
+   - 최소도 올리는 이유: 부하가 낮으면 축소 알람이 이미 ALARM이라 1분마다 대수를 되돌리려 한다. 최소가 올라가 있으면 새 것이 부팅하는 동안 대수가 그대로다
+   - `terminate-instance-in-auto-scaling-group`은 쓰지 않는다. 쓰는 것은 `update-auto-scaling-group`, `set-instance-protection`, 읽기 호출뿐이다
    - 걸리는 시간: 1대 7~8분, 2대 13~15분. 전체 상한은 `-TimeoutMinutes`(30)
-7. 끝나면 정상 대상 수·버전·ALB readiness를 확인한다
+   - 끝나면(성공·실패 모두) 보호를 풀고 최소를 되돌린다. 예외는 아래 표 '중간에 끊김 — 새 것이 healthy가 되기 전'
+7. 끝나면 정상 대상 수(그때의 원하는 대수)·버전·ALB readiness를 확인한다
 
 | 경우 | 동작 |
 | --- | --- |
-| 새 인스턴스가 healthy가 안 됨(시간 초과·시작 실패) | 옛 인스턴스는 **건드리지 않는다**. 이번 배포에서 새 버전이 한 번도 healthy가 안 됐으면 ASG를 옛 버전으로 되돌린다. 최소를 원래대로 하고, 이번 라운드의 새 인스턴스만 지운다. 종료 코드 1. 원인은 `aws ec2 get-console-output --instance-id <id> --latest --output text` |
-| 지금 대수가 최대(3) | 부하 중이라는 뜻이다. 아무것도 바꾸지 않고 멈춘다(종료 코드 1). 축소된 뒤 다시 |
-| 교체 중 확장·축소 | 라운드마다 상태를 다시 읽는다. 확장된 인스턴스는 새 버전으로 뜬다. 최대에 닿으면 멈추고, 다시 실행하면 남은 옛 것만 교체한다 |
-| 0대(세션 밖) | 스택 갱신·버전 맞추기만 하고 끝난다. 다음 `session-start.ps1 -Web asg`가 새 버전으로 띄운다. `epl-alb`가 없어도 된다 |
-| 지정 종료 권한 없음 | 경고한 뒤 '원하는 대수 줄이기'로 바꾼다. ASG는 현재 버전이 아닌 것을 먼저 지운다. 1대 교체는 결과가 같다. 2대 이상이면 AZ 균형 때문에 새 것이 지워질 수 있어 라운드를 한 번 더 돈다 |
-| 중간에 끊김(창 닫음 등) | 같은 명령을 다시 실행한다. 같은 jar면 스택은 그대로이고 남은 옛 것만 교체한다. 최소가 올라간 채로 남아도 다음 session-start·end가 다시 정한다 |
-| `epl-asg-autostop`이 배포 시간 안 | 경고한다. 먼저 `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>` |
+| 새 인스턴스가 healthy가 안 됨(시간 초과·시작 실패) | 보호된(서비스 중인) 인스턴스는 그대로 둔다. 원하는 대수를 보호된 대수로 되돌리면 ASG가 보호가 없는 것만 지운다: 이번 라운드의 새 것, 헬스 교체로 생긴 것. 이번 배포에서 새 버전이 한 번도 healthy가 안 됐으면 ASG를 옛 버전으로 되돌린다. 종료 코드 1. 원인은 `aws ec2 get-console-output --instance-id <id> --latest --output text` |
+| 지금 대수가 최대(3) | 부하 중이라는 뜻이다. 1단계에서 멈춘다(스택도 바꾸기 전, 종료 코드 1). 교체 도중 최대가 되면 다음 라운드를 시작하지 않고 멈춘다(새 버전이 한 번도 healthy가 안 됐으면 옛 버전으로 되돌린다). 축소된 뒤 다시 |
+| 교체 중 확장·축소 | 라운드마다 상태를 다시 읽는다. 확장은 그대로 두고, 옛 것을 지울 때 원하는 대수를 그때 값에서 하나 줄인다. 보호 때문에 미뤄진 축소는 보호가 풀린 뒤에 일어난다 |
+| 0대(세션 밖) | 스택 갱신·버전 맞추기만 하고 끝난다. 다음 `session-start.ps1 -Web asg`가 새 버전으로 띄운다. `epl-alb`·보호 권한이 없어도 된다 |
+| 축소 보호 권한 없음 | 1단계에서 멈춘다(아무것도 바꾸지 않는다, 종료 코드 1). 그 세션에서는 0대일 때(세션 밖) 배포하거나 `-Strategy recreate`(0대로 내렸다 올림, 3~5분 끊김) |
+| 중간에 끊김 — 새 것이 healthy가 되기 전 (Ctrl+C, 네트워크, 자격 증명 만료, 창 닫음) | 최소는 올린 채, 서비스 중인 인스턴스는 보호된 채 둔다. 그래서 축소 알람이 옛 것을 지울 수 없다. `data/deploy-asg-state.json`(커밋 안 함)에 배포 전 최소와 되돌릴 버전이 남는다. 되돌리기: `. .\infra\aws\common.ps1; Restore-AsgDeploy`, 또는 `deploy-asg.ps1`을 다시 실행한다(그것부터 한다). 보호가 없는 새 것을 지우고 → 보호를 풀고 → 최소·버전을 되돌린다. 파일의 '올린 최소'가 지금 최소와 다르거나 12시간이 지났으면 최소·버전은 그대로 두고 경고한다 |
+| 중간에 끊김 — 새 것이 healthy가 된 뒤 | 보호를 풀고 최소를 되돌린다. 같은 명령을 다시 실행하면 남은 옛 것만 교체한다 |
+| 보호가 남은 채 세션 끝·시작 | 보호된 인스턴스는 원하는 대수를 0으로 해도 남는다. 그래서 `session-end.ps1`·`session-start.ps1`이 먼저 보호를 푼다(보호된 것이 없으면 아무것도 부르지 않는다). 못 풀면 `!!!` 경고와 손으로 칠 `aws autoscaling set-instance-protection ... --no-protected-from-scale-in`을 출력하고 계속한다 |
+| `epl-asg-autostop`이 배포 시간 안 | 1단계에서 멈춘다. 라운드마다 다시 보고, 라운드가 끝나기 전에 걸리면 그 라운드를 시작하지 않는다. 먼저 `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>` |
 
-인스턴스가 있는데 `epl-alb`가 없으면 멈춘다(대상 그룹 헬스를 볼 수 없다). 부하 시연 중에는 배포하지 않는다.
+부하 시연 중에는 배포하지 않는다.
 
 **한계**: 교체하는 1~3분 동안은 옛 서버와 새 서버가 함께 응답한다. 새 화면(index.html)이 옛 서버에 없는 JS 파일을 부르면 흰 화면이 날 수 있다. 새로고침하면 된다. 대상 그룹 stickiness는 쓰지 않는다(11-26 영훈 결정). k6는 API만 불러 이 경우를 세지 않는다.
 
@@ -639,21 +650,34 @@ k6 run -e BASE_URL=http://<ALB> -e PROFILE=demo -e PEAK=1 -e HOLD=12 infra/loadt
 
 k6 끝의 `http_req_failed`가 0%면 '끊기지 않음'(완성 기준)이다. 아니면 실패한 시각과 그때의 교체 단계(스크립트 출력)를 적는다.
 
-**권한 확인** (Lab 세션에서 한 번, 읽기·감지만. 결과는 1-c 표에 적는다)
+**권한 확인** (배포 세션의 첫 단계에서 한 번. 바뀌는 것 없음. 결과는 1-c 표에 적는다)
 
 ```powershell
 $role = (aws sts get-caller-identity --query Arn --output text) -replace '^arn:aws:sts::(\d{12}):assumed-role/([^/]+)/.*$', 'arn:aws:iam::$1:role/$2'
-aws iam simulate-principal-policy --policy-source-arn $role --action-names autoscaling:StartInstanceRefresh autoscaling:UpdateAutoScalingGroup autoscaling:TerminateInstanceInAutoScalingGroup autoscaling:DescribeScalingActivities autoscaling:DescribeScheduledActions elasticloadbalancing:DescribeTargetHealth ec2:CreateLaunchTemplateVersion ec2:DescribeLaunchTemplateVersions cloudformation:UpdateStack cloudformation:ContinueUpdateRollback cloudformation:DetectStackDrift --query "EvaluationResults[].[EvalActionName,EvalDecision]" --output text
+aws iam simulate-principal-policy --policy-source-arn $role --action-names autoscaling:StartInstanceRefresh autoscaling:UpdateAutoScalingGroup autoscaling:SetInstanceProtection autoscaling:DetachInstances autoscaling:TerminateInstanceInAutoScalingGroup autoscaling:DescribeScalingActivities autoscaling:DescribeScheduledActions elasticloadbalancing:DescribeTargetHealth ec2:CreateLaunchTemplateVersion ec2:DescribeLaunchTemplateVersions cloudformation:UpdateStack cloudformation:ContinueUpdateRollback cloudformation:DetectStackDrift --query "EvaluationResults[].[EvalActionName,EvalDecision]" --output text
 ```
 
 - `StartInstanceRefresh`가 deny로 나와야 이 시뮬레이션을 믿는다(11-26에 실제로 막혔다)
-- allowed로 나오거나 `simulate-principal-policy`가 막히면 아래로 본다. ASG가 0대일 때 돌린다(바뀌는 것 없음)
+- allowed로 나오거나 `simulate-principal-policy`가 막히면 아래처럼 직접 부른다. 그룹에 없는 인스턴스 id(`i-0000000000000000f`)와 없는 그룹 이름이라 바뀌는 것이 없다. `epl-asg`가 있어야 한다(0대여도 된다)
 
 ```powershell
-aws autoscaling start-instance-refresh --auto-scaling-group-name epl-probe-none     # 기대: AccessDenied (교정용)
+aws autoscaling set-instance-protection --auto-scaling-group-name epl-asg --instance-ids i-0000000000000000f --protected-from-scale-in
+aws autoscaling detach-instances --auto-scaling-group-name epl-asg --instance-ids i-0000000000000000f --should-decrement-desired-capacity
 aws autoscaling terminate-instance-in-auto-scaling-group --instance-id i-0000000000000000f --should-decrement-desired-capacity
-# 권한 있음: ValidationError(인스턴스 없음)   권한 없음: AccessDenied → deploy-asg는 '원하는 대수 줄이기'로 바꾼다
+aws autoscaling start-instance-refresh --auto-scaling-group-name epl-probe-none     # 기대: AccessDenied (교정용)
+# 권한 있음: ValidationError(그 인스턴스가 그룹에 없음 / 그룹이 없음)   권한 없음: AccessDenied
 ```
+
+- 교체에 꼭 필요한 새 권한은 `SetInstanceProtection` 하나다. `deploy-asg.ps1` 1단계도 같은 방법으로 묻고, 없으면 멈춘다
+- `DetachInstances`·`TerminateInstanceInAutoScalingGroup`은 지금 코드가 쓰지 않는다. 기록만 한다
+
+**선택 실험: 종료 정책 해석** (안 해도 된다. 교체는 축소 보호를 쓰므로 이 결과에 기대지 않는다)
+
+11-27 리뷰: `OldestLaunchTemplate`가 '현재 버전이 아닌 것 먼저'인지, AWS 문서 문구('noncurrent launch template first, followed by the oldest version of the current launch template')대로 '같은 템플릿이면 가장 오래된 버전 먼저'인지 실측하지 않았다. 부하가 없는 세션에서, 인스턴스 1대가 지워져도 되는 때만 한다.
+
+1. ASG가 옛 버전 v<N>으로 1대일 때, 그룹을 새 버전으로 바꾸고 1대를 더 띄운다: `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --launch-template "LaunchTemplateName=epl-asg,Version=<N+1>" --min-size 2 --desired-capacity 2`. 두 대가 healthy가 될 때까지 기다린다
+2. 그룹을 옛 버전으로 되돌리고 한 대를 줄인다: `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --launch-template "LaunchTemplateName=epl-asg,Version=<N>" --min-size 1 --desired-capacity 1`
+3. 남은 인스턴스의 버전을 본다(`describe-auto-scaling-groups`의 `Instances[].LaunchTemplate.Version`). v<N>이 남으면 '현재 버전이 아닌 것 먼저', v<N+1>이 남으면 '가장 오래된 버전 먼저'다. 1-c 표에 적고, 그룹을 스택 출력 버전으로 되돌린다(다음 `deploy-asg.ps1`의 5가 해도 된다)
 
 **스택 기록과 실제 ASG 확인** (11-26 `--resources-to-skip AutoScalingGroup` 뒤 첫 배포 전. 읽기·감지만)
 

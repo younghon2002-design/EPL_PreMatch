@@ -591,7 +591,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | IAM | 사용자·그룹·역할 생성 불가 | Lambda는 LabRole, EC2는 LabInstanceProfile |
 | 리전 | us-east-1, us-west-2만 | us-east-1로 통일 (키페어 vockey 사용 가능) |
 | EC2 | nano\~large, 동시 최대 9대, 총 32 vCPU. 20대 이상 동시 실행 시도 시 계정 비활성화·리소스 삭제 | Auto Scaling 최대 용량을 작게(예: 1\~3대) 고정 → 8-b 최대 3(템플릿 MaxValue). 11-25 확인: t3.micro·t3.small dry-run 허용(LabInstanceProfile·상세 모니터링·IMDSv2·unlimited), 둘 다 1a·1b 제공. 한도 값은 Service Quotas 조회가 거부돼 문서 값 사용 |
-| ALB·Auto Scaling | 11-25 확인: 서비스 연결 역할(ELB·Auto Scaling) 이미 있음, Launch Template dry-run 허용, ASG 한도 500 | 새 스택 `epl-asg`(상시)·`epl-alb`(세션마다). 11-26: instance refresh는 `StartInstanceRefresh` 권한이 없어 안 됨 → 교체는 `deploy-asg.ps1`이 `update-auto-scaling-group`·`terminate-instance-in-auto-scaling-group`으로 직접 한다 |
+| ALB·Auto Scaling | 11-25 확인: 서비스 연결 역할(ELB·Auto Scaling) 이미 있음, Launch Template dry-run 허용, ASG 한도 500 | 새 스택 `epl-asg`(상시)·`epl-alb`(세션마다). 11-26: instance refresh는 `StartInstanceRefresh` 권한이 없어 안 됨 → 교체는 `deploy-asg.ps1`이 `update-auto-scaling-group`·`set-instance-protection`(축소 보호, 11-27)으로 직접 한다 |
 | Systems Manager | 11-25 권한 시뮬레이션: LabRole에 Session Manager 권한 allowed | 웹 서버에 SSH를 열지 않고 Session Manager·콘솔 출력으로 본다. 실제 연결은 첫 ASG 인스턴스에서 확인 |
 | RDS 사양 | nano\~medium(버스터블), gp2 100GB 이하, 향상된 모니터링 미지원 | db.t3.micro 수준, 생성 시 향상된 모니터링 체크 해제 |
 | Lambda | 동시 실행 최대 10개 | 수집 함수를 순차 실행 |
@@ -644,7 +644,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 크레딧 소진 | 계정이 멈춰 시연 불가 | 작업 종료 체크리스트, ALB·Auto Scaling은 시연 직전만, 1주차 사용액 실측 |
 | ALB 방치 | 세션이 꺼진 동안에도 시간 과금(하루 약 $0.78) | ALB는 세션마다 만들고 지우는 별도 스택, `session-end.ps1`이 지우고 남은 과금 리소스를 확인, 다음 세션 시작이 남은 ALB를 경고(8-b) |
 | 웹 서버 교체 반복 | RDS가 꺼졌거나 늦게 떠서 헬스 체크 실패 → ASG가 끝없이 교체 | 헬스 경로는 DB를 보지 않는 readiness, 유예 600초, ASG는 RDS가 뜬 뒤에만 올리고 RDS는 ASG가 0대가 된 뒤 멈춤(8-b) |
-| 웹 배포 실패 | 깨진 jar로 서비스 중단 | `deploy-asg.ps1`의 스크립트 교체: 새 인스턴스가 대상 그룹에서 healthy가 된 뒤에만 옛 것을 내리고, 안 되면 옛 것은 그대로 두고 옛 버전으로 되돌림. 스택은 시작 템플릿 버전만 바꿔 롤백도 인스턴스를 건드리지 않음. 마이그레이션은 추가만·나눠서(8-b) |
+| 웹 배포 실패 | 깨진 jar로 서비스 중단 | `deploy-asg.ps1`의 스크립트 교체: 서비스 중인 인스턴스는 축소 보호를 걸고(11-27) 새 인스턴스가 대상 그룹에서 healthy가 된 뒤에만 옛 것을 내리고, 안 되면 옛 것은 그대로 두고 옛 버전으로 되돌림. 스택은 시작 템플릿 버전만 바꿔 롤백도 인스턴스를 건드리지 않음. 마이그레이션은 추가만·나눠서(8-b) |
 | 세션 제약 | 데이터 공백, 시연 직전 데이터가 오래됨 | 7일 백필, 시연 당일 절차. 경기 시간에 세션이 꺼져 있으면 공식 선발은 건너뛰고 예상 → 실제 2단계로 운영, 시연할 경기는 세션을 켜 둠 |
 | football-data.org 제한 | 분당 10회, 무료 플랜은 지연 제공 | 대회 단위 목록 조회, 캐싱, 라이브 통계·공식 선발은 API-Football이 맡음 |
 | API-Football 하루 100회 한도 | 경기 통계·공식 선발이 빠짐 | 경기 통계는 경기당 1회, 공식 선발은 경기당 최대 7회(35분 전부터 5분마다. 토요일 6경기면 최대 42회, 실측대로면 18~24회 + 경기 통계 6회), 호출 수 기록(9절). 학습용 과거 xG는 각자 계정으로 모아 서비스 한도와 분리 |
@@ -662,6 +662,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-27 | 웹 교체에 축소 보호(`set-instance-protection`): 라운드 동안 서비스 중인 인스턴스를 보호하고, 성공하면 옛 것 하나만 풀고 원하는 대수 −1(지정 종료는 쓰지 않음), 실패하면 원하는 대수를 보호된 대수로. 새 것이 healthy가 되기 전에 끊기면 최소·보호를 그대로 두고 `Restore-AsgDeploy`로 되돌림(원래 최소는 `data/deploy-asg-state.json`). 대기 9분(헬스 유예 600초보다 짧게), healthy 2번 연속, 바꾸기 전 검사(보호 권한·최대 대수·autostop), rolling에서는 7단계 크기 복원 안 함. session-start·end가 남은 보호를 먼저 푼다 | 11-27 리뷰(D1~D14, 영훈 승인): 실패 경로가 종료 정책(OldestLaunchTemplate) 해석에 기대고 있었고, AWS 문서 문구대로라면 옛 버전이 먼저 지워져 정상 대상이 0이 될 수 있었다. 보호를 쓰면 ASG가 고를 수 있는 인스턴스가 정해진다. `detach-instances`는 기다리는 동안의 축소 알람을 못 막고, 떼어 낸 뒤 끊기면 ASG 밖에 인스턴스가 남아 쓰지 않는다. 원래 최소는 ASG 태그(권한 미확인) 대신 로컬 파일 |
 | 11-27 | 뉴스 조회순·검색(팀원 요청, 영훈 승인): `click_count`(V10에 함께), `POST /api/news/{id}/click`(한 문장 증가, 204·400·403·404·429), `sort=views`(최근 7일, 조회 수 → 발행 시각 → id), `q`(2~50자, 제목·한국어 제목·한국어 요약 ILIKE, `%`·`_` 이스케이프, 인덱스 없음). 누가 눌렀는지·IP는 남기지 않는다. IP당 분당 30번(메모리, 서버마다), '같은 브라우저 하루 1회'는 프론트 localStorage | 발표장은 같은 와이파이라 'IP·기사당 1회'는 다른 사람의 클릭을 막는다. 서버가 여러 대면 대수만큼 느슨해지는 것은 감수한다(작은 `PerMinuteLimiter`라 C2 제출 제한과 합칠 수 있다). ALB 뒤라 IP는 `X-Forwarded-For` 마지막 값(8080은 ALB 보안 그룹만 들어온다). 기사가 수천 건이라 검색 인덱스는 만들지 않는다 |
 | 11-26 | 뉴스 썸네일: RSS의 media:thumbnail·media:content(image)·enclosure(image) 가운데 하나를 골라 주소만 저장(V10 `thumbnail_url`, 사진은 받지 않음). https·매체별 허용 호스트(BBC `ichef.bbci.co.uk`, Sky `e0.365dm.com`, Athletic `static01.nyt.com`, 피드 확인 대기)·500자(코드, V10 CHECK 2048자는 안전망). 폭 640에 가까운 것 → content → enclosure → thumbnail. 사진이 없어지면 옛 주소 유지. 끄는 스위치는 적재 Lambda 환경변수 `NEWS_THUMBNAILS`(off면 쓰지 않고 저장된 것도 지움). 배포는 웹(V10) 다음 Lambda, 적재 확인 버전은 9 그대로. 이로써 C2는 V11 | 영훈 결정. 스위치 후보 비교: 적재 환경변수(명령 2개·2~3분·Lambda 설정만) / 수집 환경변수 + psql로 null(명령 3개 이상·5~15분) / 백엔드 설정(8~10분·인스턴스 교체) / Lambda 설정 직접 수정(다른 환경변수를 덮고 키가 셸에 남음) → 적재 환경변수. 배포 순서 비교: (a) 뉴스 적재가 열이 있을 때만 쓰기는 죽은 코드 두 벌과 조용한 누락을 남기고 (b) 순서 바꾸기는 코드가 없고 어기면 뉴스만 크게 실패해 복구가 11-26과 같다 → (b). 확인 버전을 10으로 올리면 순서를 어겼을 때 모든 적재가 멈춘다 |
 | 11-26 | `keyPlayers`·비중을 팀원 정의로 확정: 그 팀의 끝난 리그 경기마다 w = 0.5^(age/10)(age는 경기 수, 가장 최근 0), attShare = Σw(xg+xa) 비중, dfnShare = Σw·pw·출전 시간 비중(pw GKP·DEF 1, MID 0.5, FWD 0), 소수 4자리, 분모 0이면 null. 팀당 6명, att+dfn → 가중 출전 시간 → 이름(→ id), GK 포함·u·n 제외. `shareRank`는 같은 순서의 자리(공동 순위 없음). status는 FPL 코드 그대로 | 모델의 팀 값이 반감기 10경기 EWMA라 같은 가중을 쓴다(팀원). 원문의 'a→available, d→doubt, i·s→out'은 화면 뜻으로 읽었다: 다른 응답(squad·unavailable·선수 페이지)이 모두 FPL 코드이고 프론트 `lib/players.js`가 이미 같은 매핑을 한다(영훈 11-26). shareRank를 keyPlayers 순서에 맞춰 '순위 6 안 = 핵심 선수'가 되게 했다 |
