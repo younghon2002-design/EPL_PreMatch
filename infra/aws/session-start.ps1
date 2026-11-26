@@ -1,7 +1,8 @@
 # Learner Lab session start (infra/runbook.md section 2). Order:
 #   1 credentials check  2 credit reminder
 #   3 -Web ec2 (default): spare EC2 epl-web start + SSH/8080 only from this PC's IP
-#   3 -Web asg (8-b): leftovers from the last session, the stack's S3 artifacts still there (30-day expiry),
+#   3 -Web asg (8-b): leftovers from the last session (scale-in protection an interrupted deploy-asg.ps1 left is
+#     taken off), the stack's S3 artifacts still there (30-day expiry),
 #     epl-alb creation started (it builds while RDS starts)
 #   4 RDS start
 #   4w -Web asg: wait for epl-alb, then epl-asg min/desired = -MinSize (only now: an instance that boots without the
@@ -46,6 +47,7 @@ if ($Web -eq 'asg') {
             throw "$($asgParams[$k]) is gone from S3 (artifacts/ expire after 30 days): run .\infra\aws\deploy-asg.ps1 to upload it again"
         }
     }
+    Clear-AsgProtection | Out-Null
     $state = Get-AsgState
     if ($state.Desired -gt 0 -or $state.Instances.Count -gt 0) {
         Write-Warning "$AsgName already has $($state.Instances.Count) instance(s) (desired $($state.Desired)): the last session-end.ps1 was skipped?"

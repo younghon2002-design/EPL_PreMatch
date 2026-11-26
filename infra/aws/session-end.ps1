@@ -1,6 +1,7 @@
 # Learner Lab session end (infra/runbook.md section 3). Order:
 #   1 loader schedule off
-#   2 epl-asg to 0 and wait until its instances are gone, remove the epl-asg-autostop action
+#   2 scale-in protection left by an interrupted deploy-asg.ps1 off (it would keep instances at 0), epl-asg to 0 and
+#     wait until its instances are gone, remove the epl-asg-autostop action
 #   3 delete epl-alb (billed by the hour, also while the lab is off) and wait
 #   4 RDS stop (after 2: no web server may boot without the DB)
 #   5 spare EC2 epl-web: session SSH/8080 rules removed, stopped, wait until stopped
@@ -23,6 +24,7 @@ $asg = Get-AsgState
 if ($null -eq $asg) {
     Write-Host "2. No $AsgName group (8-b not deployed); skipped"
 } else {
+    Clear-AsgProtection | Out-Null
     if ($asg.Min -gt 0 -or $asg.Desired -gt 0 -or $asg.Instances.Count -gt 0) {
         Set-AsgSize 0 0
         if (Wait-AsgEmpty 10) {

@@ -43,6 +43,12 @@ Describe 'session order (no web server boots without the DB)' {
     It 'session-start starts the ALB before waiting for RDS (it builds meanwhile)' {
         $start.IndexOf('Start-StackChange $AlbStack') | Should BeLessThan $start.IndexOf('wait db-instance-available')
     }
+    It 'session-start and session-end take leftover scale-in protection off before they size the group' {
+        $start.IndexOf('Clear-AsgProtection') | Should BeGreaterThan 0
+        $start.IndexOf('Clear-AsgProtection') | Should BeLessThan $start.IndexOf('Set-AsgSize $MinSize')
+        $end.IndexOf('Clear-AsgProtection') | Should BeGreaterThan 0
+        $end.IndexOf('Clear-AsgProtection') | Should BeLessThan $end.IndexOf('Set-AsgSize 0 0')
+    }
     It 'session-end empties epl-asg and deletes epl-alb before stopping RDS' {
         $stopDb = $end.IndexOf('stop-db-instance')
         $end.IndexOf('Set-AsgSize 0 0') | Should BeLessThan $stopDb
@@ -963,6 +969,39 @@ Describe 'deploy-asg steps 1 and 5-8 on the simulator (Assert-AsgDeployReady, In
         Mock Get-StackStatus { $null }
         { Assert-AsgDeployReady } | Should Throw 'epl-alb is missing'
         Mock Get-StackStatus { 'CREATE_COMPLETE' }
+    }
+}
+
+Describe 'Clear-AsgProtection (session-start/end after an interrupted deploy)' {
+    . $AsgSimMocks
+    It 'a protected instance survives desired 0 unless the protection comes off first (why the session scripts call it)' {
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '7'; Az = 'a' }) -Min 1
+        Set-AsgProtection @('i-1') $true
+        Set-AsgSize 0 0
+        @(Get-SimLive).Count | Should Be 1
+        Clear-AsgProtection | Should Be $true
+        @(Get-SimLive).Count | Should Be 0
+    }
+    It 'session-end order: protection off, then 0 instances; the state file is gone' {
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '7'; Az = 'a' }, @{ Id = 'i-2'; Version = '7'; Az = 'b' }) -Min 1
+        Set-AsgProtection @('i-1', 'i-2') $true
+        Write-AsgDeployState ([ordered]@{ group = 'epl-asg'; origMin = 1; raisedMin = 3 })
+        Clear-AsgProtection | Should Be $true
+        Set-AsgSize 0 0
+        @(Get-SimLive).Count | Should Be 0
+        Read-AsgDeployState | Should Be $null
+    }
+    It 'nothing protected: no protection call at all (works where SetInstanceProtection is not allowed)' {
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '7'; Az = 'a' }) -Min 1 -DenyProtection
+        Clear-AsgProtection | Should Be $true
+        Assert-MockCalled Set-AsgProtection -Times 0 -Exactly -Scope It
+    }
+    It 'cannot take it off: a loud warning with the command to run by hand, no error' {
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '7'; Az = 'a' }) -Min 1
+        $global:EplSim.Instances[0].Protected = $true
+        $global:EplSim.DenyProtection = $true
+        Clear-AsgProtection | Should Be $false
+        Assert-MockCalled Write-Warning -Scope It -ParameterFilter { $Message -match '^!!! .*set-instance-protection --auto-scaling-group-name epl-asg --instance-ids i-1 --no-protected-from-scale-in' }
     }
 }
 

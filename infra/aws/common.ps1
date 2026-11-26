@@ -557,6 +557,28 @@ function Invoke-AsgReplacement {
     }
 }
 
+# session-start.ps1 / session-end.ps1 first: scale-in protection that a cut-off deploy left (see Restore-AsgDeploy)
+# keeps instances through any lower desired size, 0 included. Takes it off and removes data/deploy-asg-state.json (the
+# session scripts set min and desired themselves). $true when nothing is protected afterwards; when it cannot take it
+# off, a loud warning with the command to run by hand (and $false), never an error that stops the session script.
+function Clear-AsgProtection {
+    Remove-AsgDeployState
+    $s = Get-AsgState
+    if ($null -eq $s) { return $true }
+    $ids = @($s.Instances | Where-Object { (Test-AsgLive $_) -and $_.Protected } | ForEach-Object { $_.Id })
+    if ($ids.Count -eq 0) { return $true }
+    try {
+        Set-AsgProtection $ids $false
+        Write-Host "   scale-in protection taken off $($ids -join ', ') (left by an interrupted deploy-asg.ps1)"
+        return $true
+    } catch {
+        Write-Warning ("!!! $AsgName instance(s) $($ids -join ', ') are still protected from scale-in ($(Get-FirstLine "$_")): " +
+            "a lower desired size, 0 included, does NOT remove them. By hand: aws autoscaling set-instance-protection " +
+            "--auto-scaling-group-name $AsgName --instance-ids $($ids -join ' ') --no-protected-from-scale-in")
+        return $false
+    }
+}
+
 # Undoes what a cut-off replacement left (deploy-asg.ps1 runs it first; it also works by hand): the protected instances
 # stay and serve, the unprotected ones the replacement launched leave (desired back to the protected count), protection
 # comes off, min goes back to the value before the deploy and the group to the old launch template version when the new
