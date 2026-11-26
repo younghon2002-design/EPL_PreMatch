@@ -236,6 +236,9 @@ FROM (VALUES
      'https://example.com/dev/power-rankings-10', '2026-11-05T06:00:00Z')
 ) AS v (source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)
 ON CONFLICT (article_id) DO NOTHING;
+-- V10 썸네일: 한 건만 사진 주소가 있다 (Sky 이미지 호스트 모양, 지어낸 경로)
+UPDATE news_articles SET thumbnail_url = 'https://e0.365dm.com/dev/moreau-injury.jpg?20261102'
+WHERE url = 'https://example.com/dev/moreau-injury' AND thumbnail_url IS NULL;
 
 -- 수집 실행 기록: success·partial·failed 섞기. collect-clubelo는 성공 기록이 없어 lastSuccessAt이 null이 된다.
 -- collect-match-stats는 partial(V7: 수집 실행에 실패한 호출이 있었지만 받은 경기는 넣음)만 있어 lastSuccessAt = 그 시각, lastStatus = partial.

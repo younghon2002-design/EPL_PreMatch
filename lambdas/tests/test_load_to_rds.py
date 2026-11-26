@@ -178,12 +178,13 @@ def test_s3_upload_event_resolves_source_from_key(store):
 # 스키마 확인 (V9 전 DB에 새 적재 코드를 돌리면 쓰기 전에 멈춘다)
 
 def test_load_stops_before_writing_when_v9_is_not_applied(store, connect, query):
-    query("UPDATE flyway_schema_history SET success = false WHERE version = '9'")
+    # V9와 그 뒤(V10 뉴스 열 등)를 모두 적용 전으로 본다
+    query("UPDATE flyway_schema_history SET success = false WHERE CAST(version AS integer) >= 9")
     try:
         with pytest.raises(loader.LoadError, match=r"DB schema is V8, load-to-rds needs V9 or later"):
             load(store, connect, "football-data-matches", fixture_json("matches_2026.json"))
     finally:
-        query("UPDATE flyway_schema_history SET success = true WHERE version = '9'")
+        query("UPDATE flyway_schema_history SET success = true WHERE CAST(version AS integer) >= 9")
     # running 행도, 데이터도 남지 않는다
     assert runs(query) == [] and query("SELECT count(*) FROM matches")[0][0] == 0
     assert load(store, connect, "football-data-matches", fixture_json("matches_2026.json"), AT2)["status"] == "success"

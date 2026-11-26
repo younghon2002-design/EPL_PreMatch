@@ -487,7 +487,7 @@
 
 ## 6. 뉴스
 
-`GET /api/news?team=57&size=2` → 200 (`application/json`)
+`GET /api/news?team=57&size=2` → 200 (`application/json`). `thumbnailUrl`은 V10(11-26)부터 있다
 
 ```json
 {
@@ -509,6 +509,7 @@
       "titleKo": null,
       "summaryKo": null,
       "url": "https://example.com/dev/arsenal-pressing",
+      "thumbnailUrl": null,
       "publishedAt": "2026-11-04T08:00:00Z"
     },
     {
@@ -528,6 +529,7 @@
       "titleKo": "모로, 3주 결장 예상",
       "summaryKo": "수비수 모로가 햄스트링 부상으로 약 3주간 결장한다.",
       "url": "https://example.com/dev/moreau-injury",
+      "thumbnailUrl": "https://e0.365dm.com/dev/moreau-injury.jpg?20261102",
       "publishedAt": "2026-11-02T10:00:00Z"
     }
   ],

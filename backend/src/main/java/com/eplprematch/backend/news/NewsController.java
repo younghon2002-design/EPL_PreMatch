@@ -48,7 +48,7 @@ class NewsController {
 			.limit(size)
 			.map((a) -> new Item(a.getArticleId(), a.getSource(),
 					a.getTeamIds().stream().map(teamById::get).filter(Objects::nonNull).toList(), a.getTitle(),
-					a.getTitleKo(), a.getSummaryKo(), a.getUrl(), a.getPublishedAt()))
+					a.getTitleKo(), a.getSummaryKo(), a.getUrl(), a.getThumbnailUrl(), a.getPublishedAt()))
 			.toList();
 		return new Page(items, page, size, hasNext);
 	}
@@ -57,8 +57,9 @@ class NewsController {
 
 	}
 
+	/** thumbnailUrl: 원 매체 서버의 사진 주소 (V10, 없으면 null. 사진은 우리가 받거나 옮기지 않는다) */
 	record Item(String id, String source, List<TeamSummary> teams, String title, String titleKo, String summaryKo,
-			String url, Instant publishedAt) {
+			String url, String thumbnailUrl, Instant publishedAt) {
 
 	}
 

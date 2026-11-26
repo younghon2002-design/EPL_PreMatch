@@ -42,6 +42,10 @@ public class NewsArticle {
 	@Column(name = "published_at", nullable = false)
 	private Instant publishedAt;
 
+	/** V10: RSS 사진 주소 (https·매체별 허용 호스트, 적재가 검사). 없으면 null */
+	@Column(name = "thumbnail_url")
+	private String thumbnailUrl;
+
 	protected NewsArticle() {
 	}
 
@@ -75,6 +79,10 @@ public class NewsArticle {
 
 	public Instant getPublishedAt() {
 		return publishedAt;
+	}
+
+	public String getThumbnailUrl() {
+		return thumbnailUrl;
 	}
 
 }

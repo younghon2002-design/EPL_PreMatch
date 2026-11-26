@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,9 +55,13 @@ class BackendApplicationTests {
 	}
 
 	@Test
-	void flywayAppliedAllMigrations() {
+	void flywayAppliedAllMigrations() throws Exception {
+		// V1~V(마지막) 모두 (classpath 파일 수로 센다: V10 뉴스 열, V11 C2가 더해져도 그대로)
+		int count = new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V*__*.sql").length;
+		assertThat(count).isGreaterThanOrEqualTo(10);
 		assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-				String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+				String.class))
+			.containsExactlyElementsOf(IntStream.rangeClosed(1, count).mapToObj(String::valueOf).toList());
 	}
 
 	// V3: 출처 없는 기사와 상태 없는 수집 기록은 넣을 수 없다

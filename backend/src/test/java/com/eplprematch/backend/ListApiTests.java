@@ -192,7 +192,11 @@ class ListApiTests {
 			.andExpect(jsonPath("$.page").value(0))
 			.andExpect(jsonPath("$.size").value(20))
 			.andExpect(jsonPath("$.hasNext").value(false))
-			.andExpect(content().string(containsString("\"titleKo\":null")));
+			.andExpect(content().string(containsString("\"titleKo\":null")))
+			// V10 썸네일: 있으면 주소, 없으면 null
+			.andExpect(jsonPath("$.items[?(@.title == 'Moreau faces three weeks out')].thumbnailUrl")
+				.value(contains("https://e0.365dm.com/dev/moreau-injury.jpg?20261102")))
+			.andExpect(jsonPath("$.items[0].thumbnailUrl").value(nullValue()));
 	}
 
 	@Test
