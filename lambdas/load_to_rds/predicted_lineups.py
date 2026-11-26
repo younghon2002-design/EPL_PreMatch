@@ -14,7 +14,9 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른�
 쓰기 (한 트랜잭션, 적재와 같은 advisory 잠금)
     lineups     슬롯 jsonb가 같고 method가 같으면 덮지 않는다(같은 입력 → 같은 행, 다시 돌려도 행이 늘지 않음).
                 fetched_at = 그 값을 낸 계산의 시각(트랜잭션 시작 now()). 슬롯이 없으면(noMinutes·noPlayers) 쓰지 않는다.
-                notReady(직전 끝난 경기의 fpl-history가 아직 없음)이고 예상 행이 이미 있으면 그대로 둔다
+                notReady(직전 끝난 경기의 fpl-history가 아직 없음)이고 예상 행이 이미 있으면 그대로 둔다. 다만 그 경기 킥오프가
+                NOT_READY_HOURS(48시간)보다 오래됐으면 기록이 오지 않는 것으로 보고 그 전 유효 경기로 다시 계산한다
+                (기록이 끝내 빠진 경기 때문에 예상이 첫 계산에 멈추지 않게)
     hit_count   official·actual 행 중 같은 (경기, 팀) predicted가 있는 것: 두 목록에 모두 있는 null 아닌 player_id 수.
                 값이 같으면 쓰지 않고 fetched_at은 건드리지 않는다(api_football.UPSERT_LINEUP의 순서 비교용). 창으로
                 좁히지 않는다(실제 선발은 킥오프 뒤에 온다). 공식·실제가 다시 적재돼 선수가 바뀌면 그 적재 뒤 이 단계가 고친다
@@ -32,7 +34,7 @@ details에는 key·skippedBy를 넣지 않는다(pending·elo_baseline·backend 
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from common import db, runs
 from load_to_rds import lineup_rule as rule
@@ -48,6 +50,7 @@ STALE_RUNNING_MINUTES = 15                  # pending.STALE_RUNNING_MINUTES와 �
 MIN_SECONDS = 20                            # Lambda 남은 시간이 이보다 적으면 시작하지 않는다(다음 실행이 이어 받음)
 MAX_ERROR_LENGTH = 300
 MAX_DETAIL_ITEMS = 40                       # details의 경기별 목록(short·notReady·skipped) 상한
+NOT_READY_HOURS = 48                        # 직전 경기 fpl-history를 기다리는 최대 시간 (킥오프 기준)
 
 # 대상 (경기 m, 팀 :team 자리). {team}에 팀 id 식을 넣어 쓴다
 TARGET_CONDITION = """
@@ -138,6 +141,7 @@ class Target:
 
 @dataclass
 class Inputs:
+    now: datetime                           # DB 시계 (트랜잭션 시작)
     targets: list
     past: dict                              # team_id → [lineup_rule.PastMatch]
     players: dict                           # player_id → lineup_rule.Player
@@ -150,6 +154,7 @@ class Plan:
 
 
 def read_inputs(con):
+    now = con.run("SELECT now()")[0][0]
     targets = [Target(*r) for r in con.run(READ_TARGETS, window_days=WINDOW_DAYS)]
     teams = sorted({t.team_id for t in targets})
     past = {}
@@ -165,12 +170,13 @@ def read_inputs(con):
                 READ_PLAYERS, teams=teams, ids=starter_ids):
             players[pid] = rule.Player(pid, team_id, web_name, position, status, chance,
                                        team_minutes.get((team_id, pid), 0), minutes or 0, starts or 0)
-    return Inputs(targets, past, players)
+    return Inputs(now, targets, past, players)
 
 
 def compute(inputs):
     rows = []
     not_ready, skipped, short = [], {}, []
+    waiting = timedelta(hours=NOT_READY_HOURS)
     basis = {rule.BASIS_PREVIOUS: 0, rule.BASIS_SEASON_TOP: 0, "gapMax": 0}
     for t in inputs.targets:
         past = [m for m in inputs.past.get(t.team_id, []) if m.kickoff_at < t.kickoff_at]
@@ -179,7 +185,7 @@ def compute(inputs):
         if not p.slots:
             skipped[p.reason] = skipped.get(p.reason, 0) + 1
             continue
-        if p.not_ready and t.has_row:
+        if p.not_ready and t.has_row and max(m.kickoff_at for m in past) >= inputs.now - waiting:
             not_ready.append(where)
             continue
         basis[p.basis] += 1

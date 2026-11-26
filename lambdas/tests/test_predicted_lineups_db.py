@@ -290,6 +290,19 @@ def test_not_ready_keeps_the_existing_row(seeded, connect, query):
     assert pid(ARS, 12) not in picked(query, TARGET, ARS) and result["basis"]["gapMax"] == 1
 
 
+@pytest.mark.parametrize(("hours_ago", "kept"), [(47, True), (49, False)])
+def test_not_ready_waits_at_most_48_hours(seeded, connect, query, hours_ago, kept):
+    run_lineups(connect)
+    before = rows(query)[(TARGET, ARS)]
+    add_match(query, 9002, CHE, ARS, -hours_ago, status="FINISHED")
+    set_status(query, pid(ARS, 12), "i")
+    result = run_lineups(connect)
+    assert (rows(query)[(TARGET, ARS)] == before) is kept
+    assert ({"matchId": TARGET, "teamId": ARS} in result["notReady"]) is kept
+    if not kept:
+        assert pid(ARS, 12) not in picked(query, TARGET, ARS) and result["basis"]["gapMax"] == 1
+
+
 # 적중 수
 
 def test_hit_count_for_official_and_actual(seeded, connect, query):
