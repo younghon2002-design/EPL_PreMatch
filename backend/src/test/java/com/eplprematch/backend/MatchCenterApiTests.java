@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -306,6 +307,59 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home.players[1].grid").value("5:1"))
 			.andExpect(jsonPath("$.home.players[1].number").doesNotExist())
 			.andExpect(jsonPath("$.home.players[1].name").doesNotExist());
+	}
+
+	@Test
+	@Transactional
+	void ruleV1RowsGoThroughThePredictedOfficialActualStages() throws Exception {
+		// load_to_rds/predicted_lineups.py가 쓰는 모양: grid null, pick 키(응답에는 내리지 않음), d 선수는 badge doubtful
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
+				VALUES (990008, 62, 'predicted', NULL,
+				        '[{"player_id": 99601, "line": "MID", "order": 1, "badge": "doubtful", "grid": null, "pick": "filled"},
+				          {"player_id": 99211, "line": "FWD", "order": 1, "badge": null, "grid": null, "pick": "kept"},
+				          {"player_id": 99701, "line": "FWD", "order": 2, "badge": null, "grid": null, "pick": "kept"}]'::jsonb,
+				        'rule-v1')
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("predicted"))
+			.andExpect(jsonPath("$.home.method").value("rule-v1"))
+			.andExpect(jsonPath("$.home.hitCount").value(nullValue()))
+			.andExpect(jsonPath("$.home.available", contains("predicted")))
+			.andExpect(jsonPath("$.home.players[*].webName", contains("Hale", "Moss", "Doyle")))
+			.andExpect(jsonPath("$.home.players[0].badge").value("doubtful"))
+			.andExpect(jsonPath("$.home.players[0].pick").doesNotExist())
+			.andExpect(jsonPath("$.home.players[*].inPredicted", everyItem(nullValue())));
+		// 공식 선발: 적재 단계가 쓴 hit_count = inPredicted가 true인 자리 수 (매핑 실패 자리는 세지 않는다)
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count)
+				VALUES (990008, 62, 'official', '4-4-2',
+				        '[{"player_id": null, "line": "GKP", "order": 1, "badge": null, "grid": "1:1"},
+				          {"player_id": 99601, "line": "MID", "order": 1, "badge": null, "grid": "3:1"},
+				          {"player_id": 99015, "line": "FWD", "order": 1, "badge": null, "grid": "4:1"},
+				          {"player_id": 99701, "line": "FWD", "order": 2, "badge": null, "grid": "4:2"}]'::jsonb,
+				        'api-football', 2)
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("official"))
+			.andExpect(jsonPath("$.home.hitCount").value(2))
+			.andExpect(jsonPath("$.home.available", contains("predicted", "official")))
+			.andExpect(jsonPath("$.home.players[*].inPredicted", contains(nullValue(), is(true), is(false), is(true))))
+			.andExpect(jsonPath("$.home.players[?(@.inPredicted == true)]", hasSize(2)));
+		// 실제 선발이 오면 그쪽이 우선이고 적중 수도 실제 행의 값
+		jdbc.update("""
+				INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count)
+				VALUES (990008, 62, 'actual', '4-4-2',
+				        '[{"player_id": 99601, "line": "MID", "order": 1, "badge": null, "grid": "3:1"},
+				          {"player_id": 99211, "line": "FWD", "order": 1, "badge": null, "grid": "4:1"},
+				          {"player_id": 99701, "line": "FWD", "order": 2, "badge": null, "grid": "4:2"}]'::jsonb,
+				        'api-football', 3)
+				""");
+		call("/api/matches/990008/lineups").andExpect(status().isOk())
+			.andExpect(jsonPath("$.home.kind").value("actual"))
+			.andExpect(jsonPath("$.home.hitCount").value(3))
+			.andExpect(jsonPath("$.home.available", contains("predicted", "official", "actual")))
+			.andExpect(jsonPath("$.home.players[*].inPredicted", everyItem(is(true))));
 	}
 
 	@Test
