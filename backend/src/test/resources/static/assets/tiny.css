@@ -1,0 +1,2 @@
+/* 테스트 전용 (CompressionTests): 1KB 미만 정적 파일은 압축하지 않는다 */
+body { margin: 0; }
