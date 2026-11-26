@@ -601,6 +601,33 @@ function Restore-AsgDeploy([int]$WaitMinutes = 10, [int]$PollSeconds = 15) {
     return $true
 }
 
+# deploy-asg.ps1 step 1: what must hold before anything changes (no secret, upload or stack update yet). With instances
+# running: epl-alb is there (the replacement reads the target group health) and epl-asg-autostop is not due within the
+# deploy (15 min stack + -TimeoutMinutes + 5); rolling also needs scale-in protection to be allowed (asked without
+# changing anything) and room for one more instance. Throws with what to do; changes nothing.
+function Assert-AsgDeployReady([string]$Strategy = 'rolling', [int]$TimeoutMinutes = 30) {
+    $s = Get-AsgState
+    if ($null -eq $s) { return }
+    $running = @($s.Instances | Where-Object { Test-AsgLive $_ }).Count
+    if ($running -eq 0) { return }
+    if (-not (Get-StackStatus $AlbStack)) {
+        throw "$running instance(s) run but $AlbStack is missing: the replacement needs the target group health. Run session-start.ps1 -Web asg or set the group to 0 first"
+    }
+    $minutes = 15 + $TimeoutMinutes + 5
+    $stopAt = Get-AsgAutoStopTime
+    if ($stopAt -and $stopAt -lt (Get-UtcNow).AddMinutes($minutes)) {
+        throw "$AsgAutoStopAction sets the group to 0 at $($stopAt.AddHours(9).ToString('HH:mm')) KST, within this deploy (up to $minutes min). Nothing was changed. Extend it first: . .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>"
+    }
+    if ($Strategy -eq 'recreate') { return }
+    if (-not (Test-AsgProtectionAllowed)) {
+        throw "autoscaling:SetInstanceProtection is not allowed in this session, and the zero-downtime replacement needs it. Nothing was changed. Deploy while $AsgName is at 0 (between sessions), or with -Strategy recreate (3-5 min outage), runbook 10"
+    }
+    $d = [Math]::Max($s.Desired, $running)
+    if ($d + 1 -gt $s.Max) {
+        throw "$AsgName is at its maximum ($d of $($s.Max)): no room for a new instance first. Nothing was changed; run again after scale-in"
+    }
+}
+
 # deploy-asg.ps1 steps 5-8 (a function so that infra/tests/infra-aws.Tests.ps1 runs them on the simulator):
 #   5 stack update (a new launch template version only), 6 a failed update, 7 the group on the stack's version and the
 #   replacement, 8 checks. Returns the launch template version the group is on.
@@ -611,15 +638,7 @@ function Invoke-AsgDeploy {
     $before = Get-AsgState
     $running = 0
     if ($before) { $running = @($before.Instances | Where-Object { Test-AsgLive $_ }).Count }
-    if ($running -gt 0 -and -not (Get-StackStatus $AlbStack)) {
-        throw "$running instance(s) run but $AlbStack is missing: the replacement needs the target group health. Run session-start.ps1 -Web asg or set the group to 0 first"
-    }
-    if ($running -gt 0) {
-        $stopAt = Get-AsgAutoStopTime
-        if ($stopAt -and $stopAt -lt (Get-UtcNow).AddMinutes($TimeoutMinutes + 15)) {
-            Write-Warning "$AsgAutoStopAction sets the group to 0 at $($stopAt.AddHours(9).ToString('HH:mm')) KST, inside this deploy. Extend it first: . .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>"
-        }
-    }
+    # (epl-alb present, epl-asg-autostop, protection allowed, room for one more: Assert-AsgDeployReady in step 1)
     if ($Strategy -eq 'recreate' -and $running -gt 0) {
         Write-Host "5. recreate: group to 0 at $(Get-Date -Format HH:mm:ss) (outage starts)"
         Set-AsgSize 0 0
@@ -645,13 +664,20 @@ function Invoke-AsgDeploy {
         }
     }
 
-    # 6 stack result. A failed update or its rollback never touches the instances (no replacement in the template)
+    # 6 stack result. A failed update or its rollback replaces no instance (there is no instance refresh in the
+    #   template), but a rollback can reset MinSize to the template's 0 (IgnoreUnmodifiedGroupSizeProperties does not
+    #   apply to rollbacks) and an UPDATE_ROLLBACK_FAILED can leave the group on the new launch template version: both
+    #   go back to what they were before
     $ok = @('CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UNCHANGED') -contains $final
     if (-not $ok) {
         $after = Get-AsgState
         if ($before -and $after -and ($after.Min -ne $before.Min -or $after.Desired -ne $before.Desired)) {
             Set-AsgSize $before.Min $before.Desired
             Write-Host "6. Group size put back to min $($before.Min) / desired $($before.Desired)"
+        }
+        if ($before -and $after -and $after.LaunchTemplateVersion -ne $before.LaunchTemplateVersion) {
+            Set-AsgLaunchTemplateVersion $after.LaunchTemplateId $before.LaunchTemplateVersion
+            Write-Host "6. Group back on launch template version $($before.LaunchTemplateVersion) (it was moved to $($after.LaunchTemplateVersion))"
         }
         Show-StackFailures $AsgStack
         if ($final -eq 'UPDATE_ROLLBACK_FAILED') {
@@ -665,7 +691,8 @@ function Invoke-AsgDeploy {
     }
 
     # 7 the group on the stack's launch template version (also fixes a group left on another version, e.g. after
-    #   continue-update-rollback --resources-to-skip AutoScalingGroup on 11-26), sizes back (recreate), then the replacement
+    #   continue-update-rollback --resources-to-skip AutoScalingGroup on 11-26), sizes back after recreate (only then: a
+    #   rolling update leaves the sizes alone, and a scale-out meanwhile must stay), then the replacement
     $asgOut = Get-StackOutputs $AsgStack
     $target = $asgOut['LaunchTemplateVersion']
     $state = Get-AsgState
@@ -673,7 +700,7 @@ function Invoke-AsgDeploy {
         Write-Host "7. The group launched version $($state.LaunchTemplateVersion); setting it to the stack's version $target"
         Set-AsgLaunchTemplateVersion $asgOut['LaunchTemplateId'] $target
     }
-    if ($before -and ($state.Min -ne $before.Min -or $state.Desired -ne $before.Desired)) {
+    if ($Strategy -eq 'recreate' -and $before -and ($state.Min -ne $before.Min -or $state.Desired -ne $before.Desired)) {
         Set-AsgSize $before.Min $before.Desired
         Write-Host "7. Group size put back to min $($before.Min) / desired $($before.Desired)"
     }
@@ -695,9 +722,10 @@ function Invoke-AsgDeploy {
         Write-Host "   $($r.Replaced) instance(s) replaced"
     }
 
-    # 8 checks
+    # 8 checks against the group's desired size now (a scale-in or scale-out during the deploy is not a failure)
     $want = 0
-    if ($before) { $want = $before.Desired }
+    $now = Get-AsgState
+    if ($now) { $want = $now.Desired }
     if ($want -gt 0) {
         if (-not (Wait-TargetsHealthy $asgOut['TargetGroupArn'] $want 15)) { throw "Fewer than $want healthy targets after 15 minutes" }
         $state = Get-AsgState

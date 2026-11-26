@@ -322,6 +322,7 @@ function New-AsgSim {
 
 function Get-SimLive { @($global:EplSim.Instances | Where-Object { $_.State -notmatch '^Terminat' }) }
 function Get-SimHealthy { @(Get-SimLive | Where-Object { $_.Tg -eq 'healthy' }).Count }
+function Get-SimProtected { @($global:EplSim.Instances | Where-Object { $_.Protected } | ForEach-Object { $_.Id }) }
 function Get-SimLogIndex([string]$Line) { return $global:EplSim.Log.IndexOf($Line) }
 
 # Counts the calls of a mocked function and throws on the one FailOn names
@@ -538,7 +539,6 @@ Describe 'the group simulator itself (what the replacement tests rely on)' {
 Describe 'Invoke-AsgReplacement (simulated group, no AWS)' {
     . $AsgSimMocks
     $readings = @('noncurrent', 'oldestVersion')
-    function Get-SimProtected { @($global:EplSim.Instances | Where-Object { $_.Protected } | ForEach-Object { $_.Id }) }
 
     It 'one instance: the new one first, the old one only after the new one is healthy, never without a healthy target' {
         New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1
@@ -854,13 +854,115 @@ Describe 'deploy-asg.ps1 without instance refresh' {
     It 'with 0 instances it stops after the version (no replacement call)' {
         $steps | Should Match 'if \(\$live\.Count -eq 0\) \{\s+Write-Host "7\. 0 instances: nothing to replace'
     }
-    It 'undoes an interrupted replacement first, before the secret and the uploads' {
+    It 'undoes an interrupted replacement first, then checks what must hold, before the secret and the uploads' {
         $deploy.IndexOf('(Restore-AsgDeploy)') | Should BeGreaterThan 0
-        $deploy.IndexOf('(Restore-AsgDeploy)') | Should BeLessThan $deploy.IndexOf('secretsmanager describe-secret')
+        $deploy.IndexOf('Assert-AsgDeployReady -Strategy') | Should BeGreaterThan $deploy.IndexOf('(Restore-AsgDeploy)')
+        $deploy.IndexOf('secretsmanager describe-secret') | Should BeGreaterThan $deploy.IndexOf('Assert-AsgDeployReady -Strategy')
     }
     It 'stops on UPDATE_ROLLBACK_FAILED with the recovery commands' {
         $deploy | Should Match "stackStatus -eq 'UPDATE_ROLLBACK_FAILED'\) \{ Show-RollbackFailedHelp"
         $steps | Should Match "final -eq 'UPDATE_ROLLBACK_FAILED'"
+    }
+}
+
+Describe 'deploy-asg steps 1 and 5-8 on the simulator (Assert-AsgDeployReady, Invoke-AsgDeploy)' {
+    . $AsgSimMocks
+    # The stack: Start-StackChange answers $global:EplStack.Changed; Wait-StackStable gives $global:EplStack.Final and plays
+    # what CloudFormation does to the group: UPDATE_COMPLETE moves it to version 7, OnWait runs during the wait
+    Mock Get-StackStatus { 'CREATE_COMPLETE' }
+    Mock Start-StackChange { [void]$global:EplSim.Log.Add('stack change'); $global:EplStack.Changed }
+    Mock Wait-StackStable {
+        if ($global:EplStack.OnWait) { & $global:EplStack.OnWait }
+        if ($global:EplStack.Final -eq 'UPDATE_COMPLETE') { $global:EplSim.Version = '7' }
+        [void]$global:EplSim.Log.Add("stack $($global:EplStack.Final)")
+        $global:EplStack.Final
+    }
+    Mock Get-StackOutputs { @{ LaunchTemplateVersion = '7'; LaunchTemplateId = 'lt-1'; TargetGroupArn = 'tg'; DnsName = 'alb.example' } }
+    Mock Show-StackFailures {}
+    Mock Show-RollbackFailedHelp {}
+    Mock Wait-TargetsHealthy { $global:EplStack.WaitedFor = $Count; $true }
+    Mock Invoke-WebRequest { @{ StatusCode = 200 } }
+    Mock Wait-AsgEmpty { $true }
+    Mock Invoke-Aws { throw "unexpected aws call: $($args -join ' ')" }
+    function New-Stack($Final = 'UPDATE_COMPLETE', $Changed = $true, $OnWait = $null) {
+        $global:EplStack = @{ Final = $Final; Changed = $Changed; OnWait = $OnWait; WaitedFor = -1 }
+    }
+    $deployArgs = @{ StackStatus = 'UPDATE_COMPLETE'; TemplatePath = 'asg.yaml'; Parameters = @{} }
+
+    It 'rolling: stack, the group on the new version, replacement, checks against the desired size then' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '6'
+        New-Stack
+        Invoke-AsgDeploy @deployArgs | Should Be '7'
+        @(Get-SimLive | ForEach-Object { "$($_.Id) v$($_.Version)" }) -join ',' | Should Be 'i-new1 v7'
+        $global:EplStack.WaitedFor | Should Be 1
+        $global:EplSim.MinHealthy | Should Be 1
+        @(Get-SimProtected).Count | Should Be 0
+    }
+
+    It 'rolling: a scale-out during the stack update is kept (no size put back), and step 8 waits for that many (D6)' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Max 3 -Version '6'
+        New-Stack -OnWait { Set-AsgSize 1 2 }
+        Invoke-AsgDeploy @deployArgs | Should Be '7'
+        $global:EplSim.Desired | Should Be 2
+        @(Get-SimLive | Where-Object { $_.Version -ne '7' }).Count | Should Be 0
+        $global:EplStack.WaitedFor | Should Be 2
+        @($global:EplSim.Log | Where-Object { $_ -eq 'size 1/1' }).Count | Should Be 0
+    }
+
+    It 'recreate: the group goes to 0 first and its sizes come back after the stack' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '6'
+        New-Stack
+        Invoke-AsgDeploy @deployArgs -Strategy recreate | Should Be '7'
+        (Get-SimLogIndex 'size 0/0') | Should BeLessThan (Get-SimLogIndex 'stack change')
+        (Get-SimLogIndex 'size 1/1') | Should BeGreaterThan (Get-SimLogIndex 'stack UPDATE_COMPLETE')
+        $global:EplSim.Desired | Should Be 1
+    }
+
+    It 'UPDATE_ROLLBACK_FAILED with the group left on the new version: version back, nothing replaced, exit with the help' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '6'
+        New-Stack -Final 'UPDATE_ROLLBACK_FAILED' -OnWait { $global:EplSim.Version = '7' }
+        { Invoke-AsgDeploy @deployArgs } | Should Throw 'UPDATE_ROLLBACK_FAILED'
+        $global:EplSim.Version | Should Be '6'
+        Assert-MockCalled Show-RollbackFailedHelp -Times 1 -Exactly -Scope It
+        Assert-MockCalled Set-AsgProtection -Times 0 -Exactly -Scope It
+        @(Get-SimLive | ForEach-Object { $_.Id }) -join ',' | Should Be 'i-old1'
+    }
+
+    It 'a rollback that reset MinSize to the template 0: sizes put back (D13)' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '6'
+        New-Stack -Final 'UPDATE_ROLLBACK_COMPLETE' -OnWait { $global:EplSim.Min = 0 }
+        { Invoke-AsgDeploy @deployArgs } | Should Throw 'rolled back'
+        $global:EplSim.Min | Should Be 1
+        $global:EplSim.Desired | Should Be 1
+    }
+
+    It 'step 1: scale-in protection not allowed: throws before anything changes' {
+        New-AsgSim -Instances @(@{ Id = 'i-old1'; Version = '6'; Az = 'a' }) -Min 1 -Version '6' -DenyProtection
+        { Assert-AsgDeployReady -Strategy rolling } | Should Throw 'SetInstanceProtection is not allowed'
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+        Assert-MockCalled Set-AsgProtection -Times 0 -Exactly -Scope It
+        Assert-MockCalled Set-AsgLaunchTemplateVersion -Times 0 -Exactly -Scope It
+        { Assert-AsgDeployReady -Strategy recreate } | Should Not Throw
+    }
+
+    It 'step 1: at the maximum, or epl-asg-autostop within the deploy: throws, nothing changed (D5, D8)' {
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '6'; Az = 'a' }, @{ Id = 'i-2'; Version = '6'; Az = 'b' }, @{ Id = 'i-3'; Version = '6'; Az = 'a' }) -Max 3
+        { Assert-AsgDeployReady } | Should Throw 'maximum (3 of 3)'
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '6'; Az = 'a' }) -AutoStop ([datetime]'2026-12-01T00:40:00')
+        { Assert-AsgDeployReady -TimeoutMinutes 30 } | Should Throw 'epl-asg-autostop sets the group to 0'
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '6'; Az = 'a' }) -AutoStop ([datetime]'2026-12-01T00:51:00')
+        { Assert-AsgDeployReady -TimeoutMinutes 30 } | Should Not Throw
+        Assert-MockCalled Set-AsgSize -Times 0 -Exactly -Scope It
+    }
+
+    It 'step 1: 0 instances needs nothing (no permission question); epl-alb missing with instances stops' {
+        New-AsgSim -Instances @() -Min 0 -Desired 0 -DenyProtection
+        { Assert-AsgDeployReady } | Should Not Throw
+        Assert-MockCalled Test-AsgProtectionAllowed -Times 0 -Exactly -Scope It
+        New-AsgSim -Instances @(@{ Id = 'i-1'; Version = '6'; Az = 'a' })
+        Mock Get-StackStatus { $null }
+        { Assert-AsgDeployReady } | Should Throw 'epl-alb is missing'
+        Mock Get-StackStatus { 'CREATE_COMPLETE' }
     }
 }
 

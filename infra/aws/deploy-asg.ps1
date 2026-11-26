@@ -1,7 +1,9 @@
 # Deploys the web tier (stack epl-asg): jar -> S3 -> launch template version -> instance replacement. ASCII only.
 # infra/runbook.md 1-c (first time) and 10 'web deploy and migrations'. Prints no secrets.
 #   1 epl-base outputs, default VPC, current epl-asg parameters (if the stack exists). UPDATE_ROLLBACK_FAILED stops.
-#     What an interrupted replacement left is undone first (Restore-AsgDeploy: protection, raised min, version)
+#     What an interrupted replacement left is undone first (Restore-AsgDeploy: protection, raised min, version). Then,
+#     before anything changes, with instances running: epl-alb there, epl-asg-autostop not due within the deploy, and
+#     for rolling scale-in protection allowed and room for one more instance (Assert-AsgDeployReady); else exit 1
 #   2 secret epl/web-db {"username", "password"} from .env.aws RDS_MASTER_PASSWORD: created when missing, replaced only
 #     with -UpdateDbSecret. The value goes through a temporary file that is deleted at once; never printed
 #   3 bootJar (frontend included) unless -SkipBuild / -JarKey; jar, web-bootstrap.sh, epl-app.service and the RDS CA
@@ -11,12 +13,14 @@
 #     autoscaling:StartInstanceRefresh on 11-26), so CloudFormation replaces nothing and its rollback only moves the
 #     version back. Timeout 15 min -> cancel. -Strategy recreate: the group goes to 0 first (outage, times printed),
 #     for breaking migrations only
-#   6 a failed update: sizes back, the failure reasons, recovery commands for UPDATE_ROLLBACK_FAILED; exit 1
-#   7 the group on the stack's version, then the replacement (Invoke-AsgReplacement in common.ps1): per old instance a
-#     new one first, the old one leaves after the new one is healthy in the target group and after draining. No new
-#     instance healthy: the old ones stay, the group goes back to their version, exit 1. 0 instances: nothing to do
+#   6 a failed update: sizes and launch template version back, the failure reasons, recovery commands for
+#     UPDATE_ROLLBACK_FAILED; exit 1
+#   7 the group on the stack's version (sizes back only after recreate), then the replacement (Invoke-AsgReplacement in
+#     common.ps1): the serving instances are protected from scale-in, per old instance a new one first, the old one
+#     leaves after the new one is healthy in the target group and after draining. No new instance healthy: the old ones
+#     stay, the group goes back to their version, exit 1. 0 instances: nothing to do
 #     -ReplaceInstances: replace every instance even on the same version (zero-downtime test, new epl/web-db secret)
-#   8 healthy targets, versions, ALB readiness
+#   8 healthy targets (the group's desired size then), versions, ALB readiness
 # Roll back to an earlier jar: -JarKey artifacts/web/app-<sha12>.jar (must still be in S3; artifacts/ expire in 30 days)
 param(
     [switch]$SkipBuild,
@@ -52,6 +56,7 @@ if ($stackStatus) {
 }
 Write-Host "1. $AsgStack is $(if ($stackStatus) { $stackStatus } else { 'not deployed yet' })"
 if ($stackStatus -and (Restore-AsgDeploy)) { Write-Host '1. What an interrupted replacement left was undone (above)' }
+if ($stackStatus) { Assert-AsgDeployReady -Strategy $Strategy -TimeoutMinutes $TimeoutMinutes }
 
 # 2
 $secretExists = (Invoke-AwsLookup 'ResourceNotFoundException' secretsmanager describe-secret --secret-id $WebSecretId --query Name --output text).Found
