@@ -19,12 +19,12 @@ class NewsController {
 
 	static final int MAX_SIZE = 50;
 
-	private final NewsArticleRepository articles;
+	private final NewsSearch search;
 
 	private final TeamDirectory teams;
 
-	NewsController(NewsArticleRepository articles, TeamDirectory teams) {
-		this.articles = articles;
+	NewsController(NewsSearch search, TeamDirectory teams) {
+		this.search = search;
 		this.teams = teams;
 	}
 
@@ -40,15 +40,14 @@ class NewsController {
 		}
 		// 한 건 더 읽어 다음 페이지가 있는지 판단한다 (count 쿼리 없이)
 		long offset = (long) page * size;
-		List<NewsArticle> rows = (team != null) ? articles.findPageByTeam(team, size + 1, offset)
-				: articles.findPage(size + 1, offset);
+		List<NewsSearch.Row> rows = search.find(team, size + 1, offset);
 		boolean hasNext = rows.size() > size;
 		Map<Integer, TeamSummary> teamById = teams.byId();
 		List<Item> items = rows.stream()
 			.limit(size)
-			.map((a) -> new Item(a.getArticleId(), a.getSource(),
-					a.getTeamIds().stream().map(teamById::get).filter(Objects::nonNull).toList(), a.getTitle(),
-					a.getTitleKo(), a.getSummaryKo(), a.getUrl(), a.getThumbnailUrl(), a.getPublishedAt()))
+			.map((a) -> new Item(a.id(), a.source(),
+					a.teamIds().stream().map(teamById::get).filter(Objects::nonNull).toList(), a.title(), a.titleKo(),
+					a.summaryKo(), a.url(), a.thumbnailUrl(), a.publishedAt()))
 			.toList();
 		return new Page(items, page, size, hasNext);
 	}

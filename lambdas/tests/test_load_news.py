@@ -1,6 +1,6 @@
 """collect-news 원본 → load_to_rds → news_articles (Testcontainers PostgreSQL, 합성 RSS + 가짜 Gemini, 네트워크 없음).
 
-완성 기준(7-1 intent): 수집 → 적재 → 팀 57 조회가 백엔드 NewsArticleRepository와 같은 SQL로 나온다.
+완성 기준(7-1 intent): 수집 → 적재 → 팀 57 조회가 백엔드 NewsSearch와 같은 SQL로 나온다.
 """
 
 import copy
@@ -21,7 +21,7 @@ from load_to_rds.base import ParseError
 from test_collect_news_handler import ALL_TITLES, FEEDS, NOW, FakeFeeds, env, run as collect  # noqa: F401
 from test_collect_news_summarize import FakeGemini, quota_error
 
-# backend/src/main/java/com/eplprematch/backend/news/NewsArticleRepository.java의 팀 조회와 같은 SQL
+# backend/src/main/java/com/eplprematch/backend/news/NewsSearch.java의 팀 조회(최신순)와 같은 SQL
 REPOSITORY_BY_TEAM = ("SELECT * FROM news_articles WHERE team_ids @> ARRAY[CAST(:team AS integer)] "
                       "ORDER BY published_at DESC, article_id LIMIT :limit OFFSET :offset")
 
