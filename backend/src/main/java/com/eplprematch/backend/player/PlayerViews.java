@@ -31,18 +31,22 @@ public final class PlayerViews {
 
 	}
 
+	/** photoUrl은 API-Football 사진 주소(짝이 없으면 null, PlayerPhoto) */
 	public record PagePlayer(Integer id, String webName, String position, TeamSummary team, String status,
-			String news, Instant newsAddedAt, Short chanceOfPlayingNext) {
+			String news, Instant newsAddedAt, Short chanceOfPlayingNext, String photoUrl) {
 
 	}
 
-	/** players 테이블의 시즌 누적 */
-	public record SeasonStats(int minutes, int starts, int goals, int assists, int cleanSheets, int yellowCards,
-			int redCards, int saves, BigDecimal xg, BigDecimal xa) {
+	/**
+	 * players 테이블의 시즌 누적. appearances만 이번 시즌 player_match_stats 행 수(= matchLog 길이)다: 0분 기록은 저장하지
+	 * 않으므로 출전 경기 수와 같다(5단계)
+	 */
+	public record SeasonStats(int appearances, int minutes, int starts, int goals, int assists, int cleanSheets,
+			int yellowCards, int redCards, int saves, BigDecimal xg, BigDecimal xa) {
 
-		static SeasonStats from(Player p) {
-			return new SeasonStats(p.getMinutes(), p.getStarts(), p.getGoals(), p.getAssists(), p.getCleanSheets(),
-					p.getYellowCards(), p.getRedCards(), p.getSaves(), p.getXg(), p.getXa());
+		static SeasonStats from(Player p, int appearances) {
+			return new SeasonStats(appearances, p.getMinutes(), p.getStarts(), p.getGoals(), p.getAssists(),
+					p.getCleanSheets(), p.getYellowCards(), p.getRedCards(), p.getSaves(), p.getXg(), p.getXa());
 		}
 
 	}

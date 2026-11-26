@@ -129,6 +129,10 @@ class TeamPlayerApiTests {
 			.andExpect(jsonPath("$.player.team.nameKo").value("아스널"))
 			.andExpect(jsonPath("$.player.status").value("a"))
 			.andExpect(jsonPath("$.player.newsAddedAt").value(nullValue()))
+			// 5단계: API-Football 사진 (players.apifootball_id로 만든 주소)
+			.andExpect(jsonPath("$.player.photoUrl").value("https://media.api-sports.io/football/players/910013.png"))
+			// 5단계: 출전 경기 수 = 이번 시즌 경기 기록 수 (matchLog 길이)
+			.andExpect(jsonPath("$.seasonStats.appearances").value(3))
 			.andExpect(jsonPath("$.seasonStats.goals").value(10))
 			.andExpect(jsonPath("$.seasonStats.starts").value(10))
 			.andExpect(jsonPath("$.seasonStats.yellowCards").value(1))
@@ -148,6 +152,9 @@ class TeamPlayerApiTests {
 		// Moss: 지금은 맨유(66), 990002에는 리버풀(홈)로 출전
 		call("/api/players/99211").andExpect(status().isOk())
 			.andExpect(jsonPath("$.player.team.id").value(66))
+			// 짝이 없으면 사진은 null, 출전 경기 수는 이적 전 팀 기록도 센다
+			.andExpect(jsonPath("$.player.photoUrl").value(nullValue()))
+			.andExpect(jsonPath("$.seasonStats.appearances").value(1))
 			.andExpect(jsonPath("$.matchLog[0].matchId").value(990002))
 			.andExpect(jsonPath("$.matchLog[0].homeAway").value("HOME"))
 			.andExpect(jsonPath("$.matchLog[0].opponent.id").value(65));

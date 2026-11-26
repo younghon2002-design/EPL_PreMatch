@@ -205,6 +205,11 @@ FROM (VALUES
 ) AS v (player_id, cs, yc, rc, sv, xg, xa)
 WHERE p.player_id = v.player_id;
 
+-- 5단계: API-Football 선수 짝(V6). Adams·Carter만 있다 → photoUrl, 나머지는 null(프론트 이니셜)
+UPDATE players SET apifootball_id = v.af
+FROM (VALUES (99013, 910013), (99008, 910008)) AS v (player_id, af)
+WHERE players.player_id = v.player_id AND players.apifootball_id IS DISTINCT FROM v.af;
+
 -- 뉴스 6건: 두 팀 기사(990001 경기 리뷰) 1건, titleKo가 없는 기사 1건, 리그 전체 기사(team_ids 비어 있음) 1건
 -- article_id는 실제 규칙처럼 URL의 SHA-256 해시
 INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)

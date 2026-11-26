@@ -91,8 +91,8 @@ class PlayerDetailController {
 			.toList();
 		return new Page(
 				new PagePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), teamById.get(p.getTeamId()),
-						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext()),
-				SeasonStats.from(p), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
+						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p)),
+				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
 	}
 
 	private Player findPlayer(int playerId) {
