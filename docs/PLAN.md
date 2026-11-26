@@ -562,7 +562,8 @@ Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 �
 | GET | `/api/meta/freshness` | 소스별 마지막 정상 확인 시각(lastSuccessAt), 마지막 실행 상태(lastStatus: 원본 종류별 마지막 실행 중 가장 나쁜 상태), 마지막 실행 시각(lastRunAt) (리뷰 반영 ②) | MVP |
 | GET | `/actuator/health` | ALB 헬스 체크 | MVP |
 | GET | `/api/players?sort=goals` | 선수 순위 (순위 페이지 탭, sort=goals · assists · points(득점+도움), 같은 기록은 공동 순위 1·1·3) | MVP |
-| GET | `/api/news?team=` | 뉴스 목록 | MVP |
+| GET | `/api/news?team=&sort=&q=` | 뉴스 목록 (11-27: `sort=views` 최근 7일 조회순, `q` 검색) | MVP |
+| POST | `/api/news/{id}/click` | 뉴스 조회 수 +1 (11-27, IP당 분당 30번, 브라우저 하루 1회는 프론트) | MVP |
 | GET | `/api/search?q=` | 키워드 검색: 팀·선수·뉴스 묶음 결과 | 확장 1 |
 | GET | `/api/search/ask?q=` | LLM 자연어 검색: 질문 → 검색 조건 → 같은 결과 형식, IP당 횟수 제한 초과 시 429 | 확장 5 |
 | GET | `/api/predictions/accuracy` | 경기 상세 AI 패널용 성적: 시즌 적중률·기준선 대비 Log Loss·AI vs 팬 (5·6절, 별도 화면 없음) | MVP |
@@ -661,6 +662,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-27 | 뉴스 조회순·검색(팀원 요청, 영훈 승인): `click_count`(V10에 함께), `POST /api/news/{id}/click`(한 문장 증가, 204·400·403·404·429), `sort=views`(최근 7일, 조회 수 → 발행 시각 → id), `q`(2~50자, 제목·한국어 제목·한국어 요약 ILIKE, `%`·`_` 이스케이프, 인덱스 없음). 누가 눌렀는지·IP는 남기지 않는다. IP당 분당 30번(메모리, 서버마다), '같은 브라우저 하루 1회'는 프론트 localStorage | 발표장은 같은 와이파이라 'IP·기사당 1회'는 다른 사람의 클릭을 막는다. 서버가 여러 대면 대수만큼 느슨해지는 것은 감수한다(작은 `PerMinuteLimiter`라 C2 제출 제한과 합칠 수 있다). ALB 뒤라 IP는 `X-Forwarded-For` 마지막 값(8080은 ALB 보안 그룹만 들어온다). 기사가 수천 건이라 검색 인덱스는 만들지 않는다 |
 | 11-26 | 뉴스 썸네일: RSS의 media:thumbnail·media:content(image)·enclosure(image) 가운데 하나를 골라 주소만 저장(V10 `thumbnail_url`, 사진은 받지 않음). https·매체별 허용 호스트(BBC `ichef.bbci.co.uk`, Sky `e0.365dm.com`, Athletic `static01.nyt.com`, 피드 확인 대기)·500자(코드, V10 CHECK 2048자는 안전망). 폭 640에 가까운 것 → content → enclosure → thumbnail. 사진이 없어지면 옛 주소 유지. 끄는 스위치는 적재 Lambda 환경변수 `NEWS_THUMBNAILS`(off면 쓰지 않고 저장된 것도 지움). 배포는 웹(V10) 다음 Lambda, 적재 확인 버전은 9 그대로. 이로써 C2는 V11 | 영훈 결정. 스위치 후보 비교: 적재 환경변수(명령 2개·2~3분·Lambda 설정만) / 수집 환경변수 + psql로 null(명령 3개 이상·5~15분) / 백엔드 설정(8~10분·인스턴스 교체) / Lambda 설정 직접 수정(다른 환경변수를 덮고 키가 셸에 남음) → 적재 환경변수. 배포 순서 비교: (a) 뉴스 적재가 열이 있을 때만 쓰기는 죽은 코드 두 벌과 조용한 누락을 남기고 (b) 순서 바꾸기는 코드가 없고 어기면 뉴스만 크게 실패해 복구가 11-26과 같다 → (b). 확인 버전을 10으로 올리면 순서를 어겼을 때 모든 적재가 멈춘다 |
 | 11-26 | `keyPlayers`·비중을 팀원 정의로 확정: 그 팀의 끝난 리그 경기마다 w = 0.5^(age/10)(age는 경기 수, 가장 최근 0), attShare = Σw(xg+xa) 비중, dfnShare = Σw·pw·출전 시간 비중(pw GKP·DEF 1, MID 0.5, FWD 0), 소수 4자리, 분모 0이면 null. 팀당 6명, att+dfn → 가중 출전 시간 → 이름(→ id), GK 포함·u·n 제외. `shareRank`는 같은 순서의 자리(공동 순위 없음). status는 FPL 코드 그대로 | 모델의 팀 값이 반감기 10경기 EWMA라 같은 가중을 쓴다(팀원). 원문의 'a→available, d→doubt, i·s→out'은 화면 뜻으로 읽었다: 다른 응답(squad·unavailable·선수 페이지)이 모두 FPL 코드이고 프론트 `lib/players.js`가 이미 같은 매핑을 한다(영훈 11-26). shareRank를 keyPlayers 순서에 맞춰 '순위 6 안 = 핵심 선수'가 되게 했다 |
 | 11-26 | 뉴스 기사는 지우지 않고 계속 보관한다(11-25의 '30일 보관'을 바꿈). 적재의 30일 삭제·30일 넘은 기사 거르기·미래 `fetchedAt` 거절을 뺐다 | 적재 사용자 `epl_loader`에는 설계대로 DELETE 권한이 없어 11-26 첫 AWS 뉴스 적재가 `permission denied`로 모두 실패했다. 권한을 넓히는 대신 지우지 않는다. 하루 100건 안팎이라 발표(12-14)까지 수천 건이고, `/api/news`는 최신순 페이지라 앞 페이지가 같다(인덱스 `published_at DESC`, GIN `team_ids`) |

@@ -487,7 +487,9 @@
 
 ## 6. 뉴스
 
-`GET /api/news?team=57&size=2` → 200 (`application/json`). `thumbnailUrl`은 V10(11-26)부터 있다
+`GET /api/news?team=57&size=2` → 200 (`application/json`). `thumbnailUrl`·`clickCount`는 V10(11-26·11-27)부터 있다. `sort=views`(최근 7일, 조회 수 순)와 `q=`(검색)는 같은 모양이고, dev-seed 기사는 11월 초라 `sort=views`에는 나오지 않는다.
+
+`POST /api/news/{id}/click` → 204, 본문 없음. 없는 id 404, 형식이 틀린 id 400, 다른 사이트 `Origin` 403, IP당 분당 30번 넘으면 429(ProblemDetail, 아래 4절 모양)
 
 ```json
 {
@@ -510,6 +512,7 @@
       "summaryKo": null,
       "url": "https://example.com/dev/arsenal-pressing",
       "thumbnailUrl": null,
+      "clickCount": 0,
       "publishedAt": "2026-11-04T08:00:00Z"
     },
     {
@@ -530,6 +533,7 @@
       "summaryKo": "수비수 모로가 햄스트링 부상으로 약 3주간 결장한다.",
       "url": "https://example.com/dev/moreau-injury",
       "thumbnailUrl": "https://e0.365dm.com/dev/moreau-injury.jpg?20261102",
+      "clickCount": 0,
       "publishedAt": "2026-11-02T10:00:00Z"
     }
   ],
