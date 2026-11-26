@@ -99,22 +99,26 @@ class PlayerDetailController {
 		return new Page(
 				new PagePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), teamById.get(p.getTeamId()),
 						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p),
-						share.attShare(), share.dfnShare(), shareRank(p, share, teamShares)),
+						share.attShare(), share.dfnShare(), shareRank(p, teamShares)),
 				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
 	}
 
-	/** 그 팀 스쿼드(u·n 제외) 안 attShare 공동 순위: 1 + 비중이 더 큰 선수 수 */
-	private Integer shareRank(Player p, Share share, TeamShares teamShares) {
-		if (share.attShare() == null || !PlayerStatus.inSquad(p)) {
+	/**
+	 * 그 팀 스쿼드(u·n 제외, GK 포함) 안 비중 순서의 자리 (PlayerShareService.rank, keyPlayers와 같은 순서라 공동 순위가 없다.
+	 * 1~6이면 keyPlayers에 있다). 그 팀 기록이 없거나(비중 둘 다 null) 선수가 스쿼드 밖이면 null
+	 */
+	private Integer shareRank(Player p, TeamShares teamShares) {
+		if (teamShares.empty() || !PlayerStatus.inSquad(p)) {
 			return null;
 		}
-		long above = players.findByTeamIdOrderByMinutesDescWebNameAsc(p.getTeamId())
-			.stream()
-			.filter(PlayerStatus::inSquad)
-			.map((other) -> teamShares.of(other.getPlayerId()).attShare())
-			.filter((other) -> other != null && other > share.attShare())
-			.count();
-		return (int) above + 1;
+		List<Player> ranked = PlayerShareService.rank(players.findByTeamIdOrderByMinutesDescWebNameAsc(p.getTeamId()),
+				teamShares);
+		for (int i = 0; i < ranked.size(); i++) {
+			if (ranked.get(i).getPlayerId().equals(p.getPlayerId())) {
+				return i + 1;
+			}
+		}
+		return null;
 	}
 
 	private Player findPlayer(int playerId) {

@@ -557,8 +557,8 @@ Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 �
 | POST | `/api/matches/{id}/vote` | 투표, body `{"choice":"HOME"}` · 킥오프 후·연기 경기 409, 잘못된 값 400, 없는 경기 404 | MVP |
 | GET | `/api/standings` | 리그 순위표 | MVP |
 | GET | `/api/teams` | 팀 목록 | MVP |
-| GET | `/api/teams/{id}` | 팀 상세: 시즌 주요 선발 배치, 스쿼드, 부상자, 남은 경기, 핵심 선수 `keyPlayers`(5단계: 공격 기여 비중 상위 5명·사진, 비중 정의는 팀원과 확정 전 잠정) | MVP |
-| GET | `/api/players/{id}` | 선수 페이지: 시즌 스탯(5단계: 출전 경기 수), 상태, 남은 일정, 경기별 기록, 사진·기여 비중·팀 내 순위(5단계) | MVP |
+| GET | `/api/teams/{id}` | 팀 상세: 시즌 주요 선발 배치, 스쿼드, 부상자, 남은 경기, 핵심 선수 `keyPlayers`(5단계: 공격+수비 기여 비중 상위 6명·사진, GK 포함. 비중은 11-26 팀원 정의 반감기 10경기 가중) | MVP |
+| GET | `/api/players/{id}` | 선수 페이지: 시즌 스탯(5단계: 출전 경기 수), 상태, 남은 일정, 경기별 기록, 사진·기여 비중·팀 내 순위(5단계, 순위는 `keyPlayers`와 같은 순서) | MVP |
 | GET | `/api/meta/freshness` | 소스별 마지막 정상 확인 시각(lastSuccessAt), 마지막 실행 상태(lastStatus: 원본 종류별 마지막 실행 중 가장 나쁜 상태), 마지막 실행 시각(lastRunAt) (리뷰 반영 ②) | MVP |
 | GET | `/actuator/health` | ALB 헬스 체크 | MVP |
 | GET | `/api/players?sort=goals` | 선수 순위 (순위 페이지 탭, sort=goals · assists · points(득점+도움), 같은 기록은 공동 순위 1·1·3) | MVP |
@@ -661,6 +661,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-26 | `keyPlayers`·비중을 팀원 정의로 확정: 그 팀의 끝난 리그 경기마다 w = 0.5^(age/10)(age는 경기 수, 가장 최근 0), attShare = Σw(xg+xa) 비중, dfnShare = Σw·pw·출전 시간 비중(pw GKP·DEF 1, MID 0.5, FWD 0), 소수 4자리, 분모 0이면 null. 팀당 6명, att+dfn → 가중 출전 시간 → 이름(→ id), GK 포함·u·n 제외. `shareRank`는 같은 순서의 자리(공동 순위 없음). status는 FPL 코드 그대로 | 모델의 팀 값이 반감기 10경기 EWMA라 같은 가중을 쓴다(팀원). 원문의 'a→available, d→doubt, i·s→out'은 화면 뜻으로 읽었다: 다른 응답(squad·unavailable·선수 페이지)이 모두 FPL 코드이고 프론트 `lib/players.js`가 이미 같은 매핑을 한다(영훈 11-26). shareRank를 keyPlayers 순서에 맞춰 '순위 6 안 = 핵심 선수'가 되게 했다 |
 | 11-26 | 뉴스 기사는 지우지 않고 계속 보관한다(11-25의 '30일 보관'을 바꿈). 적재의 30일 삭제·30일 넘은 기사 거르기·미래 `fetchedAt` 거절을 뺐다 | 적재 사용자 `epl_loader`에는 설계대로 DELETE 권한이 없어 11-26 첫 AWS 뉴스 적재가 `permission denied`로 모두 실패했다. 권한을 넓히는 대신 지우지 않는다. 하루 100건 안팎이라 발표(12-14)까지 수천 건이고, `/api/news`는 최신순 페이지라 앞 페이지가 같다(인덱스 `published_at DESC`, GIN `team_ids`) |
 | 11-26 | 웹 배포는 instance refresh 대신 스크립트 교체(`deploy-asg.ps1` → `Invoke-AsgReplacement`): 대수 +1(최소도 +1) → 새 것 healthy → 최소 복구 → 옛 것 지정 종료(감소, 등록 해제 30초). 최대 대수면 멈춤, 0대면 버전만. asg.yaml에서 `AutoScalingInstanceRefresh`를 뺐다 | 11-26 Learner Lab이 `StartInstanceRefresh`를 막아 업데이트·롤백이 모두 실패했다. CloudFormation `AutoScalingRollingUpdate`도 SuspendProcesses 등 미확인 권한을 쓰고, 신호 없이는 ALB 헬스를 보지 않으며, 롤백이 다시 교체를 해 같은 실패에 빠질 수 있다. 스크립트는 11-26에 된 API(`update-auto-scaling-group`)로 되고, 실패해도 옛 인스턴스를 건드리지 않는다. 최소를 함께 올리는 것은 저부하에서 이미 ALARM인 축소 알람이 서비스 중인 옛 것을 먼저 지우지 않게 하려는 것 |
 | 11-26 | (5단계) 예상 선발 rule-v1은 load-to-rds 적재 뒤에 계산한다(새 Lambda 없음). 대상은 7일 안 SCHEDULED·TIMED, 고정은 킥오프 또는 그 팀 공식 선발 도착 중 먼저. 적중 수는 같은 단계가 `hit_count`에 쓰고 공식·실제가 바뀌면 다시 센다 | 적재와 같은 잠금·같은 실행이라 AWS 작업이 없다. collect-fpl이 2시간마다라 공식 발표 뒤 FPL 상태가 예상에 섞이는 것을 막는다(공식이 먼저 온 팀은 예상 없이 2단계). intent의 'SCHEDULED'는 football-data 실데이터가 TIMED라 둘 다로 읽었다 |
@@ -811,7 +812,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 2 | 2-1 로컬 PostgreSQL·Flyway·팀 시드 → 2-2a 목록 조회 API 7개 → 2-2b 경기 중심 API 6개·시즌 주요 선발·공동 순위 (완료) | 11절 MVP API가 시드 데이터로 응답 |
 | 3 | 3-1 공통 뼈대·일정·순위·V4 (완료) → 3-2 FPL·football-data.co.uk·V5 (완료) → 3-3a API-Football 경기 통계·실제 라인업·선수 매핑·V6 (완료) → 3-3b 공식 라인업·grid (완료) → 3단계 리뷰 반영 ① 수집·② 적재·V7 (완료, 11-10) → ③ 클라우드 대비(TLS 설정·7일 백필·시간 제한 분리·S3 테스트, 완료 11-12) → 3단계 마지막 리뷰(20개) → 묶음 A 백필·묶음 B DB·S3 (완료 11-13, pytest 437·backend 63). 수집·적재 Lambda를 로컬에서 실행 가능하게 (경기별 선수 기록, API-Football 경기 통계·공식 선발, football-data.co.uk 이번 시즌 CSV(xG·배당), FPL 선발 백필, V4 마이그레이션 포함) | 로컬 실행으로 S3 대신 폴더에 저장, DB upsert 확인 |
 | 4 | docs/intent/stage-4-frontend.md + plan 모드로 계획 검토 후, React MVP 화면 (시안 비교 후 구현): 홈(시즌 일정 + 뉴스·순위 요약)·경기 상세(2단)·순위(팀/선수 탭)·팀 | 화면 동작 |
-| 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발(6-1절). 백엔드·적재 11-26 구현(docs/intent/stage-5-players-lineups.md): rule-v1은 load-to-rds 적재 뒤, `keyPlayers`·비중(잠정)·`photoUrl`·`appearances`. 화면(라인업·서랍)은 팀원 프론트, AWS 반영은 runbook 1-e | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
+| 5 | 피치 배치 컴포넌트 + 선수 서랍 + 선수 페이지(경기별 기록 그래프) + 예상 선발(6-1절). 백엔드·적재 11-26 구현(docs/intent/stage-5-players-lineups.md): rule-v1은 load-to-rds 적재 뒤, `keyPlayers`·비중(11-26 팀원 정의)·`photoUrl`·`appearances`. 화면(라인업·서랍)은 팀원 프론트, AWS 반영은 runbook 1-e | 팀 페이지 피치, 경기 상세 라인업(예상·공식·실제)과 선수 서랍, 팀 스쿼드 → 선수 페이지 |
 | 6 | Elo 기준선 예측 연결 (3단계 직후 우선 진행, 코드는 영훈) (모델 기획서 0단계를 서비스가 먼저 연결) | 예정 경기에 확률 표시, 종료 경기에 적중 배지·모델 성적 표시 |
 | 7 | 팬 투표 | 투표·마감·집계 동작 |
 | 7-1 | 뉴스: collect-news(RSS 제목·요약문) → Gemini 한국어 제목·요약 → 뉴스 화면 (7절). 11-25 구현(수집·적재·Lambda, docs/intent/stage-7-1-news.md), AWS 반영은 runbook 1-d | 팀별 뉴스 목록에 한국어 제목·요약과 원문 링크 표시 |

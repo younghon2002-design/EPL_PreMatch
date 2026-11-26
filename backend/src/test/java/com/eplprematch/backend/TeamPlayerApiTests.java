@@ -133,65 +133,87 @@ class TeamPlayerApiTests {
 		call("/api/teams/61").andExpect(jsonPath("$.startingXI.basis").value("default"));
 	}
 
-	// keyPlayers와 비중 (5단계, PlayerShareService 🔸 잠정 정의: 그 팀 소속 경기 기록)
-	// 아스널 dev-seed 기록: 경기마다 xg = 0.05 + 0.35 × 골, xa = 0.04 + 0.30 × 도움 → 팀 합 6.49
-	//   Carter 1.52, Adams 1.32, Ilic 0.62, Okafor·Lindqvist 0.57, Holt·Novak·Sato·Mensah 0.27, Moreau·Fontaine 0.18 …
-	//   GKP·DEF 출전 시간 합 1330 (Holt·Okafor·Lindqvist 270, Moreau·Fontaine 180, Tanaka 90, Reyes 70)
+	// keyPlayers와 비중 (11-26 팀원 정의, PlayerShareService): 그 팀의 끝난 경기마다 w = 0.5^(age/10)
+	// 아스널 끝난 경기는 킥오프 늦은 순으로 990012(age 0), 990011(1), 990001(2). dev-seed 기록은 경기마다
+	// xg = 0.05 + 0.35 × 골, xa = 0.04 + 0.30 × 도움, dfnShare의 pw는 GKP·DEF 1, MID 0.5, FWD 0.
+	// 기대값은 scratchpad의 독립 Python 계산(oracle_shares.py, 같은 dev-seed를 올린 PostgreSQL)에서 옮겼다
 
 	@Test
-	void keyPlayersAreTopAttackSharesWithoutKeepersOrLeavers() throws Exception {
+	void keyPlayersAreTheSixLargestWeightedSharesKeepersIncluded() throws Exception {
 		call("/api/teams/57").andExpect(status().isOk())
-			// GK와 u(Fontaine)·n(Kerr) 제외, 같은 비중·같은 출전 시간이면 이름순 (Lindqvist → Okafor)
-			.andExpect(jsonPath("$.keyPlayers[*].webName", contains("Carter", "Adams", "Ilic", "Lindqvist", "Okafor")))
+			// u(Fontaine)·n(Kerr)만 빼고 GK(Holt)와 부상(Moreau i)은 넣는다. att + dfn 큰 순 6명
+			.andExpect(jsonPath("$.keyPlayers[*].webName",
+					contains("Carter", "Okafor", "Lindqvist", "Adams", "Holt", "Moreau")))
 			.andExpect(jsonPath("$.keyPlayers[0].position").value("MID"))
 			.andExpect(jsonPath("$.keyPlayers[0].status").value("a"))
+			// xg·xa는 표시용: 가중치 없는 그 팀 소속 시즌 합
 			.andExpect(jsonPath("$.keyPlayers[0].xg").value(0.5))
 			.andExpect(jsonPath("$.keyPlayers[0].xa").value(1.02))
-			.andExpect(jsonPath("$.keyPlayers[0].attShare").value(near(1.52 / 6.49)))
-			.andExpect(jsonPath("$.keyPlayers[0].dfnShare").value(0.0))
+			// 소수 4자리
+			.andExpect(jsonPath("$.keyPlayers[0].attShare").value(near(0.2321)))
+			.andExpect(jsonPath("$.keyPlayers[0].dfnShare").value(near(0.0755)))
 			.andExpect(jsonPath("$.keyPlayers[0].photoUrl")
 				.value("https://media.api-sports.io/football/players/910008.png"))
-			.andExpect(jsonPath("$.keyPlayers[2].photoUrl").value(nullValue()))
-			.andExpect(jsonPath("$.keyPlayers[3].dfnShare").value(near(270.0 / 1330)))
-			// 결장 목록에도 같은 비중 (Moreau i, Novak d)
-			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].attShare", contains(near(0.18 / 6.49))))
-			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].dfnShare", contains(near(180.0 / 1330))))
-			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Novak')].dfnShare", contains(0.0)));
+			.andExpect(jsonPath("$.keyPlayers[1].photoUrl").value(nullValue()))
+			.andExpect(jsonPath("$.keyPlayers[1].attShare").value(near(0.0884)))
+			.andExpect(jsonPath("$.keyPlayers[1].dfnShare").value(near(0.1509)))
+			.andExpect(jsonPath("$.keyPlayers[3].dfnShare").value(0.0))
+			.andExpect(jsonPath("$.keyPlayers[4].position").value("GKP"))
+			.andExpect(jsonPath("$.keyPlayers[4].dfnShare").value(near(0.1509)))
+			.andExpect(jsonPath("$.keyPlayers[5].status").value("i"))
+			// 결장 목록에도 같은 비중 (Moreau i, Novak d: MID라 dfnShare가 0이 아니다)
+			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].attShare", contains(near(0.027))))
+			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].dfnShare", contains(near(0.0971))))
+			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Novak')].dfnShare", contains(near(0.0755))));
 	}
 
 	@Test
-	void keepersAreNeverKeyPlayers() throws Exception {
-		// 맨시티 990002: Berg 1골, Alvarez 1도움, 나머지 9명(GK Dubois 포함)은 0.09로 같고 모두 90분 → 이름순
-		// GK를 넣으면 Dubois가 Lund보다 앞선다
+	void keepersCountAndEqualSharesGoByName() throws Exception {
+		// 맨시티 990002 한 경기: Berg 1골, Alvarez 1도움, 나머지는 같은 기록. GK Dubois와 DEF 4명은 att·dfn·가중 출전이
+		// 모두 같아 이름순(Dubois, Lund, Price, Shaw 다음 Webb은 7위)
 		call("/api/teams/65").andExpect(status().isOk())
-			.andExpect(jsonPath("$.keyPlayers[*].webName", contains("Berg", "Alvarez", "Lund", "Mills", "Nash")));
+			.andExpect(jsonPath("$.keyPlayers[*].webName",
+					contains("Alvarez", "Berg", "Dubois", "Lund", "Price", "Shaw")))
+			.andExpect(jsonPath("$.keyPlayers[2].attShare").value(near(0.0549)))
+			.andExpect(jsonPath("$.keyPlayers[2].dfnShare").value(near(0.1429)));
+		// 브라이턴: Haddad·Kowalski·Quinn·Vermeer(GK)가 모두 같아 이름순으로 3~6위
+		call("/api/teams/397").andExpect(status().isOk())
+			.andExpect(jsonPath("$.keyPlayers[*].webName",
+					contains("Baker", "Rossi", "Haddad", "Kowalski", "Quinn", "Vermeer")));
 	}
 
 	@Test
 	@Transactional
-	void leaversDropOutInjuredStayAndMinutesBreakTies() throws Exception {
+	void leaversDropOutInjuredStayAndWeightedMinutesCount() throws Exception {
 		jdbc.update("UPDATE players SET status = 'u' WHERE player_id = 99008");        // Carter 이적
 		jdbc.update("UPDATE players SET status = 'i' WHERE player_id = 99013");        // Adams 부상
-		// Lindqvist 260분 < Okafor 270분: 비중이 같으면 출전 시간이 많은 Okafor가 앞
+		// Lindqvist가 가장 최근 경기(age 0)에서 80분: dfnShare가 줄고 분모도 줄어 다른 수비수 값이 오른다
 		jdbc.update("UPDATE player_match_stats SET minutes = 80 WHERE player_id = 99004 AND match_id = 990012");
 		call("/api/teams/57").andExpect(status().isOk())
-			.andExpect(jsonPath("$.keyPlayers[*].webName", contains("Adams", "Ilic", "Okafor", "Lindqvist", "Novak")))
-			.andExpect(jsonPath("$.keyPlayers[0].status").value("i"));
+			.andExpect(jsonPath("$.keyPlayers[*].webName",
+					contains("Okafor", "Lindqvist", "Adams", "Holt", "Moreau", "Novak")))
+			.andExpect(jsonPath("$.keyPlayers[0].dfnShare").value(near(0.1519)))
+			.andExpect(jsonPath("$.keyPlayers[1].dfnShare").value(near(0.1458)))
+			.andExpect(jsonPath("$.keyPlayers[2].status").value("i"));
 	}
 
 	@Test
 	@Transactional
 	void recordsWithoutAnyXgGiveNullAttackShares() throws Exception {
-		// 맨시티 기록은 있지만 xg·xa가 모두 비면 공격 분모가 0 → attShare null, 출전 시간이 있으니 dfnShare는 값
+		// 맨시티 기록은 있지만 xg·xa가 모두 비면 공격 분모가 0 → attShare null, 출전 시간이 있으니 dfnShare는 값.
+		// 수비 분모 = GK·DEF 5명 × 90 + MID 4명 × 0.5 × 90 = 630 (FWD 0) → Lund 90 / 630
 		jdbc.update("UPDATE player_match_stats SET xg = NULL, xa = NULL WHERE team_id = 65");
 		call("/api/teams/65").andExpect(status().isOk())
 			.andExpect(jsonPath("$.keyPlayers[*].attShare", everyItem(nullValue())))
-			.andExpect(jsonPath("$.keyPlayers[?(@.webName == 'Lund')].dfnShare", contains(near(90.0 / 450))));
+			.andExpect(jsonPath("$.keyPlayers[*].webName",
+					contains("Dubois", "Lund", "Price", "Shaw", "Webb", "Alvarez")))
+			.andExpect(jsonPath("$.keyPlayers[?(@.webName == 'Lund')].dfnShare", contains(near(0.1429))))
+			.andExpect(jsonPath("$.keyPlayers[0].xg").value(0));
 	}
 
 	@Test
 	void keyPlayersWithoutTeamRecordsHaveNullShares() throws Exception {
-		// 첼시(61)는 경기 기록이 없다: 분모가 0이라 비중·xg가 null, 순서는 이름순
+		// 첼시(61)는 끝난 경기(990004)가 있지만 선수 기록이 없다: 분모가 0이라 비중·xg가 null, 6명보다 적어도 그대로, 이름순
 		call("/api/teams/61").andExpect(status().isOk())
 			.andExpect(jsonPath("$.keyPlayers[*].webName", contains("Nunez", "Palmer")))
 			.andExpect(jsonPath("$.keyPlayers[*].attShare", contains(nullValue(), nullValue())))
@@ -202,21 +224,22 @@ class TeamPlayerApiTests {
 	}
 
 	@Test
-	void playerPageHasTeamShareAndTiedRank() throws Exception {
-		call("/api/players/99013").andExpect(jsonPath("$.player.attShare").value(near(1.32 / 6.49)))
+	void playerPageRankIsTheKeyPlayerOrder() throws Exception {
+		// shareRank = keyPlayers와 같은 순서의 자리 (공동 순위 없음): 1~6이면 keyPlayers에 있다
+		call("/api/players/99013").andExpect(jsonPath("$.player.attShare").value(near(0.2009)))
 			.andExpect(jsonPath("$.player.dfnShare").value(0.0))
-			.andExpect(jsonPath("$.player.shareRank").value(2));
-		// Okafor·Lindqvist는 0.57로 같아 둘 다 4위, GK Holt는 0.27 공동(Novak·Sato·Mensah)으로 6위
-		call("/api/players/99003").andExpect(jsonPath("$.player.shareRank").value(4));
-		call("/api/players/99004").andExpect(jsonPath("$.player.shareRank").value(4));
-		call("/api/players/99001").andExpect(jsonPath("$.player.shareRank").value(6))
-			.andExpect(jsonPath("$.player.dfnShare").value(near(270.0 / 1330)));
-		// 그 팀 기록이 없는 선수는 (분모가 있으므로) 0, 비중이 더 큰 14명 다음
+			.andExpect(jsonPath("$.player.shareRank").value(4));
+		call("/api/players/99003").andExpect(jsonPath("$.player.shareRank").value(2));
+		call("/api/players/99004").andExpect(jsonPath("$.player.shareRank").value(3));
+		call("/api/players/99001").andExpect(jsonPath("$.player.shareRank").value(5))
+			.andExpect(jsonPath("$.player.dfnShare").value(near(0.1509)));
+		call("/api/players/99009").andExpect(jsonPath("$.player.shareRank").value(7));
+		// 그 팀 기록이 없는 선수는 (분모가 있으므로) 0, 스쿼드 15명 가운데 맨 뒤
 		call("/api/players/99002").andExpect(jsonPath("$.player.attShare").value(0.0))
 			.andExpect(jsonPath("$.player.dfnShare").value(0.0))
 			.andExpect(jsonPath("$.player.shareRank").value(15));
 		// 스쿼드 밖(u) 선수는 비중은 있어도 순위가 없다
-		call("/api/players/99016").andExpect(jsonPath("$.player.attShare").value(near(0.18 / 6.49)))
+		call("/api/players/99016").andExpect(jsonPath("$.player.attShare").value(near(0.027)))
 			.andExpect(jsonPath("$.player.shareRank").value(nullValue()));
 		// 지금 소속 팀(맨유)의 기록이 없으면 비중·순위 null (리버풀 때 기록은 리버풀 몫)
 		call("/api/players/99211").andExpect(jsonPath("$.player.attShare").value(nullValue()))
@@ -226,10 +249,8 @@ class TeamPlayerApiTests {
 	@Test
 	void matchDetailUnavailableHasShares() throws Exception {
 		call("/api/matches/990006").andExpect(status().isOk())
-			.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Moreau')].attShare",
-					contains(near(0.18 / 6.49))))
-			.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Novak')].attShare",
-					contains(near(0.27 / 6.49))));
+			.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Moreau')].attShare", contains(near(0.027))))
+			.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Novak')].attShare", contains(near(0.0419))));
 	}
 
 	// GET /api/players/{id}

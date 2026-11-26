@@ -2,7 +2,7 @@
 
 5단계(예상 선발 rule-v1, 핵심 선수·기여 비중, 선수 사진, gzip)에서 바뀌거나 새로 생긴 응답이다. 9-a와 같은 방법으로 만들었다(2026-11-26): 임시 PostgreSQL 컨테이너(로컬 개발 DB가 아님)에 backend `bootRun`으로 Flyway V1~V9를 적용하고 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣은 뒤, `lambdas\run_local.py load_to_rds --set mode=lineups`로 예상 선발을 계산하고 실제로 호출했다. 팀은 실제 20개 팀이고 선수·경기는 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다.
 
-응답 규칙은 [conventions.md](conventions.md)의 '예상 선발 rule-v1'과 '핵심 선수와 기여 비중'에 있다. 🔸 `attShare`·`dfnShare`는 **잠정 정의**다(팀원 답이 오면 바뀐다). 긴 목록은 `…`로 줄였다.
+응답 규칙은 [conventions.md](conventions.md)의 '예상 선발 rule-v1'과 '핵심 선수와 기여 비중'에 있다. `attShare`·`dfnShare`·`keyPlayers`·`shareRank`는 11-26 팀원 정의(반감기 10경기 가중)로 다시 계산한 값이다(같은 dev-seed, `TeamPlayerApiTests`가 같은 값을 확인한다). 긴 목록은 `…`로 줄였다.
 
 ## 1. 예상 선발 계산 (`{"mode": "lineups"}`)
 
@@ -449,7 +449,7 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
 
 `GET /api/teams/57` → 200. `startingXI`·`squad`·`upcomingMatches`는 2-2b와 같아 줄였다.
 
-`keyPlayers`는 GK와 u·n(Fontaine·Kerr)을 뺀 공격 기여 비중 상위 5명이다. 🔸 잠정 정의로 계산하면, 아스널 경기 기록의 Σ(xg + xa) 6.49 중 Carter가 1.52(0.234), Adams가 1.32(0.203)다. Okafor·Lindqvist는 0.57로 같고 출전 시간도 같아 이름순이다. `xg`·`xa`는 그 팀 소속 경기 합이라 선수 페이지 `seasonStats.xg`(FPL 시즌 누적)와 다르다. `dfnShare`는 GKP·DEF 출전 시간 1,330분 중 몫이라 미드필더·공격수는 0이다. `photoUrl`은 API-Football 짝이 있는 Carter·Adams만 있고 나머지는 `null`(프론트 이니셜)이다. `unavailable`에도 같은 비중이 붙는다.
+`keyPlayers`는 u·n(Fontaine·Kerr)만 뺀 스쿼드에서 `attShare + dfnShare`가 큰 6명이다. GK(Holt)와 부상(Moreau `i`)도 들어간다. 아스널의 끝난 경기는 킥오프가 늦은 순으로 990012(가중치 1), 990011(0.933), 990001(0.871)이다. Carter는 가중 Σ(xg + xa)의 0.2321, 미드필더라 출전 시간의 절반(pw 0.5)이 수비 쪽 0.0755다. Okafor·Lindqvist는 수비 몫이 같고(0.1509), Okafor의 도움이 더 최근 경기(990011)라 att가 조금 크다. 비중은 소수 4자리다. `xg`·`xa`는 가중치 없는 그 팀 소속 시즌 합이라 선수 페이지 `seasonStats.xg`(FPL 시즌 누적)와 다를 수 있다. `photoUrl`은 API-Football 짝이 있는 Carter·Adams만 있고 나머지는 `null`(프론트 이니셜)이다. `unavailable`에도 같은 비중이 붙는다(Novak은 미드필더라 `dfnShare`가 0이 아니다).
 
 ```json
 {
@@ -472,8 +472,8 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
       "news": "Knock - 75% chance of playing",
       "newsAddedAt": "2026-11-03T18:30:00Z",
       "chanceOfPlayingNext": 75,
-      "attShare": 0.04160246533127889,
-      "dfnShare": 0.0
+      "attShare": 0.0419,
+      "dfnShare": 0.0755
     },
     {
       "id": 99005,
@@ -483,8 +483,8 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
       "news": "Hamstring injury - Expected back 22 Nov",
       "newsAddedAt": "2026-11-02T09:00:00Z",
       "chanceOfPlayingNext": 0,
-      "attShare": 0.027734976887519257,
-      "dfnShare": 0.13533834586466165
+      "attShare": 0.027,
+      "dfnShare": 0.0971
     }
   ],
   "upcomingMatches": "…(생략)",
@@ -497,32 +497,20 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
       "chanceOfPlayingNext": null,
       "xg": 0.5,
       "xa": 1.02,
-      "attShare": 0.23420647149460708,
-      "dfnShare": 0.0,
+      "attShare": 0.2321,
+      "dfnShare": 0.0755,
       "photoUrl": "https://media.api-sports.io/football/players/910008.png"
     },
     {
-      "id": 99013,
-      "webName": "Adams",
-      "position": "FWD",
+      "id": 99003,
+      "webName": "Okafor",
+      "position": "DEF",
       "status": "a",
       "chanceOfPlayingNext": null,
-      "xg": 1.2,
-      "xa": 0.12,
-      "attShare": 0.2033898305084746,
-      "dfnShare": 0.0,
-      "photoUrl": "https://media.api-sports.io/football/players/910013.png"
-    },
-    {
-      "id": 99014,
-      "webName": "Ilic",
-      "position": "FWD",
-      "status": "a",
-      "chanceOfPlayingNext": null,
-      "xg": 0.5,
-      "xa": 0.12,
-      "attShare": 0.09553158705701079,
-      "dfnShare": 0.0,
+      "xg": 0.15,
+      "xa": 0.42,
+      "attShare": 0.0884,
+      "dfnShare": 0.1509,
       "photoUrl": null
     },
     {
@@ -533,20 +521,44 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
       "chanceOfPlayingNext": null,
       "xg": 0.15,
       "xa": 0.42,
-      "attShare": 0.08782742681047764,
-      "dfnShare": 0.20300751879699247,
+      "attShare": 0.0853,
+      "dfnShare": 0.1509,
       "photoUrl": null
     },
     {
-      "id": 99003,
-      "webName": "Okafor",
-      "position": "DEF",
+      "id": 99013,
+      "webName": "Adams",
+      "position": "FWD",
+      "status": "a",
+      "chanceOfPlayingNext": null,
+      "xg": 1.2,
+      "xa": 0.12,
+      "attShare": 0.2009,
+      "dfnShare": 0.0,
+      "photoUrl": "https://media.api-sports.io/football/players/910013.png"
+    },
+    {
+      "id": 99001,
+      "webName": "Holt",
+      "position": "GKP",
       "status": "a",
       "chanceOfPlayingNext": null,
       "xg": 0.15,
-      "xa": 0.42,
-      "attShare": 0.08782742681047764,
-      "dfnShare": 0.20300751879699247,
+      "xa": 0.12,
+      "attShare": 0.0419,
+      "dfnShare": 0.1509,
+      "photoUrl": null
+    },
+    {
+      "id": 99005,
+      "webName": "Moreau",
+      "position": "DEF",
+      "status": "i",
+      "chanceOfPlayingNext": 0,
+      "xg": 0.1,
+      "xa": 0.08,
+      "attShare": 0.027,
+      "dfnShare": 0.0971,
       "photoUrl": null
     }
   ]
@@ -557,7 +569,7 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
 
 `GET /api/players/99013` → 200 (Adams). `upcoming`은 줄였고 `matchLog`는 3개 중 앞 1개만 표시.
 
-`appearances` 3은 이번 시즌 경기 기록 수(= `matchLog` 길이)이고, `minutes`·`starts`·`xg` 등은 기존처럼 FPL 시즌 누적이다. `shareRank` 2는 아스널 스쿼드(u·n 제외) 안 `attShare` 순위다(Carter 다음).
+`appearances` 3은 이번 시즌 경기 기록 수(= `matchLog` 길이)이고, `minutes`·`starts`·`xg` 등은 기존처럼 FPL 시즌 누적이다. `shareRank` 4는 아스널 스쿼드(u·n 제외, GK 포함) 안에서 `keyPlayers`와 같은 순서의 자리다(Carter·Okafor·Lindqvist 다음). 공동 순위는 없고, 1~6이면 `keyPlayers`에 있다.
 
 ```json
 {
@@ -578,9 +590,9 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
     "newsAddedAt": null,
     "chanceOfPlayingNext": null,
     "photoUrl": "https://media.api-sports.io/football/players/910013.png",
-    "attShare": 0.2033898305084746,
+    "attShare": 0.2009,
     "dfnShare": 0.0,
-    "shareRank": 2
+    "shareRank": 4
   },
   "seasonStats": {
     "appearances": 3,
@@ -652,8 +664,8 @@ API-Football 공식 선발을 흉내 낸 행(아스널 4-3-3, 예상과 다른 �
     "newsAddedAt": "2026-11-03T12:00:00Z",
     "chanceOfPlayingNext": 0,
     "photoUrl": null,
-    "attShare": 0.027734976887519257,
-    "dfnShare": 0.13533834586466165,
+    "attShare": 0.027,
+    "dfnShare": 0.0971,
     "shareRank": null
   },
   "seasonStats": {

@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md)에 있다.
 
 ## 형식
 
@@ -112,20 +112,22 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 ## 핵심 선수와 기여 비중 (`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, 5단계)
 
-🔸 **`attShare`·`dfnShare`의 정의는 잠정이다**. 정의는 팀원(모델 담당)이 정하고, 답이 오면 `PlayerShareService` 하나만 바꾼다. 지금 식(후보 ②):
+정의는 팀원(모델 담당)이 정했다(11-26). 모델의 팀 값이 반감기 10경기 EWMA라 비중도 같은 가중으로 센다. 계산은 `PlayerShareService` 한 곳이다.
 
-| 값 | 잠정 식 |
+| 값 | 식 |
 | --- | --- |
-| `attShare` | 이번 시즌 **그 팀 소속**(`player_match_stats.team_id`) 경기에서 선수 Σ(xg + xa) ÷ 그 팀 경기 전체 Σ(xg + xa) |
-| `dfnShare` | GKP·DEF 선수(지금 FPL 포지션)의 그 팀 소속 출전 시간 ÷ 그 팀 경기의 GKP·DEF 출전 시간 합. 다른 포지션은 0 |
-| null | 분모가 0이면(그 팀 기록이 없음, 시즌 초 등) `null`. 분모가 있는데 그 팀 기록이 없는 선수는 `0` |
-| 숫자 | 0~1 실수, 반올림하지 않는다. 퍼센트는 프론트가 만든다 |
+| 가중치 | 그 팀의 이번 시즌 끝난(FINISHED) 리그 경기마다 `w = 0.5^(age/10)`. `age`는 **경기 수**이고 킥오프가 가장 늦은 경기가 0이다(matchday가 아니라 `kickoff_at` 순, 같으면 `match_id`). 선수 기록이 아직 없는 끝난 경기도 자리를 차지한다. `player_match_stats.team_id`가 그 팀인 행만 쓴다(이적 전 기록은 전 팀 몫) |
+| `attShare` | Σ w·(xg + xa)<sub>선수</sub> ÷ Σ w·(xg + xa)<sub>팀 전체</sub>. NULL은 0 |
+| `dfnShare` | Σ w·pw·minutes<sub>선수</sub> ÷ Σ w·pw·minutes<sub>팀 전체</sub>. pw는 지금 FPL 포지션(`players.position`)으로 GKP 1.0 · DEF 1.0 · MID 0.5 · FWD 0(팀원 가정값) |
+| null | 분모가 0이면(그 팀 기록이 없음, 시즌 초, xg가 모두 NULL이면 `attShare`만, FWD뿐이면 `dfnShare`만) `null`. 분모가 있는데 그 팀 기록이 없는 선수는 `0` |
+| 숫자 | 0~1, 소수 4자리(HALF_UP). 팀 안 합은 반올림 전 1이다. 퍼센트는 프론트가 만든다 |
+| 순서 | 반올림 전 `attShare + dfnShare`(null은 0) 큰 순 → 가중 출전 시간 Σ w·minutes 큰 순 → `webName` → `id` |
 
 | 필드 | 규칙 |
 | --- | --- |
-| `keyPlayers` (팀 상세) | `[{id, webName, position, status, chanceOfPlayingNext, xg, xa, attShare, dfnShare, photoUrl}]` 최대 5명. 지금 그 팀 소속이고 status가 `u`·`n`이 아닌 GKP 밖의 선수(부상·결장 `i`·`s`·`d`도 넣는다). `attShare`(null은 맨 뒤) → xg + xa → 그 팀 소속 출전 시간(모두 많은 순) → `webName` → `id`. `position`·`status`는 FPL 코드 그대로(`GKP`…, `a`…). `xg`·`xa`는 비중과 같은 출처인 **그 팀 소속 경기 합**이라 선수 페이지 `seasonStats.xg`(FPL 시즌 누적, 이적 전 팀 포함)와 다를 수 있다. 그 팀 기록이 없으면 `null` |
+| `keyPlayers` (팀 상세) | `[{id, webName, position, status, chanceOfPlayingNext, xg, xa, attShare, dfnShare, photoUrl}]` 최대 **6명**. 지금 그 팀 소속이고 status가 `u`·`n`이 아닌 선수를 위 '순서'로(**GK 포함**, 부상·결장 `i`·`s`·`d`도 넣는다). 6명보다 적으면 있는 만큼. `position`·`status`는 FPL 코드 그대로(`GKP`…, `a`…. 화면 뜻 a→available, d→doubt, i·s→out은 프론트가 바꾼다). `xg`·`xa`는 표시용으로 **가중치 없는 그 팀 소속 시즌 합**이라 선수 페이지 `seasonStats.xg`(FPL 시즌 누적, 이적 전 팀 포함)와 다를 수 있다. 그 팀 기록이 없으면 `null` |
 | `unavailable[]` (팀 상세·경기 상세) | 기존 필드 + `attShare`·`dfnShare`(그 선수 지금 소속 팀의 비중) |
-| `player.attShare`·`dfnShare`·`shareRank` (선수 페이지) | 지금 소속 팀의 비중. `shareRank`는 그 팀 스쿼드(status `u`·`n` 제외) 안 `attShare` 공동 순위(1, 1, 3). 비중이 `null`이거나 선수가 스쿼드 밖(`u`·`n`)이면 `null` |
+| `player.attShare`·`dfnShare`·`shareRank` (선수 페이지) | 지금 소속 팀의 비중. `shareRank`는 그 팀 스쿼드(status `u`·`n` 제외, GK 포함) 안에서 `keyPlayers`와 같은 '순서'의 자리다(공동 순위 없음, 1~6이면 `keyPlayers`에 있다). 그 팀 기록이 없어 비중이 둘 다 `null`이거나 선수가 스쿼드 밖(`u`·`n`)이면 `null` |
 | `photoUrl` (`keyPlayers[]`, 선수 페이지 `player`) | API-Football 선수 사진 `https://media.api-sports.io/football/players/{players.apifootball_id}.png`. 짝(`apifootball_id`, V6)이 없으면 `null`이고 프론트가 이니셜을 그린다. 다른 사이트 사진은 쓰지 않는다 |
 
 ## 9-a API 요약 (팀원 모델 결과)

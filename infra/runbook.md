@@ -330,7 +330,7 @@ SELECT status, item_count, details->'basis', details->'short', left(error, 200) 
 WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
 ```
 
-   ALB로 `/api/matches/{예정 경기 id}/lineups`(`kind` predicted, `method` rule-v1), `/api/teams/57`(`keyPlayers` 5명, `photoUrl`), `/api/players/{id}`(`photoUrl`, `attShare`, `seasonStats.appearances`). gzip은 `curl.exe -sI -H "Accept-Encoding: gzip" http://<ALB>/api/matches`에 `Content-Encoding: gzip`
+   ALB로 `/api/matches/{예정 경기 id}/lineups`(`kind` predicted, `method` rule-v1), `/api/teams/57`(`keyPlayers` 6명, GK 포함, 비중 소수 4자리, `photoUrl`), `/api/players/{id}`(`photoUrl`, `attShare`, `seasonStats.appearances`). gzip은 `curl.exe -sI -H "Accept-Encoding: gzip" http://<ALB>/api/matches`에 `Content-Encoding: gzip`
 5. 경기 당일: 공식 선발이 들어오면(킥오프 약 25분 전) 그 팀 예상 행이 더는 바뀌지 않고, 공식·실제 행에 `hit_count`가 채워진다:
 
 ```sql

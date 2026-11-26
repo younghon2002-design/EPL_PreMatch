@@ -31,6 +31,14 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 			""")
 	List<SeasonTotal> findSeasonTotals(Integer teamId, Short season);
 
+	/** 팀의 이번 시즌 끝난 경기 id, 킥오프가 늦은 것부터 (PlayerShareService의 age 0, 1, 2 …) */
+	@Query("""
+			select m.matchId from Match m
+			where m.season = :season and m.status = 'FINISHED' and (m.homeTeamId = :teamId or m.awayTeamId = :teamId)
+			order by m.kickoffAt desc, m.matchId desc
+			""")
+	List<Integer> findFinishedMatchIds(Integer teamId, Short season);
+
 	/** 팀의 시즌 경기별 선수 xg·xa·출전 시간과 지금 포지션 (그 팀 소속으로 뛴 기록만, PlayerShareService) */
 	@Query("""
 			select new com.eplprematch.backend.player.PlayerMatchStatRepository$ShareMatchRow(
