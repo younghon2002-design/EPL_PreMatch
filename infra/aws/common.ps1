@@ -240,16 +240,6 @@ function Test-AsgProtectionAllowed {
     throw "aws autoscaling set-instance-protection (permission check) failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
 }
 
-# Terminates one instance of the group and lowers the desired size by one. The group deregisters it from the target
-# group first and waits the deregistration delay (30 s, asg.yaml), so requests in flight finish. Returns $false when
-# Learner Lab does not allow the call (autoscaling:TerminateInstanceInAutoScalingGroup); other failures throw.
-function Remove-AsgInstance([string]$Id) {
-    $r = Invoke-AwsCapture autoscaling terminate-instance-in-auto-scaling-group --instance-id $Id --should-decrement-desired-capacity
-    if ($r.Code -eq 0) { return $true }
-    if ($r.Err -match 'AccessDenied|not authorized') { return $false }
-    throw "aws autoscaling terminate-instance-in-auto-scaling-group failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
-}
-
 # Target id -> state (initial, healthy, unhealthy, draining, unused) of the target group
 function Get-TargetStates([string]$TargetGroupArn) {
     $text = Invoke-Aws elbv2 describe-target-health --target-group-arn $TargetGroupArn `
@@ -327,16 +317,18 @@ function Remove-AsgAutoStop {
 }
 
 # ---------- deploy-asg.ps1 instance replacement (no StartInstanceRefresh: Learner Lab denied it on 11-26) ----------
-# Only update-auto-scaling-group (min, desired, launch template version), terminate-instance-in-auto-scaling-group
-# (with a fallback when it is not allowed) and read calls. infra/tests/infra-aws.Tests.ps1 runs it on a simulator.
+# Only update-auto-scaling-group (min, desired, launch template version), set-instance-protection and read calls
+# (no terminate-instance-in-auto-scaling-group). infra/tests/infra-aws.Tests.ps1 runs it on a simulator.
 
 function Test-AsgLive($Instance) { return "$($Instance.State)" -notmatch '^(Terminat|Detach)' }
 
-# The old instance to remove next: from the AZ with the most live instances (keeps the two AZs even), then by id
-function Select-AsgOldInstance($Old, $All) {
+# The old instance to remove next: one the target group does not see as healthy first (it serves nothing), then the
+# AZ with the most live instances (keeps the two AZs even), then by id
+function Select-AsgOldInstance($Old, $All, $Targets = @{}) {
     $perAz = @{}
     foreach ($i in @($All)) { if (Test-AsgLive $i) { $perAz["$($i.Az)"] = 1 + [int]$perAz["$($i.Az)"] } }
-    return @($Old | Sort-Object @{ Expression = { -[int]$perAz["$($_.Az)"] } }, @{ Expression = { $_.Id } })[0]
+    return @($Old | Sort-Object @{ Expression = { [int]($Targets["$($_.Id)"] -eq 'healthy') } },
+                                @{ Expression = { -[int]$perAz["$($_.Az)"] } }, @{ Expression = { $_.Id } })[0]
 }
 
 # epl-asg-autostop time (UTC), or $null when there is none
@@ -357,22 +349,27 @@ function Show-RollbackFailedHelp {
 }
 
 # Replaces the live instances that do not run launch template version $Version (or, with -ReplaceIds, exactly those
-# instances) without a gap. One round:
-#   1 min = desired = desired + 1. Min goes up too: at low traffic the target tracking scale-in alarm is already in
-#     ALARM and Auto Scaling acts on it every minute; it would take the desired size back and terminate an OLD instance
-#     (OldestLaunchTemplate) while the new one still boots, leaving no healthy target
-#   2 wait until an instance this round launched is healthy in the target group (-HealthyMinutes; a Failed scaling
-#     activity stops the wait at once)
-#   3 min back, then the old instance is terminated with --should-decrement-desired-capacity: the group deregisters it
-#     and waits the 30-second draining; wait until it has left the target group and the group (-DrainMinutes)
-# A round never starts when desired + 1 would pass the maximum (under load: nothing is changed, run it again later).
-# When no new instance gets healthy, the old instances are untouched: the group goes back to their launch template
-# version (only when no new-version instance got healthy yet in this run), min back, and only the instances of this
-# round are removed. Every round reads the group again, so scale-in or scale-out in between only changes the count.
-# Returns @{ Ok; Reason; Replaced }. Min is never left raised (finally).
+# instances) without a gap. Scale-in protection decides which instance the group may terminate, so no reading of the
+# termination policy (OldestLaunchTemplate) matters. One round:
+#   1 every InService instance (the old ones and the new ones of earlier rounds) is protected from scale-in, then
+#     min = desired = desired + 1. Min goes up too so that the scale-in alarm (already in ALARM at low traffic) does not
+#     take the desired size back while the new instance boots
+#   2 wait until an instance this round launched is healthy in the target group on -HealthyPolls polls in a row
+#     (-HealthyMinutes, shorter than the group's health check grace period of 600 s so that no health replacement starts
+#     meanwhile; a Failed scaling activity stops the wait at once)
+#   3 every live InService instance but one old one is protected and that old one is not (an old one the target group
+#     does not see as healthy first, then the AZ with the most instances, then id); then min goes back and desired goes
+#     down by one in one call, from the values just read: the group can only terminate that old one. It deregisters it
+#     and waits the 30-second draining; wait until it has left the target group and the group
+# No new instance healthy: the protected instances are not touched. Desired goes back to the number of protected ones
+# (one call with min), so the group removes only unprotected instances: this round's new ones, health replacements
+# included. On every way out that is not a success, the group goes back to the old instances' launch template version
+# when no new-version instance got healthy in this run.
+# A round never starts when desired + 1 would pass the maximum or when epl-asg-autostop is due before the round can end.
+# Returns @{ Ok; Reason; Replaced }. Protection comes off and min goes back on the way out (finally).
 function Invoke-AsgReplacement {
-    param([string]$TargetGroupArn, [string]$Version, [string[]]$ReplaceIds = @(), [int]$HealthyMinutes = 12,
-          [int]$DrainMinutes = 5, [int]$TimeoutMinutes = 30, [int]$PollSeconds = 15)
+    param([string]$TargetGroupArn, [string]$Version, [string[]]$ReplaceIds = @(), [int]$HealthyMinutes = 9,
+          [int]$DrainMinutes = 5, [int]$TimeoutMinutes = 30, [int]$PollSeconds = 15, [int]$HealthyPolls = 2)
     $start = Get-AsgState
     if ($null -eq $start) { return @{ Ok = $false; Reason = "group $AsgName not found"; Replaced = 0 } }
     $byId = @($ReplaceIds | Where-Object { $_ })
@@ -381,38 +378,55 @@ function Invoke-AsgReplacement {
     if ($initialOld.Count -eq 0) { return @{ Ok = $true; Reason = 'nothing to replace'; Replaced = 0 } }
     $origMin = $start.Min
     $oldVersion = "$(($initialOld | Group-Object { "$($_.Version)" } | Sort-Object Count -Descending | Select-Object -First 1).Name)"
+    $mayRevert = $byId.Count -eq 0 -and $oldVersion -and $oldVersion -ne $Version
     $deadline = (Get-UtcNow).AddMinutes($TimeoutMinutes)
     $replaced = 0
-    $fallbackWarned = $false
+    $everHealthy = $false
+    $protectedIds = @{}
     try {
         for ($round = 1; $round -le $initialOld.Count + 2; $round++) {
             $s = Get-AsgState
-            $old = @($s.Instances | Where-Object { (Test-AsgLive $_) -and (& $isOld $_) })
+            $live = @($s.Instances | Where-Object { Test-AsgLive $_ })
+            $old = @($live | Where-Object { & $isOld $_ })
             if ($old.Count -eq 0) { return @{ Ok = $true; Reason = 'done'; Replaced = $replaced } }
             if ((Get-UtcNow) -gt $deadline) {
                 return @{ Ok = $false; Reason = "timeout ($TimeoutMinutes min) with $($old.Count) old instance(s) left"; Replaced = $replaced }
             }
-            $d = $s.Desired
+            # a scale-in the protection holds back can leave desired below the live count: count the live ones
+            $d = [Math]::Max($s.Desired, $live.Count)
             if ($d + 1 -gt $s.Max) {
                 return @{ Ok = $false; Reason = "the group is at its maximum ($d of $($s.Max)): no room for a new instance first; run again after scale-in"; Replaced = $replaced }
             }
+            $stopAt = Get-AsgAutoStopTime
+            if ($stopAt -and $stopAt -lt (Get-UtcNow).AddMinutes($HealthyMinutes + $DrainMinutes + 2)) {
+                return @{ Ok = $false; Reason = "$AsgAutoStopAction sets the group to 0 at $($stopAt.AddHours(9).ToString('HH:mm')) KST, before this round can end: extend it (. .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>) and run again"; Replaced = $replaced }
+            }
+            # 1 the serving instances are protected, then one more instance
+            $serving = @($live | Where-Object { $_.State -eq 'InService' } | ForEach-Object { $_.Id })
+            Set-AsgProtection $serving $true
+            foreach ($id in $serving) { $protectedIds[$id] = $true }
             $before = @{}
             foreach ($i in $s.Instances) { $before[$i.Id] = $true }
             $roundStart = Get-UtcNow
-            Write-Host "   $(Get-Date -Format HH:mm:ss) round $($round): min/desired $($d + 1), old $(($old | ForEach-Object { "$($_.Id) (v$($_.Version))" }) -join ', ')"
+            Write-Host "   $(Get-Date -Format HH:mm:ss) round $($round): min/desired $($d + 1), protected $($serving -join ', '), old $(($old | ForEach-Object { "$($_.Id) (v$($_.Version))" }) -join ', ')"
             Set-AsgSize ($d + 1) ($d + 1)
+            # 2 wait for a new instance that is healthy on $HealthyPolls polls in a row
             $roundDeadline = $roundStart.AddMinutes($HealthyMinutes)
             if ($roundDeadline -gt $deadline) { $roundDeadline = $deadline }
             $healthy = $null
             $why = $null
             $shown = ''
+            $streak = @{}
             while ($true) {
                 Wait-Poll $PollSeconds
                 $now = Get-AsgState
                 $targets = Get-TargetStates $TargetGroupArn
                 $new = @($now.Instances | Where-Object {
                     -not $before[$_.Id] -and (Test-AsgLive $_) -and ($byId.Count -gt 0 -or "$($_.Version)" -eq $Version) })
-                $healthy = @($new | Where-Object { $targets[$_.Id] -eq 'healthy' })[0]
+                foreach ($n in $new) {
+                    if ($targets[$n.Id] -eq 'healthy') { $streak[$n.Id] = 1 + [int]$streak[$n.Id] } else { $streak[$n.Id] = 0 }
+                }
+                $healthy = @($new | Where-Object { [int]$streak[$_.Id] -ge $HealthyPolls })[0]
                 if ($healthy) { break }
                 $failedLaunches = @(Get-FailedLaunches $roundStart)
                 if ($failedLaunches.Count -gt 0) { $why = "launch failed: $($failedLaunches[0])"; break }
@@ -429,58 +443,79 @@ function Invoke-AsgReplacement {
                 if ($line -ne $shown) { Write-Host "   $(Get-Date -Format HH:mm:ss) new: $line"; $shown = $line }
             }
             if (-not $healthy) {
-                Write-Warning "Round $round failed: $why. The old instance(s) are left as they are"
-                if ($replaced -eq 0 -and $byId.Count -eq 0 -and $oldVersion -ne $Version) {
-                    Set-AsgLaunchTemplateVersion $start.LaunchTemplateId $oldVersion
-                    Write-Host "   group back on launch template version $oldVersion (what the old instances run)"
-                }
-                Set-AsgSize $origMin ($d + 1)
+                # the protected (serving) instances stay; desired back to their number removes only unprotected ones
+                Write-Warning "Round $round failed: $why. The protected (serving) instances are not touched"
                 $cur = Get-AsgState
-                foreach ($i in @($cur.Instances | Where-Object { -not $before[$_.Id] -and (Test-AsgLive $_) })) {
-                    if (Remove-AsgInstance $i.Id) { Write-Host "   removed $($i.Id) (this round's new instance)" } else { break }
+                $keep = [Math]::Max($origMin, @($cur.Instances | Where-Object { (Test-AsgLive $_) -and $_.Protected }).Count)
+                Set-AsgSize $origMin $keep
+                $cleanDeadline = (Get-UtcNow).AddMinutes($DrainMinutes)
+                while (@((Get-AsgState).Instances | Where-Object { (Test-AsgLive $_) -and -not $_.Protected }).Count -gt 0) {
+                    if ((Get-UtcNow) -gt $cleanDeadline) {
+                        Write-Warning "This round's new instance(s) are still leaving after $DrainMinutes min (the group terminates them; nothing to do)"
+                        break
+                    }
+                    Wait-Poll $PollSeconds
                 }
-                $cur = Get-AsgState
-                # nothing left to terminate (the launch failed) or terminate not allowed: the size itself goes back
-                if ($cur.Desired -gt $d) { Set-AsgSize $origMin $d }
                 return @{ Ok = $false; Reason = $why; Replaced = $replaced }
             }
-            Set-AsgSize $origMin ($d + 1)
+            $everHealthy = $true
+            # 3 only one old instance stays unprotected, then desired - 1
             $cur = Get-AsgState
-            $oldNow = @($cur.Instances | Where-Object { (Test-AsgLive $_) -and (& $isOld $_) })
+            $targets = Get-TargetStates $TargetGroupArn
+            $liveNow = @($cur.Instances | Where-Object { Test-AsgLive $_ })
+            $oldNow = @($liveNow | Where-Object { & $isOld $_ })
             if ($oldNow.Count -eq 0) { continue }
-            $victim = Select-AsgOldInstance $oldNow $cur.Instances
-            Write-Host "   $(Get-Date -Format HH:mm:ss) $($healthy.Id) healthy; removing $($victim.Id) ($($victim.Az), v$($victim.Version)) after draining"
-            $viaSize = $false
-            if (-not (Remove-AsgInstance $victim.Id)) {
-                if (-not $fallbackWarned) {
-                    Write-Warning 'terminate-instance-in-auto-scaling-group is not allowed: lowering the desired size instead (the group terminates an instance that is not on the current version first)'
-                    $fallbackWarned = $true
-                }
-                Set-AsgSize $origMin $d
-                $viaSize = $true
-            }
+            $victim = Select-AsgOldInstance $oldNow $liveNow $targets
+            $keepIds = @($liveNow | Where-Object { $_.Id -ne $victim.Id -and $_.State -eq 'InService' -and -not $_.Protected } | ForEach-Object { $_.Id })
+            Set-AsgProtection $keepIds $true
+            foreach ($id in $keepIds) { $protectedIds[$id] = $true }
+            Set-AsgProtection @($victim.Id) $false
+            $cur = Get-AsgState
+            # one less than the live count; a lower desired the protection held back (scale-in alarm) already takes it
+            $liveCount = @($cur.Instances | Where-Object { Test-AsgLive $_ }).Count
+            $desiredAfter = [Math]::Max($origMin, [Math]::Min($cur.Desired, $liveCount - 1))
+            Write-Host "   $(Get-Date -Format HH:mm:ss) $($healthy.Id) healthy; removing $($victim.Id) ($($victim.Az), v$($victim.Version)) after draining (min $origMin, desired $desiredAfter)"
+            Set-AsgSize $origMin $desiredAfter
             $drainDeadline = (Get-UtcNow).AddMinutes($DrainMinutes)
+            if ($drainDeadline -gt $deadline) { $drainDeadline = $deadline }
+            $left = $false
             while ($true) {
                 Wait-Poll $PollSeconds
                 $targets = Get-TargetStates $TargetGroupArn
                 $now = Get-AsgState
-                if ($viaSize) {
-                    $gone = @($now.Instances).Count -le $d -and -not (@($targets.Values) -contains 'draining')
-                } else {
-                    $gone = -not $targets.ContainsKey($victim.Id) -and -not (@($now.Instances | ForEach-Object { $_.Id }) -contains $victim.Id)
+                $ids = @($now.Instances | ForEach-Object { $_.Id })
+                if (-not $targets.ContainsKey($victim.Id) -and $ids -notcontains $victim.Id) { $left = $true; break }
+                $victimNow = @($now.Instances | Where-Object { $_.Id -eq $victim.Id })[0]
+                $liveCount = @($now.Instances | Where-Object { Test-AsgLive $_ }).Count
+                if ($victimNow -and (Test-AsgLive $victimNow) -and $liveCount -le $desiredAfter) {
+                    # the group took another unprotected instance (one that was not in service yet) instead
+                    Write-Warning "The group removed another instance instead of $($victim.Id); the next round tries again"
+                    break
                 }
-                if ($gone) { break }
                 if ((Get-UtcNow) -gt $drainDeadline) {
-                    return @{ Ok = $false; Reason = "$($victim.Id) did not leave within $DrainMinutes min (draining or terminating)"; Replaced = $replaced }
+                    return @{ Ok = $false; Reason = "$($victim.Id) did not leave in time (draining or terminating; it still goes)"; Replaced = $replaced }
                 }
             }
-            $replaced++
-            Write-Host "   $(Get-Date -Format HH:mm:ss) $($victim.Id) gone ($replaced replaced)"
+            if ($left) {
+                $replaced++
+                Write-Host "   $(Get-Date -Format HH:mm:ss) $($victim.Id) gone ($replaced replaced)"
+            }
         }
         return @{ Ok = $false; Reason = "stopped after $($initialOld.Count + 2) rounds"; Replaced = $replaced }
     } finally {
-        $s = Get-AsgState
-        if ($s -and $s.Min -gt $origMin) { Set-AsgSize $origMin $s.Desired }
+        # never let an error here hide the one that brought us here
+        try {
+            $s = Get-AsgState
+            if ($mayRevert -and -not $everHealthy -and $s -and $s.LaunchTemplateVersion -ne $oldVersion) {
+                Set-AsgLaunchTemplateVersion $s.LaunchTemplateId $oldVersion
+                Write-Host "   group back on launch template version $oldVersion (what the old instances run; the new version never got healthy)"
+            }
+            $still = @($s.Instances | Where-Object { $_.Protected -and $protectedIds[$_.Id] -and (Test-AsgLive $_) } | ForEach-Object { $_.Id })
+            if ($still.Count -gt 0) { Set-AsgProtection $still $false }
+            if ($s -and $s.Min -gt $origMin) { Set-AsgMin $origMin }
+        } catch {
+            Write-Warning "Cleanup after the replacement failed ($(Get-FirstLine "$_")). Check the group by hand: protection (aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names $AsgName --query `"AutoScalingGroups[0].Instances[].[InstanceId,ProtectedFromScaleIn]`" --output text), min $origMin"
+        }
     }
 }
 
