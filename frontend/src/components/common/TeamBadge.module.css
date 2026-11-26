@@ -1,0 +1,15 @@
+.crest {
+  flex: none;
+  object-fit: contain;
+}
+
+.fallback {
+  flex: none;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

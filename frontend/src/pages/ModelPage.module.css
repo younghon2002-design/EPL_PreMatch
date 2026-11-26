@@ -1,0 +1,34 @@
+.verdict {
+  margin: 8px 0 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cal {
+  margin: 14px 0 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.ours {
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+}
+
+.basis {
+  margin: -8px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}

@@ -1,0 +1,289 @@
+// mock 전용 선수 샘플: 팀마다 가상의 선수 16명([선수 n])과 경기별 기록을 만들고,
+// 거기서 팀 상세(startingXI·squad·unavailable·keyPlayers)·선수 페이지·라인업·선수 서랍 응답을 만든다.
+// 모양은 docs/api/conventions.md와 5-examples.md(5단계)를 따른다. 숫자는 샘플이라 실제 선수와 무관하다
+import { seeded } from './samples.js'
+
+// n → [FPL 포지션, 공격 기여 가중치, 주전 여부]. 1~11이 주전, 12~15 교체, 16은 팀을 떠난 선수(u)
+const ROSTER = [
+  ['FWD', 0.30, true], ['MID', 0.22, true], ['FWD', 0.16, true], ['MID', 0.12, true], ['DEF', 0.05, true],
+  ['DEF', 0.04, true], ['MID', 0.08, true], ['GKP', 0.002, true], ['DEF', 0.04, true], ['DEF', 0.04, true],
+  ['MID', 0.05, true], ['FWD', 0.04, false], ['DEF', 0.02, false], ['MID', 0.03, false], ['GKP', 0, false],
+  ['DEF', 0.01, false],
+]
+const LINES = ['GKP', 'DEF', 'MID', 'FWD']
+const LINE_KEY = { GKP: 'gkp', DEF: 'def', MID: 'mid', FWD: 'fwd' }
+
+// 결장 샘플 (관리자 화면 ABSENCES와 같은 선수): fpl = FPL status
+const STATUS_SAMPLES = {
+  'ARS:2': { status: 'i', news: 'Hamstring injury - Expected back 06 Dec', newsAddedAt: '2026-11-09T10:00:00Z', chanceOfPlayingNext: 0 },
+  'NEW:5': { status: 'd', news: 'Knock - 75% chance of playing', newsAddedAt: '2026-11-17T18:30:00Z', chanceOfPlayingNext: 75 },
+  'LEE:1': { status: 'i', news: 'Ankle injury - Unknown return date', newsAddedAt: '2026-11-12T09:00:00Z', chanceOfPlayingNext: 0 },
+  'CHE:4': { status: 's', news: 'Suspended until 29 Nov', newsAddedAt: '2026-11-16T21:00:00Z', chanceOfPlayingNext: 0 },
+  'MCI:6': { status: 'd', news: 'Illness - 50% chance of playing', newsAddedAt: '2026-11-18T12:00:00Z', chanceOfPlayingNext: 50 },
+}
+const GONE = { status: 'u', news: 'Joined another club on loan for the rest of the season', newsAddedAt: '2026-09-01T10:00:00Z', chanceOfPlayingNext: 0 }
+
+const r2 = (v) => Math.round(v * 100) / 100
+const isFin = (m) => m.status === 'FINISHED'
+const plays = (m, teamId) => m.home.id === teamId || m.away.id === teamId
+
+/** 팀 선수 16명 (FPL 모양 + 내부 값 n·weight·starter) */
+export function rosterFor(team) {
+  return ROSTER.map(([pos, weight, starter], i) => {
+    const n = i + 1
+    // 홀수 id 팀은 3번 선수가 미드필더 → FPL 줄 구성 4-5-1 (미드필더 5명이면 화면이 두 줄로 나누는지 보려고)
+    const position = n === 3 && team.id % 2 === 1 ? 'MID' : pos
+    const s = n === 16 ? GONE : STATUS_SAMPLES[`${team.tla}:${n}`] ?? {}
+    return {
+      id: team.id * 100 + n, webName: `[선수 ${n}]`, position, n, weight, starter,
+      status: s.status ?? 'a', news: s.news ?? '', newsAddedAt: s.newsAddedAt ?? null,
+      chanceOfPlayingNext: s.chanceOfPlayingNext ?? null, photoUrl: null,
+    }
+  })
+}
+
+/** 그 팀 끝난 경기마다 선수 기록 (0분은 저장하지 않음 = 백엔드와 같다). [{match, rows: Map(id → stats)}] 킥오프 순 */
+function teamLogs(team, allMatches) {
+  const roster = rosterFor(team)
+  const finished = allMatches.filter((m) => isFin(m) && plays(m, team.id)).sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt))
+  return finished.map((m, k) => {
+    const rnd = seeded(m.id * 31 + team.id)
+    const home = m.home.id === team.id
+    const conceded = home ? m.awayScore : m.homeScore
+    const scored = home ? m.homeScore : m.awayScore
+    const teamXg = 0.8 + rnd() * 1.4
+    const recent = k >= finished.length - 2 // 최근 2경기: 결장 중인 선수(i·s)는 빠짐
+    const rows = new Map()
+    roster.forEach((p) => {
+      const out = (recent && (p.status === 'i' || p.status === 's')) || (p.status === 'u' && k >= 2) || p.n === 15
+      let minutes = 0
+      let started = false
+      if (!out && p.starter) {
+        started = true
+        minutes = p.position === 'FWD' ? 60 + Math.round(rnd() * 30) : 90
+      } else if (!out && rnd() < 0.45) {
+        minutes = 10 + Math.round(rnd() * 25)
+      }
+      if (!minutes) return
+      const f = minutes / 90
+      const xg = r2(teamXg * p.weight * 0.62 * f * (0.5 + rnd()))
+      const xa = r2(teamXg * p.weight * 0.38 * f * (0.5 + rnd()))
+      rows.set(p.id, {
+        started, minutes, goals: 0, assists: 0,
+        yellowCards: rnd() < 0.08 ? 1 : 0, redCards: 0,
+        saves: p.position === 'GKP' ? 1 + Math.round(rnd() * 4) : 0,
+        bps: Math.round(8 + rnd() * 25), xg, xa,
+        cleanSheet: conceded === 0 && minutes >= 60 && (p.position === 'GKP' || p.position === 'DEF'),
+      })
+    })
+    // 실제 스코어만큼 골·도움을 나눠 준다 (공격 기여 가중치 × 출전 시간, 같은 경기면 같은 결과)
+    const pool = roster.filter((p) => rows.has(p.id) && p.weight > 0)
+    const pick = (exclude) => {
+      const cands = pool.filter((p) => p.id !== exclude)
+      const total = cands.reduce((a, p) => a + p.weight * rows.get(p.id).minutes, 0)
+      let r = rnd() * total
+      return cands.find((p) => (r -= p.weight * rows.get(p.id).minutes) <= 0) ?? cands[0]
+    }
+    for (let g = 0; g < (scored ?? 0) && pool.length > 1; g++) {
+      const scorer = pick(null)
+      rows.get(scorer.id).goals += 1
+      if (rnd() < 0.7) rows.get(pick(scorer.id).id).assists += 1
+    }
+    return { match: m, rows }
+  })
+}
+
+/** 경기 상세 scorers {home, away}: 골 넣은 선수 {id, webName, goals} (득점 많은 순 → 이름순) */
+export function scorersFor(m, allMatches) {
+  const side = (team) => {
+    const log = teamLogs(team, allMatches).find(({ match }) => match.id === m.id)
+    if (!log) return []
+    const names = new Map(rosterFor(team).map((p) => [p.id, p.webName]))
+    return [...log.rows].filter(([, s]) => s.goals > 0)
+      .map(([id, s]) => ({ id, webName: names.get(id), goals: s.goals }))
+      .sort((a, b) => b.goals - a.goals || a.webName.localeCompare(b.webName))
+  }
+  return { home: side(m.home), away: side(m.away) }
+}
+
+const logRow = (m, teamId, s) => ({
+  matchId: m.id, matchday: m.matchday, kickoffAt: m.kickoffAt, status: m.status,
+  opponent: m.home.id === teamId ? m.away : m.home, homeAway: m.home.id === teamId ? 'HOME' : 'AWAY',
+  homeScore: m.homeScore, awayScore: m.awayScore, stats: publicStats(s),
+})
+// eslint-disable-next-line no-unused-vars
+const publicStats = ({ cleanSheet, ...s }) => s
+
+/** 선수별 합계와 비중 (잠정 정의 ②: attShare = Σ(xg+xa) 비중, dfnShare = GKP·DEF 출전 시간 비중) */
+function teamTotals(team, allMatches) {
+  const roster = rosterFor(team)
+  const logs = teamLogs(team, allMatches)
+  const sum = new Map(roster.map((p) => [p.id, { appearances: 0, minutes: 0, starts: 0, goals: 0, assists: 0, cleanSheets: 0,
+    yellowCards: 0, redCards: 0, saves: 0, xg: 0, xa: 0 }]))
+  logs.forEach(({ rows }) => rows.forEach((s, id) => {
+    const t = sum.get(id)
+    t.appearances += 1
+    t.minutes += s.minutes
+    t.starts += s.started ? 1 : 0
+    ;['goals', 'assists', 'yellowCards', 'redCards', 'saves', 'xg', 'xa'].forEach((k) => { t[k] += s[k] })
+    t.cleanSheets += s.cleanSheet ? 1 : 0
+  }))
+  sum.forEach((t) => { t.xg = r2(t.xg); t.xa = r2(t.xa) })
+  const attAll = [...sum.values()].reduce((a, t) => a + t.xg + t.xa, 0)
+  const dfnAll = roster.reduce((a, p) => a + (['GKP', 'DEF'].includes(p.position) ? sum.get(p.id).minutes : 0), 0)
+  const players = roster.map((p) => {
+    const t = sum.get(p.id)
+    return { ...p, totals: t, attShare: attAll ? (t.xg + t.xa) / attAll : null,
+      dfnShare: dfnAll ? (['GKP', 'DEF'].includes(p.position) ? t.minutes / dfnAll : 0) : null }
+  })
+  return { players, logs }
+}
+
+const inSquad = (p) => p.status !== 'u' && p.status !== 'n'
+const byMinutes = (a, b) => b.totals.minutes - a.totals.minutes || a.webName.localeCompare(b.webName)
+
+/** 팀 상세의 선수 부분 {startingXI, squad, unavailable, keyPlayers} */
+export function teamPlayers(team, allMatches) {
+  const { players, logs } = teamTotals(team, allMatches)
+  const squadList = players.filter(inSquad)
+  const squad = Object.fromEntries(LINES.map((l) => [LINE_KEY[l], squadList.filter((p) => p.position === l).sort(byMinutes)
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
+      starts: p.totals.starts, minutes: p.totals.minutes }))]))
+  const unavailable = squadList.filter((p) => ['i', 's', 'd'].includes(p.status)).sort(byMinutes)
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
+      chanceOfPlayingNext: p.chanceOfPlayingNext, attShare: p.attShare, dfnShare: p.dfnShare }))
+  const keyPlayers = squadList.filter((p) => p.position !== 'GKP')
+    .sort((a, b) => (b.attShare ?? -1) - (a.attShare ?? -1) || b.totals.minutes - a.totals.minutes)
+    .slice(0, 5)
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
+      xg: p.totals.xg, xa: p.totals.xa, attShare: p.attShare, dfnShare: p.dfnShare, photoUrl: p.photoUrl }))
+
+  // 시즌 주요 선발: 경기별 선발 줄 구성 중 가장 많은 것 + 포지션마다 선발 수·출전 시간 순 (StartingXiCalculator 흉내)
+  const configs = logs.map(({ rows }) => {
+    const xi = players.filter((p) => rows.get(p.id)?.started)
+    const c = (l) => xi.filter((p) => p.position === l).length
+    return xi.length === 11 && c('GKP') === 1 ? `${c('DEF')}-${c('MID')}-${c('FWD')}` : null
+  }).filter(Boolean)
+  const counts = configs.reduce((o, c) => ({ ...o, [c]: (o[c] ?? 0) + 1 }), {})
+  const best = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || configs.lastIndexOf(b) - configs.lastIndexOf(a))[0]
+  const lineConfig = best ?? '4-3-3'
+  const need = { GKP: 1, ...Object.fromEntries(['DEF', 'MID', 'FWD'].map((l, i) => [l, Number(lineConfig.split('-')[i])])) }
+  const lines = Object.fromEntries(LINES.map((l) => [LINE_KEY[l], squadList.filter((p) => p.position === l)
+    .sort((a, b) => b.totals.starts - a.totals.starts || byMinutes(a, b)).slice(0, need[l])
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, starts: p.totals.starts, minutes: p.totals.minutes }))]))
+  const startingXI = { basis: best ? 'fpl-starts' : 'default', formation: null, lineConfig,
+    configMatches: best ? counts[best] : 0, matchCount: configs.length, lines }
+  return { startingXI, squad, unavailable, keyPlayers }
+}
+
+/** 선수 페이지 {player, seasonStats, upcoming, matchLog} 또는 null */
+export function playerPage(id, teamsById, allMatches) {
+  const team = teamsById[Math.floor(id / 100)]
+  if (!team) return null
+  const { players, logs } = teamTotals(team, allMatches)
+  const p = players.find((x) => x.id === id)
+  if (!p) return null
+  const ranked = players.filter((x) => inSquad(x) && x.attShare != null)
+  const shareRank = inSquad(p) && p.attShare != null ? 1 + ranked.filter((x) => x.attShare > p.attShare).length : null
+  const matchLog = logs.filter(({ rows }) => rows.has(id)).map(({ match, rows }) => logRow(match, team.id, rows.get(id)))
+  const upcoming = allMatches.filter((m) => !isFin(m) && plays(m, team.id)).slice(0, 5)
+  return {
+    player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
+      chanceOfPlayingNext: p.chanceOfPlayingNext, photoUrl: p.photoUrl, attShare: p.attShare, dfnShare: p.dfnShare, shareRank },
+    seasonStats: { ...p.totals },
+    upcoming,
+    matchLog,
+  }
+}
+
+// ── 라인업 ──
+const slot = (p, line, order, extra = {}) => ({ id: p?.id ?? null, webName: p?.webName ?? null, position: p?.position ?? null,
+  line, order, grid: null, badge: null, inPredicted: null, ...extra })
+
+/** 예상 선발(rule-v1 흉내): 주전 11명, 결장(i·s)은 같은 포지션 교체 선수로. 출전 불투명(d)은 남기고 badge */
+function predictedXi(team) {
+  const roster = rosterFor(team).filter(inSquad)
+  const bench = roster.filter((p) => !p.starter && p.n !== 15)
+  const xi = roster.filter((p) => p.starter).map((p) => {
+    if (p.status !== 'i' && p.status !== 's') return p
+    const sub = bench.find((b) => b.position === p.position)
+    if (!sub) return null // 같은 포지션 후보가 없으면 비운다 (rule-v1과 같다)
+    bench.splice(bench.indexOf(sub), 1)
+    return sub
+  }).filter(Boolean)
+  return LINES.flatMap((l) => xi.filter((p) => p.position === l).sort((a, b) => a.id - b.id)
+    .map((p, i) => slot(p, l, i + 1, { badge: p.status === 'd' ? 'doubtful' : null })))
+}
+
+/** 공식·실제 선발: 예상에서 2명이 바뀌고 1자리는 선수 매핑 실패(id null). grid = "행:열" (행 1 = GK, 열 1 = 그 팀 왼쪽) */
+function confirmedXi(team, predicted, split) {
+  const roster = rosterFor(team)
+  const inXi = new Set(predicted.map((s) => s.id))
+  const spare = (pos) => roster.find((p) => p.position === pos && !inXi.has(p.id) && p.status === 'a' && p.n !== 15)
+  const changes = { MID: spare('MID'), DEF: spare('DEF') }
+  const used = new Set()
+  const xi = predicted.map((s) => {
+    const sw = changes[s.line]
+    if (sw && !used.has(s.line) && s.order === 2) {
+      used.add(s.line)
+      return { ...s, id: sw.id, webName: sw.webName, position: sw.position, inPredicted: false }
+    }
+    return { ...s, inPredicted: true }
+  })
+  const fwd = xi.filter((s) => s.line === 'FWD')
+  if (fwd.length) Object.assign(fwd[fwd.length - 1], { id: null, webName: null, position: null, inPredicted: null })
+  // 행 나누기: 미드필더를 split(예: [2, 3])로 나누면 4-2-3-1처럼 행이 5개
+  const rows = [['GKP'], ['DEF'], ...(split ? split.map(() => ['MID']) : [['MID']]), ['FWD']]
+  let midDone = 0
+  const mids = xi.filter((s) => s.line === 'MID')
+  const grid = new Map()
+  rows.forEach((r, k) => {
+    let list
+    if (r[0] === 'MID' && split) {
+      list = mids.slice(midDone, midDone + split[k - 2])
+      midDone += split[k - 2]
+    } else list = xi.filter((s) => s.line === r[0])
+    list.forEach((s, i) => grid.set(s, `${k + 1}:${list.length - i}`)) // 열 1 = 왼쪽: order가 클수록 왼쪽에 둔다
+  })
+  const players = xi.map((s) => ({ ...s, badge: null, grid: grid.get(s) }))
+  const c = (l) => xi.filter((s) => s.line === l).length
+  const formation = split ? `${c('DEF')}-${split.join('-')}-${c('FWD')}` : `${c('DEF')}-${c('MID')}-${c('FWD')}`
+  return { players, formation, hitCount: players.filter((s) => s.inPredicted === true).length }
+}
+
+/** 경기 라인업 {home, away}. 끝난 경기는 actual, 다음 라운드는 predicted(첫 경기 홈팀만 official 샘플), 그 밖은 null */
+export function lineupsFor(m, allMatches) {
+  const nextRound = Math.min(...allMatches.filter((x) => !isFin(x)).map((x) => x.matchday))
+  const firstNext = allMatches.filter((x) => x.matchday === nextRound).sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt))[0]
+  const side = (team) => {
+    const predicted = predictedXi(team)
+    const mids = predicted.filter((s) => s.line === 'MID').length
+    const split = mids >= 5 ? [2, mids - 2] : null
+    if (isFin(m) || (firstNext && m.id === firstNext.id && team.id === m.home.id)) {
+      const kind = isFin(m) ? 'actual' : 'official'
+      const c = confirmedXi(team, predicted, split)
+      return { team, kind, formation: c.formation, method: 'api-football', hitCount: c.hitCount,
+        available: ['predicted', kind], players: c.players }
+    }
+    if (m.matchday !== nextRound) return null
+    return { team, kind: 'predicted', formation: null, method: 'rule-v1', hitCount: null, available: ['predicted'], players: predicted }
+  }
+  return { home: side(m.home), away: side(m.away) }
+}
+
+/** 라인업 선수 서랍 {player, thisMatch, recent} 또는 null(두 팀 선수가 아니면 404) */
+export function matchPlayer(m, playerId, teamsById, allMatches) {
+  const team = teamsById[Math.floor(playerId / 100)]
+  if (!team || (team.id !== m.home.id && team.id !== m.away.id)) return null
+  const { players, logs } = teamTotals(team, allMatches)
+  const p = players.find((x) => x.id === playerId)
+  if (!p) return null
+  const own = logs.find(({ match }) => match.id === m.id)?.rows.get(playerId)
+  const recent = logs.filter(({ match, rows }) => match.kickoffAt < m.kickoffAt && rows.has(playerId))
+    .slice(-5).reverse().map(({ match, rows }) => logRow(match, team.id, rows.get(playerId)))
+  return {
+    player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, chanceOfPlayingNext: p.chanceOfPlayingNext },
+    thisMatch: own ? publicStats(own) : null,
+    recent,
+  }
+}

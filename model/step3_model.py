@@ -43,6 +43,7 @@ MAX_GOALS = 10             # 스코어 확률표 크기 (0~10골)
 LOG_FLOOR = 0.05           # [주11] log 전에 att·dfn 하한 (0 이하면 log가 NaN/-inf가 되므로). 잘린 개수는 단계마다 출력
 ABSENCE_ALPHA = 0.5        # [주8] 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (가정값). 결장 보정 상수는 이것 하나
 ODDS_MARGIN = 0.05         # [주3] 배당률 마진 5%
+MODEL_VERSION = "xg-poisson-v1"   # predictions.csv·model.json에 함께 적는 모델 이름. 피처·설정을 바꿔 다시 학습하면 v2로 올린다
 DIAG = dict(train_end=2022, test=2023)        # ① 진단 (538만 학습 → API 첫 시즌 채점)
 SELECT = dict(train_end=2023, test=2024)      # ② 설정 고르기 — 설정 비교는 여기서만
 FINAL = dict(train_end=2024, test=2025)       # ③ 최종 시험 — 봉인
@@ -239,7 +240,7 @@ class GoalModel:
 
     def export(self):
         """백엔드(언어 무관)에서 쓸 수 있게 숫자만 JSON으로 [주6]"""
-        js = {"features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
+        js = {"version": MODEL_VERSION, "features": FEATURES, "max_goals": MAX_GOALS, "odds_margin": ODDS_MARGIN}
         for side, name in [("h", "home_goals"), ("a", "away_goals")]:
             sc, m = self.parts[side]
             js[name] = {"mean": sc.mean_.tolist(), "scale": sc.scale_.tolist(),
@@ -436,11 +437,24 @@ def predict_fixtures(history, model, fixtures):
     res = summarize(lh, la)
     res.insert(0, "away", up.team2.values); res.insert(0, "home", up.team1.values)
     res.insert(0, "date", up.date.dt.date.values)
-    for c in ("kickoff_utc", "fixture_id"):              # 백엔드가 경기를 찾을 키 (convert_apifootball.py가 넣는다)
+    # 예측에 실제로 들어간 값 (결장 보정 뒤). 백엔드가 prediction.features로 그대로 넘긴다 (CSV는 snake_case, API는 eloHome처럼 camelCase)
+    res["elo_home"], res["elo_away"] = up.h_elo.round(1).values, up.a_elo.round(1).values
+    res["att_home"], res["dfn_home"] = up.h_att.round(3).values, up.h_dfn.round(3).values
+    res["att_away"], res["dfn_away"] = up.a_att.round(3).values, up.a_dfn.round(3).values
+    # 백엔드가 경기를 찾을 키: csv 입력이면 fixture_id(API-Football), rds 입력이면 match_id(우리 DB) (sources.py)
+    from sources import get_source
+    src = get_source()
+    for c in ("kickoff_utc", src.key):
         if c in up:
             res.insert(0, c, up[c].values)
-    if "fixture_id" in res:
-        res["fixture_id"] = res["fixture_id"].astype("int64")
+    if src.key in res:
+        res[src.key] = res[src.key].astype("int64")
+        res = res.rename(columns={src.key: src.out_col})
+    # API-Football 팀 ID (홈·원정 이름 바로 뒤). 예전 fixtures.csv처럼 열이 없으면 넣지 않는다
+    if {"home_apifootball_id", "away_apifootball_id"} <= set(up.columns):
+        pos = res.columns.get_loc("away") + 1
+        res.insert(pos, "home_apifootball_id", up.home_apifootball_id.astype("Int64").values)
+        res.insert(pos + 1, "away_apifootball_id", up.away_apifootball_id.astype("Int64").values)
     return res
 
 
@@ -478,9 +492,8 @@ def predict_only(history):
     """
     stale = history[history.result.notna()].date.max()
     print(f"[데이터] 시즌별 경기 수: {history.groupby('season').size().to_dict()} | 마지막 끝난 경기 {stale.date()}")
-    if not os.path.exists(FIXTURES_FILE):
-        raise FileNotFoundError(f"{FIXTURES_FILE} 없음 → model/convert_apifootball.py를 먼저 실행")
-    fixtures = pd.read_csv(FIXTURES_FILE)
+    from sources import get_source            # 예정 경기: 기본은 fixtures.csv, MODEL_SOURCE=rds면 RDS (9-b)
+    fixtures = get_source().upcoming_fixtures()
     if fixtures.empty:
         print("[예측] 예정 경기 없음 (fixtures.csv가 비어 있음) → predictions.csv 만들지 않음")
         return None
@@ -493,6 +506,7 @@ def predict_only(history):
     # 계산 시각(UTC)을 붙이고, 매 실행 사본을 쌓는다.
     # predictions.csv는 매번 덮어쓰므로 킥오프 직전 마지막 예측(적중 판정·모델 성적 기준, PLAN 5절)은 이력에서 찾는다
     now = pd.Timestamp.now(tz="UTC").floor("s")
+    out.insert(0, "model_version", MODEL_VERSION)
     out.insert(0, "predicted_at", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     out.to_csv(os.path.join(DATA_DIR, "predictions.csv"), index=False)
     hist_dir = os.path.join(DATA_DIR, "predictions_history")
@@ -514,7 +528,8 @@ def last_before_kickoff(hist_dir=None):
         return pd.DataFrame()
     allp = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     allp = allp[pd.to_datetime(allp.predicted_at) < pd.to_datetime(allp.kickoff_utc)]
-    return (allp.sort_values("predicted_at").groupby("fixture_id", as_index=False).tail(1)
+    key = "fixture_id" if "fixture_id" in allp else "match_id"     # rds 입력 배치는 match_id (sources.py)
+    return (allp.sort_values("predicted_at").groupby(key, as_index=False).tail(1)
             .sort_values("kickoff_utc").reset_index(drop=True))
 
 
@@ -542,7 +557,8 @@ if __name__ == "__main__":
 
     # 예정 경기 예측 (서비스 모델이 있고 fixtures.csv가 있을 때)
     if model is not None and os.path.exists(FIXTURES_FILE):
-        fixtures = pd.read_csv(FIXTURES_FILE)
+        from sources import get_source
+        fixtures = get_source().upcoming_fixtures()
         out = predict_fixtures(history, model, fixtures)
         pd.set_option("display.width", 200)
         print("\n[예정 경기 예측]")

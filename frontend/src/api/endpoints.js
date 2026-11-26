@@ -1,0 +1,77 @@
+// 백엔드 API 목록. 화면은 이 함수들만 쓴다
+// - 기존: PLAN 11절 · docs/api/conventions.md
+// - [제안]: 시안 화면을 위해 새로 필요한 API. 모양은 frontend/API_PROPOSAL.md, 지금은 mock에만 있다
+import { request } from './client.js'
+
+const qs = (params) => {
+  const s = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  return s.toString() ? `?${s}` : ''
+}
+
+/** /api/news 한 번에 받을 수 있는 최대 기사 수 (백엔드 7-1) */
+export const NEWS_MAX_SIZE = 50
+
+export const api = {
+  /** 경기 목록 {items}. 인자: team, matchday */
+  matches: (params = {}, signal) => request(`/api/matches${qs(params)}`, { signal }),
+  /** 경기 상세 {match, ..., vote, result, predictionHistory[제안]} */
+  match: (id, signal) => request(`/api/matches/${id}`, { signal }),
+  /** 팬 투표: choice는 HOME · DRAW · AWAY. 마감이면 409 */
+  vote: (id, choice) => request(`/api/matches/${id}/vote`, { method: 'POST', body: { choice } }),
+  standings: (signal) => request('/api/standings', { signal }),
+  teams: (signal) => request('/api/teams', { signal }),
+  team: (id, signal) => request(`/api/teams/${id}`, { signal }),
+  /** 뉴스 {items, page, size, hasNext}. 최신순만. 인자: team, page(0부터), size(최대 NEWS_MAX_SIZE, 넘으면 서버 400) */
+  news: (params = {}, signal) =>
+    request(`/api/news${qs({ ...params, size: params.size && Math.min(params.size, NEWS_MAX_SIZE) })}`, { signal }),
+  /** 라인업 {home, away}: 팀마다 {team, kind(predicted·official·actual), formation, method, hitCount, available, players} 또는 null */
+  lineups: (id, signal) => request(`/api/matches/${id}/lineups`, { signal }),
+  /** 라인업 선수 서랍 {player, thisMatch, recent} (그 경기 기록 + 그 경기 전 최근 5경기) */
+  matchPlayer: (id, playerId, signal) => request(`/api/matches/${id}/players/${playerId}`, { signal }),
+  /** 선수 페이지 {player, seasonStats, upcoming, matchLog(오름차순)} */
+  player: (id, signal) => request(`/api/players/${id}`, { signal }),
+  accuracy: (signal) => request('/api/predictions/accuracy', { signal }),
+  freshness: (signal) => request('/api/meta/freshness', { signal }),
+
+  // ── [제안] 시안 화면용 ──
+  /** 팀 레이팅 {asOf, items[{team, att, dfn, elo, *Rank, trend}], model} */
+  ratings: (signal) => request('/api/ratings', { signal }),
+  /** 시즌 시뮬레이션 {afterRound, simulations, remaining, items, titleTrend, keyMatch} */
+  simulation: (signal) => request('/api/simulation', { signal }),
+  /** 모델 성적 {matchCount, accuracy, logLoss, bootstrap, cumulative, calibration, walkForward, rounds} */
+  performance: (signal) => request('/api/predictions/performance', { signal }),
+
+  // ── 프로필 · 포인트 · 예측 게임 · 꾸미기 (C1: src/api/local이 브라우저에서 처리, C2: 서버) ──
+  // 프로필 me = {nickname, admin, teamId, team, createdAt, storage, equipped, stats{picks, hits, settled, bestMultiplier, profit}}
+  me: (signal) => request('/api/profile', { signal }),
+  createProfile: (body) => request('/api/profile', { method: 'POST', body }),
+  /** 이 브라우저에 저장된 프로필 목록 (C1 전용. C2에서는 복구 코드로 불러오기) */
+  profiles: (signal) => request('/api/profile/list', { signal, fresh: true }),
+  switchProfile: (nickname) => request('/api/profile/switch', { method: 'POST', body: { nickname } }),
+  demoLogin: () => request('/api/profile/demo', { method: 'POST' }), // mock 전용 체험 계정
+  logout: () => request('/api/profile/logout', { method: 'POST' }),
+  nicknameAvailable: (nickname) => request(`/api/profile/nicknames/check${qs({ nickname })}`, { fresh: true }),
+
+  // 보유 포인트: {balance, inPlay, potential, profit, checkedInToday, history[{at, type, text, delta, balance}]}
+  wallet: (signal) => request('/api/me/wallet', { signal }),
+  checkIn: () => request('/api/me/check-in', { method: 'POST' }),
+
+  // 꾸미기 상점: {balance, items[{id, category, name, price, color, shape, tag, achievement, owned, equipped}]}
+  shop: (signal) => request('/api/shop', { signal }),
+  purchase: (itemId) => request(`/api/shop/${itemId}/purchase`, { method: 'POST' }),
+  equip: (category, itemId) => request('/api/me/equipped', { method: 'PUT', body: { category, itemId } }),
+
+  // 예측 게임: {round{matches(+multiplier)}, myPicks, seasonOptions(+multiplier), seasonPick, balance, rules, leaderboard}
+  game: (signal) => request('/api/game', { signal }),
+  savePicks: (picks) => request('/api/game/picks', { method: 'PUT', body: { picks } }),
+  saveSeasonPick: (teamId, stake) => request('/api/game/season-pick', { method: 'PUT', body: { teamId, stake } }),
+  /** 랭킹 = 예측 순이익 순 {scope(sample·browser·server), participants, top[{rank, name, profit}], model, me, aboveModel} */
+  leaderboard: (signal) => request('/api/game/leaderboard', { signal }),
+  myGame: (signal) => request('/api/game/me', { signal }),
+
+  alerts: (signal) => request('/api/me/alerts', { signal }),
+  saveAlerts: (body) => request('/api/me/alerts', { method: 'PUT', body }),
+
+  adminOverview: (signal) => request('/api/admin/overview', { signal }),
+  addAbsence: (body) => request('/api/admin/absences', { method: 'POST', body }),
+}

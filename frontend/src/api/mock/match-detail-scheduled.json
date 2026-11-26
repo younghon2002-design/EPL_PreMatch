@@ -1,0 +1,144 @@
+{
+ "match": {
+  "id": 990006,
+  "season": 2026,
+  "matchday": 11,
+  "kickoffAt": "2026-11-08T07:00:00Z",
+  "status": "TIMED",
+  "home": {
+   "id": 65,
+   "name": "Manchester City FC",
+   "shortName": "Man City",
+   "tla": "MCI",
+   "nameKo": "맨체스터 시티",
+   "crestUrl": "https://crests.football-data.org/65.png"
+  },
+  "away": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal",
+   "tla": "ARS",
+   "nameKo": "아스널",
+   "crestUrl": "https://crests.football-data.org/57.png"
+  },
+  "homeScore": null,
+  "awayScore": null,
+  "prediction": {
+   "modelVersion": "elo-baseline-v1",
+   "pHome": 0.42,
+   "pDraw": 0.27,
+   "pAway": 0.31,
+   "predictedAt": "2026-11-05T06:41:02.350707Z"
+  },
+  "updatedAt": "2026-11-05T07:41:02.314878Z"
+ },
+ "scorers": {
+  "home": [],
+  "away": []
+ },
+ "comparison": {
+  "home": {
+   "position": 2,
+   "team": {
+    "id": 65,
+    "name": "Manchester City FC",
+    "shortName": "Man City",
+    "tla": "MCI",
+    "nameKo": "맨체스터 시티",
+    "crestUrl": "https://crests.football-data.org/65.png"
+   },
+   "played": 10,
+   "won": 7,
+   "draw": 2,
+   "lost": 1,
+   "goalsFor": 21,
+   "goalsAgainst": 9,
+   "goalDiff": 12,
+   "points": 23,
+   "form": "W,D,W,W,L",
+   "updatedAt": "2026-11-05T07:41:02.358080Z"
+  },
+  "away": {
+   "position": 1,
+   "team": {
+    "id": 57,
+    "name": "Arsenal FC",
+    "shortName": "Arsenal",
+    "tla": "ARS",
+    "nameKo": "아스널",
+    "crestUrl": "https://crests.football-data.org/57.png"
+   },
+   "played": 10,
+   "won": 8,
+   "draw": 1,
+   "lost": 1,
+   "goalsFor": 22,
+   "goalsAgainst": 8,
+   "goalDiff": 14,
+   "points": 25,
+   "form": "W,W,D,W,W",
+   "updatedAt": "2026-11-05T07:41:02.358080Z"
+  }
+ },
+ "headToHead": {
+  "matches": [],
+  "homeWins": 0,
+  "draws": 0,
+  "awayWins": 0
+ },
+ "unavailable": {
+  "home": [
+   {
+    "id": 99304,
+    "webName": "Lund",
+    "position": "DEF",
+    "status": "d",
+    "news": "Calf - 50% chance of playing",
+    "newsAddedAt": "2026-11-04T16:00:00Z",
+    "chanceOfPlayingNext": 50
+   }
+  ],
+  "away": [
+   {
+    "id": 99009,
+    "webName": "Novak",
+    "position": "MID",
+    "status": "d",
+    "news": "Knock - 75% chance of playing",
+    "newsAddedAt": "2026-11-03T18:30:00Z",
+    "chanceOfPlayingNext": 75
+   }
+  ]
+ },
+ "stats": null,
+ "modelScore": {
+  "modelVersion": "elo-baseline-v1",
+  "baselineVersion": "elo-baseline-v1",
+  "season": 2026,
+  "accuracy": {
+   "matchCount": 6,
+   "hits": 4,
+   "rate": 0.6666666666666666
+  },
+  "logLoss": {
+   "model": 0.8475480255225692,
+   "baseline": 0.8475480255225692,
+   "betterThanBaseline": null
+  },
+  "vsFans": {
+   "matchCount": 2,
+   "aiHits": 1,
+   "aiRate": 0.5,
+   "fanHits": 1,
+   "fanRate": 0.5
+  }
+ },
+ "vote": {
+  "home": 0,
+  "draw": 0,
+  "away": 0,
+  "total": 0,
+  "open": true
+ },
+ "result": null
+}

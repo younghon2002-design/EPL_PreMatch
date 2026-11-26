@@ -1,0 +1,56 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+
+.bar span {
+  border-radius: 999px;
+  min-width: 3px;
+}
+
+.thick .bar {
+  height: 12px;
+}
+
+.home {
+  background: var(--prob-home);
+}
+
+.draw {
+  background: var(--prob-draw);
+}
+
+.away {
+  background: var(--prob-away);
+}
+
+.dim {
+  opacity: 0.32;
+}
+
+.labels {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.labels strong {
+  color: var(--text);
+}
+
+.empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}

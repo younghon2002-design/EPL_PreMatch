@@ -1,0 +1,36 @@
+// 이미지 경로는 이 파일 한곳에만 둔다 (11-20 영훈과 합의)
+//
+// 1) 팀 대문 이미지: AI로 만든 '가상의 선수'가 그 구단 유니폼을 입은 컷, 팀당 1장
+//    - 프롬프트에 실존 선수 이름을 넣지 않는다
+//    - AI가 엠블럼·스폰서를 뭉개거나 틀리게 그리면 그 장은 다시 만든다
+//    - 두 세트를 같은 파일 이름으로 둔다: public/hero/kit/ARS.webp (실제 유니폼) · public/hero/plain/ARS.webp (엠블럼·스폰서 없는 구단 색)
+//    - 공개 배포·포트폴리오·대회 제출 때는 .env에 VITE_HERO_SET=plain → 코드 수정 없이 한 번에 바뀐다
+//    - 아직 만들지 않은 팀은 READY에서 빼 두면 이미지 없이 기존 화면 그대로 (없는 파일을 부르지 않게)
+// 2) 선수 얼굴: API-Football 사진(photoUrl, 백엔드가 넘김)을 이름 옆 프로필 크기로만 쓴다. 없으면 이니셜
+// 3) 구단 표시(카드·이름 옆)는 지금처럼 API의 crestUrl (TeamBadge)
+// 4) 리그 섹션 헤더의 프리미어리그 사자 로고: .env에 VITE_LEAGUE_LOGO=off면 끄고 아이콘으로 (공개 배포 때)
+
+export const HERO_SET = import.meta.env.VITE_HERO_SET === 'plain' ? 'plain' : 'kit'
+
+/** 대문 이미지를 만들어 둔 팀 TLA. 이미지를 public/hero/{kit,plain}/에 넣은 뒤 여기에 추가한다 */
+const READY = new Set([
+  // 'ARS', 'AVL', 'BHA', 'BOU', 'BRE', 'CHE', 'COV', 'CRY', 'EVE', 'FUL',
+  // 'HUL', 'IPS', 'LEE', 'LIV', 'MCI', 'MUN', 'NEW', 'NOT', 'SUN', 'TOT',
+])
+
+/** 팀 대문 이미지 주소 (없으면 null) */
+export function teamHeroImage(tla, set = HERO_SET) {
+  return tla && READY.has(tla) ? `/hero/${set}/${tla}.webp` : null
+}
+
+/** 선수 얼굴 사진을 보여줄지 (끄면 모두 이니셜) */
+export const SHOW_PLAYER_PHOTOS = import.meta.env.VITE_PLAYER_PHOTOS !== 'off'
+
+/** 선수 사진 주소 (없거나 꺼져 있으면 null) */
+export function playerPhoto(player) {
+  if (!SHOW_PLAYER_PHOTOS) return null
+  return player?.photoUrl ?? null
+}
+
+/** 리그 섹션 헤더 로고 주소 (끄면 null → 아이콘) */
+export const LEAGUE_LOGO = import.meta.env.VITE_LEAGUE_LOGO === 'off' ? null : '/brand/premier-league-lion.png'

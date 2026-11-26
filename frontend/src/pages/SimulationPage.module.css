@@ -1,0 +1,57 @@
+.table td {
+  padding: 6px 6px;
+}
+
+.team {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.heat {
+  display: inline-block;
+  min-width: 84px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  text-align: center;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent-strong) var(--a), var(--surface-2));
+}
+
+.warm {
+  background: color-mix(in srgb, var(--prob-away) var(--a), var(--surface-2));
+}
+
+.tableFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.key {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.key span {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.key:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}

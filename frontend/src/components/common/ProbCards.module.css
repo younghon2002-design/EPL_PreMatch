@@ -1,0 +1,76 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.card {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 13px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pct {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.odds {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.home .pct {
+  color: var(--prob-home-text);
+}
+
+.draw .pct {
+  color: var(--text-3);
+}
+
+.away .pct {
+  color: var(--prob-away-text);
+}
+
+.home.top {
+  background: var(--prob-home-bg);
+}
+
+.away.top {
+  background: var(--prob-away-bg);
+}
+
+.draw.top {
+  background: var(--surface-3);
+}
+
+@media (max-width: 600px) {
+  .cards {
+    gap: 8px;
+  }
+  .card {
+    padding: 10px 10px 10px;
+  }
+  .pct {
+    font-size: 22px;
+  }
+  .label,
+  .odds {
+    font-size: 12px;
+  }
+}

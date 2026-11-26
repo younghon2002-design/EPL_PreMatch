@@ -1,0 +1,106 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+}
+
+.who p {
+  margin: 4px 0 0;
+}
+
+.who a {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.name {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.impact {
+  margin: 12px 0;
+}
+
+.impact li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14.5px;
+}
+
+.change strong {
+  font-size: 16px;
+}
+
+.formula {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+@media (max-width: 960px) {
+  .cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+.news {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.season {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.season li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.season strong {
+  font-size: 15px;
+  color: var(--text);
+}

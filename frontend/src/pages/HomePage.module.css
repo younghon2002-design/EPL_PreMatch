@@ -1,0 +1,340 @@
+.round {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 880px;
+}
+
+.roundTitle {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.range {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 16px 32px;
+}
+
+.more {
+  align-self: flex-start;
+  margin-left: calc((min(100%, 880px) - 200px) / 2);
+  width: 200px;
+  min-height: 48px;
+  border-radius: 24px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--surface-hover);
+}
+
+.end,
+.note {
+  margin: 0;
+  max-width: 880px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.end {
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .more {
+    margin-left: 0;
+    align-self: center;
+    width: 160px;
+  }
+}
+
+/* ── 주요 매치 ── */
+.featured {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+}
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(115deg, transparent 0 46%, rgb(255 255 255 / 0.025) 46% 60%, transparent 60% 72%, rgb(255 255 255 / 0.03) 72% 82%, transparent 82%),
+    linear-gradient(160deg, var(--surface-3), var(--surface));
+  padding: 24px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.heroTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.heroWhen {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.heroBody {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 0 8px;
+}
+
+.heroTeam {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.heroTeam:hover {
+  color: var(--text);
+}
+
+.heroName {
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.heroCenter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.vs {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.1em;
+}
+
+.heroTime {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.heroDate {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-bottom: 4px;
+}
+
+.heroActions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.list {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.listHead {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 12px;
+  background: var(--surface-3);
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.listNote {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.items li {
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.item {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--surface-2);
+}
+
+.itemOn {
+  background: var(--surface-2);
+}
+
+.itemBadges {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.itemLabel {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.itemOn .itemLabel {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.itemName {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.itemWhen {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.chipName,
+.mobileOnly {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .featured {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .hero {
+    padding: 18px 16px 18px;
+    gap: 6px;
+  }
+  .heroWhen,
+  .desktopOnly {
+    display: none;
+  }
+  .mobileOnly {
+    display: inline-flex;
+  }
+  .heroBody {
+    padding: 6px 0 10px;
+  }
+  .heroName {
+    font-size: 15px;
+  }
+  .heroTime {
+    font-size: 30px;
+  }
+  .heroActions > * {
+    flex: 1;
+  }
+  .list {
+    border: 0;
+    background: none;
+    border-radius: 0;
+  }
+  .listHead {
+    display: none;
+  }
+  .items {
+    flex-direction: row;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .items li {
+    flex: none;
+    border-top: 0;
+  }
+  .item {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .itemOn {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .itemBadges {
+    flex-direction: row;
+    gap: 2px;
+  }
+  .itemText {
+    display: none;
+  }
+  .chipName {
+    display: inline;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+}

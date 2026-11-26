@@ -1,0 +1,151 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { errorMessage } from '../api/client.js'
+import { useSeason } from '../hooks/useSeason.js'
+import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
+import { formatKstDate, formatKstTime } from '../lib/time.js'
+import MatchCard from '../components/common/MatchCard.jsx'
+import TeamBadge from '../components/common/TeamBadge.jsx'
+import StateMessage from '../components/common/StateMessage.jsx'
+import Icon from '../components/common/Icon.jsx'
+import styles from './HomePage.module.css'
+
+const STEP = 3 // 한 번에 보여줄 라운드 수 (시안: 3라운드씩 + 더보기)
+
+// 리그 › 이번 라운드: 주요 매치(두 팀 Elo 합 상위 5경기) + 시즌 일정 (아직 안 끝난 첫 라운드부터 3라운드씩)
+function HomePage() {
+  const { rounds, current, error, loading, reload } = useSeason()
+  const [shown, setShown] = useState(STEP)
+  const featured = useMemo(() => pickFeatured(current), [current])
+
+  const start = current ? rounds.indexOf(current) : 0
+  const visible = rounds.slice(start, start + shown)
+  const hasMore = start + shown < rounds.length
+
+  return (
+    <div className="page">
+      {loading && <StateMessage kind="loading">경기 일정을 불러오는 중이에요</StateMessage>}
+      {error && (
+        <StateMessage kind="error" onRetry={reload}>
+          {errorMessage(error)}
+        </StateMessage>
+      )}
+      {featured.length > 0 && <Featured matches={featured} matchday={current.matchday} />}
+
+      <h1 className="page-title">시즌 일정</h1>
+      {!loading && !error && rounds.length === 0 && <StateMessage>아직 등록된 경기가 없어요</StateMessage>}
+
+      {visible.map((r) => (
+        <section key={r.matchday} className={styles.round} aria-labelledby={`md-${r.matchday}`}>
+          <h2 id={`md-${r.matchday}`} className={styles.roundTitle}>
+            {r.matchday}라운드 <span className={styles.range}>{r.range}</span>
+          </h2>
+          <div className={styles.grid}>
+            {r.matches.map((m) => (
+              <MatchCard key={m.id} match={m} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {hasMore && (
+        <button type="button" className={styles.more} onClick={() => setShown((n) => n + STEP)}>
+          더보기
+        </button>
+      )}
+      {!loading && !error && rounds.length > 0 && !hasMore && (
+        <p className={styles.end}>이후 라운드 일정은 발표되는 대로 추가돼요</p>
+      )}
+      <p className={styles.note}>한국 시간 기준 · 경기를 누르면 승무패 예측을 볼 수 있어요 · 일정은 리그 사정에 따라 바뀔 수 있어요</p>
+    </div>
+  )
+}
+
+// 주요 매치: 왼쪽 큰 카드 + 오른쪽 목록(누르면 큰 카드가 바뀜). 모바일은 큰 카드 + 가로로 넘기는 칩
+function featuredNote(matches) {
+  const n = rankedByElo(matches)
+  if (n === matches.length) return `두 팀 Elo 합 상위 ${n}경기`
+  if (n === 0) return `킥오프 순 ${matches.length}경기`
+  return `Elo 합 상위 ${n}경기 + 킥오프 순`
+}
+
+function Featured({ matches, matchday }) {
+  const [selectedId, setSelectedId] = useState(matches[0].id)
+  const m = matches.find((x) => x.id === selectedId) ?? matches[0]
+  const derby = derbyName(m)
+
+  return (
+    <section className={styles.featured} aria-labelledby="featured-title">
+      <h2 id="featured-title" className="sr-only">
+        이번 라운드 주요 매치
+      </h2>
+      <article className={styles.hero}>
+        <div className={styles.heroTop}>
+          <span className="badge badge-accent">주요 매치</span>
+          {derby && <span className={`badge badge-warning ${styles.mobileOnly}`}>{derby}</span>}
+          <span className={styles.heroWhen}>
+            {matchday}라운드 · {formatKstDate(m.kickoffAt)} {formatKstTime(m.kickoffAt)}
+          </span>
+        </div>
+        <div className={styles.heroBody}>
+          <HeroTeam team={m.home} />
+          <div className={styles.heroCenter}>
+            <span className={styles.vs}>VS</span>
+            <span className={styles.heroTime}>{formatKstTime(m.kickoffAt)}</span>
+            <span className={styles.heroDate}>{formatKstDate(m.kickoffAt)}</span>
+            {derby && <span className={`badge badge-warning ${styles.desktopOnly}`}>{derby}</span>}
+          </div>
+          <HeroTeam team={m.away} />
+        </div>
+        <div className={styles.heroActions}>
+          <Link to={`/matches/${m.id}`} className="btn btn-light btn-pill">
+            승무패 예측 보기 <Icon name="chevron" size={16} />
+          </Link>
+        </div>
+      </article>
+
+      <div className={styles.list}>
+        <div className={styles.listHead}>
+          <span>이번 라운드 주요 매치</span>
+          <span className={styles.listNote}>{featuredNote(matches)}</span>
+        </div>
+        <ul className={styles.items}>
+          {matches.map((x) => (
+            <li key={x.id}>
+              <button type="button" className={x.id === m.id ? `${styles.item} ${styles.itemOn}` : styles.item}
+                aria-pressed={x.id === m.id} onClick={() => setSelectedId(x.id)}>
+                <span className={styles.itemBadges}>
+                  <TeamBadge team={x.home} size={22} />
+                  <TeamBadge team={x.away} size={22} />
+                </span>
+                <span className={styles.itemText}>
+                  <span className={styles.itemLabel}>{x.id === m.id ? '지금 보는 경기' : `${matchday}라운드`}</span>
+                  <span className={styles.itemName}>
+                    {x.home.nameKo} vs {x.away.nameKo}
+                  </span>
+                  <span className={styles.itemWhen}>
+                    {formatKstDate(x.kickoffAt)} {formatKstTime(x.kickoffAt)}
+                  </span>
+                </span>
+                <span className={styles.chipName}>
+                  {x.home.tla} vs {x.away.tla}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
+function HeroTeam({ team }) {
+  return (
+    <Link to={`/teams/${team.id}`} className={styles.heroTeam}>
+      <TeamBadge team={team} size={68} />
+      <span className={styles.heroName}>{team.nameKo}</span>
+    </Link>
+  )
+}
+
+export default HomePage
