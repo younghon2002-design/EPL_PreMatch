@@ -2,9 +2,12 @@
 # infra/runbook.md section 1. Reads RDS_LOADER_PASSWORD (and ALARM_EMAIL) from .env.aws; with -ApiKeySource env also
 # FOOTBALL_DATA_TOKEN, APIFOOTBALL_KEY and GEMINI_API_KEY from .env (runbook section 7: fallback when Secrets Manager
 # fails). -GeminiModel sets collect_news GEMINI_MODEL (template default gemini-3.5-flash-lite). Prints no secrets.
+# -NewsThumbnails off: news loads write no picture and clear the stored ones (load_to_rds NEWS_THUMBNAILS, runbook 1-d);
+# on turns them back on. Left out, the stack keeps its current value (cloudformation deploy reuses parameters not given).
 param(
     [ValidateSet('secrets', 'env')][string]$ApiKeySource = 'secrets',
     [string]$GeminiModel,
+    [ValidateSet('on', 'off')][string]$NewsThumbnails,
     [switch]$SkipBuild,
     [switch]$BundleBoto3,
     [string]$StackName = 'epl-app',
@@ -69,8 +72,9 @@ if ($ApiKeySource -eq 'env') {
     $overrides += "GeminiApiKey=$(Get-Required $dotenv 'GEMINI_API_KEY' '.env')"
 }
 if ($GeminiModel) { $overrides += "GeminiModel=$GeminiModel" }
+if ($NewsThumbnails) { $overrides += "NewsThumbnails=$NewsThumbnails" }
 
-Write-Host "Deploying $StackName (API keys from $ApiKeySource, loader schedule $loaderState)..."
+Write-Host "Deploying $StackName (API keys from $ApiKeySource, loader schedule $loaderState$(if ($NewsThumbnails) { ", news thumbnails $NewsThumbnails" }))..."
 Invoke-Aws cloudformation deploy --stack-name $StackName --template-file (Join-Path $PSScriptRoot 'app.yaml') `
     --no-fail-on-empty-changeset --parameter-overrides @overrides | Out-Null
 Write-Host 'Done. First check: aws lambda invoke the loader with {"source": "__probe__"} (lambdas/README.md, boto3 version)'

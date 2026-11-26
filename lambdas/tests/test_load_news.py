@@ -8,6 +8,7 @@ import hashlib
 import json
 from datetime import timedelta
 
+import pg8000.native
 import pytest
 
 from collect_news import handler as collector
@@ -15,6 +16,7 @@ from collect_news import rss
 from common import http, storage
 from load_to_rds import handler as loader
 from load_to_rds import news, pending
+from conftest import fixture_json
 from load_to_rds.base import ParseError
 from test_collect_news_handler import ALL_TITLES, FEEDS, NOW, FakeFeeds, env, run as collect  # noqa: F401
 from test_collect_news_summarize import FakeGemini, quota_error
@@ -252,3 +254,124 @@ def test_news_is_registered_before_the_model_sources():
     assert news.SOURCE not in pending.SNAPSHOT_SOURCES  # 원본마다 새 기사라 모두 적재한다
     assert pending.LOAD_ORDER.index(news.SOURCE) < pending.LOAD_ORDER.index("model-predictions")
     assert news.SOURCES == ("bbc", "sky", "athletic") and collector.SOURCE == news.SOURCE
+
+
+# 썸네일 (V10, 11-26)과 조회 수 보존
+
+PICTURE = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/test/made-up-0001.jpg"
+PREVIEW = "Arsenal and Chelsea meet in a test of nerve"
+
+
+def picture_of(query, title=PREVIEW):
+    return query("SELECT thumbnail_url FROM news_articles WHERE title = :t", t=title)[0][0]
+
+
+def reload_with(store, connect, bundle, minutes, change):
+    later = copy.deepcopy(bundle)
+    later["articles"] = [a for a in later["articles"] if a["title"] == PREVIEW]
+    change(later["articles"][0])
+    key = storage.save_raw(store, news.SOURCE, later, NOW + timedelta(minutes=minutes))
+    return load(store, connect, key)
+
+
+def test_the_picture_is_stored_kept_when_missing_and_replaced_when_new(store, connect, query):
+    collected, _ = collect(store)
+    load(store, connect, collected["key"])
+    assert picture_of(query) == PICTURE
+    bundle = storage.load_raw(store, collected["key"])
+    # 원본에 사진이 없으면(null·키 없음) 그대로 둔다
+    reload_with(store, connect, bundle, 1, lambda a: a.update(thumbnailUrl=None))
+    reload_with(store, connect, bundle, 2, lambda a: a.pop("thumbnailUrl"))
+    assert picture_of(query) == PICTURE
+    # 새 주소는 바꾼다
+    newer = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/test/made-up-0002.jpg"
+    reload_with(store, connect, bundle, 3, lambda a: a.update(thumbnailUrl=newer))
+    assert picture_of(query) == newer
+
+
+@pytest.mark.parametrize("value", [
+    "http://ichef.bbci.co.uk/a.jpg", "https://e0.365dm.com/a.jpg", "https://ichef.bbci.co.uk.evil.example/a.jpg",
+    "javascript:alert(1)", 'https://ichef.bbci.co.uk/a".jpg', "https://user@ichef.bbci.co.uk/a.jpg",
+    "https://ichef.bbci.co.uk/" + "a" * 476, 57, ["x"],
+])
+def test_a_picture_that_fails_the_check_is_left_empty_with_a_warning(store, connect, query, value):
+    collected, _ = collect(store)
+    bundle = storage.load_raw(store, collected["key"])
+    next(a for a in bundle["articles"] if a["title"] == PREVIEW)["thumbnailUrl"] = value
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    result = load(store, connect, key)
+    assert result["status"] == "partial" and result["warnings"] == {"badThumbnail": 1}
+    assert result["upserted"] == ALL_TITLES  # 사진 하나로 기사를 막지 않는다
+    assert picture_of(query) is None
+
+
+def test_the_cap_is_500_characters_inclusive(store, connect, query):
+    url = "https://ichef.bbci.co.uk/" + "a" * 475
+    assert len(url) == news.MAX_THUMBNAIL_URL == 500
+    collected, _ = collect(store)
+    bundle = storage.load_raw(store, collected["key"])
+    next(a for a in bundle["articles"] if a["title"] == PREVIEW)["thumbnailUrl"] = url
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    assert load(store, connect, key)["status"] == "success" and picture_of(query) == url
+
+
+def test_switch_off_writes_no_picture_and_clears_the_stored_ones(store, connect, query, monkeypatch):
+    collected, _ = collect(store)
+    load(store, connect, collected["key"])
+    query("INSERT INTO news_articles (article_id, source, title, url, published_at, thumbnail_url) VALUES "
+          "(repeat('a', 64), 'bbc', 'older', 'https://example.invalid/older', :at, :pic)",
+          at=NOW - timedelta(days=10), pic="https://ichef.bbci.co.uk/old.jpg")
+    monkeypatch.setenv("NEWS_THUMBNAILS", "off")
+    bundle = storage.load_raw(store, collected["key"])
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=1))
+    result = load(store, connect, key)
+    assert result["status"] == "success" and result["thumbnailsCleared"] == 2
+    assert query("SELECT count(*) FROM news_articles WHERE thumbnail_url IS NOT NULL") == [[0]]
+    # 다시 켜면 원본을 다시 적재해 채운다 (runbook 1-d)
+    monkeypatch.setenv("NEWS_THUMBNAILS", "on")
+    key = storage.save_raw(store, news.SOURCE, bundle, NOW + timedelta(minutes=2))
+    result = load(store, connect, key)
+    assert "thumbnailsCleared" not in result and picture_of(query) == PICTURE
+
+
+def test_a_wrong_switch_value_stops_the_news_load(store, connect, query, monkeypatch):
+    monkeypatch.setenv("NEWS_THUMBNAILS", "maybe")
+    collected, _ = collect(store)
+    with pytest.raises(ValueError, match="NEWS_THUMBNAILS"):
+        load(store, connect, collected["key"])
+    assert query("SELECT count(*) FROM news_articles") == [[0]] and runs(query)[0][1] == "failed"
+
+
+def test_loads_never_touch_click_count(store, connect, query):
+    # V10: 조회 수는 백엔드 POST /api/news/{id}/click만 늘린다. 같은 기사를 다시 적재해도 그대로
+    collected, _ = collect(store)
+    load(store, connect, collected["key"])
+    query("UPDATE news_articles SET click_count = 7 WHERE title = :t", t=PREVIEW)
+    bundle = storage.load_raw(store, collected["key"])
+    reload_with(store, connect, bundle, 1, lambda a: a.update(teamIds=[57]))
+    assert query("SELECT click_count, team_ids FROM news_articles WHERE title = :t", t=PREVIEW) == [[7, [57]]]
+    reload_with(store, connect, bundle, 2, lambda a: a.update(thumbnailUrl=None))
+    assert query("SELECT click_count FROM news_articles WHERE title = :t", t=PREVIEW) == [[7]]
+    assert "click_count" not in news.UPSERT
+
+
+def test_before_v10_only_the_news_load_fails(store, connect, query):
+    # 순서를 어겨 새 적재가 V10 전 DB에서 돌 때 (6번 (b)): 뉴스만 실패하고 다른 적재는 V9로 충분하다
+    query("ALTER TABLE news_articles RENAME COLUMN thumbnail_url TO thumbnail_url_hidden")
+    try:
+        collected, _ = collect(store)
+        with pytest.raises(pg8000.native.DatabaseError, match="thumbnail_url"):
+            load(store, connect, collected["key"])
+        key = storage.save_raw(store, "football-data-matches", fixture_json("matches_2026.json"))
+        assert loader.handler({"source": "football-data-matches", "key": key}, None, store=store,
+                              connect=connect)["status"] == "success"
+    finally:
+        query("ALTER TABLE news_articles RENAME COLUMN thumbnail_url_hidden TO thumbnail_url")
+    assert loader.REQUIRED_SCHEMA_VERSION == 9
+
+
+def test_loader_picture_rules_match_the_collector():
+    table = rss.load_table()
+    assert {s: tuple(table.paths[s]["imageHosts"]) for s in rss.SOURCES} == news.IMAGE_HOSTS
+    assert news.MAX_THUMBNAIL_URL == rss.MAX_THUMBNAIL_URL
+    assert news.URL_UNSAFE.pattern == rss.IMAGE_UNSAFE.pattern

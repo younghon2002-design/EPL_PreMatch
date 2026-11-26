@@ -121,6 +121,15 @@ def test_news_runs_hourly_outside_the_vpc(resources):
     assert params["GeminiApiKey"]["NoEcho"] is True and params["GeminiApiKey"]["Default"] == ""
 
 
+def test_the_loader_has_the_news_thumbnail_switch(resources):
+    # 끄는 스위치 (load_to_rds/news.py NEWS_THUMBNAILS). 기본 on, deploy-app.ps1 -NewsThumbnails off
+    env = resources["LoadToRds"]["Properties"]["Environment"]["Variables"]
+    assert env["NEWS_THUMBNAILS"] == {"!Ref": "NewsThumbnails"}
+    params = yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=CfnLoader)["Parameters"]
+    assert params["NewsThumbnails"]["AllowedValues"] == ["on", "off"] and params["NewsThumbnails"]["Default"] == "on"
+    assert "NEWS_THUMBNAILS" not in resources["CollectNews"]["Properties"]["Environment"]["Variables"]
+
+
 def test_news_timeout_covers_a_normal_run(resources):
     # 피드 62개 × (간격 1초 + 응답 1초) + 요청 12번 × (간격 5초 + 응답 10초) + 저장 여유 45초 < 제한 시간
     feeds = len(rss.load_table().feeds)

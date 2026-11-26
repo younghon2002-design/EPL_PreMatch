@@ -87,6 +87,16 @@ def test_the_loader_role_can_load_news(store, loader_connect, query):
     assert query("SELECT count(*) FROM news_articles")[0][0] == ALL_TITLES + 1  # 옛 기사도 그대로
 
 
+def test_the_loader_role_can_clear_thumbnails(store, loader_connect, query, monkeypatch):
+    # 끄는 스위치(NEWS_THUMBNAILS=off)는 UPDATE만 쓴다: epl_loader로 된다
+    collected, _ = collect(store)
+    loader.handler({"source": news.SOURCE, "key": collected["key"]}, None, store=store, connect=loader_connect)
+    assert query("SELECT count(*) FROM news_articles WHERE thumbnail_url IS NOT NULL")[0][0] == 1
+    monkeypatch.setenv("NEWS_THUMBNAILS", "off")
+    result = loader.handler({"source": news.SOURCE, "key": collected["key"]}, None, store=store, connect=loader_connect)
+    assert result["status"] == "success" and result["thumbnailsCleared"] == 1
+
+
 DELETING_SQL = re.compile(r"\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+TABLE\b", re.IGNORECASE)
 
 

@@ -53,7 +53,10 @@ from load_to_rds import (api_football, elo_baseline, football_data, football_dat
 log = logging.getLogger(__name__)
 
 # 이 코드가 쓰는 스키마: V7(collection_runs.status partial·details, lineups.fetched_at), V8(fduk_results),
-# V9(Elo features 키 eloHome·eloAway, prediction_history, model_results).
+# V9(Elo features 키 eloHome·eloAway, prediction_history, model_results). V10(news_articles.thumbnail_url)은 뉴스 적재만
+# 쓴다: 확인 버전을 10으로 올리면 V10보다 먼저 배포됐을 때 모든 적재가 멈추므로 9로 둔다. V10 전 DB에서는 뉴스 적재만
+# 'column thumbnail_url does not exist'로 실패하고(ERROR, collection_runs), V10 뒤 key 지정 적재로 다시 넣는다(runbook 1-d).
+# 배포는 웹(deploy-asg.ps1, V10 적용) 다음 Lambda(deploy-app.ps1)
 # 연결하자마자 확인한다. AWS는 예약 적재를 끈 채 V9를 RDS에 적용(백엔드 Flyway)하고 곧바로 이 코드를 배포한다
 # (infra/runbook.md 1-b: V9 DB에서 옛 코드가 Elo를 돌리면 열린 경기를 옛 키로 다시 쓴다)
 REQUIRED_SCHEMA_VERSION = 9

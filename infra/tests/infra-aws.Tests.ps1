@@ -509,6 +509,15 @@ Describe 'deploy-asg.ps1 without instance refresh' {
     }
 }
 
+Describe 'deploy-app.ps1 news thumbnail switch' {
+    $app = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'deploy-app.ps1')
+    It 'passes NewsThumbnails only when -NewsThumbnails is given (otherwise the stack keeps its value)' {
+        $app | Should Match "\[ValidateSet\('on', 'off'\)\]\[string\]\`$NewsThumbnails"
+        $app | Should Match 'if \(\$NewsThumbnails\) \{ \$overrides \+= "NewsThumbnails=\$NewsThumbnails" \}'
+        @([regex]::Matches($app, 'NewsThumbnails=')).Count | Should Be 1
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

@@ -1,9 +1,16 @@
-"""news 원본(collect-news, 모양은 collect_news/handler.py 맨 위) → news_articles (V1, 마이그레이션 없음).
+"""news 원본(collect-news, 모양은 collect_news/handler.py 맨 위) → news_articles (V1, V10 thumbnail_url).
 
 원본에는 새 기사·이번에 요약을 시도한 기사·팀이 바뀐 기사만 있다. 같은 기사(article_id = sha256(url))가 다시 오면:
     team_ids              원본 값으로 바꾼다 (수집 함수가 이전 원본과 합친 팀이다)
     title_ko, summary_ko  이미 있으면 그대로, 없을 때만 원본 값 (좋은 요약을 나중 원본의 null이 덮지 않게)
     title, summary_src, url, published_at, source  처음 값 그대로 (요약한 제목과 어긋나지 않게)
+    thumbnail_url         새 값이 있으면 바꾸고, 원본이 null이면 그대로 (RSS가 사진을 잠깐 빼먹어도 지우지 않게)
+    click_count           건드리지 않는다 (V10, POST /api/news/{id}/click만 늘린다)
+썸네일 (V10, 11-26): 수집 함수가 고른 주소를 같은 규칙으로 다시 본다(https, MAX_THUMBNAIL_URL자, 매체별 IMAGE_HOSTS,
+URL_UNSAFE 문자 없음). 어긋나면 그 사진만 null로 두고 warnings badThumbnail(→ partial). 사진 하나로 기사를 막지 않는다.
+끄는 스위치: 환경변수 NEWS_THUMBNAILS=off(app.yaml NewsThumbnails, deploy-app.ps1 -NewsThumbnails off)면 사진을 null로 쓰고,
+같은 트랜잭션에서 이미 저장된 사진도 모두 null로 바꾼다(details.thumbnailsCleared). epl_loader의 UPDATE 권한으로 된다.
+V10 전 DB(열 없음)에서는 뉴스 적재만 실패한다(다른 적재는 V9로 충분해 load_to_rds의 REQUIRED_SCHEMA_VERSION은 9 그대로).
 보관 (11-26 결정): 기사는 지우지 않고 계속 둔다. 적재 사용자 epl_loader에는 DELETE 권한이 없다(infra/sql/loader-role.sql,
 최소 권한). 11-25에 정한 '30일 지난 기사 지우기'는 11-26 첫 AWS 적재에서 permission denied로 뉴스 적재를 모두 실패시켜
 뺐다. 수집은 발행 72시간 안 기사만 내보내므로 30일 넘은 기사를 따로 거르지도 않는다. 화면(/api/news)은 최신순 페이지라
@@ -14,6 +21,7 @@ url은 https이고 그 매체의 호스트(HOSTS)이며 따옴표·<>·공백이
 """
 
 import hashlib
+import os
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -29,6 +37,10 @@ SOURCES = ("bbc", "sky", "athletic")  # news_articles.source CHECK (V1)
 HOSTS = {"bbc": ("www.bbc.co.uk", "www.bbc.com"), "sky": ("www.skysports.com",), "athletic": ("www.nytimes.com",)}
 # 수집 함수가 %XX로 바꾸는 문자 (collect_news/rss.PATH_SAFE 밖): 화면 링크의 속성을 깨는 따옴표·<>·공백·백틱
 URL_UNSAFE = re.compile(r"[\"'<>`\s\\]")
+# 매체별 사진 호스트와 주소 상한. collect_news/feeds.json paths.*.imageHosts·rss.MAX_THUMBNAIL_URL과 같아야 한다(테스트).
+# 상한은 여기서 관리한다(V10 CHECK 2048자는 안전망)
+IMAGE_HOSTS = {"bbc": ("ichef.bbci.co.uk",), "sky": ("e0.365dm.com",), "athletic": ("static01.nyt.com",)}
+MAX_THUMBNAIL_URL = 500
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,7 @@ class NewsRow:
     summary_ko: str | None
     url: str
     published_at: object
+    thumbnail_url: str | None = None
 
 
 def _text(value, what, required=False):
@@ -89,7 +102,39 @@ def read_article(article, what, warnings):
                    _ai_text(ai.get("titleKo"), f"{what}.ai.titleKo", warnings) if ok else None,
                    _text(article.get("summarySrc"), f"{what}.summarySrc") or None,
                    _ai_text(ai.get("summaryKo"), f"{what}.ai.summaryKo", warnings) if ok else None,
-                   url, published)
+                   url, published, _thumbnail(article.get("thumbnailUrl"), article["source"], warnings))
+
+
+def _thumbnail(value, source, warnings):
+    """원본의 사진 주소. 없으면(썸네일 전 원본·사진 없음) None, 검사를 못 넘으면 None + badThumbnail."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not thumbnail_allowed(source, value):
+        warnings.add("badThumbnail")
+        return None
+    return value
+
+
+def thumbnail_allowed(source, url):
+    """collect_news/rss.thumbnail_allowed와 같은 규칙 (적재 zip에는 rss.py가 없어 다시 적는다)."""
+    if len(url) > MAX_THUMBNAIL_URL or URL_UNSAFE.search(url) or not url.startswith("https://"):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.username is not None or parts.password is not None or port is not None or "@" in parts.netloc:
+        return False
+    return parts.hostname in IMAGE_HOSTS.get(source, ())
+
+
+def thumbnails_on():
+    """끄는 스위치 NEWS_THUMBNAILS (on 기본, off). 다른 값은 설정 오류라 적재를 멈춘다."""
+    value = os.environ.get("NEWS_THUMBNAILS", "on").strip().lower()
+    if value not in ("on", "off"):
+        raise ValueError(f"NEWS_THUMBNAILS must be on or off, not {value!r}")
+    return value == "on"
 
 
 def _ai_text(value, what, warnings):
@@ -102,26 +147,41 @@ def _ai_text(value, what, warnings):
     return text
 
 
+# click_count는 쓰지 않는다 (V10, 조회 수는 백엔드 클릭 API만 늘린다)
 UPSERT = """
-INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)
+INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at,
+                           thumbnail_url)
 VALUES (:article_id, :source, CAST(:team_ids AS integer[]), :title, :title_ko, :summary_src, :summary_ko, :url,
-        :published_at)
+        :published_at, :thumbnail_url)
 ON CONFLICT (article_id) DO UPDATE SET
     team_ids = EXCLUDED.team_ids,
     title_ko = COALESCE(news_articles.title_ko, EXCLUDED.title_ko),
-    summary_ko = COALESCE(news_articles.summary_ko, EXCLUDED.summary_ko)
+    summary_ko = COALESCE(news_articles.summary_ko, EXCLUDED.summary_ko),
+    thumbnail_url = COALESCE(EXCLUDED.thumbnail_url, news_articles.thumbnail_url)
+"""
+
+# 스위치 off: 이미 저장된 사진을 모두 지운다 (같은 트랜잭션)
+CLEAR_THUMBNAILS = """
+WITH cleared AS (UPDATE news_articles SET thumbnail_url = NULL WHERE thumbnail_url IS NOT NULL RETURNING 1)
+SELECT count(*) FROM cleared
 """
 
 def upsert(con, rows):
     skipped, warnings = counters_of(rows)
     known = {r[0] for r in con.run("SELECT team_id FROM teams")}
+    pictures = thumbnails_on()
     summarized = 0
     for row in rows:
         params = asdict(row)
+        if not pictures:
+            params["thumbnail_url"] = None
         unknown = [t for t in row.team_ids if t not in known]
         if unknown:
             warnings.add("unknownTeam", len(unknown))
             params["team_ids"] = [t for t in row.team_ids if t in known]
         con.run(UPSERT, **params)
         summarized += row.title_ko is not None
-    return LoadResult(len(rows), skipped.counts, warnings.counts, {"summarized": summarized})
+    details = {"summarized": summarized}
+    if not pictures:
+        details["thumbnailsCleared"] = con.run(CLEAR_THUMBNAILS)[0][0]
+    return LoadResult(len(rows), skipped.counts, warnings.counts, details)

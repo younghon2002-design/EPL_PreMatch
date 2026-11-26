@@ -59,6 +59,11 @@ Parameters:
     Type: String
     Default: gemini-3.5-flash-lite
     Description: collect_news GEMINI_MODEL (11-25 check; 2.5 models are 404 for new users)
+  NewsThumbnails:
+    Type: String
+    AllowedValues: ["on", "off"]
+    Default: "on"
+    Description: load_to_rds NEWS_THUMBNAILS. off = news loads write no picture and clear the stored ones (runbook 1-d)
   CollectorScheduleState:
     Type: String
     AllowedValues: [ENABLED, DISABLED]
@@ -244,6 +249,8 @@ Resources:
           DB_PASSWORD: !Ref DbPassword
           DB_SSLMODE: verify-full
           DB_SSLROOTCERT: /var/task/certs/global-bundle.pem
+          # news thumbnails switch (load_to_rds/news.py). deploy-app.ps1 -NewsThumbnails on|off; left out = kept as it is
+          NEWS_THUMBNAILS: !Ref NewsThumbnails
 
   # ---------- async: no retries (collectors must not repeat API calls; the next run catches up) ----------
   AsyncCollectFootballData: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFootballData, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
