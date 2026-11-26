@@ -3,12 +3,16 @@
 리포 루트에서 lambdas 가상환경 파이썬으로 실행한다:
 
     lambdas\\.venv\\Scripts\\python.exe scripts\\check_news_feeds.py feeds
+    lambdas\\.venv\\Scripts\\python.exe scripts\\check_news_feeds.py feeds --images
     lambdas\\.venv\\Scripts\\python.exe scripts\\check_news_feeds.py probe-sky --from 11660 --to 11780
     lambdas\\.venv\\Scripts\\python.exe scripts\\check_news_feeds.py gemini [--model 이름 --model 이름2]
 
 feeds      lambdas/collect_news/feeds.json의 피드마다 HTTP 코드·바이트·항목 수·description 있는 비율·72시간 안 항목 수·
            뺀 항목(라이브·영상 등)·발행 시각 범위. 구단 피드가 안 되면 대안 slug(ALTERNATIVES)를 차례로 시도한다.
            피드 사이 같은 기사 수, Sky 정규화 주소(구역 번호를 뺀 주소)가 열리는지(기사 3건)도 본다
+           --images (11-26 썸네일): 피드·매체마다 72시간 안 항목의 사진 후보가 있는 비율, 고른 사진(허용 목록 통과)의
+           비율, 후보 호스트별 개수와 허용 목록(feeds.json paths.*.imageHosts) 밖 호스트, 형식(thumbnail·content·
+           enclosure)·폭 분포, 가장 긴 주소 길이(rss.MAX_THUMBNAIL_URL과 비교). 사진 파일은 받지 않는다(RSS만 읽는다)
 probe-sky  Sky RSS 번호 범위를 돌며 채널 설명("Arsenal News" 등)으로 구단 번호를 찾는다. 채널 이름에 팀이 없으면
            (그냥 "SkySports") 항목 제목에 나온 팀 이름·별칭 횟수로 후보 팀을 보이고, 72시간 안 항목 수·가장 새 항목의
            나이로 방치된 채널인지 본다
@@ -92,6 +96,53 @@ def hours_ago(at, now):
 
 # feeds
 
+def image_stats(source, items, table, now):
+    """72시간 안 RSS 항목의 사진 후보 통계 (--images). 네트워크 없음."""
+    recent = [i for i in items if i.published is not None
+              and now - rss.WINDOW <= i.published <= now + rss.FUTURE_TOLERANCE]
+    allowed = set(table.paths[source]["imageHosts"])
+    hosts, outside, kinds, widths = Counter(), Counter(), Counter(), Counter()
+    with_candidates = chosen = longest = 0
+    for item in recent:
+        with_candidates += bool(item.images)
+        for image in item.images:
+            try:
+                host = urlsplit(image.url).hostname or "?"
+            except ValueError:
+                host = "?"
+            hosts[host] += 1
+            if host not in allowed:
+                outside[host] += 1
+            kinds[image.kind] += 1
+            widths["?" if image.width is None else str(image.width)] += 1
+            longest = max(longest, len(image.url))
+        chosen += rss.select_thumbnail(source, item.images, table.paths) is not None
+    return {"items72h": len(recent), "withCandidates": with_candidates, "chosen": chosen,
+            "hosts": dict(hosts.most_common()), "outsideAllowList": dict(outside.most_common()),
+            "kinds": dict(kinds.most_common()), "widths": dict(widths.most_common()), "longestUrl": longest}
+
+
+def add_image_stats(total, stats):
+    for name in ("items72h", "withCandidates", "chosen"):
+        total[name] = total.get(name, 0) + stats[name]
+    for name in ("hosts", "outsideAllowList", "kinds", "widths"):
+        merged = Counter(total.get(name, {}))
+        merged.update(stats[name])
+        total[name] = dict(merged.most_common())
+    total["longestUrl"] = max(total.get("longestUrl", 0), stats["longestUrl"])
+    return total
+
+
+def percent(part, whole):
+    return f"{round(100 * part / whole)}%" if whole else "-"
+
+
+def image_line(name, s):
+    return (f"{name:<14} 사진 72h={s['items72h']} 후보 {s['withCandidates']}({percent(s['withCandidates'], s['items72h'])}) "
+            f"고름 {s['chosen']}({percent(s['chosen'], s['items72h'])}) 호스트 {s['hosts']} 허용 밖 {s['outsideAllowList']} "
+            f"형식 {s['kinds']} 폭 {s['widths']} 최대 길이 {s['longestUrl']}")
+
+
 def check_feed(feed, table, now):
     status, body, _, location = get(feed.url)
     row = {"id": feed.id, "url": feed.url, "status": status, "location": location}
@@ -128,6 +179,8 @@ def command_feeds(args):
     table = rss.load_table()
     now = utc_now()
     rows, groups, sky_items = [], [], []
+    images = getattr(args, "images", False)
+    image_totals = {s: {} for s in rss.SOURCES}
     feeds = [f for f in table.feeds if not args.only or f.id in args.only]
     print(f"피드 {len(feeds)}개 확인 (호출 사이 {INTERVAL_SECONDS}초)")
     for feed in feeds:
@@ -142,6 +195,10 @@ def command_feeds(args):
         if result is not None:
             parsed, articles = result
             groups.append(articles)
+            if images:
+                row["images"] = image_stats(feed.source, parsed.items, table, now)
+                add_image_stats(image_totals[feed.source], row["images"])
+                print("  " + image_line(feed.id, row["images"]))
             if feed.source == "sky":
                 sky_items += [i.link for i in parsed.items if rss.SKY_NEWS_PATH.match(urlsplit(i.link).path)]
     merged = rss.merge_all(groups)
@@ -159,6 +216,9 @@ def command_feeds(args):
                "ok": sum(1 for r in rows if r.get("items") is not None or "alternative" in r),
                "articles72h": len(merged), "inSeveralFeeds": shared, "leagueWide": league_wide,
                "skyNormalized": sky_checks, "teamsWithoutFeed": teams_without}
+    if images:
+        summary["images"] = {"bySource": image_totals, "allowList": {s: table.paths[s]["imageHosts"] for s in rss.SOURCES},
+                             "maxThumbnailUrl": rss.MAX_THUMBNAIL_URL}
     path = save("feeds", {"summary": summary, "rows": rows})
     print("\n===== 붙여 줄 부분 (feeds) =====")
     for row in rows:
@@ -168,6 +228,11 @@ def command_feeds(args):
         print(f"Sky 정규화 {check['status']} {urlsplit(check['normalized']).path[:70]}"
               + (f" → {check['location']}" if check["location"] else ""))
     print(f"피드 없는 팀(team_id): {teams_without}")
+    if images:
+        print(f"사진 (허용 목록 {summary['images']['allowList']}, 주소 상한 {rss.MAX_THUMBNAIL_URL}자):")
+        for source in rss.SOURCES:
+            if image_totals[source]:
+                print("  " + image_line(source, image_totals[source]))
     print(f"===== 끝 (자세한 결과: {path.relative_to(ROOT)}) =====")
 
 
@@ -338,6 +403,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     feeds = sub.add_parser("feeds", help="feeds.json 피드 확인")
     feeds.add_argument("--only", nargs="*", help="이 피드 id만 (예: bbc-pl sky-66)")
+    feeds.add_argument("--images", action="store_true", help="사진 후보 통계 (썸네일 허용 호스트·상한 확인)")
     probe = sub.add_parser("probe-sky", help="Sky 구단 RSS 번호 찾기")
     probe.add_argument("--from", dest="start", type=int, default=11660)
     probe.add_argument("--to", dest="end", type=int, default=11780)

@@ -145,3 +145,43 @@ def test_gemini_command_needs_the_key(script, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
         script.command_gemini(argparse.Namespace(model=None))
+
+
+# --images (11-26 썸네일): 피드의 사진 호스트·비율을 영훈이 PC에서 확인한다
+
+def test_image_stats_count_candidates_hosts_kinds_widths_and_length(script):
+    table = rss.load_table()
+    item = ('<item><title>{t}</title><link>https://www.skysports.com/football/news/1/{t}</link>'
+            '<pubDate>{d}</pubDate>{img}</item>')
+    when = NOW.strftime("%a, %d %b %Y %H:%M:%S GMT")
+    body = ('<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>'
+            + item.format(t="a", d=when, img='<enclosure url="https://e0.365dm.com/a.jpg" type="image/jpeg"/>')
+            + item.format(t="b", d=when, img='<media:content url="https://cdn.other.example/b.jpg" medium="image" width="1200"/>')
+            + item.format(t="c", d=when, img="")
+            + item.format(t="old", d="Mon, 01 Jan 2024 00:00:00 GMT", img='<enclosure url="https://e0.365dm.com/o.jpg" type="image/png"/>')
+            + "</channel></rss>").encode()
+    stats = script.image_stats("sky", rss.parse_feed(body).items, table, NOW)
+    assert (stats["items72h"], stats["withCandidates"], stats["chosen"]) == (3, 2, 1)
+    assert stats["hosts"] == {"e0.365dm.com": 1, "cdn.other.example": 1}
+    assert stats["outsideAllowList"] == {"cdn.other.example": 1}
+    assert stats["kinds"] == {"enclosure": 1, "content": 1} and stats["widths"] == {"?": 1, "1200": 1}
+    assert stats["longestUrl"] == len("https://cdn.other.example/b.jpg")
+    total = script.add_image_stats({}, stats)
+    total = script.add_image_stats(total, stats)
+    assert total["items72h"] == 6 and total["hosts"]["e0.365dm.com"] == 2 and total["longestUrl"] == stats["longestUrl"]
+    assert "고름 1(33%)" in script.image_line("sky-pl", stats)
+
+
+def test_feeds_command_with_images(script, monkeypatch, capsys, tmp_path):
+    table = rss.load_table()
+    urls = {f.id: f.url for f in table.feeds}
+    by_url = {urls["bbc-pl"]: fixture_bytes("news/bbc_pl.xml"), urls["sky-pl"]: fixture_bytes("news/sky_pl.xml")}
+    monkeypatch.setattr(script, "get", fake_get(lambda u: by_url.get(u, 404), []))
+    script.command_feeds(argparse.Namespace(only=["bbc-pl", "sky-pl"], images=True))
+    out = capsys.readouterr().out
+    assert "사진 (허용 목록" in out and "주소 상한 500자" in out
+    assert "ichef.bbci.co.uk" in out and "example.invalid" in out  # Sky 픽스처 사진은 허용 목록 밖
+    saved = json.loads(next((tmp_path / "news-check").glob("*-feeds.json")).read_text(encoding="utf-8"))
+    by_source = saved["summary"]["images"]["bySource"]
+    assert by_source["bbc"]["chosen"] == 1 and by_source["sky"]["outsideAllowList"] == {"example.invalid": 1}
+    assert saved["summary"]["images"]["maxThumbnailUrl"] == rss.MAX_THUMBNAIL_URL
