@@ -234,6 +234,38 @@ Describe 'ASG and target group readers' {
         Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'AccessDenied' } }
         @(Get-FailedLaunches (Get-Date)).Count | Should Be 0
     }
+    It 'Get-AsgState reads scale-in protection' {
+        Mock Invoke-Aws { '{"AutoScalingGroups":[{"MinSize":1,"DesiredCapacity":2,"MaxSize":3,"LaunchTemplate":{"LaunchTemplateId":"lt-1","Version":"7"},"Instances":[{"InstanceId":"i-1","LifecycleState":"InService","HealthStatus":"Healthy","LaunchTemplate":{"Version":"7"},"AvailabilityZone":"us-east-1a","ProtectedFromScaleIn":true},{"InstanceId":"i-2","LifecycleState":"Pending","HealthStatus":"Healthy","LaunchTemplate":{"Version":"7"},"AvailabilityZone":"us-east-1b","ProtectedFromScaleIn":false}]}]}' }
+        $s = Get-AsgState
+        $s.Desired | Should Be 2
+        $s.Instances[0].Protected | Should Be $true
+        $s.Instances[1].Protected | Should Be $false
+    }
+    It 'Set-AsgProtection passes the ids and the flag, and calls nothing without ids' {
+        Mock Invoke-Aws { $global:EplAwsCall = $args -join ' '; '' }
+        Set-AsgProtection @('i-1', 'i-2') $true
+        $global:EplAwsCall | Should Be 'autoscaling set-instance-protection --auto-scaling-group-name epl-asg --instance-ids i-1 i-2 --protected-from-scale-in'
+        Set-AsgProtection @('i-1') $false
+        $global:EplAwsCall | Should Match ' --instance-ids i-1 --no-protected-from-scale-in$'
+        $global:EplAwsCall = 'none'
+        Set-AsgProtection @() $true
+        $global:EplAwsCall | Should Be 'none'
+        Remove-Variable -Name EplAwsCall -Scope Global
+    }
+    It 'Set-AsgMin changes the minimum only' {
+        Mock Invoke-Aws { $global:EplAwsCall = $args -join ' '; '' }
+        Set-AsgMin 1
+        $global:EplAwsCall | Should Be 'autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --min-size 1'
+        Remove-Variable -Name EplAwsCall -Scope Global
+    }
+    It 'Test-AsgProtectionAllowed: ValidationError = allowed, AccessDenied = not allowed, other errors throw' {
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (ValidationError) when calling the SetInstanceProtection operation: The instance i-0000000000000000f is not part of Auto Scaling group epl-asg.' } }
+        Test-AsgProtectionAllowed | Should Be $true
+        Mock Invoke-AwsCapture { @{ Code = 254; Out = ''; Err = 'An error occurred (AccessDenied) when calling the SetInstanceProtection operation: User: x is not authorized to perform: autoscaling:SetInstanceProtection' } }
+        Test-AsgProtectionAllowed | Should Be $false
+        Mock Invoke-AwsCapture { @{ Code = 255; Out = ''; Err = 'An error occurred (ExpiredToken) when calling the SetInstanceProtection operation: expired' } }
+        { Test-AsgProtectionAllowed } | Should Throw 'permission check'
+    }
     It 'Remove-AsgInstance: $true, $false when not allowed, throws otherwise' {
         Mock Invoke-AwsCapture { @{ Code = 0; Out = ''; Err = '' } }
         Remove-AsgInstance 'i-1' | Should Be $true
@@ -491,21 +523,23 @@ Describe 'Invoke-AsgReplacement (simulated group, no AWS)' {
 
 Describe 'deploy-asg.ps1 without instance refresh' {
     $deploy = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'deploy-asg.ps1')
-    It 'never asks for an instance refresh' { $deploy | Should Not Match 'instance-refresh' }
+    $steps = (Get-Command Invoke-AsgDeploy).ScriptBlock.ToString()   # steps 5-8 (common.ps1)
+    It 'never asks for an instance refresh' { ($deploy + $steps) | Should Not Match 'instance-refresh' }
+    It 'runs steps 5-8 through Invoke-AsgDeploy' { $deploy | Should Match '\$target = Invoke-AsgDeploy -StackStatus \$stackStatus' }
     It 'updates the stack, puts the group on the stack version, then replaces' {
-        $stack = $deploy.IndexOf('Start-StackChange $AsgStack $template $params)')
-        $version = $deploy.IndexOf('Set-AsgLaunchTemplateVersion $asgOut')
-        $replace = $deploy.IndexOf('$r = Invoke-AsgReplacement')
+        $stack = $steps.IndexOf('Start-StackChange $AsgStack $TemplatePath $Parameters)')
+        $version = $steps.IndexOf('Set-AsgLaunchTemplateVersion $asgOut')
+        $replace = $steps.IndexOf('$r = Invoke-AsgReplacement')
         $stack | Should BeGreaterThan 0
         $version | Should BeGreaterThan $stack
         $replace | Should BeGreaterThan $version
     }
     It 'with 0 instances it stops after the version (no replacement call)' {
-        $deploy | Should Match 'if \(\$live\.Count -eq 0\) \{\s+Write-Host "7\. 0 instances: nothing to replace'
+        $steps | Should Match 'if \(\$live\.Count -eq 0\) \{\s+Write-Host "7\. 0 instances: nothing to replace'
     }
     It 'stops on UPDATE_ROLLBACK_FAILED with the recovery commands' {
         $deploy | Should Match "stackStatus -eq 'UPDATE_ROLLBACK_FAILED'\) \{ Show-RollbackFailedHelp"
-        $deploy | Should Match "final -eq 'UPDATE_ROLLBACK_FAILED'"
+        $steps | Should Match "final -eq 'UPDATE_ROLLBACK_FAILED'"
     }
 }
 

@@ -188,7 +188,8 @@ function Show-StackFailures([string]$StackName, [int]$Count = 5) {
 }
 
 # @{ Min; Desired; Max; LaunchTemplateId; LaunchTemplateVersion (what new instances launch with);
-#    Instances = @(@{ Id; State; Health; Version; Az }) }, or $null when the group does not exist
+#    Instances = @(@{ Id; State; Health; Version; Az; Protected (scale-in protection) }) }, or $null when the group does
+#    not exist
 function Get-AsgState {
     $json = Invoke-Aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names $AsgName --output json
     $groups = @(($json | ConvertFrom-Json).AutoScalingGroups)
@@ -196,7 +197,7 @@ function Get-AsgState {
     $g = $groups[0]
     $instances = @($g.Instances | Where-Object { $_ } | ForEach-Object {
         @{ Id = $_.InstanceId; State = $_.LifecycleState; Health = $_.HealthStatus; Version = "$($_.LaunchTemplate.Version)"
-           Az = $_.AvailabilityZone }
+           Az = $_.AvailabilityZone; Protected = [bool]$_.ProtectedFromScaleIn }
     })
     return @{ Min = [int]$g.MinSize; Desired = [int]$g.DesiredCapacity; Max = [int]$g.MaxSize
               LaunchTemplateId = "$($g.LaunchTemplate.LaunchTemplateId)"; LaunchTemplateVersion = "$($g.LaunchTemplate.Version)"
@@ -212,6 +213,31 @@ function Set-AsgSize([int]$Min, [int]$Desired) {
 function Set-AsgLaunchTemplateVersion([string]$TemplateId, [string]$Version) {
     Invoke-Aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName `
         --launch-template "LaunchTemplateId=$TemplateId,Version=$Version" | Out-Null
+}
+
+# Minimum size only: the desired size stays what it is now (a scale-out in between is kept)
+function Set-AsgMin([int]$Min) {
+    Invoke-Aws autoscaling update-auto-scaling-group --auto-scaling-group-name $AsgName --min-size $Min | Out-Null
+}
+
+# Scale-in protection on or off for these instances of the group. A protected instance is never chosen when the
+# desired size goes down (scale-in alarm, update-auto-scaling-group); health replacement still replaces it.
+function Set-AsgProtection([string[]]$Ids, [bool]$Protected) {
+    $ids = @($Ids | Where-Object { $_ })
+    if ($ids.Count -eq 0) { return }
+    $flag = '--no-protected-from-scale-in'
+    if ($Protected) { $flag = '--protected-from-scale-in' }
+    Invoke-Aws autoscaling set-instance-protection --auto-scaling-group-name $AsgName --instance-ids @ids $flag | Out-Null
+}
+
+# Is autoscaling:SetInstanceProtection allowed? Asks with an instance id that is not in the group, so nothing changes:
+# allowed -> ValidationError (not part of the group), not allowed -> AccessDenied. Other failures throw.
+function Test-AsgProtectionAllowed {
+    $r = Invoke-AwsCapture autoscaling set-instance-protection --auto-scaling-group-name $AsgName `
+        --instance-ids i-0000000000000000f --protected-from-scale-in
+    if ($r.Err -match 'AccessDenied|not authorized') { return $false }
+    if ($r.Code -eq 0 -or $r.Err -match 'ValidationError') { return $true }
+    throw "aws autoscaling set-instance-protection (permission check) failed (exit $($r.Code)): $(Get-FirstLine $r.Err)"
 }
 
 # Terminates one instance of the group and lowers the desired size by one. The group deregisters it from the target
@@ -456,6 +482,118 @@ function Invoke-AsgReplacement {
         $s = Get-AsgState
         if ($s -and $s.Min -gt $origMin) { Set-AsgSize $origMin $s.Desired }
     }
+}
+
+# deploy-asg.ps1 steps 5-8 (a function so that infra/tests/infra-aws.Tests.ps1 runs them on the simulator):
+#   5 stack update (a new launch template version only), 6 a failed update, 7 the group on the stack's version and the
+#   replacement, 8 checks. Returns the launch template version the group is on.
+function Invoke-AsgDeploy {
+    param([string]$StackStatus, [string]$TemplatePath, [hashtable]$Parameters, [string]$Strategy = 'rolling',
+          [switch]$ReplaceInstances, [int]$TimeoutMinutes = 30)
+    # 5 stack update: the launch template version only (CloudFormation replaces no instance, asg.yaml)
+    $before = Get-AsgState
+    $running = 0
+    if ($before) { $running = @($before.Instances | Where-Object { Test-AsgLive $_ }).Count }
+    if ($running -gt 0 -and -not (Get-StackStatus $AlbStack)) {
+        throw "$running instance(s) run but $AlbStack is missing: the replacement needs the target group health. Run session-start.ps1 -Web asg or set the group to 0 first"
+    }
+    if ($running -gt 0) {
+        $stopAt = Get-AsgAutoStopTime
+        if ($stopAt -and $stopAt -lt (Get-UtcNow).AddMinutes($TimeoutMinutes + 15)) {
+            Write-Warning "$AsgAutoStopAction sets the group to 0 at $($stopAt.AddHours(9).ToString('HH:mm')) KST, inside this deploy. Extend it first: . .\infra\aws\common.ps1; Set-AsgAutoStop <minutes>"
+        }
+    }
+    if ($Strategy -eq 'recreate' -and $running -gt 0) {
+        Write-Host "5. recreate: group to 0 at $(Get-Date -Format HH:mm:ss) (outage starts)"
+        Set-AsgSize 0 0
+        if (-not (Wait-AsgEmpty 10)) { throw 'Instances did not terminate within 10 minutes' }
+    }
+    $progress = { param($status) Write-Host "   $(Get-Date -Format HH:mm:ss) $status" }
+    if (-not $StackStatus) {
+        Write-Host "5. Creating $AsgStack (no instances yet)"
+        Start-StackChange $AsgStack $TemplatePath $Parameters -Create | Out-Null
+        $final = Wait-StackStable $AsgStack 15 $progress
+    } else {
+        Write-Host "5. Updating $AsgStack (launch template version only; step 7 replaces the instances)"
+        if (Start-StackChange $AsgStack $TemplatePath $Parameters) {
+            $final = Wait-StackStable $AsgStack 15 $progress
+            if ($final -eq 'TIMEOUT') {
+                Write-Warning 'No result after 15 minutes: cancelling (CloudFormation rolls back)'
+                Invoke-Aws cloudformation cancel-update-stack --stack-name $AsgStack | Out-Null
+                $final = Wait-StackStable $AsgStack 30 $progress
+            }
+        } else {
+            $final = 'UNCHANGED'
+            Write-Host '   nothing to update (same jar, files and settings)'
+        }
+    }
+
+    # 6 stack result. A failed update or its rollback never touches the instances (no replacement in the template)
+    $ok = @('CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UNCHANGED') -contains $final
+    if (-not $ok) {
+        $after = Get-AsgState
+        if ($before -and $after -and ($after.Min -ne $before.Min -or $after.Desired -ne $before.Desired)) {
+            Set-AsgSize $before.Min $before.Desired
+            Write-Host "6. Group size put back to min $($before.Min) / desired $($before.Desired)"
+        }
+        Show-StackFailures $AsgStack
+        if ($final -eq 'UPDATE_ROLLBACK_FAILED') {
+            Show-RollbackFailedHelp
+            throw "$AsgStack is UPDATE_ROLLBACK_FAILED (the running instances were not touched)"
+        }
+        if ($final -eq 'UPDATE_ROLLBACK_COMPLETE') {
+            throw 'Stack update failed and was rolled back. No instance was replaced: they run the previous version'
+        }
+        throw "$AsgStack ended as $final"
+    }
+
+    # 7 the group on the stack's launch template version (also fixes a group left on another version, e.g. after
+    #   continue-update-rollback --resources-to-skip AutoScalingGroup on 11-26), sizes back (recreate), then the replacement
+    $asgOut = Get-StackOutputs $AsgStack
+    $target = $asgOut['LaunchTemplateVersion']
+    $state = Get-AsgState
+    if ($state.LaunchTemplateVersion -ne $target) {
+        Write-Host "7. The group launched version $($state.LaunchTemplateVersion); setting it to the stack's version $target"
+        Set-AsgLaunchTemplateVersion $asgOut['LaunchTemplateId'] $target
+    }
+    if ($before -and ($state.Min -ne $before.Min -or $state.Desired -ne $before.Desired)) {
+        Set-AsgSize $before.Min $before.Desired
+        Write-Host "7. Group size put back to min $($before.Min) / desired $($before.Desired)"
+    }
+    $live = @((Get-AsgState).Instances | Where-Object { Test-AsgLive $_ })
+    if ($live.Count -eq 0) {
+        Write-Host "7. 0 instances: nothing to replace; the next session-start.ps1 -Web asg launches version $target"
+    } else {
+        $ids = @()
+        $what = "the instance(s) not on version $target"
+        if ($ReplaceInstances -and $Strategy -ne 'recreate') {
+            $ids = @($live | ForEach-Object { $_.Id })
+            $what = "all $($live.Count) instance(s) (-ReplaceInstances)"
+        }
+        Write-Host "7. Replacing $what at $(Get-Date -Format HH:mm:ss): a new one first, the old one leaves after draining"
+        $r = Invoke-AsgReplacement -TargetGroupArn $asgOut['TargetGroupArn'] -Version $target -ReplaceIds $ids -TimeoutMinutes $TimeoutMinutes
+        if (-not $r.Ok) {
+            throw "Replacement stopped after $($r.Replaced) replaced: $($r.Reason). Instances that were not replaced keep serving. Run deploy-asg.ps1 again to go on (same jar: only the replacement runs)"
+        }
+        Write-Host "   $($r.Replaced) instance(s) replaced"
+    }
+
+    # 8 checks
+    $want = 0
+    if ($before) { $want = $before.Desired }
+    if ($want -gt 0) {
+        if (-not (Wait-TargetsHealthy $asgOut['TargetGroupArn'] $want 15)) { throw "Fewer than $want healthy targets after 15 minutes" }
+        $state = Get-AsgState
+        $old = @($state.Instances | Where-Object { (Test-AsgLive $_) -and $_.Version -ne $target })
+        if ($old.Count -gt 0) { Write-Warning "$($old.Count) instance(s) still on an older launch template version" }
+        $dns = (Get-StackOutputs $AlbStack)['DnsName']
+        $code = (Invoke-WebRequest -Uri "http://$dns/actuator/health/readiness" -UseBasicParsing -TimeoutSec 10).StatusCode
+        Write-Host "8. $want healthy target(s), ALB readiness $code. http://$dns"
+        if ($Strategy -eq 'recreate') { Write-Host "   outage ended by $(Get-Date -Format HH:mm:ss)" }
+    } else {
+        Write-Host '8. No instances running: the next session-start -Web asg launches this version'
+    }
+    return $target
 }
 
 # ---------- deploy-asg.ps1 pieces without AWS calls (infra/tests/infra-aws.Tests.ps1) ----------
