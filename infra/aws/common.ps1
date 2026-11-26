@@ -64,8 +64,30 @@ function Get-RuleState([string]$Name) {
 
 function Get-AccountId { return Invoke-Aws sts get-caller-identity --query Account --output text }
 
+# Hides key-like values in text that is about to be printed (CLI error lines): AWS access key ids and the value after
+# password / secret / token / key followed by '=' or ':'. A safety net only: secret values are never passed as arguments
+# of the calls whose errors are printed.
+function Protect-SecretText([string]$Text) {
+    $t = $Text -replace '(AKIA|ASIA)[A-Z0-9]{16}', '***'
+    return ($t -replace '(?i)(\w*(?:password|secret|token|key))(\s*[=:]\s*)("[^"]*"|''[^'']*''|\S+)', '$1$2***')
+}
+
+# First non-empty line, key-like values hidden, at most 200 characters (for error messages)
 function Get-FirstLine([string]$Text) {
-    return ($Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+    $line = "$($Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)".Trim()
+    $line = Protect-SecretText $line
+    if ($line.Length -gt 200) { $line = $line.Substring(0, 200) }
+    return $line
+}
+
+# Does the Lambda function exist (epl-collect-news before deploy-app.ps1 with collect_news)? Other failures throw.
+function Test-LambdaExists([string]$Name) {
+    return (Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name $Name --query 'Configuration.FunctionName' --output text).Found
+}
+
+# Is there an S3 object with exactly this key (not a prefix match like 'aws s3 ls')? 404 = no; 403 and others throw.
+function Test-S3Key([string]$Bucket, [string]$Key) {
+    return (Invoke-AwsLookup '\(404\)|Not Found|NoSuchKey' s3api head-object --bucket $Bucket --key $Key --query ContentLength --output text).Found
 }
 
 # Runs the AWS CLI and returns @{ Code; Out; Err } instead of throwing (for "does not exist" answers). stdout and

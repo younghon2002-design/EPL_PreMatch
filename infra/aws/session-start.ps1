@@ -42,8 +42,7 @@ if ($Web -eq 'asg') {
     $asgParams = Get-StackParameters $AsgStack
     $bucket = $asgParams['BucketName']
     foreach ($k in 'JarKey', 'BootstrapKey', 'UnitKey', 'CaKey') {
-        $r = Invoke-AwsCapture s3api head-object --bucket $bucket --key $asgParams[$k] --query ContentLength --output text
-        if ($r.Code -ne 0) {
+        if (-not (Test-S3Key $bucket $asgParams[$k])) {
             throw "$($asgParams[$k]) is gone from S3 (artifacts/ expire after 30 days): run .\infra\aws\deploy-asg.ps1 to upload it again"
         }
     }
@@ -139,10 +138,6 @@ function Show-Result([string]$Name, $Result) {
     if ($b.problem) { Write-Host "      problem: $($b.problem)" }
 }
 
-function Test-LambdaExists([string]$Name) {
-    & aws lambda get-function --function-name $Name --query 'Configuration.FunctionName' --output text 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
-}
 $appDeployed = $null -ne (Get-RuleState $LoaderRule)
 if (-not $appDeployed) {
     Write-Host '5-7. No loader rule (app stack not deployed yet): collection, loading and the loader schedule skipped'
@@ -159,6 +154,7 @@ if ($appDeployed -and -not $SkipCollect) {
         Show-Result $step[0] (Invoke-Fn $step[0] $step[1])
     }
     # 7-1 news: exists only after deploy-app.ps1 with collect_news (runbook 1-d). Up to ~4 min, summaries included.
+    # Test-LambdaExists (common.ps1): 'not found' only for ResourceNotFoundException; other errors stop here
     # Reserved concurrency 1 (7-1 review M6): if the :20 run is still going, this call is throttled; skip it and go on
     if (Test-LambdaExists 'epl-collect-news') {
         $news = Invoke-FnUnlessBusy 'epl-collect-news' '{}'

@@ -43,8 +43,7 @@ foreach ($fn in $paramNames.Keys) {
     $info = $manifest.functions.$fn
     if (-not $info) { throw "manifest.json has no $fn; build all functions" }
     $key = "artifacts/$fn-$($info.sha256.Substring(0, 12)).zip"
-    & aws s3 ls "s3://$bucket/$key" | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Test-S3Key $bucket $key)) {
         Invoke-Aws s3 cp (Join-Path $buildDir $info.zip) "s3://$bucket/$key" --only-show-errors | Out-Null
         Write-Host "uploaded $key"
     } else {

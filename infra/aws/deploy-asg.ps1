@@ -67,8 +67,7 @@ if (-not $secretExists -or $UpdateDbSecret) {
 
 # 3
 function Send-Artifact([string]$Path, [string]$Key) {
-    & aws s3 ls "s3://$bucket/$Key" | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Test-S3Key $bucket $Key)) {
         Invoke-Aws s3 cp $Path "s3://$bucket/$Key" --only-show-errors | Out-Null
         Write-Host "   uploaded $Key"
     } else {
@@ -78,8 +77,9 @@ function Send-Artifact([string]$Path, [string]$Key) {
 function Read-S3Json([string]$Key) {
     $tmp = [IO.Path]::GetTempFileName()
     try {
-        $r = Invoke-AwsCapture s3 cp "s3://$bucket/$Key" $tmp --only-show-errors
-        if ($r.Code -ne 0) { return $null }
+        # $null only when the object is not there (30-day expiry); other failures throw
+        $r = Invoke-AwsLookup '\(404\)|does not exist|NoSuchKey' s3 cp "s3://$bucket/$Key" $tmp --only-show-errors
+        if (-not $r.Found) { return $null }
         return (Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json)
     } finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue

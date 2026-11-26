@@ -135,6 +135,80 @@ Describe 'Invoke-AwsLookup (the one place that asks whether something exists)' {
     }
 }
 
+Describe 'Error text never carries key-like values (Get-FirstLine)' {
+    It 'hides access key ids and values after password / secret / token / key' {
+        $line = Get-FirstLine "`n  An error occurred: bad ASIAABCDEFGHIJKLMNOP DbPassword=hunter2 aws_secret_access_key: abc/def ApiKey='x y'`nsecond"
+        $line | Should Not Match 'ASIAABCDEFGHIJKLMNOP|hunter2|abc/def|x y|second'
+        $line | Should Match 'DbPassword=\*\*\*'
+    }
+    It 'keeps ordinary AWS errors readable' {
+        $t = 'An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: The security token included in the request is expired'
+        Get-FirstLine $t | Should Be $t
+    }
+    It 'cuts long lines to 200 characters' { (Get-FirstLine ('x' * 500)).Length | Should Be 200 }
+    It 'Invoke-AwsLookup errors go through it' {
+        Mock Invoke-AwsCapture { @{ Code = 255; Out = ''; Err = 'An error occurred (InvalidClientTokenId): token=ASIAABCDEFGHIJKLMNOP' } }
+        try { Invoke-AwsLookup 'NotFound' sts get-caller-identity } catch { $m = "$_" }
+        $m | Should Match 'aws sts get-caller-identity failed \(exit 255\)'
+        $m | Should Not Match 'ASIAABCDEFGHIJKLMNOP'
+    }
+}
+
+Describe 'Windows PowerShell 5.1: a missing resource does not stop the script (11-26 session-start step 5)' {
+    # A fake aws.cmd first on PATH writes the error to stderr like the real CLI. Under 'Stop' the old
+    # "& aws ... 2>$null" turned that stderr into a terminating NativeCommandError.
+    $fake = Join-Path $env:TEMP "epl-pester-aws-$([guid]::NewGuid())"
+    New-Item -ItemType Directory -Path $fake | Out-Null
+    [IO.File]::WriteAllText((Join-Path $fake 'aws.cmd'), (@(
+        '@echo off'
+        'if "%EPL_FAKE_AWS%"=="expired" ('
+        '  echo An error occurred ^(ExpiredTokenException^) when calling the GetFunction operation: token ASIAABCDEFGHIJKLMNOP expired 1>&2'
+        '  exit /b 255'
+        ')'
+        'echo An error occurred ^(ResourceNotFoundException^) when calling the GetFunction operation: Function not found 1>&2'
+        'exit /b 254'
+    ) -join "`r`n"), [Text.Encoding]::ASCII)
+    $savedPath = $env:PATH
+    $env:PATH = "$fake;$env:PATH"
+    try {
+        It 'reads ResourceNotFoundException as "not deployed" under Stop' {
+            $ErrorActionPreference = 'Stop'
+            $env:EPL_FAKE_AWS = ''
+            Test-LambdaExists 'epl-collect-news' | Should Be $false
+        }
+        It 'stops on other errors (expired credentials) without printing the key id' {
+            $ErrorActionPreference = 'Stop'
+            $env:EPL_FAKE_AWS = 'expired'
+            try { Test-LambdaExists 'epl-collect-news'; $m = 'no error' } catch { $m = "$_" }
+            $m | Should Match 'aws lambda get-function failed \(exit 255\): An error occurred \(ExpiredTokenException\)'
+            $m | Should Not Match 'ASIAABCDEFGHIJKLMNOP'
+        }
+    } finally {
+        $env:PATH = $savedPath
+        Remove-Item Env:\EPL_FAKE_AWS -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $fake -Recurse -Force
+    }
+}
+
+Describe 'Existence checks go through common.ps1 only' {
+    $scripts = Get-ChildItem -LiteralPath $awsDir -Filter *.ps1
+    function Get-CodeLines($File) { Get-Content -LiteralPath $File.FullName | Where-Object { $_.Trim() -notmatch '^#' } }
+    It 'no script redirects aws stderr to $null' {
+        @($scripts | Where-Object { @(Get-CodeLines $_) -match '2>\s*\$null' }).Count | Should Be 0
+    }
+    It 'only common.ps1 (and set-credentials.ps1, which checks a new file on its own) run aws directly' {
+        $direct = @($scripts | Where-Object { $_.Name -notin 'common.ps1', 'set-credentials.ps1' -and
+            @(Get-CodeLines $_) -match '&\s*aws\s' } | ForEach-Object { $_.Name })
+        ($direct -join ',') | Should Be ''
+    }
+    It 'session-start asks for epl-collect-news with Test-LambdaExists and S3 keys with Test-S3Key' {
+        $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+        $start | Should Match "Test-LambdaExists 'epl-collect-news'"
+        $start | Should Match 'Test-S3Key \$bucket'
+        $start | Should Not Match 'function Test-LambdaExists'
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

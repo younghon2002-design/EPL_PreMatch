@@ -359,6 +359,7 @@ SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official'
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
 - 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
 - **app 스택이 없을 때**(1절 6번 전, 8-a2 날처럼): 적재 규칙이 없으면 5~7단계를 건너뛰고 EC2·RDS만 켠다. 규칙 조회가 다른 이유(자격 증명 만료 등)로 실패하면 멈춘다
+- **'없을 수 있는 것' 확인** (11-26 고침): `epl-collect-news`가 아직 없을 때 5단계에서 스크립트가 멈췄다(PowerShell 5.1이 `2>$null`로 돌린 aws 오류를 종료 오류로 바꿨다). 이제 함수·스택·규칙·비밀·S3 키가 있는지는 모두 `common.ps1`의 `Invoke-AwsLookup` 한 곳이 묻는다. '없음' 오류(ResourceNotFoundException, 404 등)만 '없음'으로 읽고, 자격 증명 만료·권한 없음 같은 다른 오류는 그 자리에서 멈춘다. 오류 문장은 첫 줄 200자이고 키처럼 보이는 값은 `***`로 가린다
 
 ## 3. 세션 종료
 
