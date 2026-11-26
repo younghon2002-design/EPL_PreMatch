@@ -280,16 +280,32 @@ def load_key(con, store, source, key):
             **result.summary()}
 
 
+@dataclass(frozen=True)
+class AfterLoadStep:
+    """적재가 커밋된 뒤 같은 연결로 도는 계산 하나. module은 maybe_run(con, *, lock_id, context)과 MAX_ERROR_LENGTH를 가진다
+    (호출할 때 속성을 찾으므로 테스트가 maybe_run을 바꿔 끼울 수 있다)."""
+    key: str        # 결과 dict에 붙는 이름
+    name: str       # 로그 이름
+    module: object
+
+
+# 순서대로 돈다. 각 단계의 실패는 다음 단계와 적재 결과를 바꾸지 않는다
+AFTER_LOAD_STEPS = (
+    AfterLoadStep("elo", "elo_baseline", elo_baseline),
+)
+
+
 def after_load(con, context, result):
-    """적재가 끝난 뒤 Elo 기준선. 어떤 예외도 적재 결과를 바꾸지 않고 ERROR로만 남긴다."""
-    try:
-        elo_result = elo_baseline.maybe_run(con, lock_id=LOAD_LOCK_ID, context=context)
-    except Exception as e:  # noqa: BLE001 - 상태 확인 단계의 실패(연결 끊김 등)도 적재 결과를 가리지 않게
-        error = f"{type(e).__name__}: {e}"[:elo_baseline.MAX_ERROR_LENGTH]
-        log.error("elo_baseline failed before it started: %s", error)
-        elo_result = {"status": "failed", "error": error}
-    if elo_result is not None:
-        result["elo"] = elo_result
+    """적재가 끝난 뒤 AFTER_LOAD_STEPS. 어떤 예외도 적재 결과를 바꾸지 않고 ERROR로만 남긴다."""
+    for step in AFTER_LOAD_STEPS:
+        try:
+            step_result = step.module.maybe_run(con, lock_id=LOAD_LOCK_ID, context=context)
+        except Exception as e:  # noqa: BLE001 - 상태 확인 단계의 실패(연결 끊김 등)도 적재 결과를 가리지 않게
+            error = f"{type(e).__name__}: {e}"[:step.module.MAX_ERROR_LENGTH]
+            log.error("%s failed before it started: %s", step.name, error)
+            step_result = {"status": "failed", "error": error}
+        if step_result is not None:
+            result[step.key] = step_result
     return result
 
 

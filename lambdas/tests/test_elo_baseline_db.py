@@ -324,6 +324,20 @@ def test_a_failing_elo_keeps_the_load(seeded, store, connect, query, monkeypatch
     assert any("elo_baseline failed" in m and "elo exploded" in m for m in errors)
 
 
+def test_a_state_check_that_raises_keeps_the_load(seeded, store, connect, query, monkeypatch, caplog):
+    # 계산을 시작하기 전(상태 확인)의 예외도 적재 결과를 바꾸지 않는다 (handler.after_load)
+    def boom(con):
+        raise RuntimeError("state exploded")
+
+    monkeypatch.setattr(elo_baseline, "read_state", boom)
+    with caplog.at_level(logging.INFO):
+        result = pending(store, connect)
+    assert result["status"] == "success"
+    assert result["elo"] == {"status": "failed", "error": "RuntimeError: state exploded"}
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert "elo_baseline failed before it started: RuntimeError: state exploded" in errors
+
+
 # 언제 계산하나
 
 def test_nothing_new_means_no_elo_run(seeded, store, connect, query):
