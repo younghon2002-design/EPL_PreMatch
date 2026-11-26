@@ -2,6 +2,7 @@ package com.eplprematch.backend.player;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -9,7 +10,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import com.eplprematch.backend.config.AppProperties;
-import com.eplprematch.backend.player.PlayerMatchStatRepository.ShareRow;
+import com.eplprematch.backend.player.PlayerMatchStatRepository.ShareMatchRow;
 
 /**
  * 팀 공격·수비 기여 비중 attShare·dfnShare (5단계, keyPlayers·선수 페이지·부상·결장 목록 공통).
@@ -20,7 +21,8 @@ import com.eplprematch.backend.player.PlayerMatchStatRepository.ShareRow;
  * <li>attShare = 선수 Σ(xg + xa) ÷ 그 팀 경기 전체 Σ(xg + xa)</li>
  * <li>dfnShare = GKP·DEF 선수(지금 FPL 포지션)의 출전 시간 ÷ 그 팀 경기의 GKP·DEF 출전 시간 합. 다른 포지션은 0</li>
  * </ul>
- * 분모가 0이면(시즌 초 등) 비중은 null, 분모가 0보다 큰데 그 팀 기록이 없는 선수는 0. 반올림하지 않은 실수다. 쿼리는 팀마다 1번.
+ * 분모가 0이면(시즌 초 등) 비중은 null, 분모가 0보다 큰데 그 팀 기록이 없는 선수는 0. 반올림하지 않은 실수다. 쿼리는 팀마다 1번
+ * (경기별 행을 읽어 compute가 합친다).
  */
 @Service
 public class PlayerShareService {
@@ -37,31 +39,63 @@ public class PlayerShareService {
 	}
 
 	public TeamShares forTeam(Integer teamId) {
-		List<ShareRow> rows = stats.findShareTotals(teamId, (short) app.season());
+		return compute(stats.findShareRows(teamId, (short) app.season()));
+	}
+
+	/** 그 팀 소속 경기별 선수 행 → 선수별 비중 (DB 없이 계산, 단위 테스트가 직접 부른다) */
+	static TeamShares compute(List<ShareMatchRow> rows) {
+		Map<Integer, Sum> sums = new LinkedHashMap<>();
+		for (ShareMatchRow row : rows) {
+			sums.computeIfAbsent(row.playerId(), (id) -> new Sum(row.position())).add(row);
+		}
 		BigDecimal attTotal = BigDecimal.ZERO;
 		long dfnTotal = 0;
-		for (ShareRow row : rows) {
-			attTotal = attTotal.add(attack(row));
-			if (DEFENSIVE.contains(row.position())) {
-				dfnTotal += row.minutes();
+		for (Sum sum : sums.values()) {
+			attTotal = attTotal.add(sum.attack());
+			if (DEFENSIVE.contains(sum.position)) {
+				dfnTotal += sum.minutes;
 			}
 		}
 		Map<Integer, Share> byPlayer = new HashMap<>();
-		for (ShareRow row : rows) {
-			Double att = (attTotal.signum() > 0) ? attack(row).doubleValue() / attTotal.doubleValue() : null;
-			Double dfn = (dfnTotal > 0) ? (DEFENSIVE.contains(row.position()) ? (double) row.minutes() / dfnTotal : 0.0)
+		for (Map.Entry<Integer, Sum> entry : sums.entrySet()) {
+			Sum sum = entry.getValue();
+			Double att = (attTotal.signum() > 0) ? sum.attack().doubleValue() / attTotal.doubleValue() : null;
+			Double dfn = (dfnTotal > 0) ? (DEFENSIVE.contains(sum.position) ? (double) sum.minutes / dfnTotal : 0.0)
 					: null;
-			byPlayer.put(row.playerId(), new Share(zeroIfNull(row.xg()), zeroIfNull(row.xa()), row.minutes(), att, dfn));
+			byPlayer.put(entry.getKey(), new Share(sum.xg, sum.xa, sum.minutes, att, dfn));
 		}
 		return new TeamShares(byPlayer, attTotal.signum() > 0, dfnTotal > 0);
 	}
 
-	private static BigDecimal attack(ShareRow row) {
-		return zeroIfNull(row.xg()).add(zeroIfNull(row.xa()));
-	}
-
 	private static BigDecimal zeroIfNull(BigDecimal value) {
 		return (value != null) ? value : BigDecimal.ZERO;
+	}
+
+	/** 한 선수의 경기별 행 합 */
+	private static final class Sum {
+
+		final String position;
+
+		BigDecimal xg = BigDecimal.ZERO;
+
+		BigDecimal xa = BigDecimal.ZERO;
+
+		long minutes;
+
+		Sum(String position) {
+			this.position = position;
+		}
+
+		void add(ShareMatchRow row) {
+			xg = xg.add(zeroIfNull(row.xg()));
+			xa = xa.add(zeroIfNull(row.xa()));
+			minutes += (row.minutes() != null) ? row.minutes() : 0;
+		}
+
+		BigDecimal attack() {
+			return xg.add(xa);
+		}
+
 	}
 
 	/** 한 선수의 그 팀 소속 기록 합과 비중. xg·xa는 그 팀 소속 경기 합 */
