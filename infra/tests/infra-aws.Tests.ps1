@@ -159,6 +159,13 @@ Describe 'Error text never carries key-like values (Get-FirstLine)' {
         $line | Should Not Match 'ASIAABCDEFGHIJKLMNOP|hunter2|abc/def|x y|second'
         $line | Should Match 'DbPassword=\*\*\*'
     }
+    It 'hides JSON-shaped values and unquoted values with spaces (11-27 review D12)' {
+        $line = Get-FirstLine '{"username": "epl", "password": "pa ss word", "SecretString": "s3 cr3t"} DB_PASSWORD=two words, next'
+        $line | Should Not Match 'pa ss word|two words|s3 cr3t'
+        $line | Should Match '"password": \*\*\*'
+        $line | Should Match 'DB_PASSWORD=\*\*\*, next'
+        $line | Should Match '"username": "epl"'
+    }
     It 'keeps ordinary AWS errors readable' {
         $t = 'An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: The security token included in the request is expired'
         Get-FirstLine $t | Should Be $t

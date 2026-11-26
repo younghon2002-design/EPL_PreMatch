@@ -64,12 +64,13 @@ function Get-RuleState([string]$Name) {
 
 function Get-AccountId { return Invoke-Aws sts get-caller-identity --query Account --output text }
 
-# Hides key-like values in text that is about to be printed (CLI error lines): AWS access key ids and the value after
-# password / secret / token / key followed by '=' or ':'. A safety net only: secret values are never passed as arguments
-# of the calls whose errors are printed.
+# Hides key-like values in text that is about to be printed (CLI error lines): AWS access key ids and the value after a
+# name with password / secret / token / key in it, followed by '=' or ':' (also JSON: "SecretString": "..."). A quoted
+# value is hidden up to its closing quote, an unquoted one up to the next , ; & } or the end of the line (spaces
+# included). A safety net only: secret values are never passed as arguments of the calls whose errors are printed.
 function Protect-SecretText([string]$Text) {
     $t = $Text -replace '(AKIA|ASIA)[A-Z0-9]{16}', '***'
-    return ($t -replace '(?i)(\w*(?:password|secret|token|key))(\s*[=:]\s*)("[^"]*"|''[^'']*''|\S+)', '$1$2***')
+    return ($t -replace '(?i)(\w*(?:password|secret|token|key)\w*"?)(\s*[=:]\s*)("[^"]*"|''[^'']*''|[^,;&}\r\n]+)', '$1$2***')
 }
 
 # First non-empty line, key-like values hidden, at most 200 characters (for error messages)
