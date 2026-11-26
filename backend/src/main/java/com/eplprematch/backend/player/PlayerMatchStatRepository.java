@@ -1,5 +1,6 @@
 package com.eplprematch.backend.player;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +30,16 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 			group by s.playerId
 			""")
 	List<SeasonTotal> findSeasonTotals(Integer teamId, Short season);
+
+	/** 팀의 시즌 선수별 xg·xa·출전 시간 합과 지금 포지션 (그 팀 소속으로 뛴 기록만, PlayerShareService) */
+	@Query("""
+			select new com.eplprematch.backend.player.PlayerMatchStatRepository$ShareRow(
+			    s.playerId, p.position, sum(s.xg), sum(s.xa), sum(s.minutes))
+			from PlayerMatchStat s join Match m on m.matchId = s.matchId join Player p on p.playerId = s.playerId
+			where s.teamId = :teamId and m.season = :season
+			group by s.playerId, p.position
+			""")
+	List<ShareRow> findShareTotals(Integer teamId, Short season);
 
 	Optional<PlayerMatchStat> findByPlayerIdAndMatchId(Integer playerId, Integer matchId);
 
@@ -72,6 +83,10 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 	}
 
 	record SeasonTotal(Integer playerId, Long starts, Long minutes) {
+
+	}
+
+	record ShareRow(Integer playerId, String position, BigDecimal xg, BigDecimal xa, Long minutes) {
 
 	}
 

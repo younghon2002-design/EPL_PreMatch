@@ -24,6 +24,8 @@ import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerMatchStatRepository;
 import com.eplprematch.backend.player.PlayerMatchStatRepository.ScorerRow;
 import com.eplprematch.backend.player.PlayerRepository;
+import com.eplprematch.backend.player.PlayerShareService;
+import com.eplprematch.backend.player.PlayerShareService.TeamShares;
 import com.eplprematch.backend.player.PlayerStatus;
 import com.eplprematch.backend.player.UnavailablePlayer;
 import com.eplprematch.backend.prediction.AccuracyService;
@@ -65,9 +67,11 @@ public class MatchDetailService {
 
 	private final PredictionHistoryService history;
 
+	private final PlayerShareService shares;
+
 	MatchDetailService(MatchRepository matches, MatchService matchService, MatchStatRepository matchStats, PlayerMatchStatRepository playerStats, PlayerRepository players,
 			StandingRepository standings, VoteCountRepository votes, AccuracyService accuracy,
-			TeamDirectory teams, PredictionHistoryService history) {
+			TeamDirectory teams, PredictionHistoryService history, PlayerShareService shares) {
 		this.matches = matches;
 		this.matchService = matchService;
 		this.matchStats = matchStats;
@@ -78,6 +82,7 @@ public class MatchDetailService {
 		this.accuracy = accuracy;
 		this.teams = teams;
 		this.history = history;
+		this.shares = shares;
 	}
 
 	public MatchDetail detail(int id) {
@@ -157,8 +162,17 @@ public class MatchDetailService {
 	private Sides<List<UnavailablePlayer>> unavailable(Integer home, Integer away) {
 		List<Player> rows = players.findByTeamIdInAndStatusInOrderByMinutesDescWebNameAsc(List.of(home, away),
 				PlayerStatus.UNAVAILABLE);
-		return new Sides<>(rows.stream().filter((p) -> home.equals(p.getTeamId())).map(UnavailablePlayer::from).toList(),
-				rows.stream().filter((p) -> away.equals(p.getTeamId())).map(UnavailablePlayer::from).toList());
+		TeamShares homeShares = shares.forTeam(home);
+		TeamShares awayShares = shares.forTeam(away);
+		return new Sides<>(
+				rows.stream()
+					.filter((p) -> home.equals(p.getTeamId()))
+					.map((p) -> UnavailablePlayer.from(p, homeShares))
+					.toList(),
+				rows.stream()
+					.filter((p) -> away.equals(p.getTeamId()))
+					.map((p) -> UnavailablePlayer.from(p, awayShares))
+					.toList());
 	}
 
 	private Stats stats(int matchId) {

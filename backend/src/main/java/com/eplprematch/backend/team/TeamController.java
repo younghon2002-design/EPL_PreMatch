@@ -12,6 +12,8 @@ import com.eplprematch.backend.common.ItemsResponse;
 import com.eplprematch.backend.match.MatchService;
 import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerRepository;
+import com.eplprematch.backend.player.PlayerShareService;
+import com.eplprematch.backend.player.PlayerShareService.TeamShares;
 import com.eplprematch.backend.player.PlayerStatus;
 import com.eplprematch.backend.player.UnavailablePlayer;
 import com.eplprematch.backend.team.TeamDetail.Squad;
@@ -32,13 +34,19 @@ class TeamController {
 
 	private final StartingXiCalculator startingXi;
 
+	private final PlayerShareService shares;
+
+	private final KeyPlayerCalculator keyPlayers;
+
 	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches,
-			StartingXiCalculator startingXi) {
+			StartingXiCalculator startingXi, PlayerShareService shares, KeyPlayerCalculator keyPlayers) {
 		this.teams = teams;
 		this.directory = directory;
 		this.players = players;
 		this.matches = matches;
 		this.startingXi = startingXi;
+		this.shares = shares;
+		this.keyPlayers = keyPlayers;
 	}
 
 	@GetMapping("/api/teams")
@@ -52,14 +60,15 @@ class TeamController {
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team " + id + " not found"));
 		List<Player> roster = players.findByTeamIdOrderByMinutesDescWebNameAsc(id);
 		List<Player> squad = roster.stream().filter(PlayerStatus::inSquad).toList();
+		TeamShares teamShares = shares.forTeam(id);
 		List<UnavailablePlayer> unavailable = roster.stream()
 			.filter(PlayerStatus::unavailable)
-			.map(UnavailablePlayer::from)
+			.map((p) -> UnavailablePlayer.from(p, teamShares))
 			.toList();
 		return new TeamDetail(TeamSummary.from(team), startingXi.calculate(id, roster),
 				new Squad(byPosition(squad, "GKP"), byPosition(squad, "DEF"), byPosition(squad, "MID"),
 						byPosition(squad, "FWD")),
-				unavailable, matches.upcoming(id, UPCOMING_LIMIT));
+				unavailable, matches.upcoming(id, UPCOMING_LIMIT), keyPlayers.select(roster, teamShares));
 	}
 
 	private static List<SquadPlayer> byPosition(List<Player> squad, String position) {

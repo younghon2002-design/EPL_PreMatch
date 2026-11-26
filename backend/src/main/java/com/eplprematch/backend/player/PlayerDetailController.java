@@ -15,6 +15,8 @@ import com.eplprematch.backend.config.AppProperties;
 import com.eplprematch.backend.match.Match;
 import com.eplprematch.backend.match.MatchRepository;
 import com.eplprematch.backend.match.MatchService;
+import com.eplprematch.backend.player.PlayerShareService.Share;
+import com.eplprematch.backend.player.PlayerShareService.TeamShares;
 import com.eplprematch.backend.player.PlayerViews.Drawer;
 import com.eplprematch.backend.player.PlayerViews.DrawerPlayer;
 import com.eplprematch.backend.player.PlayerViews.Page;
@@ -42,14 +44,17 @@ class PlayerDetailController {
 
 	private final AppProperties app;
 
+	private final PlayerShareService shares;
+
 	PlayerDetailController(PlayerRepository players, PlayerMatchStatRepository stats, MatchRepository matches,
-			MatchService matchService, TeamDirectory teams, AppProperties app) {
+			MatchService matchService, TeamDirectory teams, AppProperties app, PlayerShareService shares) {
 		this.players = players;
 		this.stats = stats;
 		this.matches = matches;
 		this.matchService = matchService;
 		this.teams = teams;
 		this.app = app;
+		this.shares = shares;
 	}
 
 	/**
@@ -89,10 +94,27 @@ class PlayerDetailController {
 			.stream()
 			.map((row) -> MatchLogEntry.from(row, teamById))
 			.toList();
+		TeamShares teamShares = shares.forTeam(p.getTeamId());
+		Share share = teamShares.of(p.getPlayerId());
 		return new Page(
 				new PagePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), teamById.get(p.getTeamId()),
-						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p)),
+						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p),
+						share.attShare(), share.dfnShare(), shareRank(p, share, teamShares)),
 				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
+	}
+
+	/** 그 팀 스쿼드(u·n 제외) 안 attShare 공동 순위: 1 + 비중이 더 큰 선수 수 */
+	private Integer shareRank(Player p, Share share, TeamShares teamShares) {
+		if (share.attShare() == null || !PlayerStatus.inSquad(p)) {
+			return null;
+		}
+		long above = players.findByTeamIdOrderByMinutesDescWebNameAsc(p.getTeamId())
+			.stream()
+			.filter(PlayerStatus::inSquad)
+			.map((other) -> teamShares.of(other.getPlayerId()).attShare())
+			.filter((other) -> other != null && other > share.attShare())
+			.count();
+		return (int) above + 1;
 	}
 
 	private Player findPlayer(int playerId) {

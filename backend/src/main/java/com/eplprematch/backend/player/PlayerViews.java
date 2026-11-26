@@ -31,9 +31,14 @@ public final class PlayerViews {
 
 	}
 
-	/** photoUrl은 API-Football 사진 주소(짝이 없으면 null, PlayerPhoto) */
+	/**
+	 * photoUrl은 API-Football 사진 주소(짝이 없으면 null, PlayerPhoto). attShare·dfnShare는 지금 소속 팀의 비중
+	 * (PlayerShareService, 🔸 잠정 정의), shareRank는 그 팀 스쿼드(status u·n 제외) 안 attShare 공동 순위(1, 1, 3). 비중이
+	 * null이거나 선수가 스쿼드 밖(u·n)이면 null
+	 */
 	public record PagePlayer(Integer id, String webName, String position, TeamSummary team, String status,
-			String news, Instant newsAddedAt, Short chanceOfPlayingNext, String photoUrl) {
+			String news, Instant newsAddedAt, Short chanceOfPlayingNext, String photoUrl, Double attShare,
+			Double dfnShare, Integer shareRank) {
 
 	}
 
