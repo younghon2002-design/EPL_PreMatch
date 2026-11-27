@@ -41,7 +41,9 @@ class BackendApplicationTests {
 				""", String.class);
 		assertThat(tables).containsExactlyInAnyOrder("teams", "players", "matches", "standings", "team_elo",
 				"player_match_stats", "lineups", "predictions", "vote_counts", "match_stats", "collection_runs",
-				"news_articles", "fduk_results", "prediction_history", "model_results");
+				"news_articles", "fduk_results", "prediction_history", "model_results",
+				// V11 C2 예측 게임
+				"game_profiles", "game_sessions", "game_ledger", "game_picks", "game_season_picks", "game_owned_items");
 	}
 
 	@Test
