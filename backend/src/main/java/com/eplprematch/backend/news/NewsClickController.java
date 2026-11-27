@@ -1,8 +1,6 @@
 package com.eplprematch.backend.news;
 
-import java.net.URI;
 import java.time.Clock;
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.eplprematch.backend.common.ClientAddress;
 import com.eplprematch.backend.common.PerMinuteLimiter;
+import com.eplprematch.backend.common.SameOrigin;
 
 /**
  * POST /api/news/{id}/click → 204 (11-27 팀원 요청). 조회 수(click_count, V10)를 한 문장으로 1 올린다
@@ -54,7 +53,7 @@ class NewsClickController {
 
 	@PostMapping("/api/news/{id}/click")
 	ResponseEntity<Void> click(@PathVariable String id, HttpServletRequest request) {
-		if (!sameSite(request)) {
+		if (!SameOrigin.matches(request)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Origin is not this site");
 		}
 		String ip = ClientAddress.of(request);
@@ -73,32 +72,6 @@ class NewsClickController {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Article not found");
 		}
 		return ResponseEntity.noContent().build();
-	}
-
-	/** Origin이 없거나, 있으면 그 host:port가 이 요청의 host:port와 같다 (기본 포트 80·443은 뺀다) */
-	static boolean sameSite(HttpServletRequest request) {
-		String origin = request.getHeader("Origin");
-		if (origin == null) {
-			return true;
-		}
-		URI uri;
-		try {
-			uri = URI.create(origin.trim());
-		}
-		catch (IllegalArgumentException ex) {
-			return false;
-		}
-		if (uri.getHost() == null || uri.getScheme() == null) {
-			return false;  // "null" 등
-		}
-		String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-		return hostPort(uri.getHost(), uri.getPort(), scheme)
-			.equals(hostPort(request.getServerName(), request.getServerPort(), request.getScheme()));
-	}
-
-	private static String hostPort(String host, int port, String scheme) {
-		boolean standard = port == -1 || ("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443);
-		return host.toLowerCase(Locale.ROOT) + (standard ? "" : ":" + port);
 	}
 
 }
