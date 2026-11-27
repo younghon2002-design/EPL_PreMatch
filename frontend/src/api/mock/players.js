@@ -152,9 +152,12 @@ export function teamPlayers(team, allMatches) {
   const unavailable = squadList.filter((p) => ['i', 's', 'd'].includes(p.status)).sort(byMinutes)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
       chanceOfPlayingNext: p.chanceOfPlayingNext, attShare: p.attShare, dfnShare: p.dfnShare }))
-  const keyPlayers = squadList.filter((p) => p.position !== 'GKP')
+  // keyPlayers 6명 (영훈 11-27): 공격 기여 상위 필드 선수 5명 + 출전 시간이 가장 많은 GK 1명
+  const outfield = squadList.filter((p) => p.position !== 'GKP')
     .sort((a, b) => (b.attShare ?? -1) - (a.attShare ?? -1) || b.totals.minutes - a.totals.minutes)
     .slice(0, 5)
+  const keeper = squadList.filter((p) => p.position === 'GKP').sort((a, b) => b.totals.minutes - a.totals.minutes).slice(0, 1)
+  const keyPlayers = [...outfield, ...keeper]
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
       xg: p.totals.xg, xa: p.totals.xa, attShare: p.attShare, dfnShare: p.dfnShare, photoUrl: p.photoUrl }))
 

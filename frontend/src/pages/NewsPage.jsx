@@ -12,12 +12,16 @@ import { shortName } from '../lib/teams.js'
 import StateMessage from '../components/common/StateMessage.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import Icon from '../components/common/Icon.jsx'
+import { NEWS_DEFAULT_IMAGE, teamHeroImage } from '../config/images.js'
 import styles from './NewsPage.module.css'
 
 const SIZE = 12          // 왼쪽 목록 한 번에 받는 기사 수 (맨 앞 1건은 주요 뉴스 카드)
 const FAV_SIZE = 8       // 응원 팀 칸: 처음 3건, 화살표로 펼치면 8건까지
 const FAV_FOLDED = 3
 const REC_LIMIT = 3
+const Q_MIN = 2
+const Q_MAX = 50
+const BIG_PHOTO_MIN = 800   // 이보다 좁은 사진은 큰 카드에 늘리지 않는다 (BBC 썸네일 240px)
 const FAV_KEY = 'news:team'   // 이 브라우저에 저장하는 응원 팀 (null = 고르지 않음, 없으면 프로필 응원 팀)
 
 // 리그 › 주요 뉴스 (시안 News, 11-26 확정)
@@ -51,8 +55,13 @@ function NewsPage() {
   }, [list.data])
 
   const searching = query.trim() !== ''
+  // 서버 검색 q는 2~50자 (입력칸 maxLength 50, 한 글자는 보내지 않고 안내)
+  const tooShort = NEWS_V2_ON && searching && query.trim().length < Q_MIN
   const q = useDebounced(query.trim(), 300)
-  const serverSearch = useApi((signal) => (NEWS_V2_ON && q ? api.news({ q, size: 30 }, signal) : Promise.resolve(null)), [q])
+  const serverSearch = useApi(
+    (signal) => (NEWS_V2_ON && q.length >= Q_MIN ? api.news({ q: q.slice(0, Q_MAX), size: 30 }, signal) : Promise.resolve(null)),
+    [q],
+  )
   const found = useMemo(() => {
     if (!searching) return []
     if (NEWS_V2_ON) return serverSearch.data?.items ?? []
@@ -89,7 +98,9 @@ function NewsPage() {
       <div className={styles.bar}>
         {searching && (
           <p className={styles.found} role="status">
-            {NEWS_V2_ON && (serverSearch.loading || q !== query.trim())
+            {tooShort
+              ? '두 글자 이상 입력해 주세요'
+              : NEWS_V2_ON && (serverSearch.loading || q !== query.trim())
               ? `‘${query.trim()}’ 찾는 중…`
               : `‘${query.trim()}’ 검색 결과 ${found.length}건${!NEWS_V2_ON && hasNext ? ' · 지금까지 불러온 기사 중' : ''}`}
           </p>
@@ -118,7 +129,7 @@ function NewsPage() {
                 {found.map((n) => <li key={n.id} className={styles.item}><Article n={n} /></li>)}
               </ul>
             ) : (
-              items.length > 0 && !(NEWS_V2_ON && (serverSearch.loading || q !== query.trim())) && (
+              items.length > 0 && !tooShort && !(NEWS_V2_ON && (serverSearch.loading || q !== query.trim())) && (
                 <StateMessage>‘{query.trim()}’ 검색 결과가 없어요. 팀이나 선수 이름으로 다시 찾아보세요</StateMessage>
               )
             )
@@ -156,6 +167,10 @@ function NewsPage() {
           <RecommendedNews recs={recs} favTeam={favTeam} />
         </aside>
       </div>
+
+      <p className={styles.notice}>
+        비상업 수업 과제예요 · 기사와 사진의 권리는 각 언론사(BBC Sport · Sky Sports · The Athletic)에 있어요 · 제목·요약은 AI가 정리했고 원문은 언론사 사이트에서 볼 수 있어요
+      </p>
     </div>
   )
 }
@@ -172,18 +187,41 @@ function NewsLink({ n, href, className, children, ...rest }) {
 
 const when = (iso) => (Date.now() - new Date(iso).getTime() < 86400000 ? formatRelative(iso) : formatShortDateTime(iso))
 
-/** 주요 뉴스: 폭 전체 카드. 사진이 오면 배경 사진, 아니면 관련 팀 엠블럼을 크게 깐다 */
+/**
+ * 주요 뉴스: 폭 전체 카드
+ * - 기사 사진이 크면(가로 800px 이상) 카드 전체 배경, 작으면(BBC는 240px) 흐린 배경 + 오른쪽에 원래 크기로 작게
+ * - 사진 오른쪽 위에 © 언론사
+ * - 사진이 없으면 관련 팀 대문 이미지 → 구단 엠블럼, 팀이 없는 리그 전체 기사는 기본 이미지
+ */
 function LeadArticle({ n }) {
   const v = newsView(n)
   const [broken, setBroken] = useState(false)
+  const [small, setSmall] = useState(false)
+  const photo = v.image && !broken ? v.image : null
+  const teamImg = teamHeroImage(n.teams?.[0]?.tla)
   return (
     <NewsLink n={n} href={v.href} className={styles.hero}>
-      {v.image && !broken ? (
-        <img className={styles.heroImg} src={v.image} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-      ) : (
+      {photo ? (
+        <>
+          <img
+            className={small ? styles.heroBlur : styles.heroImg}
+            src={photo}
+            alt=""
+            referrerPolicy="no-referrer"
+            onLoad={(e) => setSmall(e.currentTarget.naturalWidth < BIG_PHOTO_MIN)}
+            onError={() => setBroken(true)}
+          />
+          {small && <img className={styles.heroInset} src={photo} alt="" referrerPolicy="no-referrer" />}
+          <span className={styles.heroCredit}>© {v.source}</span>
+        </>
+      ) : teamImg ? (
+        <img className={styles.heroImg} src={teamImg} alt="" />
+      ) : n.teams?.length ? (
         <span className={styles.heroCrests} aria-hidden="true">
-          {(n.teams ?? []).slice(0, 2).map((t) => <TeamBadge key={t.id} team={t} size={150} />)}
+          {n.teams.slice(0, 2).map((t) => <TeamBadge key={t.id} team={t} size={150} />)}
         </span>
+      ) : (
+        <img className={styles.heroImg} src={NEWS_DEFAULT_IMAGE} alt="" />
       )}
       <span className={styles.heroShade} aria-hidden="true" />
       <span className={styles.heroBody}>
@@ -218,19 +256,29 @@ function Article({ n, rank }) {
         {v.summary && <p className={styles.desc}>{v.summary}</p>}
         <Tags teams={n.teams} />
       </div>
-      <Thumb n={n} image={v.image} className={styles.thumb} badge={44} />
+      <Thumb n={n} v={v} className={styles.thumb} badge={44} />
     </article>
   )
 }
 
-/** 기사 사진 (없거나 못 불러오면 관련 팀 엠블럼, 팀도 없으면 아무것도 안 그림) */
-function Thumb({ n, image, className, badge }) {
+/**
+ * 기사 사진 + © 언론사. 없거나 못 불러오면 관련 팀 대문 이미지 → 구단 엠블럼,
+ * 팀이 없는 리그 전체 기사는 기본 이미지
+ */
+function Thumb({ n, v, className, badge }) {
   const [broken, setBroken] = useState(false)
-  if (image && !broken) {
-    return <img className={className} src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  if (v.image && !broken) {
+    return (
+      <span className={`${className} ${styles.photo}`}>
+        <img src={v.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        <span className={styles.credit}>© {v.source}</span>
+      </span>
+    )
   }
   const ts = (n.teams ?? []).slice(0, 2)
-  if (!ts.length) return null
+  const teamImg = teamHeroImage(ts[0]?.tla)
+  if (teamImg) return <img className={className} src={teamImg} alt="" loading="lazy" />
+  if (!ts.length) return <img className={className} src={NEWS_DEFAULT_IMAGE} alt="" loading="lazy" />
   return (
     <span className={`${className} ${styles.thumbCrest}`} aria-hidden="true">
       {ts.map((t) => <TeamBadge key={t.id} team={t} size={ts.length > 1 ? Math.round(badge * 0.8) : badge} />)}
@@ -256,6 +304,7 @@ function NewsSearch({ value, onChange }) {
         type="search"
         aria-label="뉴스 검색"
         placeholder="팀, 선수, 키워드 검색"
+        maxLength={Q_MAX}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === 'Escape' && onChange('')}
@@ -371,7 +420,7 @@ function SideArticle({ n, reason }) {
         <h3 className={styles.sideItemTitle}><NewsLink n={n} href={v.href}>{v.headline}</NewsLink></h3>
         <span className={styles.sideSource}>{when(n.publishedAt)}</span>
       </div>
-      <Thumb n={n} image={v.image} className={styles.sideThumb} badge={34} />
+      <Thumb n={n} v={v} className={styles.sideThumb} badge={34} />
     </article>
   )
 }
