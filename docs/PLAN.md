@@ -73,7 +73,8 @@ Nov 1, 2026 · @Won
 | 확장 5 | LLM 자연어 검색 | "아스널 부상 소식" 같은 문장을 LLM이 검색 조건(JSON)으로 바꾸고, 결과는 키워드 검색과 같은 DB 조회로 보여준다. API 키는 EC2에만, IP당 횟수 제한과 같은 질문 캐시 |
 | 확장 6 | 관심 팀 설정 | 로그인 없이 좋아하는 팀을 고르면 브라우저에 저장하고, 홈에서 그 팀 경기·뉴스를 먼저 보여준다 |
 | 확장 7 | LLM 답변형 검색 (RAG) | DB에서 찾은 기사·경기만 근거로 3줄 답변 + 출처 링크 |
-| 제외 | 로그인·개인 랭킹 | 범위 과다, 시연 때 사용자가 적어 랭킹이 비어 보임 |
+| C2 (11-20 합의, 11-27 서버) | 예측 게임: 닉네임 프로필(비밀번호·이메일 없음) · 가상 포인트 · 이번 라운드 주요 매치 5경기 예측 · 정산 · 예측 순이익 랭킹(모델 기준선과 비교) · 시즌 우승팀 예측(저장만) · 꾸미기 상점 | 다른 기기에서 복구 코드로 이어진다. 서버가 여러 대여도 같은 쿠키로 이어지고(무상태), 동시 요청에도 포인트가 어긋나지 않으며, 정산은 한 번만 된다. **가상 포인트만**(충전·환전·선물·현금화 없음). intent `docs/intent/stage-c2-game-server.md`, 규칙 `docs/api/conventions.md` 'C2 예측 게임' |
+| 제외 | 비밀번호·이메일 로그인 (11-20부터 '개인 랭킹'은 C2 예측 게임으로 대신함) | 범위 과다, HTTPS가 없어 비밀번호를 평문으로 받게 된다 |
 | 제외 | 라이브 스코어 | 전 경기 문자중계·라이브 스코어 화면은 만들지 않음 (API-Football 무료 하루 100회 제한). 인플레이용 대표 1경기만 예외 (확장 2) |
 
 **공통 완료 기준**: 모든 화면은 모바일 폭(390px)에서도 깨지지 않고 데스크톱과 같은 정보를 볼 수 있다. 모든 시각은 KST로 표시하고, 데이터가 없거나 수집이 실패했을 때도 빈 화면 대신 안내 문구를 보여준다.
@@ -344,8 +345,14 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | vote\_counts | match\_id | home, draw, away, updated\_at | MVP |
 | collection\_runs | run\_id | source, started\_at, finished\_at, status, item\_count, error | MVP |
 | news\_articles | article\_id (URL 해시) | source, team\_ids, title, title\_ko, summary\_src, summary\_ko, url, published\_at, collected\_at | MVP |
+| game\_profiles (C2, V11) | profile\_id | nickname(대소문자 무시 유일), team\_id, 동의 여부, alerts(json), recovery\_hash(SHA-256), balance(잔액 캐시, 0 이상), profit(정산된 순이익), first\_pick\_at, load\_test, created\_at | C2 |
+| game\_sessions (C2) | token\_hash(SHA-256) | profile\_id, created\_at, last\_seen\_at, expires\_at | C2 |
+| game\_ledger (C2) | entry\_id | profile\_id, type(join·checkin·pick·refund·win·miss·shop·refill), text, delta, balance\_after, ref\_key(한 번만 받는 것, 프로필마다 유일) | C2 |
+| game\_picks (C2) | pick\_id | (profile\_id, match\_id) 유일, choice, stake(50·100·300·500), multiplier(저장 시점 고정), status(pending·won·lost), payout, picked\_at, settled\_at | C2 |
+| game\_season\_picks (C2) | (profile\_id, season) | team\_id(0 = 그 외 팀), name, stake, multiplier, status, picked\_at | C2 |
+| game\_owned\_items (C2) | (profile\_id, item\_id) | category, equipped(분류마다 하나), acquired\_at | C2 |
 
-사용자 테이블은 없다(로그인 제외). 화면의 '최근 업데이트'는 `collection_runs`의 마지막 성공 시각에서 가져온다.
+비밀번호 로그인용 사용자 테이블은 없다. C2(11-27, V11)의 닉네임 프로필은 위 `game_` 테이블 6개이고, 개인정보는 닉네임·동의 여부·응원 팀·알림 설정뿐이다(IP·토큰·복구 코드 원문은 저장하지 않는다). 적재 Lambda(`epl_loader`)에는 게임 테이블 권한을 주지 않는다(`infra/sql/loader-role.sql`). 화면의 '최근 업데이트'는 `collection_runs`의 마지막 성공 시각에서 가져온다.
 
 ### 10-1. 컬럼 상세 (PostgreSQL)
 
@@ -546,7 +553,7 @@ IP는 원문 대신 해시로만 저장하고, 삭제는 is\_deleted로 숨긴�
 
 ## 11. 백엔드 API 명세 초안
 
-Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 시각은 ISO 8601 UTC로 내려주고 프론트에서 KST로 바꾼다. 응답 형식(필드 이름, 목록 감싸기, 팀 요약, 오류, 페이지, KST 날짜 필터, 표시용 예측)은 리포의 docs/api/conventions.md가 기준이고, 실제 응답은 docs/api/의 예시 문서에 있다. 2단계에서 아래 MVP API를 모두 구현했다(검색·게시판은 확장).
+Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다(→ 11-27 뉴스 클릭, C2 예측 게임 쓰기가 더해졌다). 응답의 시각은 ISO 8601 UTC로 내려주고 프론트에서 KST로 바꾼다. 응답 형식(필드 이름, 목록 감싸기, 팀 요약, 오류, 페이지, KST 날짜 필터, 표시용 예측)은 리포의 docs/api/conventions.md가 기준이고, 실제 응답은 docs/api/의 예시 문서에 있다. 2단계에서 아래 MVP API를 모두 구현했다(검색·게시판은 확장).
 
 | 메서드 | 경로 | 설명 | 단계 |
 | --- | --- | --- | --- |
@@ -567,6 +574,10 @@ Spring Boot API는 투표 1개를 빼면 전부 조회 전용이다. 응답의 �
 | GET | `/api/search?q=` | 키워드 검색: 팀·선수·뉴스 묶음 결과 | 확장 1 |
 | GET | `/api/search/ask?q=` | LLM 자연어 검색: 질문 → 검색 조건 → 같은 결과 형식, IP당 횟수 제한 초과 시 429 | 확장 5 |
 | GET | `/api/predictions/accuracy` | 경기 상세 AI 패널용 성적: 시즌 적중률·기준선 대비 Log Loss·AI vs 팬 (5·6절, 별도 화면 없음) | MVP |
+| GET / POST / DELETE | `/api/profile` (+ `/nicknames/check`, `/logout`, `/restore`, `/recovery-code`) | 닉네임 프로필: 만들기(1,000P, 복구 코드 한 번)·내 프로필·복구·삭제. 세션은 httpOnly 쿠키 | C2 |
+| GET / POST / PUT | `/api/me/wallet`, `/api/me/check-in`, `/api/me/alerts`, `/api/me/equipped` | 보유 포인트·거래 내역, 출석 +50P, 알림 설정(저장만), 장착 | C2 |
+| GET / PUT | `/api/game`, `/api/game/picks`, `/api/game/season-pick`, `/api/game/leaderboard`, `/api/game/me` | 이번 라운드 주요 매치 + 보상 배수, 예측 저장(서버가 배수 고정), 시즌 예측, 예측 순이익 랭킹, 내 기록 | C2 |
+| GET / POST | `/api/shop`, `/api/shop/{itemId}/purchase` | 꾸미기 상점(가상 포인트) | C2 |
 | GET / POST | `/api/posts?category=&page=` | 게시글 목록 / 작성 (닉네임·비밀번호, IP당 횟수 초과 시 429) | 확장 3 |
 | GET / PUT / DELETE | `/api/posts/{id}` | 글 상세 / 수정·삭제 (비밀번호 또는 관리자 키) | 확장 3 |
 | POST / DELETE | `/api/posts/{id}/comments` | 댓글 작성 / 삭제 | 확장 3 |
@@ -595,7 +606,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | Systems Manager | 11-25 권한 시뮬레이션: LabRole에 Session Manager 권한 allowed | 웹 서버에 SSH를 열지 않고 Session Manager·콘솔 출력으로 본다. 실제 연결은 첫 ASG 인스턴스에서 확인 |
 | RDS 사양 | nano\~medium(버스터블), gp2 100GB 이하, 향상된 모니터링 미지원 | db.t3.micro 수준, 생성 시 향상된 모니터링 체크 해제 |
 | Lambda | 동시 실행 최대 10개 | 수집 함수를 순차 실행 |
-| CloudFront·Cognito | 허용 목록에 없음 | React는 EC2에서 서빙, 로그인은 범위에서 제외 |
+| CloudFront·Cognito | 허용 목록에 없음 | React는 EC2에서 서빙, 비밀번호 로그인은 범위에서 제외. C2 예측 게임은 닉네임 + httpOnly 쿠키 토큰이고 HTTPS가 없어 쿠키가 평문으로 오간다(가상 포인트라 감수, 11-27) |
 | Route 53 | 도메인 등록 불가 | ALB 기본 주소 + HTTP로 시연, 실서비스라면 Route 53 + ACM 인증서 |
 | 자격 증명 | 세션마다 CLI 자격 증명 갱신 | GitHub Actions 같은 자동 배포 대신 수동 배포 스크립트 |
 | ECS·Fargate | 사용 가능(LabRole을 태스크 역할로) | 사용 가능하지만 웹 서버는 EC2로 확정(11-02) |
@@ -662,6 +673,8 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 11-27 | C2 예측 게임 서버(intent `stage-c2-game-server.md`, 영훈 승인): ① 정산은 웹 요청 때, 한 번만은 DB가 보장(프로필 행 잠금 → `status = 'pending'` 조건부 갱신 → 거래 내역 유일 키). `@Scheduled`·별도 Lambda 없음. 전체 정산은 랭킹이 나오는 읽기에서만, 요청 한 번에 끝난 경기 2개·예측 200개·150ms까지(남은 것은 다음 요청), 서버 안에서는 한 번에 하나, `SKIP LOCKED`로 사용 중인 프로필 건너뜀. 쓰기는 같은 잠금 안에서 자기 것을 먼저 정산 ② 토큰은 httpOnly 쿠키 `epl_game`(SameSite=Lax, Path=/api, 90일, SHA-256만 저장), 복구 코드 Crockford 16자(SHA-256) ③ 잔액은 캐시 + 행 잠금 + `CHECK (balance >= 0)` + 거래 내역 ④ IP 제한은 `PerMinuteLimiter`(메모리, 서버마다) — 프로필 30·복구 10, 예측 저장은 프로필당 30 ⑤ 출석·월요일 300P는 요청 때 계산(C1 규칙: 50P 미만 + 대기 예측 없음, KST 주의 첫 요청) ⑥ 업적 아이템 지급·관리자는 범위 밖, 시즌 예측은 저장만 ⑦ 연기·취소 경기 예측은 반환 후 삭제 ⑧ `epl_loader`에서 게임 테이블 권한 제외 ⑨ `X-Served-By` 헤더 | ① 서버가 여러 대라 예약 작업은 대수만큼 돈다(11-25 메모). 게임 규칙을 Java 한 곳에 두고, 동시 정산을 Testcontainers로 증명할 수 있다. 상한은 지연 정산이 한 사용자의 요청을 눈에 띄게 느리게 하지 않게(영훈 요청) ② 프론트가 고치지 않고 서버로 간다(같은 출처 fetch가 쿠키를 보냄). localStorage 토큰은 XSS로 가져갈 수 있다(PR #1 리뷰). HTTPS가 없어 Secure는 못 붙이고 평문으로 오간다(가상 포인트라 감수) ③ 같은 사람의 요청을 한 줄로 세우면 음수·이중 차감이 없고, 한 번만 받는 것은 유일 키가 막는다 ④ IP를 DB에 남기지 않는다('개인정보는 닉네임·동의만'). N대면 N배 느슨해지는 것은 뉴스 클릭과 같이 감수 ⑤ 예약 작업이 없어야 서버 여러 대에서 안전하다 ⑥ 업적 정의가 없고 발표 전에 달성할 수 없다 ⑦ 대기로 두면 주간 기본 지급을 영영 못 받는다 ⑧ 적재 코드는 게임 테이블을 쓰지 않는다(토큰 해시·잔액) ⑨ 서버 2대 이상에서 같은 쿠키로 이어지는 것을 보이는 증거 |
+| 11-20 | 닉네임 프로필 + 가상 포인트 예측 게임(시작 1,000P·출석 50P·주간 300P, 참여 포인트 × 보상 배수, 보상 배수 = 1 ÷ (확률 × 1.05) 예측 시점 고정), 예측 순이익 랭킹(모델 기준선과 비교), 꾸미기 상점. 프론트 C1은 브라우저 저장, C2는 서버(같은 주소·같은 응답 모양) | 팀원과 합의(`frontend/API_PROPOSAL.md` 3·4절, `docs/intent/stage-4-frontend.md`). 10-31 '포인트 배팅 게임은 하지 않음'과 2절 제외 '개인 랭킹'을 대신한다. 용어는 '보상 배수·예측·참여 포인트'('배당·베팅·걸기' 금지) |
 | 11-27 | 웹 교체에 축소 보호(`set-instance-protection`): 라운드 동안 서비스 중인 인스턴스를 보호하고, 성공하면 옛 것 하나만 풀고 원하는 대수 −1(지정 종료는 쓰지 않음), 실패하면 원하는 대수를 보호된 대수로. 새 것이 healthy가 되기 전에 끊기면 최소·보호를 그대로 두고 `Restore-AsgDeploy`로 되돌림(원래 최소는 `data/deploy-asg-state.json`). 대기 9분(헬스 유예 600초보다 짧게), healthy 2번 연속, 바꾸기 전 검사(보호 권한·최대 대수·autostop), rolling에서는 7단계 크기 복원 안 함. session-start·end가 남은 보호를 먼저 푼다 | 11-27 리뷰(D1~D14, 영훈 승인): 실패 경로가 종료 정책(OldestLaunchTemplate) 해석에 기대고 있었고, AWS 문서 문구대로라면 옛 버전이 먼저 지워져 정상 대상이 0이 될 수 있었다. 보호를 쓰면 ASG가 고를 수 있는 인스턴스가 정해진다. `detach-instances`는 기다리는 동안의 축소 알람을 못 막고, 떼어 낸 뒤 끊기면 ASG 밖에 인스턴스가 남아 쓰지 않는다. 원래 최소는 ASG 태그(권한 미확인) 대신 로컬 파일 |
 | 11-27 | 뉴스 썸네일 Sky 허용 호스트를 `e0`·`e1`·`e2.365dm.com`으로(유지 결정). 적재가 매번 그 매체의 허용 호스트 밖으로 저장된 사진을 null로 바꾼다(`thumbnailsNotAllowed`) | 피드 확인(`check_news_feeds.py feeds --images`)에서 Sky 사진이 e0 53·e1 34·e2 50이라 e0만으로는 61%가 허용 밖이었다(영훈 결정: Sky 유지). 자동 null이 없으면 매체를 빼도 저장된 사진이 남아 '끄기 → 켜기 → 3일 재적재'가 필요했다 |
 | 11-27 | 뉴스 조회순·검색(팀원 요청, 영훈 승인): `click_count`(V10에 함께), `POST /api/news/{id}/click`(한 문장 증가, 204·400·403·404·429), `sort=views`(최근 7일, 조회 수 → 발행 시각 → id), `q`(2~50자, 제목·한국어 제목·한국어 요약 ILIKE, `%`·`_` 이스케이프, 인덱스 없음). 누가 눌렀는지·IP는 남기지 않는다. 제한은 IP·기사당 분당 10번과 IP당 분당 300번 두 겹(메모리, 서버마다, 같은 날 리뷰 C2로 IP당 30번에서 바꿈), '같은 브라우저 하루 1회'는 프론트 localStorage | 발표장은 같은 와이파이라 'IP·기사당 1회'는 다른 사람의 클릭을 막는다. 서버가 여러 대면 대수만큼 느슨해지는 것은 감수한다(작은 `PerMinuteLimiter`라 C2 제출 제한과 합칠 수 있다). IP당 30번이면 발표장 전체가 한 공인 IP로 분당 30번을 나눠 써서 클릭이 빠진다(리뷰 C2). ALB 뒤라 IP는 `X-Forwarded-For` 마지막 값, 여러 줄이면 마지막 줄의 마지막 값(8080은 ALB 보안 그룹만 들어온다). 기사가 수천 건이라 검색 인덱스는 만들지 않는다 |
@@ -741,7 +754,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 | 11-01 | 선수·부상 데이터는 API-Football 대신 FPL API | 키 없음·한도 부담 없음, 이번 시즌 데이터 확인 |
 | 11-01 | 팀 Elo는 ClubElo에서 가져옴 | 직접 계산 불필요, 외부 확률을 벤치마크로 사용 가능 |
 | 11-01 | FBref 제외 | 2026년 1월 고급 통계 삭제 |
-| 10-31 | 컨셉: 정보 허브 중심 + 예측 모델(B안), 포인트 배팅 게임은 하지 않음 | 2인·6주에 맞는 범위, 서비스 정체성 명확 |
+| 10-31 | 컨셉: 정보 허브 중심 + 예측 모델(B안), 포인트 배팅 게임은 하지 않음 (→ 11-20 가상 포인트 예측 게임 C1·C2로 바뀜) | 2인·6주에 맞는 범위, 서비스 정체성 명확 |
 | 10-30 | 웹 API는 EC2(+ALB·Auto Scaling), 수집·예측은 Lambda | 상시 응답 vs 정해진 시간 작업으로 성격 분리, 클라우드 개념 시연 |
 | 10-30 | 예상 라인업 제외, 1군 스쿼드 + 부상자 (11-02 자체 계산 방식으로 변경) | 무료 예상 라인업 소스 없음 |
 | 10-30 | 리그는 EPL 한정 | 12월 중순 마감 |
@@ -752,7 +765,7 @@ React 빌드 결과물은 같은 Spring Boot 앱이 정적 파일로 서빙한�
 
 **팀 합의**
 
-- [ ] 컨셉 B안(정보 허브 중심 + 예측 모델, 포인트 게임 없음) 팀원 동의
+- [ ] 컨셉 B안(정보 허브 중심 + 예측 모델, 포인트 게임 없음) 팀원 동의 (→ 11-20 합의로 가상 포인트 예측 게임이 더해져 '포인트 게임 없음'은 바뀌었다, 15절)
 - [x] 역할 분담: 팀원 = 예측 모델 + 예측 Lambda, 영훈 = 백엔드·수집·AWS, 프론트엔드는 팀원이 모델 1차 완성 후 합류해 함께 (11-02 확정, 11-03 프론트 분담 추가)
 - [ ] 서비스명 확정 ('EPL 프리매치'는 가칭)
 - [ ] 스케일링 시연(ALB·Auto Scaling·k6 부하 테스트)을 확장 2에서 분리해 필수(A)로 올릴지 (영훈 동의, 11-03)

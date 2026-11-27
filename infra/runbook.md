@@ -12,7 +12,7 @@
 | `infra/aws/check-leftovers.ps1` | 시간 과금 리소스가 남았는지 확인만 (3절) |
 | `infra/aws/upload-model-outputs.ps1` | 팀원 모델 결과(브랜치 `model-outputs`) fetch → S3 업로드 → 모델 원본 적재 (1-b, 2절 6b) |
 | `infra/aws/set-credentials.ps1` | Learner Lab 자격 증명을 `~/.aws/credentials`에 (0절) |
-| `infra/loadtest/demo.js` | (8-b) k6 부하 '킥오프 35분 전 라인업 공개 → 접속 폭주' (11절) |
+| `infra/loadtest/demo.js` | (8-b) k6 부하 '킥오프 35분 전 라인업 공개 → 접속 폭주' (11절). `-e C2_RATE`면 C2 예측 제출도(`c2.js`, 1-f) |
 
 ## 0. 준비물
 
@@ -371,6 +371,90 @@ SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official'
 ```
 
 **되돌리기**: Lambda만 옛 zip으로 다시 배포하면(`deploy-app.ps1`을 옛 커밋에서) 예상 선발 계산이 멈춘다. 이미 쓴 predicted 행은 그대로 남는다(화면에 보인다). 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절).
+
+## 1-f. C2 배포 (V11, 예측 게임 서버)
+
+**이 절을 하는 조건**: 리포가 C2 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks` 통과). 바뀌는 것은 웹(jar)과 DB(V11 게임 테이블 추가만)뿐이다. Lambda 코드는 그대로라 `deploy-app.ps1`은 필요 없고, 적재 예약도 끄지 않는다(옛·새 적재 모두 게임 테이블을 쓰지 않는다). `infra/sql/loader-role.sql`만 바뀌었으므로 DB에서 직접 한 번 다시 실행한다(아래 4). 규칙은 `docs/api/conventions.md` 'C2 예측 게임'.
+
+배포 순서 (10절 규칙 그대로: 부하 시연 중에는 하지 않는다. V11의 FK가 `matches`를 잠깐 잠그므로 세션 시작 직후 백필이 도는 동안도 피한다)
+
+1. PC에서 jar를 만든다. **이때는 `VITE_GAME_SERVER`를 켜지 않는다**: 화면은 C1(브라우저 저장) 그대로이고 서버 C2는 API(k6·curl)로만 확인한다. 화면을 서버로 바꾸는 것은 아래 6(프론트 준비 뒤)
+
+```powershell
+.\backend\gradlew.bat -p backend bootJar
+```
+
+2. `set-credentials.ps1` → `session-start.ps1 -Web asg` (5의 '서버 2대 확인'을 이 세션에서 할 거면 처음부터 `-MinSize 2`)
+3. 웹 배포 **한 번**: 새 jar에 V11이 있어 `-AllowMigration`이 필요하다. 첫 새 인스턴스가 V11을 적용한다(추가만이라 옛 서버와 함께 돌아도 된다. 교체하는 1~3분 동안 옛 서버로 간 게임 API 요청은 404지만, 화면이 아직 C1이라 사용자에게 보이지 않는다)
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
+```
+
+   - 걸리는 시간: 1대면 라운드 1번(7~8분), **2대면 라운드 2번(13~15분)**. 2대로 확인할 거면 배포 전에 늘려 두지 말고 배포 뒤에 늘리는 편이 빠르다(아래 5)
+   - 버전 확인: SSM으로 인스턴스에서 `journalctl -u epl-app | grep -i "now at version v11"`, 또는 아래 4의 psql로 `SELECT max(version::int) FROM flyway_schema_history WHERE success` → `11`
+4. **적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서:
+
+```bash
+eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
+export PGDATABASE=epl PGSSLMODE=verify-full PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem
+export PGPASSWORD="$(sudo sed -n 's/^DB_PASSWORD=//p' /etc/epl-app/epl-app.env)"
+psql <<'SQL'
+DO $$
+DECLARE
+    r record;
+BEGIN
+    FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'S') AND c.relname LIKE 'game\_%'
+    LOOP
+        EXECUTE format('REVOKE ALL ON %s %I FROM epl_loader',
+                       CASE r.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, r.relname);
+    END LOOP;
+END
+$$;
+SELECT has_table_privilege('epl_loader', 'game_profiles', 'SELECT') AS loader_reads_profiles,
+       has_table_privilege('epl_loader', 'matches', 'UPDATE') AS loader_updates_matches;
+SQL
+unset PGPASSWORD
+```
+
+   - 기대: `loader_reads_profiles` = `f`, `loader_updates_matches` = `t`
+   - 붙여 넣은 `DO` 블록은 `infra/sql/loader-role.sql`의 마지막 블록과 같다. 파일 전체를 다시 실행해도 된다(예비 epl-web에 `scp`로 올려 `psql -f`, `infra/ec2-deploy.md` ⑤에서 `ALTER ROLE ... PASSWORD`와 `LOADERPW` 단계만 빼고). 그 경우에도 적재 비밀번호는 필요 없다
+   - 앞으로 Flyway가 `game_` 테이블을 더 만들면(기본 권한 때문에 `epl_loader`에 다시 권한이 간다) 이 단계를 다시 한다
+   - SSM이 안 되면 예비 epl-web을 켜서 `infra/ec2-deploy.md` ④처럼 `PGPASSWORD`를 env 파일에서 읽어 같은 heredoc을 실행한다
+5. **서버 2대 이상에서 같은 쿠키로 이어지는지** (완성 기준). 서버마다 `/api` 응답에 `X-Served-By`(서버 이름 해시 8자)가 붙는다
+   - 2대로 늘리기: 세션을 `-MinSize 2`로 시작했으면 그대로. 아니면 배포가 끝난 뒤(교체 중에는 하지 않는다)
+
+```powershell
+aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --min-size 2 --desired-capacity 2
+aws elbv2 describe-target-health --target-group-arn <epl-asg 대상 그룹 ARN> --query "TargetHealthDescriptions[].TargetHealth.State" --output text   # healthy healthy 까지 (부팅 약 3분)
+```
+
+   - 확인 (PowerShell, 확인용 프로필은 만들고 바로 지운다. 닉네임은 ASCII라 본문 인코딩 걱정이 없다):
+
+```powershell
+$alb = 'http://<ALB 주소>'
+$jar = Join-Path $env:TEMP 'c2-check-cookie.txt'; $body = Join-Path $env:TEMP 'c2-check.json'
+[IO.File]::WriteAllText($body, '{"nickname":"c2check","agreements":{"age":true,"terms":true}}')
+curl.exe -s -c $jar -H "Content-Type: application/json" --data-binary "@$body" "$alb/api/profile" -o NUL -w "%{http_code}`n"   # 200
+$seen = 1..20 | ForEach-Object { $h = curl.exe -s -b $jar -o NUL -D - "$alb/api/profile"; ($h | Select-String '^X-Served-By: (\w+)').Matches.Groups[1].Value + ' ' + ($h | Select-Object -First 1) }
+$seen | Group-Object | Select-Object Count, Name     # 'HTTP/1.1 200'만, X-Served-By 값이 2개 이상이면 통과
+curl.exe -s -b $jar -X DELETE "$alb/api/profile"; Remove-Item $jar, $body
+```
+
+   - 되돌리기(세션을 `-MinSize 1`로 시작했을 때): `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --min-size 1 --desired-capacity 1`. 축소 보호는 배포가 끝날 때 풀리므로 ASG가 1대를 지운다(등록 해제 30초). 세션을 끝낼 거면 그냥 `session-end.ps1`(0대)
+   - 2대인 채로 다시 `deploy-asg.ps1`을 하면 라운드 2번(13~15분)이다
+6. k6 C2 (11절): 먼저 `-e PROFILE=smoke -e C2_RATE=1`, 그다음 시연 `-e PROFILE=demo -e C2_RATE=0.2`. setup이 `k6-…` 프로필을 만들고 teardown이 포인트를 확인하고 지운다
+7. **화면을 서버 게임으로 바꾸기** (프론트 준비 뒤: 복구 코드 보여주기·복구 화면 등, C2 보고의 '프론트 전달'). jar를 만들 때만 켜고 바로 끈다. 마이그레이션이 없어 `-AllowMigration`은 필요 없다
+
+```powershell
+$env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-Item Env:VITE_GAME_SERVER
+.\infra\aws\deploy-asg.ps1 -SkipBuild
+```
+
+   - 이때부터 브라우저(C1)에 있던 기록은 옮기지 않고 서버에서 새로 시작한다('시즌 오픈')
+
+**되돌리기**: 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절). V11 테이블은 남는다(옛 jar는 쓰지 않고, Flyway는 기본값으로 앞선 버전을 허용해 시작한다). 게임 데이터를 지우려면 마스터로 `DELETE FROM game_profiles;`(나머지는 연쇄 삭제)
 
 ## 2. 세션 시작
 
@@ -756,7 +840,10 @@ instance refresh를 뺀 뒤 롤백이 실패할 수 있는 곳은 하나다. 11-
 
 - k6 `PEAK`·`HOLD`와 확장 기준(600/분, `alb.yaml`의 `RequestsPerTarget`)은 첫 예행에서 맞춘다. RDS CPU가 80%를 넘으면 웹을 늘려도 빨라지지 않으므로 `PEAK`를 낮춘다
 - 녹화 원본은 약 40분, 편집본 5분 안팎. scale-in 15분은 앞뒤만 남긴다
-- 쓰기(C2 예측 제출)는 C2가 생긴 뒤 `infra/loadtest/c2.js`를 채우고 `-e C2_RATE=0.2`로 켠다
+- 쓰기(C2 예측 제출): `-e C2_RATE=0.2`를 더한다(1-f 배포 뒤). 라인업을 본 사용자 5명 중 1명꼴로 이번 라운드 주요 매치 하나에 50P를 예측한다(`infra/loadtest/c2.js`). setup이 부하 테스트 프로필 `k6-<실행 3자>-<번호>` 20개(`-e C2_PROFILES`)를 만들어 VU들이 나눠 쓰고(같은 토큰 동시 저장 = 동시성 장면), teardown이 프로필마다 '잔액 ≥ 0, 잔액 + 진행 중 = 1000'을 확인한 뒤(`c2: wallets consistent n/n` 출력) 지운다. 프로필 만들기는 IP당 분당 30번이라 풀은 20 안팎으로 둔다
+  - 이 프로필은 `load_test`로 표시돼 랭킹·참여자 수에 안 들어간다. 실제 사용자는 `k6-` 닉네임을 만들 수 없다
+  - 열린 경기(킥오프 10분 넘게 남은 주요 매치)가 없으면 예측은 보내지 않고 `c2_no_open_match`만 센다
+  - k6가 중간에 끊겨 teardown이 못 돌았으면 남은 부하 프로필을 지운다(1-f 4처럼 SSM 인스턴스에서 psql): `SELECT count(*) FROM game_profiles WHERE load_test;` → `DELETE FROM game_profiles WHERE load_test;`(세션·거래 내역·예측은 연쇄 삭제)
 
 **기록** (완성 기준: 시각과 대수)
 

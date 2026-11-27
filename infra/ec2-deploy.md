@@ -185,3 +185,4 @@ unset LOADERPW PGPASSWORD
 - `\getenv`는 psql 15 이상에서 된다(postgresql16).
 - `ALTER ROLE ... PASSWORD`는 비밀번호가 평문으로 서버에 간다. 연결은 TLS라 네트워크로는 보이지 않는다. 다만 문장이 실패하면 RDS 로그(`log_min_error_statement`)에 남을 수 있다.
 - 터미널 붙여 넣기가 제대로 되는 환경이면 `\password epl_loader`가 더 안전하다(클라이언트에서 해시를 만든다).
+- 권한만 다시 줄 때(예: C2 V11 뒤 `game_` 테이블 권한 빼기, runbook 1-f 4)는 `loader-role.sql`만 다시 실행한다. 이 파일은 `epl_loader`의 비밀번호를 바꾸지 않으므로 비밀번호 파일·`\getenv`·`ALTER ROLE` 단계가 필요 없다

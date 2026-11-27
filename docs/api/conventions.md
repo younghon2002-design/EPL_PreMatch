@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md)에 있다.
 
 ## 형식
 
@@ -26,9 +26,12 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | --- | --- |
 | 없는 리소스 (없는 팀·경기·선수 id, 그 경기 두 팀 소속이 아닌 선수의 서랍, `/api` 아래 없는 경로) | 404 |
 | 잘못된 파라미터 (형식이 틀린 날짜, 숫자 자리에 문자, 허용 범위 밖 값, 허용되지 않은 `sort`, 투표 `choice`가 `HOME`·`DRAW`·`AWAY`가 아님, 본문이 JSON이 아님, 뉴스 `q`가 2~50자가 아님, 클릭 id가 64자 16진수가 아님) | 400 |
-| 다른 사이트의 `Origin`으로 온 뉴스 클릭 | 403 |
-| 뉴스 클릭이 IP·기사당 분당 10번 또는 IP당 분당 300번을 넘음 (서버마다 센다) | 429 |
+| 다른 사이트의 `Origin`으로 온 뉴스 클릭, C2 게임 쓰기(POST·PUT·DELETE) | 403 |
+| 뉴스 클릭이 IP·기사당 분당 10번 또는 IP당 분당 300번을 넘음, C2 프로필 만들기 IP당 분당 30번·복구 코드 입력 IP당 분당 10번·예측 저장 프로필당 분당 30번을 넘음 (모두 서버마다 센다) | 429 |
+| C2: 프로필이 필요한 API에 쿠키가 없거나 세션이 없음·만료 (`profile required`) | 401 |
+| C2: 게임 쓰기가 행 잠금을 2초 안에 얻지 못함 (`Busy; try again in a moment`) | 503 |
 | 투표 마감 (상태가 `SCHEDULED`·`TIMED`가 아님(`POSTPONED` 포함) 또는 킥오프 시각이 지남). `detail`에 이유 | 409 |
+| C2: 닉네임 중복·예약, 출석 중복, 예측 마감, 포인트 부족, 이미 보유·업적 전용 아이템 등 (문구는 아래 'C2 예측 게임') | 409 |
 
 `/api/**` 아래의 없는 경로는 `index.html`로 넘기지 않고 404를 준다. 그 밖의 경로만 프론트 라우팅용으로 `index.html`을 준다.
 
@@ -47,6 +50,13 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | --- | --- | --- | --- |
 | `app.season` | - | `2026` | 현재 시즌(시작 연도). 경기·순위 조회의 기준 |
 | `app.prediction.model-version` | `PREDICTION_MODEL_VERSION` | `elo-baseline-v1` | 화면에 보여줄 예측 모델. 쓰는 방식은 아래 '예측 표시와 인정 규칙' |
+| `app.game.season-deadline` | - | `2027-01-31T23:59:00Z` | C2 시즌 특별 예측 마감(UTC) |
+| `app.game.session-ttl` | - | `90d` | C2 세션 쿠키·세션 행의 만료(마지막 사용 뒤) |
+| `app.game.lock-timeout` | - | `2s` | C2 게임 쓰기가 행 잠금을 기다리는 최대 시간(넘으면 503) |
+| `app.game.settle.*` | - | `interval=5s`, `max-matches=2`, `max-picks=200`, `max-time=150ms` | C2 전체 정산: 서버마다 간격, 요청 한 번의 상한 |
+| `app.game.limits.*` | - | 프로필 30, 복구 10, 예측 저장 30 (분당) | C2 횟수 제한(서버마다) |
+
+C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`의 키 목록)를 더하지 않는다.
 
 ## 예측 표시와 인정 규칙
 
@@ -55,7 +65,8 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 규칙 | 내용 |
 | --- | --- |
 | 인정되는 예측 행 | 킥오프 전에 계산된 예측만 인정한다(`predicted_at < kickoff_at`, SQL에서 건다). |
-| 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt, features}` (`features`는 9-a에서 추가) |
+| 표시용 예측 | 인정되는 행 중 설정 모델(`app.prediction.model-version`) 행 → 없으면 `elo-baseline-v1` 행 → 둘 다 없으면 `null`. 모양은 `{modelVersion, pHome, pDraw, pAway, predictedAt, features, multiplier}` (`features`는 9-a, `multiplier`는 C2에서 추가) |
+| `multiplier` (C2) | 이 확률로 계산한 지금의 예측 게임 보상 배수 `{home, draw, away}`: 1 ÷ (확률 × 1.05)를 소수 둘째 자리로 반올림(프론트 `toMultiplier`와 같은 double 연산, 값은 `2.30`처럼 소수 둘째 자리까지). 확률이 0이면 그 결과는 `null`. 가상 포인트용 숫자이며 실제 돈과 무관하다. 예측을 저장하면 그 순간 값이 예측에 고정된다 |
 | `features` (9-a) | 그 행의 `predictions.features`(jsonb)를 그대로 내보낸다. 없으면 `null`. 키는 camelCase이고 홈·원정이 있는 값은 끝에 `Home`/`Away`, 없는 값은 접미사가 없다. `elo-baseline-v1`은 `{eloHome, eloAway, eloDiff}`(V9가 예전 `homeElo`·`awayElo` 키를 바꿨다), `xg-poisson-v1`은 `{xgHome, xgAway, likelyScore, pOver25, eloHome, eloAway, attHome, dfnHome, attAway, dfnAway}`(팀원 CSV 열을 camelCase로, 빈 값은 `null`). 모델마다 키가 다르므로 프론트는 없는 키를 견뎌야 한다 |
 | 표시용 예측을 쓰는 곳 | `/api/matches` 목록, `/api/teams/{id}`의 `upcomingMatches`, `/api/players/{id}`의 `upcoming`, `/api/matches/{id}`의 `match.prediction`과 `headToHead.matches`. 확률이 나오는 곳은 모두 같은 규칙이다 |
 | 경기 상세 | 확률은 `match.prediction` 하나뿐이다. `result.aiPick`·`aiHit`도 이 값(사용자가 실제로 본 확률)으로 판정하고, 없으면 둘 다 `null` |
@@ -190,3 +201,55 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | `configMatches` | 대표 줄 구성이 나온 경기 수 (`default`면 0) |
 | `matchCount` | 줄 구성 계산에 쓴 유효 경기 수 (`default`면 0) |
 | 선수 `starts`·`minutes` | 후보 정렬에 쓴 값 (`fpl-starts`면 경기 기록 합, `default`면 `players` 누적) |
+
+## C2 예측 게임 (닉네임 프로필·포인트·예측·정산·랭킹, 2026-11-27)
+
+intent [stage-c2-game-server.md](../intent/stage-c2-game-server.md). 응답 모양은 프론트 C1(`frontend/src/api/local/game.js`, 브라우저 저장)과 같아 프론트가 `VITE_GAME_SERVER=on`이면 고치지 않고 서버로 온다. 400·401·409의 `detail` 문구도 C1과 글자까지 같다(프론트가 `detail`로 분기한다). **가상 포인트만**: 시작 보상·출석·적중으로만 받고 충전·환전·선물·현금화가 없다. 예시는 [c2-examples.md](c2-examples.md).
+
+| 항목 | 규칙 |
+| --- | --- |
+| 프로필 | 비밀번호·이메일 없음. 저장하는 개인정보는 닉네임·동의 여부·응원 팀·알림 설정뿐이다(IP·토큰·복구 코드 원문은 어디에도 없다). 닉네임은 앞뒤 공백을 뺀 NFC 2~12자(UTF-16 단위, 프론트와 같음), 꺾쇠·따옴표·백틱·제어·서식 문자 금지(400 `nickname: 2-12 chars`). 대소문자를 무시하고 유일하다. `모델 (기준선)`, `admin…`, 헤더 `X-Load-Test: k6` 없는 `k6-…`는 예약어라 409 `nickname: taken`. 동의 `age`·`terms`가 `true`가 아니면 400 `agreements: required items missing`. `teamId`는 숫자나 숫자 문자열, 없는 팀이면 400 `teamId: invalid` |
+| 세션 쿠키 | `epl_game` = 32바이트 난수(base64url 43자). `HttpOnly; SameSite=Lax; Path=/api; Max-Age=90일`. **HTTPS가 없어 `Secure`를 붙일 수 없고 쿠키가 평문으로 오간다**(같은 와이파이에서 엿볼 수 있다). 가상 포인트 게임이라 감수한다. DB에는 SHA-256만(`game_sessions`, 기기마다 한 행, 프로필당 최근 10개). 사용 시각·만료·쿠키는 하루 한 번만 갱신한다. 서버는 세션을 메모리에 두지 않아 어느 서버로 가도 이어진다(무상태, ALB 고정 세션 없음) |
+| 401 | 프로필이 필요한 API에 쿠키가 없거나, 모르는 토큰이거나, 만료면 401 `profile required`이고 쿠키를 지운다(`Max-Age=0`). DB 오류 때는 지우지 않는다. 프로필 없이도 되는 API: `GET /api/game`, `/api/game/leaderboard`, `/api/shop`, 닉네임 확인, 로그아웃 |
+| 복구 코드 | Crockford Base32 16자 `XXXX-XXXX-XXXX-XXXX`(80비트). 만들 때 한 번만 응답에 나온다. DB에는 SHA-256만. 입력은 대소문자·하이픈·공백을 가리지 않고 O→0, I·L→1로 읽는다. 새로 받으면(`POST /api/profile/recovery-code`) 옛 코드와 지금 밖의 세션이 모두 끊긴다 |
+| 쓰기 보호 | 게임 쓰기(POST·PUT·DELETE)는 뉴스 클릭과 같은 Origin 규칙(`common/SameOrigin`): `Origin`이 있으면 이 사이트의 host:port여야 한다(다르면 403 `Origin is not this site`). 쿠키의 SameSite=Lax와 두 겹이다. 로컬 Vite 프록시를 문자열(`'/api': 'http://localhost:8080'`)로 쓰면 `changeOrigin: true`라 Host가 8080으로 바뀌어 이 검사에 걸린다(뉴스 클릭도 같다). 같은 출처인 AWS에는 해당 없다 |
+| 확인 순서 | 뉴스 클릭과 같은 틀: 403(Origin) → 429(IP: 프로필 만들기·복구) → 401 → 429(프로필: 예측·시즌 예측 저장) → 400 → 404 → 409 |
+| 횟수 제한 | `PerMinuteLimiter`(1분 고정 창, 메모리, **서버마다**)와 `ClientAddress`(X-Forwarded-For 마지막 값). 프로필 만들기 IP당 30, 복구 코드 입력 IP당 10, 예측·시즌 예측 저장 프로필당 30. 서버 N대면 N배까지 느슨하다(감수, 뉴스 클릭과 같음). IP·누가 했는지는 DB·로그에 남기지 않는다 |
+| 잔액 일관성 | 잔액은 프로필 행의 캐시(`CHECK (balance >= 0)`)이고 바뀔 때마다 거래 내역(`game_ledger`)에 `balance_after`와 한 줄. 포인트를 바꾸는 모든 쓰기는 한 트랜잭션에서 프로필 행을 먼저 잠근다(`FOR NO KEY UPDATE`, 잠금 대기 2초 넘으면 503). 한 번만 받는 것은 거래 내역 유일 키(`join`, `checkin:<KST 날짜>`, `refill:<KST 월요일>`, `settle:<예측 id>`, `void:<예측 id>`) |
+| 보상 배수·지급 | 배수 = 1 ÷ (표시용 예측 확률 × 1.05), 소수 둘째 자리. 저장하는 순간 서버가 계산해 예측에 고정한다(브라우저 값은 받지 않는다). 지급 = floor(참여 포인트 × 배수)를 **정수로** 계산한다(예: 100 × 1.13 = 113. 소수 계산 `Math.floor(100 * 1.13)`은 112) |
+| 주요 매치 5경기 | 프론트 `rounds.js`·`featured.js`와 같은 규칙(stage-4 결정 5): 현재 시즌 경기를 라운드로 묶어 FINISHED가 아닌 경기가 있는 첫 라운드(없으면 마지막), 그 라운드의 끝나지 않은 경기 중 `features.eloHome`·`eloAway`가 있는 경기를 같은 `modelVersion`끼리(`xg-poisson-v1` 우선, 없으면 가장 많은 모델) Elo 합 큰 순 → 킥오프 → id, 모자라면 나머지를 킥오프 → id 순. **다른 점: 표시용 예측이 없는 경기는 고르지 않는다**(게임 화면이 그리지 못한다) |
+| 예측 저장 | 참여 포인트 50·100·300·500(시즌 100·300·500·1000). 예측할 수 있는 경기 = 지금 주요 매치에 있고 `SCHEDULED`·`TIMED`이고 킥오프 전. 아니면 409 `match <id>: closed`. 배수가 없으면 409 `match <id>: no prediction`. 킥오프 전 변경은 이전 참여 포인트를 돌려준 뒤(`refund`) 새로 참여(`pick`). **이미 저장된 것과 같은 항목은 상태와 관계없이 아무 검사 없이 통과한다**(화면이 킥오프가 지난 대기 예측까지 다시 보내기 때문). 경기 id는 `1`~`9999999999` 형식, 한 번에 50경기·바뀐 항목 10개까지(넘으면 400). 잔액은 '바뀐 항목의 새 참여 포인트 − 이전 참여 포인트'로 판단하고(부족하면 409 `balance: insufficient`, 아무것도 저장하지 않는다) 환불을 먼저 쓴다 |
+| 시즌 특별 예측 | 선택지는 가장 늦게 적재된 시즌 시뮬레이션의 우승 확률 상위 4팀(확률 0 초과) + '그 외 팀'(`teamId` 0, 확률 = max(1 − 네 팀 합, 0.001)). 없으면 `[]`이고 저장은 400 `teamId: invalid`. 같은 팀·같은 포인트를 다시 보내면 그대로(배수도 그대로). `app.game.season-deadline`이 지나면 409 `season pick: closed`. 저장만 하고 정산은 시즌 종료 뒤(이번 범위 밖) |
+| 정산 | 웹 서버 안 예약 작업이 없다(서버 여러 대, 8-b 메모). 요청 때 하고 **DB가 한 번만을 보장한다**: 프로필 행 잠금 → `UPDATE game_picks … WHERE status = 'pending'`이 1행일 때만 지급 → 거래 내역 유일 키 `settle:<예측 id>`. FINISHED + 점수: 맞히면 `win`(지급), 틀리면 `miss`(delta 0 한 줄). FINISHED인데 점수가 없으면 기다린다. POSTPONED·CANCELLED: 대기 예측의 참여 포인트를 돌려주고(`refund`, `void:<예측 id>`) 예측을 지운다(일정이 다시 잡히면 새로 예측). SUSPENDED 등은 대기 그대로 |
+| 누가 정산하나 | 쓰기(예측·시즌 예측·구매·장착·출석)는 같은 잠금 안에서 그 사람 것을 먼저 정산한다(정산된 뒤 잔액으로 판단). `GET /api/profile`·`/api/me/wallet`·`/api/game/me`·`/api/shop`은 정산할 것이 있을 때만 그 사람 것을. `GET /api/game`·`/api/game/leaderboard`는 전체를 **요청 한 번에 끝난 경기 2개·예측 200개·150ms 중 먼저 닿는 곳까지**(오래된 킥오프부터, 최소 한 프로필) 하고 남은 것은 다음 요청이 잇는다. 서버 안에서는 한 번에 하나만(다른 요청이 정산 중이면 기다리지 않고 건너뜀), 5초 간격. 프로필은 `SKIP LOCKED`로 잠가 사용자가 쓰고 있는 프로필은 건너뛴다. 정산 실패는 로그만 남기고 읽기 응답은 그대로다. 그래서 GET이 쓰기를 할 수 있다(C1도 읽을 때 정산) |
+| 주간 기본 지급 | C1 규칙: 잔액이 최소 참여 포인트(50P)보다 적고 대기 중인 경기 예측이 없으면(시즌 예측은 빼고 본다) KST 주(월요일 시작)의 첫 요청 때 +300P(`refill`). 월요일 0시 예약이 아니라 요청 때 계산한다 |
+| 출석 | KST 날짜마다 한 번 +50P. 두 번째는 409 `check-in: already today` |
+| 랭킹 | 순이익 = 정산된 예측의 받은 포인트 − 참여 포인트(시작 보상·출석 제외). 참여자 = 예측을 한 번이라도 저장한 프로필, 부하 테스트(`load_test`, k6) 프로필은 뺀다. 공동 순위(1, 1, 3), 상위 10명(같으면 먼저 시작한 사람). 모델 기준선 = 이번 시즌 끝난 경기(점수 있음)마다 표시용 예측의 가장 높은 결과(같으면 HOME → DRAW → AWAY)에 50P, 같은 정수 지급식. `model.rank` = 1 + 모델보다 순이익이 큰 참여자 수, `aboveModel` = 그 수. `participants`·`aboveModel`은 늘 숫자 |
+| 꾸미기 상점 | 아이템 목록은 코드(`game/ShopCatalog`, `frontend/src/api/local/shopItems.js`와 같음, 두 곳을 같이 바꾼다). 사면 바로 장착하고 같은 분류의 장착은 벗는다. 업적 아이템(트로피 휘장·개근상)은 이번 범위에서 지급하지 않고 사지도 못한다(409 `item: achievement only`). 환불·선물 없음 |
+| 알림 설정 | 저장만(발송 없음). 저장한 적이 없으면 C1 기본값(응원 팀, `lineup` true, `bigChange` true, `result` false, `gameDeadline` true). 형식이 틀리면 400(알려진 팀 20개까지, 불리언 넷) |
+| 서버 표시 | `/api` 응답마다 `X-Served-By`: 서버 호스트 이름 SHA-256 앞 8자(서버 2대 이상에서 같은 쿠키로 이어지는지 보는 표시) |
+
+| API | 응답 | 세부 |
+| --- | --- | --- |
+| `POST /api/profile` | `me` + `recoveryCode`, 쿠키 | 본문 `{nickname, teamId, agreements{age, terms, alerts}}`. 시작 1,000P(`join`). 이 브라우저가 들고 온 다른 세션은 끝낸다 |
+| `GET /api/profile` | `me` = `{nickname, admin(false), teamId, team, createdAt, storage('server'), equipped{frame, emblem, title, name: 아이템 또는 null}, stats{picks, hits, settled, bestMultiplier, profit}}` | 401 |
+| `GET /api/profile/nicknames/check?nickname=` | `{nickname, available}` | 형식·예약·중복이면 `false` |
+| `POST /api/profile/logout` | `{}` | 이 브라우저의 세션만 끝내고 쿠키를 지운다 |
+| `POST /api/profile/restore` | `me`, 쿠키 | `{recoveryCode}`. 400(형식) → 404 `profile not found` |
+| `POST /api/profile/recovery-code` | `{recoveryCode}` | 새 코드. 지금 밖의 세션을 끊는다 |
+| `DELETE /api/profile` | `{}` | 프로필과 세션·거래 내역·예측·아이템을 모두 지운다 |
+| `GET /api/me/wallet` | `{balance, inPlay, potential, profit, checkedInToday, history[최근 50, 최신순]{at, type, text, delta, balance}}` | `type`: join·checkin·pick·refund·win·miss·shop·refill. `inPlay`·`potential`에 대기 중인 시즌 예측 포함 |
+| `POST /api/me/check-in` | `{balance}` | 409 `check-in: already today` |
+| `GET`·`PUT /api/me/alerts` | `{teamIds[], lineup, bigChange, result, gameDeadline}` | 저장만 |
+| `GET /api/game` | `{participants, round{matchday, matches[경기 요약 + multiplier]}, myPicks{경기 id: {choice, stake, multiplier, status, at}}(대기만), seasonPick, seasonOptions[{teamId, team, p, multiplier, label}], seasonDeadline, balance, rules{stakes, maxStake, seasonStakes}, leaderboard, stats(null)}` | `stats`는 정의가 없어 `null`(결과 화면이 읽는 자리) |
+| `PUT /api/game/picks` | `{balance, picks{경기 id: 예측}}`(내 예측 전부) | 위 '예측 저장' |
+| `PUT /api/game/season-pick` | `{balance, seasonPick{teamId, name, stake, multiplier, status, at}}` | 위 '시즌 특별 예측' |
+| `GET /api/game/leaderboard` | `{scope('server'), participants, top[{rank, name, profit}], model{name, profit, stake, rank}, me{name, profit, rank 또는 null} 또는 null, aboveModel, meAboveModel}` | `me.rank`는 예측을 아직 안 했으면 `null` |
+| `GET /api/game/me` | `{user{nickname}, balance, profit, rank, participants, modelProfit, picks[{match, choice, stake, multiplier, status, at, payout}], seasonPick}` | `picks`는 킥오프 최신순, `payout`은 상태와 관계없이 '맞히면 받는 포인트' |
+| `GET /api/shop` | `{balance 또는 null, items[{id, category, name, price, color, shape, tag, achievement, owned, equipped}]}` | 없는 값도 키를 두고 `null` |
+| `POST /api/shop/{itemId}/purchase` | `{balance, owned[아이템 id], equipped{분류: 아이템 id}}` | 404 `item not found` → 409 `item: achievement only` → `item: already owned` → `balance: insufficient` |
+| `PUT /api/me/equipped` | `{equipped{분류: 아이템 id}}` | 본문 `{category, itemId 또는 null}`. 400 `category: invalid` → 409 `item: not owned` |
+
+C1 전용 `/api/profile/list`·`/switch`·`/demo`는 만들지 않았다(`/api` 아래 없는 경로라 404).
+
+**C1과 다른 점**: `POST /api/profile` 응답에 `recoveryCode`가 더해진다 · 닉네임 중복은 대소문자 무시, 예약어도 `nickname: taken` · 예측 저장의 검사 순서는 400 → 409(C1은 마감 409가 먼저) · 같은 항목 다시 보내기는 마감 검사 없이 통과 · 시즌 예측 같은 내용이면 그대로, 마감 검사 있음 · 지급은 정수 계산 · 주요 매치에서 예측 없는 경기를 뺀다 · 연기·취소 경기의 대기 예측은 반환하고 지운다 · `equipped`와 상점 아이템은 키를 빼지 않고 `null` · 403·429·503이 있다
