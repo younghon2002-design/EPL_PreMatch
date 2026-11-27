@@ -26,9 +26,9 @@ export function lineupRush(base, data, { think, c2Rate }) {
   get(`${base}/api/matches/${id}/lineups`, 'lineups');
   get(`${base}/api/predictions/accuracy`, 'accuracy');
 
-  // (C2) 예측 제출: 토큰을 받아 제출한다. 기본 0이라 부르지 않는다
+  // (C2) 예측 제출: setup이 만든 프로필 풀의 토큰으로 제출한다. 기본 0이라 부르지 않는다
   if (c2Rate > 0 && Math.random() < c2Rate) {
-    const token = joinGame(base);
+    const token = joinGame(base, data);
     submitPrediction(base, token, id);
   }
 

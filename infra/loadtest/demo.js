@@ -3,24 +3,27 @@
 //   k6 run -e BASE_URL=http://<ALB 주소> -e PROFILE=demo infra/loadtest/demo.js
 //   k6 run -e BASE_URL=http://<ALB 주소> -e PROFILE=demo --summary-export data/loadtest/<이름>.json infra/loadtest/demo.js
 //   k6 run -e BASE_URL=http://localhost:8080 -e PROFILE=smoke infra/loadtest/demo.js      (사용자 1명, 생각 시간 0)
+//   k6 run -e BASE_URL=http://localhost:8080 -e PROFILE=smoke -e C2_RATE=1 infra/loadtest/demo.js   (C2 예측 제출까지)
 //
 // 환경변수: BASE_URL(필수) · PROFILE demo|smoke · PEAK 폭주 때 초당 새 사용자(기본 4) · HOLD 폭주 유지 분(기본 14)
 //           MATCH_ID 볼 경기(기본: 가장 가까운 예정 경기, 없으면 가장 최근 경기) · C2_RATE 예측 제출 비율(기본 0, c2.js)
+//           C2_PROFILES C2 부하 테스트 프로필 수(기본 demo 20, smoke 3. setup이 만들고 teardown이 지운다)
 //
 // 사용자 한 명 = 요청 약 7번, 약 75초 머문다(flows.js). 동시 사용자 = 도착률 × 75초 → PEAK 4면 약 300명, 약 28 RPS.
 // 확장 기준은 대상당 요청 600/분(alb.yaml)이라 평소(0.5명/초 ≈ 3.5 RPS)는 1대, 폭주 때 3대가 된다.
 // 실행기 ramping-arrival-rate: 서버가 느려져도 도착률이 그대로라 확장 시점이 예측된다.
-// 읽기만 부른다(8-b). 투표 POST는 넣지 않는다. 쓰기(C2)는 c2.js를 채운 뒤 C2_RATE로 켠다.
+// 읽기만 부른다(8-b). 투표 POST는 넣지 않는다. 쓰기(C2 예측 제출)는 C2_RATE로 켠다(c2.js, 예: 시연 -e C2_RATE=0.2).
 import { fail } from 'k6';
 import http from 'k6/http';
 import { lineupRush } from './flows.js';
-import { c2Ready } from './c2.js';
+import { c2Ready, setupC2, teardownC2 } from './c2.js';
 
 const BASE_URL = (__ENV.BASE_URL || '').replace(/\/+$/, '');
 const PROFILE = __ENV.PROFILE || 'demo';
 const PEAK = Number(__ENV.PEAK || 4);
 const HOLD = Number(__ENV.HOLD || 14);
 const C2_RATE = Number(__ENV.C2_RATE || 0);
+const C2_PROFILES = Number(__ENV.C2_PROFILES || (PROFILE === 'smoke' ? 3 : 20));
 
 const scenarios = {
   demo: {
@@ -62,7 +65,8 @@ export function setup() {
   if (C2_RATE > 0 && !c2Ready) fail('C2_RATE > 0 but infra/loadtest/c2.js is not filled in yet');
   const from = kstDate(-7);
   const to = kstDate(7);
-  if (__ENV.MATCH_ID) return { matchId: Number(__ENV.MATCH_ID), from, to };
+  const c2 = C2_RATE > 0 ? setupC2(BASE_URL, C2_PROFILES) : null;
+  if (__ENV.MATCH_ID) return { matchId: Number(__ENV.MATCH_ID), from, to, c2 };
 
   const res = http.get(`${BASE_URL}/api/matches?from=${from}&to=${to}`, { tags: { name: 'setup matches' } });
   if (res.status !== 200) fail(`GET /api/matches returned ${res.status}`);
@@ -72,9 +76,14 @@ export function setup() {
   const next = items.find((m) => Date.parse(m.kickoffAt) >= now);   // 목록은 킥오프 오름차순
   const match = next || items[items.length - 1];
   console.log(`match ${match.id} kickoff ${match.kickoffAt} (${match.status}); ${PROFILE}, peak ${PEAK}/s for ${HOLD} min`);
-  return { matchId: match.id, from, to };
+  return { matchId: match.id, from, to, c2 };
 }
 
 export default function (data) {
   lineupRush(BASE_URL, data, { think: PROFILE !== 'smoke', c2Rate: C2_RATE });
+}
+
+// C2 프로필 풀: 포인트가 맞는지 확인하고 지운다 (부하 데이터를 남기지 않는다)
+export function teardown(data) {
+  if (data && data.c2) teardownC2(BASE_URL, data.c2);
 }
