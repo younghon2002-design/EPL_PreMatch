@@ -1,0 +1,143 @@
+package com.eplprematch.backend.game;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import com.eplprematch.backend.match.DisplayPrediction;
+import com.eplprematch.backend.match.MatchSummary;
+import com.eplprematch.backend.match.Outcome;
+import com.eplprematch.backend.match.RewardMultiplier;
+import com.eplprematch.backend.team.TeamSummary;
+
+/** 보상 배수(프론트 toMultiplier와 같은 값), 정수 지급, KST 날짜·주, 주요 매치 고르기(featured.js와 같은 순서) */
+class GameHelpersTests {
+
+	// ── 보상 배수: 기대값은 frontend/src/lib/prob.js toMultiplier를 node로 계산한 값 ──
+
+	@ParameterizedTest
+	@CsvSource({ "0.3100, 3.07", "0.2600, 3.66", "0.4300, 2.21", "0.5000, 1.90", "0.2800, 3.40", "0.2400, 3.97",
+			"0.4800, 1.98", "0.0001, 9523.81", "0.9999, 0.95", "0.4200, 2.27", "0.2700, 3.53", "0.1600, 5.95" })
+	void multiplierMatchesTheFrontendFormula(String p, String expected) {
+		BigDecimal m = RewardMultiplier.of(new BigDecimal(p));
+		assertThat(m).isEqualTo(new BigDecimal(expected));
+		assertThat(m.scale()).isEqualTo(2);
+	}
+
+	@Test
+	void noProbabilityHasNoMultiplier() {
+		assertThat(RewardMultiplier.of((BigDecimal) null)).isNull();
+		assertThat(RewardMultiplier.of(BigDecimal.ZERO)).isNull();
+		RewardMultiplier m = RewardMultiplier.of(new BigDecimal("0.3100"), new BigDecimal("0.2600"), new BigDecimal("0.4300"));
+		assertThat(m.of(Outcome.HOME)).isEqualTo(new BigDecimal("3.07"));
+		assertThat(m.of(Outcome.DRAW)).isEqualTo(new BigDecimal("3.66"));
+		assertThat(m.of(Outcome.AWAY)).isEqualTo(new BigDecimal("2.21"));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "100, 1.13, 113", "300, 1.13, 339", "50, 1.14, 57", "300, 1.15, 345", "100, 2.35, 235", "50, 3.07, 153",
+			"500, 0.95, 475", "500, 9523.81, 4761905" })
+	void payoutIsTheExactFloor(int stake, String multiplier, int expected) {
+		assertThat(RewardMultiplier.payout(stake, new BigDecimal(multiplier))).isEqualTo(expected);
+	}
+
+	// ── KST ──
+
+	@Test
+	void kstDayAndMondayStartWeek() {
+		// 2026-11-29(일) 14:59Z = KST 11-29 23:59, 15:00Z = KST 11-30(월) 00:00
+		assertThat(KstCalendar.day(Instant.parse("2026-11-29T14:59:59Z"))).isEqualTo(LocalDate.parse("2026-11-29"));
+		assertThat(KstCalendar.day(Instant.parse("2026-11-29T15:00:00Z"))).isEqualTo(LocalDate.parse("2026-11-30"));
+		assertThat(KstCalendar.weekMonday(Instant.parse("2026-11-29T14:59:59Z"))).isEqualTo(LocalDate.parse("2026-11-23"));
+		assertThat(KstCalendar.weekMonday(Instant.parse("2026-11-29T15:00:00Z"))).isEqualTo(LocalDate.parse("2026-11-30"));
+	}
+
+	// ── 주요 매치 ──
+
+	private static final JsonMapper JSON = JsonMapper.builder().build();
+
+	private static final TeamSummary T = new TeamSummary(1, "A", "A", "AAA", "에이", null);
+
+	private static int nextId = 1;
+
+	private static MatchSummary match(int matchday, String kickoff, String status, String model, Double eloHome,
+			Double eloAway) {
+		JsonNode features = (eloHome == null) ? null
+				: JSON.createObjectNode().put("eloHome", eloHome).put("eloAway", eloAway);
+		DisplayPrediction p = (model == null) ? null
+				: new DisplayPrediction(model, new BigDecimal("0.4000"), new BigDecimal("0.3000"), new BigDecimal("0.3000"),
+						Instant.parse("2026-11-01T00:00:00Z"), features);
+		return new MatchSummary(nextId++, (short) 2026, (short) matchday, Instant.parse(kickoff), status, T, T, null, null, p);
+	}
+
+	private static List<Integer> ids(FeaturedRound.Round r) {
+		return r.matches().stream().map(MatchSummary::id).toList();
+	}
+
+	@Test
+	void currentRoundIsTheFirstWithAnUnfinishedMatchElseTheLast() {
+		List<MatchSummary> all = new ArrayList<>();
+		all.add(match(1, "2026-08-01T14:00:00Z", "FINISHED", "elo-baseline-v1", null, null));
+		MatchSummary open = match(2, "2026-08-08T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		all.add(open);
+		all.add(match(3, "2026-08-15T14:00:00Z", "TIMED", "elo-baseline-v1", null, null));
+		FeaturedRound.Round r = FeaturedRound.of(all);
+		assertThat(r.matchday()).isEqualTo(2);
+		assertThat(ids(r)).containsExactly(open.id());
+
+		List<MatchSummary> done = List.of(match(1, "2026-08-01T14:00:00Z", "FINISHED", "elo-baseline-v1", null, null),
+				match(2, "2026-08-08T14:00:00Z", "FINISHED", "elo-baseline-v1", null, null));
+		FeaturedRound.Round last = FeaturedRound.of(done);
+		assertThat(last.matchday()).isEqualTo(2);
+		assertThat(last.matches()).isEmpty();
+		assertThat(FeaturedRound.of(List.of()).matchday()).isNull();
+	}
+
+	@Test
+	void preferredModelByEloSumThenKickoffThenTheRestByKickoff() {
+		MatchSummary a = match(5, "2026-09-01T14:00:00Z", "TIMED", "xg-poisson-v1", 1500.0, 1500.0); // 3000
+		MatchSummary b = match(5, "2026-09-02T14:00:00Z", "TIMED", "xg-poisson-v1", 1800.0, 1700.0); // 3500
+		MatchSummary c = match(5, "2026-09-01T12:00:00Z", "TIMED", "elo-baseline-v1", 2000.0, 2000.0); // 다른 모델 → 나머지
+		MatchSummary d = match(5, "2026-08-31T12:00:00Z", "SCHEDULED", "xg-poisson-v1", null, null); // Elo 없음 → 나머지
+		MatchSummary e = match(5, "2026-09-03T14:00:00Z", "TIMED", "xg-poisson-v1", 1500.0, 1500.0); // a와 같은 합, 킥오프 늦음
+		MatchSummary noPrediction = match(5, "2026-08-30T12:00:00Z", "TIMED", null, null, null); // 고르지 않음
+		MatchSummary finished = match(5, "2026-08-29T12:00:00Z", "FINISHED", "xg-poisson-v1", 2500.0, 2500.0);
+		MatchSummary f = match(5, "2026-09-04T14:00:00Z", "TIMED", "xg-poisson-v1", null, null);
+		FeaturedRound.Round r = FeaturedRound.of(List.of(a, b, c, d, e, noPrediction, finished, f));
+		assertThat(ids(r)).containsExactly(b.id(), a.id(), e.id(), d.id(), c.id());
+	}
+
+	@Test
+	void withoutThePreferredModelTheMostCommonModelIsRankedFirstSeenWinsTies() {
+		MatchSummary a = match(7, "2026-10-01T14:00:00Z", "TIMED", "logreg-v1", 1000.0, 1000.0);
+		MatchSummary b = match(7, "2026-10-01T15:00:00Z", "TIMED", "elo-baseline-v1", 1500.0, 1500.0);
+		MatchSummary c = match(7, "2026-10-01T16:00:00Z", "TIMED", "elo-baseline-v1", 1400.0, 1400.0);
+		MatchSummary d = match(7, "2026-10-01T17:00:00Z", "TIMED", "logreg-v1", 1900.0, 1900.0);
+		MatchSummary e = match(7, "2026-10-01T18:00:00Z", "TIMED", "elo-baseline-v1", 1300.0, 1300.0);
+		assertThat(ids(FeaturedRound.of(List.of(a, b, c, d, e)))).containsExactly(b.id(), c.id(), e.id(), a.id(), d.id());
+		// 개수가 같으면 먼저 나온 모델(logreg-v1)
+		assertThat(ids(FeaturedRound.of(List.of(a, b, d, c)))).containsExactly(d.id(), a.id(), b.id(), c.id());
+	}
+
+	@Test
+	void atMostFiveAndSameKickoffGoesById() {
+		List<MatchSummary> all = new ArrayList<>();
+		for (int i = 0; i < 7; i++) {
+			all.add(match(9, "2026-10-10T14:00:00Z", "TIMED", "elo-baseline-v1", null, null));
+		}
+		assertThat(ids(FeaturedRound.of(all))).containsExactly(all.get(0).id(), all.get(1).id(), all.get(2).id(),
+				all.get(3).id(), all.get(4).id());
+	}
+
+}
