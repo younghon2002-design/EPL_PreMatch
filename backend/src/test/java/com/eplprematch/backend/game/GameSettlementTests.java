@@ -147,7 +147,21 @@ class GameSettlementTests {
 		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}");
 		jdbc.update("UPDATE matches SET status = 'FINISHED' WHERE match_id = 990005");
 		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(status().isOk());
+		// 내 쓰기(같은 잠금 안의 내 정산)도 점수 없는 경기를 건드리지 않는다
+		mvc.perform(GameApi.as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/me/check-in"),
+				a.cookie())).andExpect(status().isOk());
 		assertThat(jdbc.queryForObject("SELECT status FROM game_picks", String.class)).isEqualTo("pending");
+	}
+
+	@Test
+	void someoneElseLookingAtTheRankingSettlesEveryone() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "안들어옴");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}");
+		finish(990005, 2, 0);
+		// a는 아무 요청도 하지 않는다. 프로필 없는 방문자가 랭킹을 보면 정산된다
+		mvc.perform(get("/api/game/leaderboard")).andExpect(jsonPath("$.top[0].name").value("안들어옴"))
+			.andExpect(jsonPath("$.top[0].profit").value(207));
+		assertThat(jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class)).isEqualTo(1207);
 	}
 
 	// ── 한 번만: 여러 요청·여러 서버가 동시에 ──
