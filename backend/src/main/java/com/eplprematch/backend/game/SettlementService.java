@@ -1,0 +1,188 @@
+package com.eplprematch.backend.game;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import com.eplprematch.backend.match.Outcome;
+import com.eplprematch.backend.match.RewardMultiplier;
+
+/**
+ * 예측 정산 (C2). 웹 서버 안 예약 작업(@Scheduled)이 아니라 요청 때 한다(서버가 여러 대라 예약 작업은 대수만큼 돈다, 8-b 메모).
+ * <p>
+ * <b>한 번만 지급</b>은 DB가 보장한다: 프로필 행 잠금 → 예측 행 조건부 갱신(status = 'pending'일 때만, 1행이어야 지급) → 거래 내역
+ * 유일 키(settle:예측 id). 서버 몇 대가 같은 예측을 동시에 정산해도 두 번째는 0행으로 끝난다.
+ * <ul>
+ * <li>FINISHED + 점수 있음: 맞히면 floor(참여 포인트 × 저장된 배수) 지급(win), 틀리면 0(miss, delta 0 한 줄). 순이익 캐시에 지급 −
+ * 참여 포인트</li>
+ * <li>POSTPONED·CANCELLED: 대기 예측은 참여 포인트를 돌려주고(refund, void:예측 id) 예측 행을 지운다(일정이 다시 잡히면 새로 예측).
+ * 대기로 두면 주간 기본 지급을 영영 못 받는다. SUSPENDED 등은 그대로 대기</li>
+ * </ul>
+ * 누가 하나:
+ * <ul>
+ * <li>settleOwn: 그 사람의 쓰기·내 것 읽기에서, 이미 잡은 그 프로필 잠금 안에서 그 사람 것만(많아야 수십 개)</li>
+ * <li>sweep: 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard)에서 전체를. 요청 한 번에 끝난 경기 max-matches개·예측
+ * max-picks개·max-time 중 먼저 닿는 곳에서 멈추고 남은 것은 다음 요청이 잇는다(최소 한 프로필은 처리). 서버 안에서는 한 번에 하나만
+ * (다른 요청이 정산 중이면 기다리지 않고 건너뜀), interval 간격. 프로필은 SKIP LOCKED로 잠가 사용자가 쓰고 있는 프로필은 건너뛴다
+ * (그 사람 요청이 직접 정산한다) → 정산이 사용자를 기다리지도, 사용자가 정산을 길게 기다리지도 않는다</li>
+ * </ul>
+ */
+@Service
+class SettlementService {
+
+	static final String SETTLEABLE = """
+			((m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL)
+			 OR m.status IN ('POSTPONED', 'CANCELLED'))""";
+
+	private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
+
+	private final JdbcTemplate jdbc;
+
+	private final GameTx tx;
+
+	private final Clock clock;
+
+	private final GameProperties.Settle limits;
+
+	private final AtomicBoolean running = new AtomicBoolean();
+
+	private final AtomicLong lastSweepMillis = new AtomicLong(Long.MIN_VALUE / 2);
+
+	SettlementService(JdbcTemplate jdbc, GameTx tx, Clock gameClock, GameProperties props) {
+		this.jdbc = jdbc;
+		this.tx = tx;
+		this.clock = gameClock;
+		this.limits = props.settle();
+	}
+
+	private record Due(long pickId, String choice, int stake, BigDecimal multiplier, String status, Short homeScore,
+			Short awayScore, String label) {
+	}
+
+	/** 사용자 한 명의 정산할 예측이 있나 (읽기 전에, 잠그지 않고) */
+	boolean ownDue(long profileId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM game_picks p JOIN matches m ON "
+				+ "m.match_id = p.match_id WHERE p.profile_id = ? AND p.status = 'pending' AND " + SETTLEABLE + ")",
+				Boolean.class, profileId));
+	}
+
+	/** 잠근 프로필의 정산할 예측을 모두. 정산한 예측 수 */
+	int settleOwn(Account account) {
+		return settle(account, null);
+	}
+
+	/** 잠근 프로필의 정산할 예측 (matchIds가 있으면 그 경기만). 정산한 예측 수 */
+	private int settle(Account account, Integer[] matchIds) {
+		GameTx.requireTransaction();
+		List<Due> due = jdbc.query("""
+				SELECT p.pick_id, p.choice, p.stake, p.multiplier, m.status, m.home_score, m.away_score,
+				       th.name_ko || ' vs ' || ta.name_ko
+				FROM game_picks p JOIN matches m ON m.match_id = p.match_id
+				JOIN teams th ON th.team_id = m.home_team_id JOIN teams ta ON ta.team_id = m.away_team_id
+				WHERE p.profile_id = ? AND p.status = 'pending' AND (?::int[] IS NULL OR p.match_id = ANY (?::int[]))
+				  AND """ + SETTLEABLE + """
+				 ORDER BY m.kickoff_at, p.pick_id
+				""", (rs, n) -> new Due(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4), rs.getString(5),
+				score(rs, 6), score(rs, 7), rs.getString(8)), account.id, matchIds, matchIds);
+		int settled = 0;
+		for (Due d : due) {
+			settled += settleOne(account, d) ? 1 : 0;
+		}
+		return settled;
+	}
+
+	private static Short score(java.sql.ResultSet rs, int column) throws java.sql.SQLException {
+		short value = rs.getShort(column);
+		return rs.wasNull() ? null : value;
+	}
+
+	private boolean settleOne(Account account, Due d) {
+		Instant now = account.now;
+		if (!"FINISHED".equals(d.status())) {
+			if (jdbc.update("DELETE FROM game_picks WHERE pick_id = ? AND status = 'pending'", d.pickId()) != 1) {
+				return false;
+			}
+			account.add("refund", "경기 연기·취소 · " + d.label() + " 참여 포인트 반환", d.stake(), "void:" + d.pickId());
+			return true;
+		}
+		boolean won = Outcome.of(d.homeScore(), d.awayScore()).name().equals(d.choice());
+		int payout = won ? RewardMultiplier.payout(d.stake(), d.multiplier()) : 0;
+		int rows = jdbc.update("""
+				UPDATE game_picks SET status = ?, payout = ?, settled_at = ? WHERE pick_id = ? AND status = 'pending'
+				""", won ? "won" : "lost", payout, Account.at(now), d.pickId());
+		if (rows != 1) {
+			return false;
+		}
+		String refKey = "settle:" + d.pickId();
+		boolean added = won
+				? account.add("win", "적중 · " + d.label() + " (" + d.stake() + "P × " + d.multiplier().toPlainString() + ")",
+						payout, refKey)
+				: account.add("miss", "빗나감 · " + d.label() + " (참여 " + d.stake() + "P)", 0, refKey);
+		if (!added) {
+			throw new IllegalStateException("settled twice: pick " + d.pickId());
+		}
+		account.addProfit(payout - d.stake());
+		return true;
+	}
+
+	/** 랭킹이 나오는 읽기 앞: 전체 정산을 상한 안에서. 실패해도 읽기는 그대로 */
+	void sweep() {
+		long nowMillis = clock.millis();
+		if (nowMillis - lastSweepMillis.get() < limits.interval().toMillis() || !running.compareAndSet(false, true)) {
+			return;
+		}
+		try {
+			lastSweepMillis.set(nowMillis);
+			sweepOnce();
+		}
+		catch (RuntimeException ex) {
+			log.warn("game settlement sweep stopped (the next request goes on): {}", ex.toString());
+		}
+		finally {
+			running.set(false);
+		}
+	}
+
+	/** 한 번의 전체 정산. 처리한 예측 수 (테스트용) */
+	int sweepOnce() {
+		long deadline = clock.millis() + limits.maxTime().toMillis();
+		List<Integer> matches = jdbc.queryForList("""
+				SELECT m.match_id FROM matches m
+				WHERE EXISTS (SELECT 1 FROM game_picks p WHERE p.match_id = m.match_id AND p.status = 'pending') AND """
+				+ SETTLEABLE + " ORDER BY m.kickoff_at, m.match_id LIMIT ?", Integer.class, limits.maxMatches());
+		if (matches.isEmpty()) {
+			return 0;
+		}
+		Integer[] chosen = matches.toArray(new Integer[0]);
+		List<Long> profiles = jdbc.queryForList("""
+				SELECT DISTINCT profile_id FROM game_picks WHERE status = 'pending' AND match_id = ANY (?::int[])
+				ORDER BY profile_id LIMIT ?
+				""", Long.class, chosen, limits.maxPicks());
+		int done = 0;
+		for (long profileId : profiles) {
+			if (done > 0 && (done >= limits.maxPicks() || clock.millis() >= deadline)) {
+				break;
+			}
+			Instant now = clock.instant();
+			done += tx.run(() -> {
+				Account account = Account.tryLock(jdbc, profileId, now);
+				if (account == null) {
+					return 0;
+				}
+				int n = settle(account, chosen);
+				account.save();
+				return n;
+			});
+		}
+		return done;
+	}
+
+}

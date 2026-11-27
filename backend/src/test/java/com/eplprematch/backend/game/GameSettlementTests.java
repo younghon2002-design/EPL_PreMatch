@@ -1,0 +1,303 @@
+package com.eplprematch.backend.game;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 정산 (C2): 끝난 경기는 한 번만 지급, 연기·취소는 반환, 요청 한 번의 전체 정산은 상한 안에서.
+ * 예측은 API로 주요 매치(990005~990008)에 넣고 그 경기를 테스트 안에서 끝낸다(끝나면 시드 상태로 되돌린다)
+ */
+@GameTest
+class GameSettlementTests {
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private SettlementService settlement;
+
+	@Autowired
+	private GameTx gameTx;
+
+	@Autowired
+	private TransactionTemplate tx;
+
+	@BeforeEach
+	void reset() {
+		GameApi.reset(jdbc);
+	}
+
+	@AfterEach
+	void restoreSeed() {
+		jdbc.update("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL "
+				+ "WHERE match_id IN (990005, 990006, 990007, 990008)");
+		GameApi.reset(jdbc);
+	}
+
+	private ResultActions save(GameApi.Created a, String picks) throws Exception {
+		return mvc.perform(GameApi.as(put("/api/game/picks"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"picks\":" + picks + "}"));
+	}
+
+	private void finish(int matchId, int home, int away) {
+		jdbc.update("UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE match_id = ?", home, away,
+				matchId);
+	}
+
+	private int count(String sql) {
+		return jdbc.queryForObject(sql, Integer.class);
+	}
+
+	@Test
+	void aHitPaysTheFixedMultiplierAndAMissWritesAZeroLine() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "정산");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100},\"990006\":{\"choice\":\"AWAY\",\"stake\":50}}")
+			.andExpect(jsonPath("$.balance").value(850));
+		finish(990005, 2, 1);
+		finish(990006, 1, 1);
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(1157))
+			.andExpect(jsonPath("$.inPlay").value(0))
+			.andExpect(jsonPath("$.profit").value(157))
+			.andExpect(jsonPath("$.history[0].type").value("miss"))
+			.andExpect(jsonPath("$.history[0].text").value("빗나감 · 맨체스터 시티 vs 아스널 (참여 50P)"))
+			.andExpect(jsonPath("$.history[0].delta").value(0))
+			.andExpect(jsonPath("$.history[1].type").value("win"))
+			.andExpect(jsonPath("$.history[1].text").value("적중 · 브라이턴 vs 리버풀 (100P × 3.07)"))
+			.andExpect(jsonPath("$.history[1].delta").value(307));
+		mvc.perform(GameApi.as(get("/api/profile"), a.cookie())).andExpect(jsonPath("$.stats.picks").value(2))
+			.andExpect(jsonPath("$.stats.hits").value(1))
+			.andExpect(jsonPath("$.stats.settled").value(2))
+			.andExpect(jsonPath("$.stats.bestMultiplier").value(3.07))
+			.andExpect(jsonPath("$.stats.profit").value(157));
+		mvc.perform(GameApi.as(get("/api/game/leaderboard"), a.cookie())).andExpect(jsonPath("$.me.rank").value(1))
+			.andExpect(jsonPath("$.top[0].profit").value(157));
+		assertThat(jdbc.queryForList("SELECT status || ' ' || payout FROM game_picks ORDER BY match_id", String.class))
+			.containsExactly("won 307", "lost 0");
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aWriteSettlesMyFinishedPredictionFirst() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "먼저정산");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500},\"990006\":{\"choice\":\"HOME\",\"stake\":500}}")
+			.andExpect(jsonPath("$.balance").value(0));
+		finish(990005, 3, 0);
+		// 아무도 전체 정산을 부르지 않았어도, 내 쓰기가 내 것을 먼저 정산해 그 포인트로 예측한다
+		save(a, "{\"990007\":{\"choice\":\"DRAW\",\"stake\":300}}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(1535 - 300));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aSettledPredictionResentAsItIsPassesButCannotChange() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "정산뒤");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}");
+		finish(990005, 0, 1);
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.balance").value(900));
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100},\"990006\":{\"choice\":\"HOME\",\"stake\":50}}")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.picks['990005'].status").value("lost"));
+		save(a, "{\"990005\":{\"choice\":\"AWAY\",\"stake\":100}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990005: closed"));
+	}
+
+	@Test
+	void postponedOrCancelledPredictionsAreRefundedAndRemoved() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "연기");
+		save(a, "{\"990007\":{\"choice\":\"HOME\",\"stake\":300},\"990008\":{\"choice\":\"AWAY\",\"stake\":100}}");
+		jdbc.update("UPDATE matches SET status = 'POSTPONED' WHERE match_id = 990007");
+		jdbc.update("UPDATE matches SET status = 'CANCELLED' WHERE match_id = 990008");
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.balance").value(1000))
+			.andExpect(jsonPath("$.inPlay").value(0))
+			.andExpect(jsonPath("$.history[1].type").value("refund"))
+			.andExpect(jsonPath("$.history[1].text").value("경기 연기·취소 · 토트넘 홋스퍼 vs 첼시 참여 포인트 반환"))
+			.andExpect(jsonPath("$.history[1].delta").value(300));
+		assertThat(count("SELECT count(*) FROM game_picks")).isZero();
+		assertThat(count("SELECT count(*) FROM game_ledger WHERE ref_key LIKE 'void:%'")).isEqualTo(2);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void finishedWithoutAScoreWaits() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "점수없음");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}");
+		jdbc.update("UPDATE matches SET status = 'FINISHED' WHERE match_id = 990005");
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(status().isOk());
+		assertThat(jdbc.queryForObject("SELECT status FROM game_picks", String.class)).isEqualTo("pending");
+	}
+
+	// ── 한 번만: 여러 요청·여러 서버가 동시에 ──
+
+	@Test
+	void manyConcurrentRequestsPayEachPredictionOnce() throws Exception {
+		List<GameApi.Created> people = new ArrayList<>();
+		for (int i = 0; i < 6; i++) {
+			GameApi.Created p = GameApi.create(mvc, "동시정산" + i);
+			save(p, "{\"990005\":{\"choice\":\"" + (i % 2 == 0 ? "HOME" : "AWAY") + "\",\"stake\":100},"
+					+ "\"990006\":{\"choice\":\"DRAW\",\"stake\":50}}").andExpect(status().isOk());
+			people.add(p);
+		}
+		finish(990005, 1, 0);
+		finish(990006, 2, 2);
+		List<Callable<Integer>> tasks = new ArrayList<>();
+		for (GameApi.Created p : people) {
+			tasks.add(() -> mvc.perform(get("/api/me/wallet").cookie(p.cookie())).andReturn().getResponse().getStatus());
+			tasks.add(() -> mvc.perform(get("/api/game")).andReturn().getResponse().getStatus());
+			tasks.add(() -> settlement.sweepOnce());
+		}
+		GameApi.concurrently(tasks);
+		// 남은 것이 있으면 다음 요청이 잇는다
+		for (int i = 0; i < 5 && count("SELECT count(*) FROM game_picks WHERE status = 'pending'") > 0; i++) {
+			mvc.perform(get("/api/game")).andExpect(status().isOk());
+		}
+		assertThat(count("SELECT count(*) FROM game_picks WHERE status = 'pending'")).isZero();
+		assertThat(count("SELECT count(*) FROM game_ledger WHERE type IN ('win', 'miss')")).isEqualTo(12);
+		assertThat(count("SELECT count(*) FROM (SELECT ref_key FROM game_ledger WHERE ref_key LIKE 'settle:%' "
+				+ "GROUP BY profile_id, ref_key HAVING count(*) > 1) d")).isZero();
+		// 홈 적중 100 × 3.07 = 307, 무승부 적중 50 × 3.53 = 176 (floor)
+		assertThat(jdbc.queryForList("SELECT balance FROM game_profiles ORDER BY profile_id", Integer.class))
+			.containsExactly(1333, 1026, 1333, 1026, 1333, 1026);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void theSameProfileSettledByFourServersAtOncePaysOnce() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "네서버");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500}}");
+		finish(990005, 1, 0);
+		long id = jdbc.queryForObject("SELECT profile_id FROM game_profiles", Long.class);
+		List<Callable<Integer>> tasks = new ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			tasks.add(() -> gameTx.run(() -> {
+				Account account = Account.lock(jdbc, id, java.time.Instant.now());
+				int n = settlement.settleOwn(account);
+				account.save();
+				return n;
+			}));
+		}
+		List<Integer> settled = GameApi.concurrently(tasks);
+		assertThat(settled.stream().mapToInt(Integer::intValue).sum()).isOne();
+		assertThat(jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class)).isEqualTo(500 + 1535);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	// ── 요청 한 번의 상한 ──
+
+	/** n명이 시드의 끝난 경기 matchIds에 대기 예측을 하나씩 (SQL로 바로) */
+	private void pendingOnFinishedSeedMatches(int people, int... matchIds) {
+		jdbc.update("""
+				INSERT INTO game_profiles (nickname, nickname_key, agree_age, agree_terms, agree_alerts, recovery_hash, balance,
+				                           first_pick_at, created_at)
+				SELECT 'cap' || i, 'cap' || i, true, true, false, sha256(convert_to('cap' || i, 'UTF8')), 1000, now(), now()
+				FROM generate_series(1, ?) i
+				""", people);
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after, ref_key)
+				SELECT profile_id, now(), 'join', '시작 보상', 1000, 1000, 'join' FROM game_profiles
+				""");
+		for (int m : matchIds) {
+			jdbc.update("""
+					INSERT INTO game_picks (profile_id, match_id, choice, stake, multiplier, picked_at)
+					SELECT profile_id, ?, 'HOME', 50, 2.00, now() FROM game_profiles
+					""", m);
+		}
+		jdbc.update("UPDATE game_profiles SET balance = balance - 50 * ?", matchIds.length);
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after)
+				SELECT profile_id, now(), 'pick', '예측', -50 * ?, balance FROM game_profiles
+				""", matchIds.length);
+	}
+
+	/** 상한만 바꾼 정산 (기본값 경기 2·예측 200, 시간은 넉넉히 두어 경기·예측 상한만 본다) */
+	private SettlementService capped(int maxMatches, int maxPicks, Duration maxTime) {
+		return new SettlementService(jdbc, gameTx, Clock.systemUTC(), new GameProperties("2027-01-31T23:59:00Z",
+				Duration.ofDays(90), Duration.ofSeconds(2), new GameProperties.Settle(Duration.ZERO, maxMatches, maxPicks, maxTime),
+				new GameProperties.Limits(30, 10, 30)));
+	}
+
+	@Test
+	void oneSweepSettlesAtMostTwoFinishedMatchesOldestFirst() {
+		// 킥오프 순: 990001(10-31) → 990003(11-01) → 990011(11-02) → 990013(11-03) → 990012(11-04): 끝난 경기 5개
+		pendingOnFinishedSeedMatches(3, 990001, 990003, 990011, 990012, 990013);
+		SettlementService sweep = capped(2, 200, Duration.ofSeconds(30));
+		assertThat(sweep.sweepOnce()).isEqualTo(6);
+		assertThat(jdbc.queryForList("SELECT DISTINCT match_id FROM game_picks WHERE status <> 'pending' ORDER BY 1",
+				Integer.class)).containsExactly(990001, 990003);
+		assertThat(sweep.sweepOnce()).isEqualTo(6);
+		assertThat(sweep.sweepOnce()).isEqualTo(3);
+		assertThat(sweep.sweepOnce()).isZero();
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void oneSweepSettlesAtMostTwoHundredPredictions() {
+		pendingOnFinishedSeedMatches(205, 990001);
+		SettlementService sweep = capped(2, 200, Duration.ofSeconds(60));
+		assertThat(sweep.sweepOnce()).isEqualTo(200);
+		assertThat(sweep.sweepOnce()).isEqualTo(5);
+	}
+
+	@Test
+	void outOfTimeStillSettlesOneProfileSoEveryRequestMakesProgress() {
+		pendingOnFinishedSeedMatches(4, 990001);
+		SettlementService noTime = capped(2, 200, Duration.ZERO);
+		assertThat(noTime.sweepOnce()).isOne();
+		assertThat(noTime.sweepOnce()).isOne();
+		assertThat(count("SELECT count(*) FROM game_picks WHERE status = 'pending'")).isEqualTo(2);
+	}
+
+	@Test
+	void theSweepSkipsAProfileSomeoneIsWritingAndThatRequestSettlesIt() throws Exception {
+		pendingOnFinishedSeedMatches(2, 990001);
+		long busy = jdbc.queryForObject("SELECT min(profile_id) FROM game_profiles", Long.class);
+		CountDownLatch locked = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		Thread holder = new Thread(() -> tx.executeWithoutResult((s) -> {
+			jdbc.queryForList("SELECT 1 FROM game_profiles WHERE profile_id = ? FOR NO KEY UPDATE", busy);
+			locked.countDown();
+			try {
+				release.await(10, TimeUnit.SECONDS);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+		}));
+		holder.start();
+		assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+		long started = System.nanoTime();
+		assertThat(settlement.sweepOnce()).isOne();
+		// 잠긴 프로필을 기다리지 않는다
+		assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+		release.countDown();
+		holder.join();
+		assertThat(jdbc.queryForObject("SELECT status FROM game_picks WHERE profile_id = ?", String.class, busy))
+			.isEqualTo("pending");
+		assertThat(settlement.sweepOnce()).isOne();
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+}

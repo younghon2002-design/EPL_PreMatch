@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 요청 앞에 하는 정리 (C1이 모든 요청 앞에서 부르던 settle()). 내 끝난 경기 예측 정산과 주간 기본 지급.
+ * 요청 앞에 하는 정리 (C1이 모든 요청 앞에서 부르던 settle()). 내 끝난 경기 예측 정산(SettlementService)과 주간 기본 지급.
  * <ul>
  * <li>쓰기(예측·시즌 예측·구매·장착·출석): 그 쓰기 트랜잭션 안, 같은 프로필 잠금으로 locked(account)를 먼저 부른다 → '정산된 뒤
  * 잔액'으로 판단한다</li>
@@ -34,14 +34,18 @@ class Upkeep {
 
 	private final Clock clock;
 
-	Upkeep(JdbcTemplate jdbc, GameTx tx, Clock gameClock) {
+	private final SettlementService settlement;
+
+	Upkeep(JdbcTemplate jdbc, GameTx tx, Clock gameClock, SettlementService settlement) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.clock = gameClock;
+		this.settlement = settlement;
 	}
 
-	/** 쓰기 트랜잭션 안에서, 이미 잠근 프로필에 */
+	/** 쓰기 트랜잭션 안에서, 이미 잠근 프로필에: 내 정산 → 주간 지급 (정산된 뒤 잔액으로 판단) */
 	void locked(Account account) {
+		settlement.settleOwn(account);
 		refill(account);
 	}
 
@@ -49,7 +53,7 @@ class Upkeep {
 	void beforeOwnRead(GameUser user) {
 		Instant now = clock.instant();
 		try {
-			if (refillDue(user.profileId(), now)) {
+			if (settlement.ownDue(user.profileId()) || refillDue(user.profileId(), now)) {
 				tx.run(() -> {
 					Account account = Account.lock(jdbc, user.profileId(), now);
 					locked(account);
@@ -63,8 +67,9 @@ class Upkeep {
 		}
 	}
 
-	/** 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard) 앞: 끝난 경기의 전체 정산 (정산 커밋에서 채운다) */
+	/** 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard) 앞: 끝난 경기의 전체 정산(상한 안에서, SettlementService) */
 	void beforeBoardRead() {
+		settlement.sweep();
 	}
 
 	private void refill(Account account) {
