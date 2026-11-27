@@ -137,6 +137,17 @@ class GameWalletApiTests {
 	}
 
 	@Test
+	void aWriteWithAPendingPredictionDoesNotRefillEither() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "쓰기대기");
+		for (int id : new int[] { 990005, 990006 }) {
+			mvc.perform(GameApi.as(put("/api/game/picks"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"picks\":{\"" + id + "\":{\"choice\":\"HOME\",\"stake\":500}}}")).andExpect(status().isOk());
+		}
+		mvc.perform(GameApi.as(post("/api/me/check-in"), a.cookie())).andExpect(content().json("{\"balance\":50}"));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'refill'", Integer.class)).isZero();
+	}
+
+	@Test
 	void manyReadsAtOnceRefillOnce() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "동시지급");
 		jdbc.update("UPDATE game_profiles SET balance = 0");
