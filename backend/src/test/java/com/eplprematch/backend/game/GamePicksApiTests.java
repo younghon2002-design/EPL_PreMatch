@@ -47,7 +47,7 @@ class GamePicksApiTests {
 	@AfterEach
 	void restoreSeed() {
 		jdbc.update("DELETE FROM model_results WHERE source_key = 'game-test'");
-		jdbc.update("DELETE FROM predictions WHERE match_id = 990016");
+		jdbc.update("DELETE FROM predictions WHERE match_id IN (990015, 990016)");
 		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '3 days' WHERE match_id = 990006");
 		jdbc.update("UPDATE predictions SET p_home = 0.4200, p_draw = 0.2700, p_away = 0.3100 WHERE match_id = 990006");
 	}
@@ -192,6 +192,17 @@ class GamePicksApiTests {
 		save(a, "{\"990006\":{\"choice\":\"DRAW\",\"stake\":100}}").andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("match 990006: closed"));
 		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aPostponedFeaturedMatchIsClosedEvenBeforeItsKickoff() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "연기경기");
+		// 990015는 연기(POSTPONED), 킥오프는 내일: 예측을 넣으면 주요 매치에는 들어오지만 예측은 못 한다
+		jdbc.update("INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at) "
+				+ "VALUES (990015, 'elo-baseline-v1', 0.4, 0.3, 0.3, now() - interval '2 hours')");
+		mvc.perform(get("/api/game")).andExpect(jsonPath("$.round.matches[*].id", org.hamcrest.Matchers.hasItem(990015)));
+		save(a, "{\"990015\":{\"choice\":\"HOME\",\"stake\":50}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990015: closed"));
 	}
 
 	@Test
