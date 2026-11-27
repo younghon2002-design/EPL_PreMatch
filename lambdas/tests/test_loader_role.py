@@ -77,6 +77,22 @@ def test_the_loader_role_cannot_delete_or_change_the_schema(loader_connect, sql)
     assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE or "must be owner" in str(raised.value)
 
 
+@pytest.mark.parametrize("sql", ["SELECT count(*) FROM game_profiles", "SELECT token_hash FROM game_sessions",
+                                 "UPDATE game_profiles SET balance = balance + 1000",
+                                 "INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after) "
+                                 "VALUES (1, now(), 'join', 'x', 1, 1)",
+                                 "SELECT nextval('game_profiles_profile_id_seq')"])
+def test_the_loader_role_has_no_access_to_the_game_tables(loader_connect, sql):
+    # C2(V11): 게임 테이블은 웹 서버만 쓴다. loader-role.sql이 GRANT ON ALL TABLES 뒤에 game_*에서 권한을 뺀다
+    con = loader_connect()
+    try:
+        with pytest.raises(pg8000.native.DatabaseError) as raised:
+            con.run(sql)
+    finally:
+        con.close()
+    assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE
+
+
 def test_the_loader_role_can_load_news(store, loader_connect, query):
     # 11-26 AWS: news 적재가 30일 지난 기사를 지우려다 'permission denied for table news_articles'로 실패했다
     collected, _ = collect(store)

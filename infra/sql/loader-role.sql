@@ -20,3 +20,19 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO epl_loader;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO epl_loader;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO epl_loader;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO epl_loader;
+
+-- C2 예측 게임 테이블(V11, game_*)은 웹 서버만 쓴다. 적재 코드는 이 테이블을 쓰지 않으므로 epl_loader에서 권한을 뺀다
+-- (토큰·복구 코드 해시, 잔액). 위 GRANT ON ALL TABLES와 기본 권한이 다시 주므로 그 뒤에 둔다. 게임 테이블이 아직 없으면
+-- (V11 전) 아무것도 하지 않는다. V11 배포 뒤 이 파일을 한 번 다시 실행한다(runbook 1-f)
+DO $$
+DECLARE
+    r record;
+BEGIN
+    FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'S') AND c.relname LIKE 'game\_%'
+    LOOP
+        EXECUTE format('REVOKE ALL ON %s %I FROM epl_loader',
+                       CASE r.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, r.relname);
+    END LOOP;
+END
+$$;
