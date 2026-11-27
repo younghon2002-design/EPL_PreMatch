@@ -113,7 +113,12 @@ class ListApiTests {
 			.andExpect(jsonPath("$.items[0].prediction.features.eloHome").value(1712.3))
 			.andExpect(jsonPath("$.items[0].prediction.features.eloAway").value(1842.12))
 			.andExpect(jsonPath("$.items[0].prediction.features.eloDiff").value(-1.2982))
-			.andExpect(jsonPath("$.items[0].prediction.features.homeElo").doesNotExist());
+			.andExpect(jsonPath("$.items[0].prediction.features.homeElo").doesNotExist())
+			// C2: 보상 배수 = 1 ÷ (확률 × 1.05), 소수 둘째 자리 (0.31·0.26·0.43)
+			.andExpect(content().string(containsString("\"multiplier\":{\"home\":3.07,\"draw\":3.66,\"away\":2.21}")));
+		// 990004 pHome 0.50 → 1.90 (scale 2 그대로)
+		call("/api/matches").andExpect(status().isOk())
+			.andExpect(content().string(containsString("\"multiplier\":{\"home\":1.90,")));
 	}
 
 	@Test

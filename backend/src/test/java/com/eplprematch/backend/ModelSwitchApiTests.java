@@ -1,7 +1,9 @@
 package com.eplprematch.backend;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,7 +34,9 @@ class ModelSwitchApiTests {
 			.andExpect(jsonPath("$.items[0].prediction.pHome").value(0.28))
 			.andExpect(jsonPath("$.items[0].prediction.features.xgHome").value(1.12))
 			.andExpect(jsonPath("$.items[0].prediction.features.likelyScore").value("1-1"))
-			.andExpect(jsonPath("$.items[0].prediction.features.eloAway").value(1780.5));
+			.andExpect(jsonPath("$.items[0].prediction.features.eloAway").value(1780.5))
+			// C2: 배수도 보이는 모델의 확률로 (0.28·0.24·0.48)
+			.andExpect(content().string(containsString("\"multiplier\":{\"home\":3.40,\"draw\":3.97,\"away\":1.98}")));
 		mvc.perform(get("/api/matches?team=57&matchday=11"))
 			.andExpect(jsonPath("$.items[0].prediction.modelVersion").value("elo-baseline-v1"));
 	}
