@@ -63,6 +63,10 @@ class Upkeep {
 		}
 	}
 
+	/** 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard) 앞: 끝난 경기의 전체 정산 (정산 커밋에서 채운다) */
+	void beforeBoardRead() {
+	}
+
 	private void refill(Account account) {
 		if (account.balance < MIN_STAKE && !hasPendingMatchPick(account.id)) {
 			account.add("refill", "주간 기본 지급 (0P 회복)", WEEKLY_REFILL, refillKey(account.now));
