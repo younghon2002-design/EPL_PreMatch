@@ -36,13 +36,13 @@ class GameProfileController {
 
 	private final GameGuard guard;
 
-	private final GameReads reads;
+	private final Upkeep upkeep;
 
-	GameProfileController(ProfileService profiles, GameSessions sessions, GameGuard guard, GameReads reads) {
+	GameProfileController(ProfileService profiles, GameSessions sessions, GameGuard guard, Upkeep upkeep) {
 		this.profiles = profiles;
 		this.sessions = sessions;
 		this.guard = guard;
-		this.reads = reads;
+		this.upkeep = upkeep;
 	}
 
 	@PostMapping("/api/profile")
@@ -58,7 +58,7 @@ class GameProfileController {
 	@GetMapping("/api/profile")
 	Me me(HttpServletRequest request, HttpServletResponse response) {
 		GameUser user = sessions.require(request, response);
-		reads.beforeOwnRead(user);
+		upkeep.beforeOwnRead(user);
 		return profiles.me(user.profileId());
 	}
 

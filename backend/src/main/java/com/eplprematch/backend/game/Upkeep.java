@@ -1,0 +1,91 @@
+package com.eplprematch.backend.game;
+
+import java.time.Clock;
+import java.time.Instant;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * 요청 앞에 하는 정리 (C1이 모든 요청 앞에서 부르던 settle()). 내 끝난 경기 예측 정산과 주간 기본 지급.
+ * <ul>
+ * <li>쓰기(예측·시즌 예측·구매·장착·출석): 그 쓰기 트랜잭션 안, 같은 프로필 잠금으로 locked(account)를 먼저 부른다 → '정산된 뒤
+ * 잔액'으로 판단한다</li>
+ * <li>내 것을 읽는 요청(프로필·지갑·내 기록): beforeOwnRead. 할 일이 있을 때만 잠근다. 실패해도 읽기 응답은 그대로(로그만)</li>
+ * <li>주간 기본 지급: 잔액이 최소 참여 포인트(50P)보다 적고 대기 중인 경기 예측이 없으면, 그 KST 주(월요일 시작)의 첫 요청 때
+ * +300P(ref_key refill:월요일, 한 번만). 월요일 0시 예약이 아니라 요청 때 계산한다(서버 여러 대여도 예약 작업이 없다). 시즌 예측
+ * 대기는 조건에서 뺀다(C1과 같다. 넣으면 시즌 내내 못 받는다)</li>
+ * </ul>
+ */
+@Component
+class Upkeep {
+
+	static final int WEEKLY_REFILL = 300;
+
+	static final int MIN_STAKE = 50;
+
+	private static final Logger log = LoggerFactory.getLogger(Upkeep.class);
+
+	private final JdbcTemplate jdbc;
+
+	private final GameTx tx;
+
+	private final Clock clock;
+
+	Upkeep(JdbcTemplate jdbc, GameTx tx, Clock gameClock) {
+		this.jdbc = jdbc;
+		this.tx = tx;
+		this.clock = gameClock;
+	}
+
+	/** 쓰기 트랜잭션 안에서, 이미 잠근 프로필에 */
+	void locked(Account account) {
+		refill(account);
+	}
+
+	/** 내 것을 읽기 전에. 할 일이 없으면 잠그지 않는다 */
+	void beforeOwnRead(GameUser user) {
+		Instant now = clock.instant();
+		try {
+			if (refillDue(user.profileId(), now)) {
+				tx.run(() -> {
+					Account account = Account.lock(jdbc, user.profileId(), now);
+					locked(account);
+					account.save();
+					return null;
+				});
+			}
+		}
+		catch (RuntimeException ex) {
+			log.warn("game upkeep before a read failed (the read goes on): {}", ex.toString());
+		}
+	}
+
+	private void refill(Account account) {
+		if (account.balance < MIN_STAKE && !hasPendingMatchPick(account.id)) {
+			account.add("refill", "주간 기본 지급 (0P 회복)", WEEKLY_REFILL, refillKey(account.now));
+		}
+	}
+
+	private boolean refillDue(long profileId, Instant now) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT p.balance < ?
+				       AND NOT EXISTS (SELECT 1 FROM game_picks k WHERE k.profile_id = p.profile_id AND k.status = 'pending')
+				       AND NOT EXISTS (SELECT 1 FROM game_ledger l WHERE l.profile_id = p.profile_id AND l.ref_key = ?)
+				FROM game_profiles p WHERE p.profile_id = ?
+				""", Boolean.class, MIN_STAKE, refillKey(now), profileId));
+	}
+
+	private boolean hasPendingMatchPick(long profileId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM game_picks WHERE profile_id = ? AND status = 'pending')", Boolean.class,
+				profileId));
+	}
+
+	static String refillKey(Instant now) {
+		return "refill:" + KstCalendar.weekMonday(now);
+	}
+
+}
