@@ -1,0 +1,316 @@
+package com.eplprematch.backend.game;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/**
+ * 예측 게임 GET /api/game, 예측 저장, 시즌 예측 (C2, C1과 같은 모양·문구).
+ * dev-seed 11라운드: 예측이 있는 끝나지 않은 경기 990005(Elo 값 있음)·990006·990007·990008이 주요 매치.
+ * 990015(연기)·990016(킥오프 지남)은 예측이 없어 고르지 않는다
+ */
+@GameTest
+class GamePicksApiTests {
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@BeforeEach
+	void reset() {
+		GameApi.reset(jdbc);
+	}
+
+	@AfterEach
+	void restoreSeed() {
+		jdbc.update("DELETE FROM model_results WHERE source_key = 'game-test'");
+		jdbc.update("DELETE FROM predictions WHERE match_id = 990016");
+		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '3 days' WHERE match_id = 990006");
+		jdbc.update("UPDATE predictions SET p_home = 0.4200, p_draw = 0.2700, p_away = 0.3100 WHERE match_id = 990006");
+	}
+
+	private ResultActions save(GameApi.Created a, String picks) throws Exception {
+		return mvc.perform(GameApi.as(put("/api/game/picks"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"picks\":" + picks + "}"));
+	}
+
+	private ResultActions saveSeason(GameApi.Created a, String body) throws Exception {
+		return mvc.perform(GameApi.as(put("/api/game/season-pick"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content(body));
+	}
+
+	private int balance() {
+		return jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class);
+	}
+
+	private void simulation() {
+		jdbc.update("""
+				INSERT INTO model_results (kind, model_version, generated_at, payload, source_key) VALUES ('simulation',
+				'xg-poisson-v1', now(), '{"items":[{"team":{"id":64},"title":0.30},{"team":{"id":57},"title":0.40},
+				{"team":{"id":65},"title":0.15},{"team":{"id":61},"title":0.05},{"team":{"id":73},"title":0.06},
+				{"team":{"id":62},"title":0}]}', 'game-test')
+				""");
+	}
+
+	@Test
+	void theGameWithoutAProfile() throws Exception {
+		mvc.perform(get("/api/game")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.participants").value(0))
+			.andExpect(jsonPath("$.round.matchday").value(11))
+			.andExpect(jsonPath("$.round.matches[*].id", contains(990005, 990006, 990007, 990008)))
+			// 경기 단위 multiplier (C1 withMultiplier)와 prediction.multiplier가 같다
+			.andExpect(jsonPath("$.round.matches[0].multiplier.home").value(3.07))
+			.andExpect(jsonPath("$.round.matches[0].multiplier.draw").value(3.66))
+			.andExpect(jsonPath("$.round.matches[0].multiplier.away").value(2.21))
+			.andExpect(jsonPath("$.round.matches[0].prediction.multiplier.home").value(3.07))
+			.andExpect(jsonPath("$.round.matches[0].home.nameKo").value("브라이턴"))
+			.andExpect(jsonPath("$.round.matches[0].kickoffAt", matchesPattern(".*Z$")))
+			.andExpect(content().string(org.hamcrest.Matchers.containsString("\"myPicks\":{}")))
+			.andExpect(jsonPath("$.seasonPick").value(nullValue()))
+			.andExpect(jsonPath("$.seasonOptions", hasSize(0)))
+			.andExpect(jsonPath("$.seasonDeadline").value("2027-01-31T23:59:00Z"))
+			.andExpect(jsonPath("$.balance").value(nullValue()))
+			.andExpect(jsonPath("$.rules.stakes", contains(50, 100, 300, 500)))
+			.andExpect(jsonPath("$.rules.maxStake").value(500))
+			.andExpect(jsonPath("$.rules.seasonStakes", contains(100, 300, 500, 1000)))
+			.andExpect(jsonPath("$.leaderboard.scope").value("server"))
+			.andExpect(jsonPath("$.leaderboard.model.profit").value(57))
+			.andExpect(jsonPath("$.stats").value(nullValue()));
+	}
+
+	@Test
+	void savingTakesTheStakeAndFixesTheMultiplier() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "예측가");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100},\"990006\":{\"choice\":\"DRAW\",\"stake\":50}}")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(850))
+			.andExpect(jsonPath("$.picks['990005'].choice").value("HOME"))
+			.andExpect(jsonPath("$.picks['990005'].stake").value(100))
+			.andExpect(jsonPath("$.picks['990005'].multiplier").value(3.07))
+			.andExpect(jsonPath("$.picks['990005'].status").value("pending"))
+			.andExpect(jsonPath("$.picks['990005'].at", matchesPattern(".*Z$")))
+			.andExpect(jsonPath("$.picks['990006'].multiplier").value(3.53));
+		// 확률이 바뀌어도 저장된 예측의 배수는 그대로, 화면의 배수만 바뀐다
+		jdbc.update("UPDATE predictions SET p_home = 0.5000, p_draw = 0.2000, p_away = 0.3000 WHERE match_id = 990006");
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(jsonPath("$.balance").value(850))
+			.andExpect(jsonPath("$.myPicks['990006'].multiplier").value(3.53))
+			.andExpect(jsonPath("$.round.matches[1].multiplier.draw").value(4.76))
+			.andExpect(jsonPath("$.participants").value(1));
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(150))
+			.andExpect(jsonPath("$.potential").value(307 + 176))
+			.andExpect(jsonPath("$.history[0].type").value("pick"))
+			.andExpect(jsonPath("$.history[0].text", startsWith("예측 · ")))
+			.andExpect(jsonPath("$.history[0].delta").value(-50));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void changingBeforeKickoffRefundsThenTakesTheNewStake() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "변경");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(jsonPath("$.balance").value(900));
+		save(a, "{\"990005\":{\"choice\":\"AWAY\",\"stake\":300}}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(700))
+			.andExpect(jsonPath("$.picks['990005'].choice").value("AWAY"))
+			.andExpect(jsonPath("$.picks['990005'].multiplier").value(2.21));
+		// 같은 내용을 다시 보내면 아무것도 안 바뀐다
+		save(a, "{\"990005\":{\"choice\":\"AWAY\",\"stake\":300}}").andExpect(jsonPath("$.balance").value(700));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "pick -100", "refund 100", "pick -300");
+		assertThat(jdbc.queryForObject("SELECT text FROM game_ledger WHERE type = 'refund'", String.class))
+			.isEqualTo("예측 변경 · 브라이턴 vs 리버풀 참여 포인트 반환");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_picks", Integer.class)).isOne();
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void errorsIn400Then409OrderWithC1Texts() throws Exception {
+		mvc.perform(put("/api/game/picks").contentType(MediaType.APPLICATION_JSON).content("{\"picks\":{}}"))
+			.andExpect(status().isUnauthorized()).andExpect(jsonPath("$.detail").value("profile required"));
+		GameApi.Created a = GameApi.create(mvc, "오류들");
+		save(a, "{\"990005\":{\"choice\":\"home\",\"stake\":100}}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("choice must be HOME, DRAW or AWAY"));
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":70}}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("stake must be one of 50,100,300,500"));
+		save(a, "{\"abc\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
+		save(a, "{\"0990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
+		save(a, "[1,2]").andExpect(status().isBadRequest());
+		// 400이 409보다 먼저 (주요 매치가 아닌 경기의 틀린 choice)
+		save(a, "{\"990014\":{\"choice\":\"X\",\"stake\":100}}").andExpect(status().isBadRequest());
+		save(a, "{\"990014\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990014: closed"));
+		// 한 경기라도 안 되면 아무것도 저장하지 않는다
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500},\"990006\":{\"choice\":\"HOME\",\"stake\":500},"
+				+ "\"990007\":{\"choice\":\"HOME\",\"stake\":500}}")
+			.andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("balance: insufficient"));
+		assertThat(balance()).isEqualTo(1000);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_picks", Integer.class)).isZero();
+		// 문자열 숫자 참여 포인트도 받는다 (C1 Number(stake)), picks가 없으면 바뀌는 것 없이 200
+		save(a, "{\"990007\":{\"choice\":\"DRAW\",\"stake\":\"50\"}}").andExpect(status().isOk());
+		mvc.perform(GameApi.as(put("/api/game/picks"), a.cookie()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(950));
+		mvc.perform(GameApi.as(put("/api/game/picks"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"picks\":{}}").header("Origin", "http://evil.example")).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void kickoffClosesAMatchButAnUnchangedResendStillSaves() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "마감");
+		// 990016은 TIMED지만 킥오프가 지났다: 예측을 넣어 주요 매치에 들어오게 해도 마감
+		jdbc.update("INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at) "
+				+ "VALUES (990016, 'elo-baseline-v1', 0.4, 0.3, 0.3, now() - interval '2 hours')");
+		mvc.perform(get("/api/game")).andExpect(jsonPath("$.round.matches[*].id", org.hamcrest.Matchers.hasItem(990016)));
+		save(a, "{\"990016\":{\"choice\":\"HOME\",\"stake\":50}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990016: closed"));
+		save(a, "{\"990006\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isOk());
+		// 990006이 시작됐다. 화면은 킥오프가 지난 대기 예측도 같이 다시 보낸다 → 같은 항목은 그냥 통과
+		jdbc.update("UPDATE matches SET kickoff_at = now() - interval '1 minute' WHERE match_id = 990006");
+		save(a, "{\"990006\":{\"choice\":\"HOME\",\"stake\":100},\"990007\":{\"choice\":\"AWAY\",\"stake\":50}}")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(850));
+		save(a, "{\"990006\":{\"choice\":\"DRAW\",\"stake\":100}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990006: closed"));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void moreThanThirtySavesAMinuteForOneProfileAreTooMany() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "많이저장");
+		int tooMany = 0;
+		for (int i = 0; i < 61; i++) {
+			tooMany += save(a, "{}").andReturn().getResponse().getStatus() == 429 ? 1 : 0;
+		}
+		assertThat(tooMany).isPositive();
+		save(a, "{}").andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.detail").value("More than 30 prediction saves a minute for this profile; try again later"));
+		// 다른 프로필은 따로 센다
+		save(GameApi.create(mvc, "다른사람"), "{}").andExpect(status().isOk());
+	}
+
+	@Test
+	void seasonPickFromTheLatestSimulation() throws Exception {
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "시즌예측");
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie()))
+			.andExpect(jsonPath("$.seasonOptions[*].teamId", contains(57, 64, 65, 73, 0)))
+			.andExpect(jsonPath("$.seasonOptions[0].team.nameKo").value("아스널"))
+			.andExpect(jsonPath("$.seasonOptions[0].p").value(0.40))
+			.andExpect(jsonPath("$.seasonOptions[0].multiplier").value(2.38))
+			.andExpect(jsonPath("$.seasonOptions[0].label").value(nullValue()))
+			.andExpect(jsonPath("$.seasonOptions[4].team").value(nullValue()))
+			.andExpect(jsonPath("$.seasonOptions[4].label").value("그 외 팀"))
+			.andExpect(jsonPath("$.seasonOptions[4].p").value(0.09))
+			.andExpect(jsonPath("$.seasonOptions[4].multiplier").value(10.58));
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(900))
+			.andExpect(jsonPath("$.seasonPick.teamId").value(57))
+			.andExpect(jsonPath("$.seasonPick.name").value("아스널"))
+			.andExpect(jsonPath("$.seasonPick.stake").value(100))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(2.38))
+			.andExpect(jsonPath("$.seasonPick.status").value("pending"));
+		// 같은 팀·같은 포인트면 그대로, 바꾸면 환불 후 새로
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(jsonPath("$.balance").value(900));
+		saveSeason(a, "{\"teamId\":\"0\",\"stake\":300}").andExpect(jsonPath("$.balance").value(700))
+			.andExpect(jsonPath("$.seasonPick.name").value("그 외 팀"))
+			.andExpect(jsonPath("$.seasonPick.teamId").value(0));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta || ' ' || text FROM game_ledger ORDER BY entry_id",
+				String.class)).containsExactly("join 1000 시작 보상", "pick -100 시즌 특별 예측 · 아스널 우승",
+						"refund 100 시즌 특별 예측 변경 · 참여 포인트 반환", "pick -300 시즌 특별 예측 · 그 외 팀 우승");
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(300));
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(jsonPath("$.seasonPick.teamId").value(0))
+			.andExpect(jsonPath("$.participants").value(1));
+		saveSeason(a, "{\"teamId\":62,\"stake\":100}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("teamId: invalid"));
+		saveSeason(a, "{\"teamId\":57,\"stake\":50}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("stake must be one of 100,300,500,1000"));
+		// 잔액 700 + 돌려받을 300 = 1,000까지는 된다. 경기 예측 500P를 하면 200 + 300 < 1,000
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500}}").andExpect(jsonPath("$.balance").value(200));
+		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("balance: insufficient"));
+		saveSeason(a, "{\"teamId\":57,\"stake\":500}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void withoutASimulationThereIsNoSeasonPick() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "시뮬없음");
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("teamId: invalid"));
+	}
+
+	// ── 같은 토큰으로 동시에 ──
+
+	private Callable<Integer> saving(GameApi.Created a, String picks) {
+		return () -> mvc.perform(put("/api/game/picks").cookie(a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"picks\":" + picks + "}")).andReturn().getResponse().getStatus();
+	}
+
+	@Test
+	void concurrentSavesNeverOverspend() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "동시예측");
+		List<Callable<Integer>> tasks = new ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			for (int id : List.of(990005, 990006, 990007)) {
+				tasks.add(saving(a, "{\"" + id + "\":{\"choice\":\"HOME\",\"stake\":500}}"));
+			}
+		}
+		List<Integer> statuses = GameApi.concurrently(tasks);
+		assertThat(statuses).containsOnly(200, 409);
+		// 1,000P로 500P 예측은 두 경기까지만
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_picks", Integer.class)).isEqualTo(2);
+		assertThat(balance()).isZero();
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void twentyIdenticalSavesAtOnceTakeTheStakeOnce() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "같은요청");
+		List<Callable<Integer>> tasks = new ArrayList<>();
+		for (int i = 0; i < 20; i++) {
+			tasks.add(saving(a, "{\"990005\":{\"choice\":\"DRAW\",\"stake\":100}}"));
+		}
+		assertThat(GameApi.concurrently(tasks)).containsOnly(200);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'pick'", Integer.class)).isOne();
+		assertThat(balance()).isEqualTo(900);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void concurrentChangesOfOneMatchEndConsistent() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "번갈아");
+		List<Callable<Integer>> tasks = new ArrayList<>();
+		for (int i = 0; i < 10; i++) {
+			tasks.add(saving(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}"));
+			tasks.add(saving(a, "{\"990005\":{\"choice\":\"AWAY\",\"stake\":300}}"));
+		}
+		assertThat(GameApi.concurrently(tasks)).containsOnly(200);
+		int stake = jdbc.queryForObject("SELECT stake FROM game_picks", Integer.class);
+		assertThat(balance()).isEqualTo(1000 - stake);
+		int picks = jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'pick'", Integer.class);
+		int refunds = jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'refund'", Integer.class);
+		assertThat(refunds).isEqualTo(picks - 1);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+}

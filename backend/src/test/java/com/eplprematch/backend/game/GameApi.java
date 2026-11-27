@@ -3,7 +3,13 @@ package com.eplprematch.backend.game;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.servlet.http.Cookie;
@@ -69,6 +75,37 @@ final class GameApi {
 
 	static JsonNode json(MvcResult r) throws Exception {
 		return JSON.readTree(r.getResponse().getContentAsString());
+	}
+
+	/** 모두 같은 순간에 시작해 결과를 순서대로 (스레드마다 풀의 다른 DB 커넥션 = 서버 여러 대와 같은 상황) */
+	static <T> List<T> concurrently(List<Callable<T>> tasks) throws Exception {
+		ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
+		CountDownLatch start = new CountDownLatch(1);
+		List<Future<T>> futures = new ArrayList<>();
+		for (Callable<T> task : tasks) {
+			futures.add(pool.submit(() -> {
+				start.await();
+				return task.call();
+			}));
+		}
+		start.countDown();
+		List<T> out = new ArrayList<>();
+		for (Future<T> f : futures) {
+			out.add(f.get());
+		}
+		pool.shutdown();
+		return out;
+	}
+
+	/** 잔액 = 거래 내역 delta 합 = 마지막 balance_after (프로필마다) */
+	static void assertLedgerMatchesBalance(JdbcTemplate jdbc) {
+		List<String> broken = jdbc.queryForList("""
+				SELECT p.nickname FROM game_profiles p
+				WHERE p.balance <> (SELECT coalesce(sum(delta), 0) FROM game_ledger l WHERE l.profile_id = p.profile_id)
+				   OR p.balance <> (SELECT balance_after FROM game_ledger l WHERE l.profile_id = p.profile_id
+				                    ORDER BY entry_id DESC LIMIT 1)
+				""", String.class);
+		org.assertj.core.api.Assertions.assertThat(broken).as("balance = ledger sum = last balance_after").isEmpty();
 	}
 
 }

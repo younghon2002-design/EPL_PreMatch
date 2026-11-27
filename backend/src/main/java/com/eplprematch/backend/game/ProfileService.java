@@ -133,6 +133,10 @@ class ProfileService {
 		}, profileId);
 	}
 
+	int balance(long profileId) {
+		return jdbc.queryForObject("SELECT balance FROM game_profiles WHERE profile_id = ?", Integer.class, profileId);
+	}
+
 	/** 분류 → 장착한 아이템 id */
 	Map<String, String> equipped(long profileId) {
 		Map<String, String> out = new HashMap<>();

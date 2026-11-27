@@ -1,0 +1,313 @@
+package com.eplprematch.backend.game;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import tools.jackson.databind.JsonNode;
+
+import com.eplprematch.backend.config.AppProperties;
+import com.eplprematch.backend.match.MatchSummary;
+import com.eplprematch.backend.match.Outcome;
+
+/**
+ * 예측 저장 (C1 PUT /api/game/picks·/api/game/season-pick과 같은 규칙). 보상 배수는 서버가 저장하는 순간의 표시용 예측 확률로
+ * 계산해 예측에 고정한다(브라우저 값은 믿지 않는다).
+ * <ul>
+ * <li>참여 포인트는 50·100·300·500(시즌 100·300·500·1000). 저장하는 순간 잔액에서 빠진다</li>
+ * <li>킥오프 전에 바꾸면 이전 참여 포인트를 돌려준 뒤(refund) 새로 참여한다(pick). 배수도 그때 값으로 다시 고정된다</li>
+ * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed</li>
+ * <li><b>이미 저장된 것과 같은 항목은 상태와 관계없이 그냥 통과한다</b>(마감 검사도 하지 않는다): 예측 게임 화면은 저장할 때 킥오프가
+ * 지난 대기 예측까지 다시 보내기 때문이다(C1 규칙이면 한 경기라도 시작되면 다른 경기 저장이 모두 409가 된다)</li>
+ * <li>검사 순서: 400(본문) → (같은 잠금 안에서 내 정산·주간 지급) → 400(바뀐 항목 수) → 409 마감 → 409 예측 없음 → 409 포인트 부족.
+ * 잔액은 '바뀐 항목의 새 참여 포인트 − 그 항목의 이전 참여 포인트'로 판단하고, 환불을 먼저 쓴 뒤 차감한다</li>
+ * </ul>
+ */
+@Service
+class PickService {
+
+	static final List<Integer> STAKES = List.of(50, 100, 300, 500);
+
+	static final List<Integer> SEASON_STAKES = List.of(100, 300, 500, 1000);
+
+	static final int MAX_STAKE = 500;
+
+	static final int MAX_ENTRIES = 50;
+
+	static final int MAX_CHANGES = 10;
+
+	static final Set<String> OPEN = Set.of("SCHEDULED", "TIMED");
+
+	private static final Pattern MATCH_ID = Pattern.compile("[1-9][0-9]{0,9}");
+
+	private final JdbcTemplate jdbc;
+
+	private final GameTx tx;
+
+	private final Clock clock;
+
+	private final Upkeep upkeep;
+
+	private final SeasonOptions seasonOptions;
+
+	private final GameProperties props;
+
+	private final int season;
+
+	PickService(JdbcTemplate jdbc, GameTx tx, Clock gameClock, Upkeep upkeep, SeasonOptions seasonOptions,
+			GameProperties props, AppProperties app) {
+		this.jdbc = jdbc;
+		this.tx = tx;
+		this.clock = gameClock;
+		this.upkeep = upkeep;
+		this.seasonOptions = seasonOptions;
+		this.props = props;
+		this.season = app.season();
+	}
+
+	/** 내 경기 예측 한 건 (C1 모양: {choice, stake, multiplier, status, at}) */
+	record Pick(String choice, int stake, BigDecimal multiplier, String status, Instant at) {
+	}
+
+	record SeasonPick(int teamId, String name, int stake, BigDecimal multiplier, String status, Instant at) {
+	}
+
+	record Saved(int balance, Map<String, Pick> picks) {
+	}
+
+	record SeasonSaved(int balance, SeasonPick seasonPick) {
+	}
+
+	private record Wanted(int matchId, String choice, int stake) {
+	}
+
+	private record Existing(long pickId, String choice, int stake, String status) {
+	}
+
+	static String label(MatchSummary m) {
+		return m.home().nameKo() + " vs " + m.away().nameKo();
+	}
+
+	Saved savePicks(long profileId, JsonNode body, FeaturedRound.Round round) {
+		List<Wanted> wanted = parse(body);
+		Instant now = clock.instant();
+		Map<Integer, MatchSummary> featured = new LinkedHashMap<>();
+		round.matches().forEach((m) -> featured.put(m.id(), m));
+		return tx.run(() -> {
+			Account account = Account.lock(jdbc, profileId, now);
+			upkeep.locked(account);
+			Map<Integer, Existing> existing = existing(profileId);
+			List<Wanted> changed = new ArrayList<>();
+			for (Wanted w : wanted) {
+				Existing e = existing.get(w.matchId());
+				if (e == null || !e.choice().equals(w.choice()) || e.stake() != w.stake()) {
+					changed.add(w);
+				}
+			}
+			if (changed.size() > MAX_CHANGES) {
+				throw ProfileService.bad("picks: at most " + MAX_CHANGES + " changes at once");
+			}
+			Map<Wanted, BigDecimal> multipliers = new LinkedHashMap<>();
+			for (Wanted w : changed) {
+				MatchSummary m = featured.get(w.matchId());
+				Existing e = existing.get(w.matchId());
+				if (m == null || !OPEN.contains(m.status()) || !m.kickoffAt().isAfter(now)
+						|| (e != null && !"pending".equals(e.status()))) {
+					throw conflict("match " + w.matchId() + ": closed");
+				}
+				BigDecimal multiplier = (m.prediction() == null) ? null
+						: m.prediction().multiplier().of(Outcome.valueOf(w.choice()));
+				if (multiplier == null) {
+					throw conflict("match " + w.matchId() + ": no prediction");
+				}
+				multipliers.put(w, multiplier);
+			}
+			int cost = 0;
+			int refund = 0;
+			for (Wanted w : changed) {
+				cost += w.stake();
+				Existing e = existing.get(w.matchId());
+				refund += (e != null) ? e.stake() : 0;
+			}
+			if (cost - refund > account.balance) {
+				throw conflict(Account.INSUFFICIENT);
+			}
+			// 환불 먼저 → 차감 (중간 잔액이 0 밑으로 가지 않게)
+			for (Wanted w : changed) {
+				Existing e = existing.get(w.matchId());
+				if (e != null) {
+					account.add("refund", "예측 변경 · " + label(featured.get(w.matchId())) + " 참여 포인트 반환", e.stake(), null);
+				}
+			}
+			for (Wanted w : changed) {
+				MatchSummary m = featured.get(w.matchId());
+				account.add("pick", "예측 · " + label(m), -w.stake(), null);
+				Existing e = existing.get(w.matchId());
+				if (e != null) {
+					jdbc.update("UPDATE game_picks SET choice = ?, stake = ?, multiplier = ?, picked_at = ? WHERE pick_id = ?",
+							w.choice(), w.stake(), multipliers.get(w), Account.at(now), e.pickId());
+				}
+				else {
+					jdbc.update("""
+							INSERT INTO game_picks (profile_id, match_id, choice, stake, multiplier, picked_at)
+							VALUES (?, ?, ?, ?, ?, ?)
+							""", profileId, w.matchId(), w.choice(), w.stake(), multipliers.get(w), Account.at(now));
+				}
+			}
+			if (!changed.isEmpty()) {
+				account.markFirstPick();
+			}
+			account.save();
+			return new Saved(account.balance, picks(profileId, false));
+		});
+	}
+
+	/** 400 검사: {picks: {경기id: {choice, stake}}}. picks가 없으면 빈 묶음(C1) */
+	private static List<Wanted> parse(JsonNode body) {
+		JsonNode picks = (body == null) ? null : body.get("picks");
+		if (picks == null || picks.isNull()) {
+			return List.of();
+		}
+		if (!picks.isObject()) {
+			throw ProfileService.bad("picks: an object of matchId: {choice, stake}");
+		}
+		if (picks.size() > MAX_ENTRIES) {
+			throw ProfileService.bad("picks: at most " + MAX_ENTRIES + " matches");
+		}
+		List<Wanted> out = new ArrayList<>();
+		Iterator<Map.Entry<String, JsonNode>> it = picks.properties().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, JsonNode> e = it.next();
+			if (!MATCH_ID.matcher(e.getKey()).matches() || Long.parseLong(e.getKey()) > Integer.MAX_VALUE) {
+				throw ProfileService.bad("picks: match id must be a number");
+			}
+			String choice = ProfileService.text(e.getValue(), "choice");
+			if (!List.of("HOME", "DRAW", "AWAY").contains(choice)) {
+				throw ProfileService.bad("choice must be HOME, DRAW or AWAY");
+			}
+			Integer stake = stake(e.getValue());
+			if (stake == null || !STAKES.contains(stake)) {
+				throw ProfileService.bad("stake must be one of 50,100,300,500");
+			}
+			out.add(new Wanted(Integer.parseInt(e.getKey()), choice, stake));
+		}
+		return out;
+	}
+
+	/** C1 Number(b.stake): 숫자나 숫자 문자열 */
+	private static Integer stake(JsonNode value) {
+		JsonNode n = (value == null) ? null : value.get("stake");
+		if (n == null) {
+			return null;
+		}
+		if (n.isIntegralNumber() && n.canConvertToInt()) {
+			return n.intValue();
+		}
+		if (n.isString() && n.stringValue().matches("[0-9]{1,4}")) {
+			return Integer.valueOf(n.stringValue());
+		}
+		return null;
+	}
+
+	private Map<Integer, Existing> existing(long profileId) {
+		Map<Integer, Existing> out = new LinkedHashMap<>();
+		jdbc.query("SELECT match_id, pick_id, choice, stake, status FROM game_picks WHERE profile_id = ?", (rs) -> {
+			out.put(rs.getInt(1), new Existing(rs.getLong(2), rs.getString(3), rs.getInt(4), rs.getString(5)));
+		}, profileId);
+		return out;
+	}
+
+	/** 경기 id(문자열) → 내 예측. pendingOnly면 대기 중인 것만(/api/game myPicks) */
+	Map<String, Pick> picks(long profileId, boolean pendingOnly) {
+		Map<String, Pick> out = new LinkedHashMap<>();
+		jdbc.query("SELECT match_id, choice, stake, multiplier, status, picked_at FROM game_picks WHERE profile_id = ?"
+				+ (pendingOnly ? " AND status = 'pending'" : "") + " ORDER BY match_id", (rs) -> {
+					out.put(Integer.toString(rs.getInt(1)), new Pick(rs.getString(2), rs.getInt(3), rs.getBigDecimal(4),
+							rs.getString(5), rs.getTimestamp(6).toInstant()));
+				}, profileId);
+		return out;
+	}
+
+	SeasonPick seasonPick(long profileId) {
+		return jdbc.query("""
+				SELECT team_id, name, stake, multiplier, status, picked_at FROM game_season_picks
+				WHERE profile_id = ? AND season = ?
+				""", (rs) -> rs.next() ? new SeasonPick(rs.getInt(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4),
+				rs.getString(5), rs.getTimestamp(6).toInstant()) : null, profileId, season);
+	}
+
+	/** 검사 순서(C1): 400 teamId → 400 stake → 409 마감 → (같으면 그대로) → 409 포인트 부족 */
+	SeasonSaved saveSeasonPick(long profileId, JsonNode body) {
+		Integer teamId = integer(body, "teamId");
+		SeasonOptions.Option option = (teamId == null) ? null
+				: seasonOptions.current().stream().filter((o) -> o.teamId() == teamId).findFirst().orElse(null);
+		if (option == null) {
+			throw ProfileService.bad("teamId: invalid");
+		}
+		Integer stake = integer(body, "stake");
+		if (stake == null || !SEASON_STAKES.contains(stake)) {
+			throw ProfileService.bad("stake must be one of 100,300,500,1000");
+		}
+		Instant now = clock.instant();
+		if (!now.isBefore(props.seasonDeadlineInstant())) {
+			throw conflict("season pick: closed");
+		}
+		return tx.run(() -> {
+			Account account = Account.lock(jdbc, profileId, now);
+			upkeep.locked(account);
+			SeasonPick prev = seasonPick(profileId);
+			if (prev != null && prev.teamId() == option.teamId() && prev.stake() == stake) {
+				return new SeasonSaved(account.balance, prev);
+			}
+			int refund = (prev != null && "pending".equals(prev.status())) ? prev.stake() : 0;
+			if (stake - refund > account.balance) {
+				throw conflict(Account.INSUFFICIENT);
+			}
+			if (refund > 0) {
+				account.add("refund", "시즌 특별 예측 변경 · 참여 포인트 반환", refund, null);
+			}
+			account.add("pick", "시즌 특별 예측 · " + option.name() + " 우승", -stake, null);
+			jdbc.update("""
+					INSERT INTO game_season_picks (profile_id, season, team_id, name, stake, multiplier, picked_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (profile_id, season) DO UPDATE SET team_id = EXCLUDED.team_id, name = EXCLUDED.name,
+					    stake = EXCLUDED.stake, multiplier = EXCLUDED.multiplier, status = 'pending', picked_at = EXCLUDED.picked_at
+					""", profileId, season, option.teamId(), option.name(), stake, option.multiplier(), Account.at(now));
+			account.markFirstPick();
+			account.save();
+			return new SeasonSaved(account.balance, seasonPick(profileId));
+		});
+	}
+
+	/** C1 Number(x): 정수나 정수 문자열, 아니면 null */
+	private static Integer integer(JsonNode body, String field) {
+		JsonNode n = (body == null) ? null : body.get(field);
+		if (n == null) {
+			return null;
+		}
+		if (n.isIntegralNumber() && n.canConvertToInt()) {
+			return n.intValue();
+		}
+		if (n.isString() && n.stringValue().matches("[0-9]{1,9}")) {
+			return Integer.valueOf(n.stringValue());
+		}
+		return null;
+	}
+
+	private static ResponseStatusException conflict(String detail) {
+		return new ResponseStatusException(HttpStatus.CONFLICT, detail);
+	}
+
+}
