@@ -102,6 +102,14 @@ class GameHelpersTests {
 		assertThat(last.matchday()).isEqualTo(2);
 		assertThat(last.matches()).isEmpty();
 		assertThat(FeaturedRound.of(List.of()).matchday()).isNull();
+
+		// 반쯤 끝난 라운드도 이번 라운드다 (끝난 경기는 고르지 않는다)
+		MatchSummary playedInRound4 = match(4, "2026-08-22T14:00:00Z", "FINISHED", "elo-baseline-v1", null, null);
+		MatchSummary leftInRound4 = match(4, "2026-08-23T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		MatchSummary round5 = match(5, "2026-08-29T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		FeaturedRound.Round half = FeaturedRound.of(List.of(playedInRound4, leftInRound4, round5));
+		assertThat(half.matchday()).isEqualTo(4);
+		assertThat(ids(half)).containsExactly(leftInRound4.id());
 	}
 
 	@Test
