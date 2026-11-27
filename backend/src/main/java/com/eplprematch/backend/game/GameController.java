@@ -1,5 +1,6 @@
 package com.eplprematch.backend.game;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,8 @@ import com.eplprematch.backend.team.TeamSummary;
  * <li>PUT /api/game/picks {picks: {경기id: {choice, stake}}} → {balance, picks{경기id: 예측}(전부)}. 403 → 401 → 429(프로필)
  * → 400 → 409</li>
  * <li>PUT /api/game/season-pick {teamId, stake} → {balance, seasonPick}. 403 → 401 → 429 → 400 → 409</li>
+ * <li>GET /api/game/me → {user{nickname}, balance, profit, rank, participants, modelProfit, picks[{match, choice, stake,
+ * multiplier, status, at, payout}](킥오프 최신순), seasonPick}. payout은 상태와 관계없이 '맞히면 받는 포인트'(C1과 같다). 401</li>
  * </ul>
  */
 @RestController
@@ -90,6 +93,17 @@ class GameController {
 
 	static final Rules RULES = new Rules(PickService.STAKES, PickService.MAX_STAKE, PickService.SEASON_STAKES);
 
+	record User(String nickname) {
+	}
+
+	record MyPick(MatchSummary match, String choice, int stake, BigDecimal multiplier, String status, Instant at,
+			int payout) {
+	}
+
+	record MyGame(User user, int balance, int profit, Integer rank, int participants, int modelProfit, List<MyPick> picks,
+			PickService.SeasonPick seasonPick) {
+	}
+
 	@GetMapping("/api/game")
 	Game game(HttpServletRequest request, HttpServletResponse response) {
 		Optional<GameUser> user = sessions.current(request, response);
@@ -121,6 +135,28 @@ class GameController {
 		GameUser user = sessions.require(request, response);
 		guard.save(user);
 		return picks.saveSeasonPick(user.profileId(), body);
+	}
+
+	@GetMapping("/api/game/me")
+	MyGame myGame(HttpServletRequest request, HttpServletResponse response) {
+		GameUser user = sessions.require(request, response);
+		upkeep.beforeOwnRead(user);
+		List<MatchSummary> season = matches.search(null, null, null, null);
+		Map<Integer, MatchSummary> byId = new java.util.HashMap<>();
+		season.forEach((m) -> byId.put(m.id(), m));
+		List<MyPick> mine = picks.picks(user.profileId(), false).entrySet().stream()
+			.filter((e) -> byId.containsKey(Integer.valueOf(e.getKey())))
+			.map((e) -> {
+				PickService.Pick p = e.getValue();
+				return new MyPick(byId.get(Integer.valueOf(e.getKey())), p.choice(), p.stake(), p.multiplier(), p.status(),
+						p.at(), RewardMultiplier.payout(p.stake(), p.multiplier()));
+			})
+			.sorted(java.util.Comparator.comparing((MyPick p) -> p.match().kickoffAt()).reversed()
+				.thenComparing((MyPick p) -> p.match().id()))
+			.toList();
+		LeaderboardService.Board board = boards.board(user.profileId(), season);
+		return new MyGame(new User(board.me().name()), profiles.balance(user.profileId()), board.me().profit(),
+				board.me().rank(), board.participants(), board.model().profit(), mine, picks.seasonPick(user.profileId()));
 	}
 
 	private Integer balance(long profileId) {
