@@ -2,6 +2,7 @@ package com.eplprematch.backend.game;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,8 +12,9 @@ import org.springframework.stereotype.Component;
 /**
  * 요청 앞에 하는 정리 (C1이 모든 요청 앞에서 부르던 settle()). 내 끝난 경기 예측 정산(SettlementService)과 주간 기본 지급.
  * <ul>
- * <li>쓰기(예측·시즌 예측·구매·장착·출석): 그 쓰기 트랜잭션 안, 같은 프로필 잠금으로 locked(account)를 먼저 부른다 → '정산된 뒤
- * 잔액'으로 판단한다</li>
+ * <li>포인트를 바꾸는 쓰기(예측·시즌 예측·구매·장착·출석)는 withAccount 하나로 한다: 트랜잭션 → 프로필 잠금 → 내 정산·주간 지급 →
+ * 그 쓰기 → 잔액 저장(save). '정산된 뒤 잔액'으로 판단하고, 정산만 하고 save를 빠뜨리는 길이 없다(GameTx에 두면 Upkeep·
+ * SettlementService가 GameTx를 쓰므로 서로를 부르게 되어 여기에 둔다)</li>
  * <li>내 것을 읽는 요청(프로필·지갑·내 기록): beforeOwnRead. 할 일이 있을 때만 잠근다. 실패해도 읽기 응답은 그대로(로그만)</li>
  * <li>주간 기본 지급: 잔액이 최소 참여 포인트(50P)보다 적고 대기 중인 경기 예측이 없으면, 그 KST 주(월요일 시작)의 첫 요청 때
  * +300P(ref_key refill:월요일, 한 번만). 월요일 0시 예약이 아니라 요청 때 계산한다(서버 여러 대여도 예약 작업이 없다). 시즌 예측
@@ -43,6 +45,21 @@ class Upkeep {
 		this.settlement = settlement;
 	}
 
+	/**
+	 * 포인트를 바꾸는 쓰기 한 번: 트랜잭션 → 프로필 잠금 → 내 정산·주간 지급 → work → 잔액 저장. work가 예외를 던지면 정산까지
+	 * 모두 되돌린다(롤백). work가 그냥 돌아오면(바뀐 것이 없어도) 늘 save한다
+	 */
+	<T> T withAccount(long profileId, Function<Account, T> work) {
+		Instant now = clock.instant();
+		return tx.run(() -> {
+			Account account = Account.lock(jdbc, profileId, now);
+			locked(account);
+			T result = work.apply(account);
+			account.save();
+			return result;
+		});
+	}
+
 	/** 쓰기 트랜잭션 안에서, 이미 잠근 프로필에: 내 정산 → 주간 지급 (정산된 뒤 잔액으로 판단) */
 	void locked(Account account) {
 		settlement.settleOwn(account);
@@ -54,12 +71,7 @@ class Upkeep {
 		Instant now = clock.instant();
 		try {
 			if (settlement.ownDue(user.profileId()) || refillDue(user.profileId(), now)) {
-				tx.run(() -> {
-					Account account = Account.lock(jdbc, user.profileId(), now);
-					locked(account);
-					account.save();
-					return null;
-				});
+				withAccount(user.profileId(), (account) -> null);
 			}
 		}
 		catch (RuntimeException ex) {

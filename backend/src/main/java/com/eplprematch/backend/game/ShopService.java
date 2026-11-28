@@ -1,7 +1,5 @@
 package com.eplprematch.backend.game;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -24,18 +22,12 @@ class ShopService {
 
 	private final JdbcTemplate jdbc;
 
-	private final GameTx tx;
-
-	private final Clock clock;
-
 	private final Upkeep upkeep;
 
 	private final ProfileService profiles;
 
-	ShopService(JdbcTemplate jdbc, GameTx tx, Clock gameClock, Upkeep upkeep, ProfileService profiles) {
+	ShopService(JdbcTemplate jdbc, Upkeep upkeep, ProfileService profiles) {
 		this.jdbc = jdbc;
-		this.tx = tx;
-		this.clock = gameClock;
 		this.upkeep = upkeep;
 		this.profiles = profiles;
 	}
@@ -73,10 +65,7 @@ class ShopService {
 		if (item == null) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "item not found");
 		}
-		Instant now = clock.instant();
-		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
-			upkeep.locked(account);
+		return upkeep.withAccount(profileId, (account) -> {
 			if (item.achievement() != null || item.price() == null) {
 				throw conflict("item: achievement only");
 			}
@@ -91,8 +80,7 @@ class ShopService {
 					profileId, item.category());
 			jdbc.update("""
 					INSERT INTO game_owned_items (profile_id, item_id, category, equipped, acquired_at) VALUES (?, ?, ?, true, ?)
-					""", profileId, item.id(), item.category(), Account.at(now));
-			account.save();
+					""", profileId, item.id(), item.category(), Account.at(account.now));
 			return new Purchase(account.balance, ownedInOrder(profileId), ShopCatalog.equippedIds(profiles.equipped(profileId)));
 		});
 	}
@@ -104,10 +92,7 @@ class ShopService {
 			throw ProfileService.bad("category: invalid");
 		}
 		String itemId = ProfileService.text(body, "itemId");
-		Instant now = clock.instant();
-		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
-			upkeep.locked(account);
+		return upkeep.withAccount(profileId, (account) -> {
 			if (!itemId.isEmpty()) {
 				ShopCatalog.ShopItem item = ShopCatalog.BY_ID.get(itemId);
 				if (item == null || !item.category().equals(category) || !owned(profileId).contains(itemId)) {
@@ -120,7 +105,6 @@ class ShopService {
 				jdbc.update("UPDATE game_owned_items SET equipped = true WHERE profile_id = ? AND item_id = ?", profileId,
 						itemId);
 			}
-			account.save();
 			return new Equipped(ShopCatalog.equippedIds(profiles.equipped(profileId)));
 		});
 	}

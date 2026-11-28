@@ -28,15 +28,12 @@ class WalletService {
 
 	private final JdbcTemplate jdbc;
 
-	private final GameTx tx;
-
 	private final Clock clock;
 
 	private final Upkeep upkeep;
 
-	WalletService(JdbcTemplate jdbc, GameTx tx, Clock gameClock, Upkeep upkeep) {
+	WalletService(JdbcTemplate jdbc, Clock gameClock, Upkeep upkeep) {
 		this.jdbc = jdbc;
-		this.tx = tx;
 		this.clock = gameClock;
 		this.upkeep = upkeep;
 	}
@@ -79,14 +76,10 @@ class WalletService {
 
 	/** 출석: 하루 한 번 +50P → 잔액. 오늘 이미 했으면 409 */
 	int checkIn(long profileId) {
-		Instant now = clock.instant();
-		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
-			upkeep.locked(account);
-			if (!account.add("checkin", "출석 보상", CHECKIN_BONUS, checkinKey(now))) {
+		return upkeep.withAccount(profileId, (account) -> {
+			if (!account.add("checkin", "출석 보상", CHECKIN_BONUS, checkinKey(account.now))) {
 				throw new ResponseStatusException(HttpStatus.CONFLICT, "check-in: already today");
 			}
-			account.save();
 			return account.balance;
 		});
 	}

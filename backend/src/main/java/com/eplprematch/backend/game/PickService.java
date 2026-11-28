@@ -102,12 +102,10 @@ class PickService {
 
 	Saved savePicks(long profileId, JsonNode body, FeaturedRound.Round round) {
 		List<Wanted> wanted = parse(body);
-		Instant now = clock.instant();
 		Map<Integer, MatchSummary> featured = new LinkedHashMap<>();
 		round.matches().forEach((m) -> featured.put(m.id(), m));
-		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
-			upkeep.locked(account);
+		return upkeep.withAccount(profileId, (account) -> {
+			Instant now = account.now;
 			Map<Integer, Existing> existing = existing(profileId);
 			List<Wanted> changed = new ArrayList<>();
 			for (Wanted w : wanted) {
@@ -169,7 +167,6 @@ class PickService {
 			if (!changed.isEmpty()) {
 				account.markFirstPick();
 			}
-			account.save();
 			return new Saved(account.balance, picks(profileId, false));
 		});
 	}
