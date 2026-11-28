@@ -141,6 +141,40 @@ class GameProfileApiTests {
 	}
 
 	@Test
+	void nicknamesThatLookBlankOrLikeAReservedNameAreRefused() throws Exception {
+		// 리뷰 ⑪: 한글 채움 문자·U+0020이 아닌 공백은 빈칸처럼 보이는 이름이 된다 → 400
+		String ip = GameApi.nextIp();
+		for (String blank : List.of("ㅤㅤ", "가ㅤ나", "ᅟᅠ가", "가ﾠ나", "  ", "가 나",
+				"가　나", "가 나")) {
+			createRaw(GameApi.profileBody(blank), ip).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("nickname: 2-12 chars"));
+		}
+		// 보통 공백(U+0020)은 그대로 된다
+		createRaw(GameApi.profileBody("가 나"), ip).andExpect(status().isOk()).andExpect(jsonPath("$.nickname").value("가 나"));
+		// 예약어는 NFKC·소문자·공백과 괄호를 뺀 키로: 모델 줄·관리자·k6-와 비슷한 이름도 409
+		for (String lookalike : List.of("모델(기준선)", "모델  (기준선)", "(모델)기준선", "모델（기준선）", "ＡＤＭＩＮ", "ad min",
+				"Ad(min)1", "k6 -abc", "ｋ６－abc")) {
+			createRaw(GameApi.profileBody(lookalike), ip).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value("nickname: taken"));
+		}
+		mvc.perform(get("/api/profile/nicknames/check").param("nickname", "모델(기준선)"))
+			.andExpect(jsonPath("$.available").value(false));
+	}
+
+	@Test
+	void aDecomposedHangulNicknameIsStoredAsNfcAndCollidesWithThePrecomposedOne() throws Exception {
+		String ip = GameApi.nextIp();
+		// 'ᄀ ᅡ ᄂ ᅡ'(분해형 4자) → NFC '가나'(2자)
+		createRaw(GameApi.profileBody("가나"), ip).andExpect(status().isOk())
+			.andExpect(jsonPath("$.nickname").value("가나"));
+		assertThat(jdbc.queryForObject("SELECT nickname FROM game_profiles", String.class)).isEqualTo("가나");
+		createRaw(GameApi.profileBody("가나"), ip).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("nickname: taken"));
+		mvc.perform(get("/api/profile/nicknames/check").param("nickname", "가나"))
+			.andExpect(jsonPath("$.nickname").value("가나")).andExpect(jsonPath("$.available").value(false));
+	}
+
+	@Test
 	void k6NicknamesNeedTheLoadTestHeaderAndAreMarked() throws Exception {
 		mvc.perform(post("/api/profile").contentType(MediaType.APPLICATION_JSON).content(GameApi.profileBody("k6-abc-1"))
 			.header("X-Load-Test", "k6").header("X-Forwarded-For", GameApi.nextIp())).andExpect(status().isOk());
