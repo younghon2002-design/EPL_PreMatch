@@ -55,6 +55,9 @@ class GameSettlementTests {
 	void restoreSeed() {
 		jdbc.update("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL "
 				+ "WHERE match_id IN (990005, 990006, 990007, 990008)");
+		// 킥오프를 옮긴 테스트(14일 무효)를 위해 시드와 같은 상대 시각으로
+		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '2 days' WHERE match_id = 990005");
+		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '3 days' WHERE match_id = 990006");
 		GameApi.reset(jdbc);
 	}
 
@@ -308,6 +311,42 @@ class GameSettlementTests {
 		assertThat(noTime.sweepOnce()).isOne();
 		assertThat(noTime.sweepOnce()).isOne();
 		assertThat(count("SELECT count(*) FROM game_picks WHERE status = 'pending'")).isEqualTo(2);
+	}
+
+	@Test
+	void anAwardedResultWithAScoreSettlesLikeAFinishedOne() throws Exception {
+		// 리뷰 ⑧: AWARDED(몰수 등)는 점수가 있으면 FINISHED처럼 정산하고, 모델 기준선에도 들어간다
+		GameApi.Created a = GameApi.create(mvc, "몰수승");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isOk());
+		int modelBefore = GameApi.json(mvc.perform(get("/api/game/leaderboard")).andReturn()).get("model").get("profit")
+			.asInt();
+		jdbc.update("UPDATE matches SET status = 'AWARDED', home_score = 3, away_score = 0 WHERE match_id = 990005");
+		mvc.perform(get("/api/me/wallet").cookie(a.cookie())).andExpect(jsonPath("$.balance").value(1207));
+		assertThat(jdbc.queryForObject("SELECT status FROM game_picks", String.class)).isEqualTo("won");
+		// 모델의 990005 예측은 AWAY(0.43)라 50P를 잃는다
+		mvc.perform(get("/api/game/leaderboard")).andExpect(jsonPath("$.model.profit").value(modelBefore - 50));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aPickStillPendingFourteenDaysAfterKickoffIsVoided() throws Exception {
+		// 리뷰 ⑧: 중단(SUSPENDED)·점수 없는 종료처럼 결과가 오지 않는 경기의 대기 예측은 킥오프 14일 뒤 반환·삭제
+		GameApi.Created a = GameApi.create(mvc, "오래대기");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100},\"990006\":{\"choice\":\"AWAY\",\"stake\":50}}")
+			.andExpect(jsonPath("$.balance").value(850));
+		jdbc.update("UPDATE matches SET status = 'SUSPENDED', kickoff_at = now() - interval '15 days' WHERE match_id = 990005");
+		jdbc.update("UPDATE matches SET status = 'FINISHED', kickoff_at = now() - interval '13 days' WHERE match_id = 990006");
+		// 990005(15일)는 돌려받고, 990006(13일, 점수 없음)은 아직 기다린다
+		mvc.perform(get("/api/me/wallet").cookie(a.cookie())).andExpect(jsonPath("$.balance").value(950));
+		assertThat(jdbc.queryForList("SELECT match_id FROM game_picks", Integer.class)).containsExactly(990006);
+		assertThat(jdbc.queryForObject("SELECT text FROM game_ledger WHERE ref_key LIKE 'void:%'", String.class))
+			.startsWith("경기 결과 없음(킥오프 14일 지남) · ");
+		// 14일이 지나면 점수 없는 FINISHED도 무효 (전체 정산)
+		jdbc.update("UPDATE matches SET kickoff_at = now() - interval '15 days' WHERE match_id = 990006");
+		assertThat(settlement.sweepOnce()).isOne();
+		assertThat(count("SELECT count(*) FROM game_picks")).isZero();
+		assertThat(jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class)).isEqualTo(1000);
+		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 
 	@Test

@@ -16,8 +16,8 @@ import com.eplprematch.backend.match.RewardMultiplier;
  * <ul>
  * <li>참여자 = 예측을 한 번이라도 저장한 프로필. 부하 테스트(k6) 프로필은 빼고 센다</li>
  * <li>순위는 공동 순위(1, 1, 3): 1 + 나보다 순이익이 큰 사람 수. top은 상위 TOP명(같으면 먼저 시작한 사람)</li>
- * <li>모델 기준선: 이번 시즌 끝난 경기(점수 있음)마다 표시용 예측의 가장 높은 결과(같으면 HOME → DRAW → AWAY)에 50P를 썼다고
- * 계산한 순이익. 지급은 예측과 같은 정수식</li>
+ * <li>모델 기준선: 이번 시즌 끝난 경기(FINISHED·AWARDED, 점수 있음: 사용자 정산과 같은 경기)마다 표시용 예측의 가장 높은 결과(같으면
+ * HOME → DRAW → AWAY)에 50P를 썼다고 계산한 순이익. 지급은 예측과 같은 정수식</li>
  * <li>aboveModel = 모델보다 순이익이 큰 참여자 수 = model.rank − 1</li>
  * </ul>
  */
@@ -89,7 +89,7 @@ class LeaderboardService {
 		for (MatchSummary m : seasonMatches) {
 			Outcome actual = Outcome.of(m.homeScore(), m.awayScore());
 			DisplayPrediction p = m.prediction();
-			if (!FeaturedRound.FINISHED.equals(m.status()) || actual == null || p == null) {
+			if (!SettlementService.SCORED.contains(m.status()) || actual == null || p == null) {
 				continue;
 			}
 			Outcome pick = Outcome.mostLikely(p.pHome(), p.pDraw(), p.pAway());

@@ -2,8 +2,11 @@ package com.eplprematch.backend.game;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -21,10 +24,12 @@ import com.eplprematch.backend.match.RewardMultiplier;
  * <b>한 번만 지급</b>은 DB가 보장한다: 프로필 행 잠금 → 예측 행 조건부 갱신(status = 'pending'일 때만, 1행이어야 지급) → 거래 내역
  * 유일 키(settle:예측 id). 서버 몇 대가 같은 예측을 동시에 정산해도 두 번째는 0행으로 끝난다.
  * <ul>
- * <li>FINISHED + 점수 있음: 맞히면 floor(참여 포인트 × 저장된 배수) 지급(win), 틀리면 0(miss, delta 0 한 줄). 순이익 캐시에 지급 −
- * 참여 포인트</li>
+ * <li>FINISHED·AWARDED + 점수 있음: 맞히면 floor(참여 포인트 × 저장된 배수) 지급(win), 틀리면 0(miss, delta 0 한 줄). 순이익 캐시에
+ * 지급 − 참여 포인트. AWARDED(몰수 등으로 결과가 정해진 경기)는 점수가 있으면 FINISHED와 같다(리뷰 ⑧)</li>
  * <li>POSTPONED·CANCELLED: 대기 예측은 참여 포인트를 돌려주고(refund, void:예측 id) 예측 행을 지운다(일정이 다시 잡히면 새로 예측).
- * 대기로 두면 주간 기본 지급을 영영 못 받는다. SUSPENDED 등은 그대로 대기</li>
+ * 대기로 두면 주간 기본 지급을 영영 못 받는다</li>
+ * <li>그 밖에 킥오프 뒤 VOID_AFTER(14일)가 지나도 대기인 예측(SUSPENDED, 점수 없는 FINISHED, 상태가 갱신되지 않은 경기 등)도 같은 식으로
+ * 돌려주고 지운다(리뷰 ⑧: 영영 대기면 주간 기본 지급을 못 받고 참여 포인트가 묶인다). 14일 전에는 그대로 대기</li>
  * <li>한 예측의 정산 키(settle:·void:)가 이미 있으면 예외로 그 프로필의 트랜잭션을 되돌린다. sweep은 그 프로필만 건너뛰고 다음으로
  * 간다</li>
  * </ul>
@@ -41,9 +46,16 @@ import com.eplprematch.backend.match.RewardMultiplier;
 @Service
 class SettlementService {
 
+	/** 점수가 있으면 결과대로 정산하는 상태 */
+	static final Set<String> SCORED = Set.of("FINISHED", "AWARDED");
+
+	/** 킥오프 뒤 이만큼 지나도 대기인 예측은 무효(반환·삭제) */
+	static final Duration VOID_AFTER = Duration.ofDays(14);
+
+	/** 정산할 예측의 경기 조건. 자리표시자 하나: 무효 기준 시각(voidBefore) */
 	static final String SETTLEABLE = """
-			((m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL)
-			 OR m.status IN ('POSTPONED', 'CANCELLED'))""";
+			((m.status IN ('FINISHED', 'AWARDED') AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL)
+			 OR m.status IN ('POSTPONED', 'CANCELLED') OR m.kickoff_at < ?)""";
 
 	private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
@@ -70,11 +82,16 @@ class SettlementService {
 			Short awayScore, String label) {
 	}
 
+	/** SETTLEABLE의 자리표시자: 이 시각보다 먼저 킥오프한 경기의 대기 예측은 무효 */
+	static OffsetDateTime voidBefore(Instant now) {
+		return Account.at(now.minus(VOID_AFTER));
+	}
+
 	/** 사용자 한 명의 정산할 예측이 있나 (읽기 전에, 잠그지 않고) */
 	boolean ownDue(long profileId) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM game_picks p JOIN matches m ON "
 				+ "m.match_id = p.match_id WHERE p.profile_id = ? AND p.status = 'pending' AND " + SETTLEABLE + ")",
-				Boolean.class, profileId));
+				Boolean.class, profileId, voidBefore(clock.instant())));
 	}
 
 	/** 잠근 프로필의 정산할 예측을 모두. 정산한 예측 수 */
@@ -94,7 +111,7 @@ class SettlementService {
 				  AND """ + SETTLEABLE + """
 				 ORDER BY m.kickoff_at, p.pick_id
 				""", (rs, n) -> new Due(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4), rs.getString(5),
-				score(rs, 6), score(rs, 7), rs.getString(8)), account.id, matchIds, matchIds);
+				score(rs, 6), score(rs, 7), rs.getString(8)), account.id, matchIds, matchIds, voidBefore(account.now));
 		int settled = 0;
 		for (Due d : due) {
 			settled += settleOne(account, d) ? 1 : 0;
@@ -109,11 +126,14 @@ class SettlementService {
 
 	private boolean settleOne(Account account, Due d) {
 		Instant now = account.now;
-		if (!"FINISHED".equals(d.status())) {
+		boolean scored = SCORED.contains(d.status()) && d.homeScore() != null && d.awayScore() != null;
+		if (!scored) {
+			// 연기·취소, 또는 킥오프 14일이 지나도 결과가 없는 경기: 참여 포인트를 돌려주고 예측을 지운다
 			if (jdbc.update("DELETE FROM game_picks WHERE pick_id = ? AND status = 'pending'", d.pickId()) != 1) {
 				return false;
 			}
-			if (!account.add("refund", "경기 연기·취소 · " + d.label() + " 참여 포인트 반환", d.stake(), "void:" + d.pickId())) {
+			String reason = FeaturedRound.SET_ASIDE.contains(d.status()) ? "경기 연기·취소" : "경기 결과 없음(킥오프 14일 지남)";
+			if (!account.add("refund", reason + " · " + d.label() + " 참여 포인트 반환", d.stake(), "void:" + d.pickId())) {
 				// 환불 키가 이미 있다: 예측만 지우고 환불 없이 커밋하지 않게 되돌린다(정산 두 번과 같은 취급)
 				throw new IllegalStateException("voided twice: pick " + d.pickId());
 			}
@@ -163,7 +183,8 @@ class SettlementService {
 		List<Integer> matches = jdbc.queryForList("""
 				SELECT m.match_id FROM matches m
 				WHERE EXISTS (SELECT 1 FROM game_picks p WHERE p.match_id = m.match_id AND p.status = 'pending') AND """
-				+ SETTLEABLE + " ORDER BY m.kickoff_at, m.match_id LIMIT ?", Integer.class, limits.maxMatches());
+				+ SETTLEABLE + " ORDER BY m.kickoff_at, m.match_id LIMIT ?", Integer.class, voidBefore(clock.instant()),
+				limits.maxMatches());
 		if (matches.isEmpty()) {
 			return 0;
 		}

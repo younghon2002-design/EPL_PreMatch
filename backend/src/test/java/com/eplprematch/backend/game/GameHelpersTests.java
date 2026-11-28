@@ -145,6 +145,11 @@ class GameHelpersTests {
 		FeaturedRound.Round r7 = FeaturedRound.of(List.of(left, postponed, round8));
 		assertThat(r7.matchday()).isEqualTo(7);
 		assertThat(ids(r7)).containsExactly(left.id(), postponed.id());
+		// AWARDED(몰수 등)는 끝난 경기: 라운드를 붙잡지 않고 후보도 아니다 (리뷰 ⑧)
+		MatchSummary awarded = match(10, "2026-10-24T14:00:00Z", "AWARDED", "elo-baseline-v1", null, null);
+		MatchSummary round11 = match(11, "2026-10-31T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		assertThat(FeaturedRound.of(List.of(awarded, round11)).matchday()).isEqualTo(11);
+		assertThat(FeaturedRound.pick(List.of(awarded, round11))).containsExactly(round11);
 		// 모두 끝나거나 연기됐으면 마지막 라운드
 		assertThat(FeaturedRound.of(List.of(match(9, "2026-10-17T14:00:00Z", "POSTPONED", "elo-baseline-v1", null, null)))
 			.matchday()).isEqualTo(9);
