@@ -393,7 +393,8 @@ SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official'
 
    - 걸리는 시간: 1대면 라운드 1번(7~8분), **2대면 라운드 2번(13~15분)**. 2대로 확인할 거면 배포 전에 늘려 두지 말고 배포 뒤에 늘리는 편이 빠르다(아래 5)
    - 버전 확인: SSM으로 인스턴스에서 `journalctl -u epl-app | grep -i "now at version v11"`, 또는 아래 4의 psql로 `SELECT max(version::int) FROM flyway_schema_history WHERE success` → `11`
-4. **적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서:
+   - ⚠️ **배포가 끝나면 다른 일(2대 늘리기·k6·화면 바꾸기)보다 먼저 바로 4를 한다.** V11이 적용되는 순간 `loader-role.sql`의 기본 권한(`ALTER DEFAULT PRIVILEGES`)이 새 `game_` 테이블 읽기·쓰기를 `epl_loader`에 준다. 4를 할 때까지 적재 사용자가 토큰 해시·잔액에 닿을 수 있다(11-29 C2 리뷰)
+4. **(3 직후 바로) 적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서:
 
 ```bash
 eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
