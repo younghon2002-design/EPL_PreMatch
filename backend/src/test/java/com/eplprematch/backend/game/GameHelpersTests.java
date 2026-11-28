@@ -128,6 +128,29 @@ class GameHelpersTests {
 	}
 
 	@Test
+	void aPostponedOrCancelledMatchDoesNotHoldItsRound() {
+		// 리뷰 ③: 5라운드의 남은 경기가 연기·취소뿐이면 이번 라운드는 6라운드다 (예전에는 5라운드에 묶여 모두 마감)
+		for (String status : List.of("POSTPONED", "CANCELLED")) {
+			MatchSummary played = match(5, "2026-09-12T14:00:00Z", "FINISHED", "elo-baseline-v1", null, null);
+			MatchSummary setAside = match(5, "2026-09-13T14:00:00Z", status, "elo-baseline-v1", null, null);
+			MatchSummary next = match(6, "2026-09-19T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+			FeaturedRound.Round r = FeaturedRound.of(List.of(played, setAside, next));
+			assertThat(r.matchday()).as(status).isEqualTo(6);
+			assertThat(ids(r)).as(status).containsExactly(next.id());
+		}
+		// 남은 경기가 하나라도 있으면 그 라운드 그대로 (연기 경기도 후보에는 남는다: 프론트 featured.js와 같다)
+		MatchSummary left = match(7, "2026-09-26T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		MatchSummary postponed = match(7, "2026-09-27T14:00:00Z", "POSTPONED", "elo-baseline-v1", null, null);
+		MatchSummary round8 = match(8, "2026-10-03T14:00:00Z", "TIMED", "elo-baseline-v1", null, null);
+		FeaturedRound.Round r7 = FeaturedRound.of(List.of(left, postponed, round8));
+		assertThat(r7.matchday()).isEqualTo(7);
+		assertThat(ids(r7)).containsExactly(left.id(), postponed.id());
+		// 모두 끝나거나 연기됐으면 마지막 라운드
+		assertThat(FeaturedRound.of(List.of(match(9, "2026-10-17T14:00:00Z", "POSTPONED", "elo-baseline-v1", null, null)))
+			.matchday()).isEqualTo(9);
+	}
+
+	@Test
 	void preferredModelByEloSumThenKickoffThenTheRestByKickoff() {
 		MatchSummary a = match(5, "2026-09-01T14:00:00Z", "TIMED", "xg-poisson-v1", 1500.0, 1500.0); // 3000
 		MatchSummary b = match(5, "2026-09-02T14:00:00Z", "TIMED", "xg-poisson-v1", 1800.0, 1700.0); // 3500

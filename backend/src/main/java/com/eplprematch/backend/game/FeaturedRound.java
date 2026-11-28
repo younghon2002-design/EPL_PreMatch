@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import tools.jackson.databind.JsonNode;
@@ -15,9 +16,10 @@ import com.eplprematch.backend.match.MatchSummary;
  * 이번 라운드와 그 라운드의 주요 매치 5경기 (예측 게임에서 예측할 수 있는 경기 후보).
  * <p>
  * 프론트 frontend/src/lib/rounds.js의 currentRound와 frontend/src/lib/featured.js의 pickFeatured를 옮겼다(stage-4 intent
- * 결정 5). 다른 점 하나: <b>표시용 예측이 없는 경기는 고르지 않는다</b>(예측 게임 화면이 예측 없는 경기를 그리지 못한다).
+ * 결정 5). 다른 점 둘: <b>표시용 예측이 없는 경기는 고르지 않는다</b>(예측 게임 화면이 예측 없는 경기를 그리지 못한다),
+ * <b>이번 라운드는 연기·취소된 경기로 정하지 않는다</b>(리뷰 ③, 프론트 rounds.js는 아직 옛 규칙).
  * <ol>
- * <li>라운드: 경기를 matchday로 묶어, FINISHED가 아닌 경기가 있는 첫 라운드(없으면 마지막 라운드)</li>
+ * <li>라운드: 경기를 matchday로 묶어, FINISHED·POSTPONED·CANCELLED가 아닌 경기가 있는 첫 라운드(없으면 마지막 라운드)</li>
  * <li>후보: 그 라운드의 FINISHED가 아니고 표시용 예측이 있는 경기</li>
  * <li>features.eloHome·eloAway가 둘 다 있는 후보를 같은 modelVersion끼리만 비교한다(xg-poisson-v1이 있으면 그것, 없으면 가장
  * 많은 모델, 같으면 먼저 나온 모델). Elo 합 큰 순 → 킥오프 → id</li>
@@ -31,6 +33,9 @@ public final class FeaturedRound {
 	public static final String PREFERRED_MODEL = "xg-poisson-v1";
 
 	static final String FINISHED = "FINISHED";
+
+	/** 이번 라운드 판정에서 빼는 상태 (연기·취소) */
+	static final Set<String> SET_ASIDE = Set.of("POSTPONED", "CANCELLED");
 
 	private static final Comparator<MatchSummary> BY_KICKOFF = Comparator.comparing(MatchSummary::kickoffAt)
 		.thenComparing(MatchSummary::id);
@@ -56,7 +61,7 @@ public final class FeaturedRound {
 		Map.Entry<Short, List<MatchSummary>> current = null;
 		for (Map.Entry<Short, List<MatchSummary>> e : rounds.entrySet()) {
 			current = e;
-			if (e.getValue().stream().anyMatch((m) -> !FINISHED.equals(m.status()))) {
+			if (e.getValue().stream().anyMatch(FeaturedRound::stillToPlay)) {
 				break;
 			}
 		}
@@ -81,6 +86,14 @@ public final class FeaturedRound {
 		List<MatchSummary> out = new ArrayList<>(ranked);
 		open.stream().filter((m) -> !ranked.contains(m)).forEach(out::add);
 		return List.copyOf(out.subList(0, Math.min(COUNT, out.size())));
+	}
+
+	/**
+	 * 이번 라운드를 정하는 경기: 끝나지 않았고 연기·취소도 아님. 연기·취소된 경기는 원래 라운드 번호를 그대로 가져서, 이것까지 세면
+	 * 그 라운드가 몇 주(취소면 시즌 끝까지) '이번 라운드'로 남아 다른 경기를 예측할 수 없다(리뷰 ③)
+	 */
+	static boolean stillToPlay(MatchSummary m) {
+		return !FINISHED.equals(m.status()) && !SET_ASIDE.contains(m.status());
 	}
 
 	private static String mostCommon(Map<String, Integer> counts) {
