@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 예측 게임 GET /api/game, 예측 저장, 시즌 예측 (C2, C1과 같은 모양·문구).
@@ -38,6 +41,9 @@ class GamePicksApiTests {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private TransactionTemplate tx;
 
 	@BeforeEach
 	void reset() {
@@ -349,6 +355,36 @@ class GamePicksApiTests {
 		int picks = jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'pick'", Integer.class);
 		int refunds = jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE type = 'refund'", Integer.class);
 		assertThat(refunds).isEqualTo(picks - 1);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aProfileLockedLongerThanTheLockTimeoutAnswers503Busy() throws Exception {
+		// 리뷰 ②: lock_timeout(55P03)이 500으로 나갔다. 다른 요청이 프로필 행을 3초 쥐면 2초 뒤 503
+		GameApi.Created a = GameApi.create(mvc, "잠긴사람");
+		long id = jdbc.queryForObject("SELECT profile_id FROM game_profiles", Long.class);
+		CountDownLatch locked = new CountDownLatch(1);
+		Thread holder = new Thread(() -> tx.executeWithoutResult((s) -> {
+			jdbc.queryForList("SELECT 1 FROM game_profiles WHERE profile_id = ? FOR NO KEY UPDATE", id);
+			locked.countDown();
+			try {
+				Thread.sleep(3000);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+		}));
+		holder.start();
+		try {
+			assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+			save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.detail").value("Busy; try again in a moment"));
+		}
+		finally {
+			holder.join();
+		}
+		assertThat(balance()).isEqualTo(1000);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_picks", Integer.class)).isZero();
 		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 

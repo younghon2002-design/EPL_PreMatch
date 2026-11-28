@@ -52,6 +52,21 @@ class GameHelpersTests {
 		assertThat(RewardMultiplier.payout(stake, new BigDecimal(multiplier))).isEqualTo(expected);
 	}
 
+	// ── 503 Busy: 잠시 뒤 다시 하면 되는 SQLState (spring-jdbc 7은 55P03을 잠금 실패로 분류하지 않는다) ──
+
+	@Test
+	void lockTimeoutDeadlockAndSerializationFailuresAreBusy() {
+		for (String state : List.of("55P03", "40P01", "40001")) {
+			java.sql.SQLException sql = new java.sql.SQLException("x", state);
+			assertThat(GameTx.busy(new org.springframework.jdbc.UncategorizedSQLException("task", "SQL", sql))).as(state)
+				.isTrue();
+		}
+		assertThat(GameTx.busy(new org.springframework.dao.CannotAcquireLockException("lock"))).isTrue();
+		assertThat(GameTx.busy(new org.springframework.dao.DuplicateKeyException("dup",
+				new java.sql.SQLException("dup", "23505")))).isFalse();
+		assertThat(GameTx.busy(new IllegalStateException("settled twice"))).isFalse();
+	}
+
 	// ── KST ──
 
 	@Test
