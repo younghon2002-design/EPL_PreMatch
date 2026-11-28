@@ -22,7 +22,8 @@ import tools.jackson.databind.JsonNode;
  * <li>GET /api/profile/nicknames/check?nickname= → {nickname, available}</li>
  * <li>POST /api/profile/logout → {} (이 브라우저의 세션만 끝)</li>
  * <li>POST /api/profile/restore {recoveryCode} → me (다른 기기에서 이어서). 403 → 429(IP) → 400 형식 → 404</li>
- * <li>POST /api/profile/recovery-code → {recoveryCode} 새 코드, 이 세션 밖의 세션은 모두 끊는다. 403 → 401</li>
+ * <li>POST /api/profile/recovery-code → {recoveryCode} 새 코드, 이 세션 밖의 세션은 모두 끊는다. 403 → 429(IP, 복구와 같은 상한을 따로
+ * 센다) → 401</li>
  * <li>DELETE /api/profile → {} 프로필과 기록을 모두 지운다. 403 → 401</li>
  * </ul>
  * C1 전용 /api/profile/list·switch·demo는 만들지 않는다(없는 /api 경로라 404).
@@ -87,6 +88,7 @@ class GameProfileController {
 	@PostMapping("/api/profile/recovery-code")
 	Map<String, String> newRecoveryCode(HttpServletRequest request, HttpServletResponse response) {
 		guard.sameOrigin(request);
+		guard.newRecoveryCode(request);
 		GameUser user = sessions.require(request, response);
 		String code = profiles.rotateRecoveryCode(user.profileId());
 		sessions.dropOthers(user);

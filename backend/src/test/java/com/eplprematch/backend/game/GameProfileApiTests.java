@@ -248,6 +248,25 @@ class GameProfileApiTests {
 	}
 
 	@Test
+	void newRecoveryCodesAreLimitedPerAddressLikeRecovery() throws Exception {
+		// 리뷰 ⑨: 새 코드는 다른 세션을 모두 끊는다. 훔친 쿠키로 되풀이하지 못하게 복구와 같은 IP당 분당 10번(따로 센다)
+		GameApi.Created a = GameApi.create(mvc, "새코드제한");
+		String ip = GameApi.nextIp();
+		for (int i = 0; i < 10; i++) {
+			mvc.perform(post("/api/profile/recovery-code").cookie(a.cookie()).header("X-Forwarded-For", ip))
+				.andExpect(status().isOk());
+		}
+		mvc.perform(post("/api/profile/recovery-code").cookie(a.cookie()).header("X-Forwarded-For", ip))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.detail").value("More than 10 new recovery codes a minute from this address; try again later"));
+		// IP 제한은 프로필 확인(401)보다 먼저, 복구 횟수와는 따로
+		mvc.perform(post("/api/profile/recovery-code").header("X-Forwarded-For", ip)).andExpect(status().isTooManyRequests());
+		mvc.perform(post("/api/profile/restore").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"recoveryCode\":\"0000-0000-0000-0000\"}").header("X-Forwarded-For", ip))
+			.andExpect(status().isNotFound());
+	}
+
+	@Test
 	void aNewRecoveryCodeRetiresTheOldOneAndOtherSessions() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "새코드");
 		MvcResult other = mvc.perform(post("/api/profile/restore").contentType(MediaType.APPLICATION_JSON)

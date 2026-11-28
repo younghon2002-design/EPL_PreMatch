@@ -32,12 +32,15 @@ class GameGuard {
 
 	private final PerMinuteLimiter restoresPerIp;
 
+	private final PerMinuteLimiter recoveryCodesPerIp;
+
 	private final PerMinuteLimiter savesPerProfile;
 
 	GameGuard(GameProperties props, Clock gameClock) {
 		this.limits = props.limits();
 		this.profilesPerIp = new PerMinuteLimiter(limits.profilesPerIpPerMinute(), gameClock);
 		this.restoresPerIp = new PerMinuteLimiter(limits.restoresPerIpPerMinute(), gameClock);
+		this.recoveryCodesPerIp = new PerMinuteLimiter(limits.restoresPerIpPerMinute(), gameClock);
 		this.savesPerProfile = new PerMinuteLimiter(limits.savesPerProfilePerMinute(), gameClock);
 	}
 
@@ -58,6 +61,17 @@ class GameGuard {
 		if (!restoresPerIp.tryAcquire(ClientAddress.of(request))) {
 			throw tooMany("More than " + limits.restoresPerIpPerMinute()
 					+ " recovery attempts a minute from this address; try again later");
+		}
+	}
+
+	/**
+	 * 복구 코드 새로 받기: 복구와 같은 IP당 분당 상한(따로 센다). 새 코드는 다른 세션을 모두 끊으므로 훔친 쿠키로 되풀이하지 못하게(리뷰 ⑨).
+	 * 지금 복구 코드를 요구하지는 않는다(코드를 잃어버린 사람이 새로 받지 못하게 된다)
+	 */
+	void newRecoveryCode(HttpServletRequest request) {
+		if (!recoveryCodesPerIp.tryAcquire(ClientAddress.of(request))) {
+			throw tooMany("More than " + limits.restoresPerIpPerMinute()
+					+ " new recovery codes a minute from this address; try again later");
 		}
 	}
 
