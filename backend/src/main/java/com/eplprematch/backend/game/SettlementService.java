@@ -25,6 +25,8 @@ import com.eplprematch.backend.match.RewardMultiplier;
  * 참여 포인트</li>
  * <li>POSTPONED·CANCELLED: 대기 예측은 참여 포인트를 돌려주고(refund, void:예측 id) 예측 행을 지운다(일정이 다시 잡히면 새로 예측).
  * 대기로 두면 주간 기본 지급을 영영 못 받는다. SUSPENDED 등은 그대로 대기</li>
+ * <li>한 예측의 정산 키(settle:·void:)가 이미 있으면 예외로 그 프로필의 트랜잭션을 되돌린다. sweep은 그 프로필만 건너뛰고 다음으로
+ * 간다</li>
  * </ul>
  * 누가 하나:
  * <ul>
@@ -111,7 +113,10 @@ class SettlementService {
 			if (jdbc.update("DELETE FROM game_picks WHERE pick_id = ? AND status = 'pending'", d.pickId()) != 1) {
 				return false;
 			}
-			account.add("refund", "경기 연기·취소 · " + d.label() + " 참여 포인트 반환", d.stake(), "void:" + d.pickId());
+			if (!account.add("refund", "경기 연기·취소 · " + d.label() + " 참여 포인트 반환", d.stake(), "void:" + d.pickId())) {
+				// 환불 키가 이미 있다: 예측만 지우고 환불 없이 커밋하지 않게 되돌린다(정산 두 번과 같은 취급)
+				throw new IllegalStateException("voided twice: pick " + d.pickId());
+			}
 			return true;
 		}
 		boolean won = Outcome.of(d.homeScore(), d.awayScore()).name().equals(d.choice());
@@ -175,8 +180,19 @@ class SettlementService {
 				break;
 			}
 			attempted++;
-			Instant now = clock.instant();
-			done += tx.run(() -> {
+			done += sweepProfile(profileId, chosen);
+		}
+		return done;
+	}
+
+	/**
+	 * 프로필 하나를 자기 트랜잭션에서. 실패하면 그 프로필만 되돌리고 로그를 남긴 뒤 다음 프로필로 간다(리뷰 ⑤): 목록이 profile_id
+	 * 순이라, 예외가 sweep을 끝내면 늘 같은 프로필에서 멈춰 뒤 프로필이 영영 정산되지 않는다
+	 */
+	private int sweepProfile(long profileId, Integer[] chosen) {
+		Instant now = clock.instant();
+		try {
+			return tx.run(() -> {
 				Account account = Account.tryLock(jdbc, profileId, now);
 				if (account == null) {
 					return 0;
@@ -186,7 +202,10 @@ class SettlementService {
 				return n;
 			});
 		}
-		return done;
+		catch (RuntimeException ex) {
+			log.warn("game settlement of one profile failed (the sweep goes on): {}", ex.toString());
+			return 0;
+		}
 	}
 
 }

@@ -311,6 +311,44 @@ class GameSettlementTests {
 	}
 
 	@Test
+	void oneProfileThatCannotBeSettledDoesNotStopTheSweepForTheOthers() throws Exception {
+		// 리뷰 ⑤: 한 프로필의 예외가 sweep을 끝내서, profile_id 순 목록의 같은 자리에서 매번 멈췄다
+		pendingOnFinishedSeedMatches(3, 990001);
+		long poisoned = jdbc.queryForObject("SELECT min(profile_id) FROM game_profiles", Long.class);
+		// 그 예측의 정산 키가 이미 있다(손상된 데이터) → 그 프로필만 'settled twice'로 되돌아간다
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after, ref_key)
+				SELECT p.profile_id, now(), 'miss', '손상', 0, g.balance, 'settle:' || p.pick_id
+				FROM game_picks p JOIN game_profiles g ON g.profile_id = p.profile_id WHERE p.profile_id = ?
+				""", poisoned);
+		assertThat(capped(2, 200, Duration.ofSeconds(30)).sweepOnce()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT status FROM game_picks WHERE profile_id = ?", String.class, poisoned))
+			.isEqualTo("pending");
+		assertThat(count("SELECT count(*) FROM game_picks WHERE status <> 'pending'")).isEqualTo(2);
+		// 랭킹 읽기(전체 정산이 또 그 프로필에서 실패)도 그대로 200
+		mvc.perform(get("/api/game/leaderboard")).andExpect(status().isOk());
+	}
+
+	@Test
+	void aPostponedPickWhoseRefundKeyIsAlreadyThereIsNotDeletedWithoutARefund() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "환불키");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isOk());
+		long pick = jdbc.queryForObject("SELECT pick_id FROM game_picks", Long.class);
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after, ref_key)
+				SELECT profile_id, now(), 'refund', '손상', 0, balance, 'void:' || ? FROM game_profiles
+				""", pick);
+		jdbc.update("UPDATE matches SET status = 'POSTPONED' WHERE match_id = 990005");
+		// 내 읽기 앞 정산이 실패해도 응답은 그대로
+		mvc.perform(get("/api/me/wallet").cookie(a.cookie())).andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(900));
+		assertThat(settlement.sweepOnce()).isZero();
+		// 예전에는 add 결과를 무시해 예측만 지우고 환불 없이 커밋했다
+		assertThat(count("SELECT count(*) FROM game_picks")).isOne();
+		assertThat(jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class)).isEqualTo(900);
+	}
+
+	@Test
 	void theTimeLimitHoldsEvenWhenTheFirstProfileSettlesNothing() throws Exception {
 		// 리뷰 ④: 상한을 '정산한 수'로 세서, 앞 프로필이 잠겨(0개) 있으면 시간 상한 없이 목록 끝까지 돌았다
 		pendingOnFinishedSeedMatches(3, 990001);
