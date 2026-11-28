@@ -29,8 +29,9 @@ import com.eplprematch.backend.match.RewardMultiplier;
  * 누가 하나:
  * <ul>
  * <li>settleOwn: 그 사람의 쓰기·내 것 읽기에서, 이미 잡은 그 프로필 잠금 안에서 그 사람 것만(많아야 수십 개)</li>
- * <li>sweep: 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard)에서 전체를. 요청 한 번에 끝난 경기 max-matches개·예측
- * max-picks개·max-time 중 먼저 닿는 곳에서 멈추고 남은 것은 다음 요청이 잇는다(최소 한 프로필은 처리). 서버 안에서는 한 번에 하나만
+ * <li>sweep: 랭킹이 나오는 읽기(/api/game, /api/game/leaderboard)에서 전체를. 요청 한 번에 끝난 경기 max-matches개, 그 경기에
+ * 대기 예측이 있는 프로필 max-profiles명까지 시도하고, 첫 프로필을 시도한 뒤에는 max-time이 지나면 멈춘다(정산한 것이 0개여도:
+ * 앞 프로필이 잠겨 있거나 다른 서버가 이미 정산했을 때). 남은 것은 다음 요청이 잇는다. 서버 안에서는 한 번에 하나만
  * (다른 요청이 정산 중이면 기다리지 않고 건너뜀), interval 간격. 프로필은 SKIP LOCKED로 잠가 사용자가 쓰고 있는 프로필은 건너뛴다
  * (그 사람 요청이 직접 정산한다) → 정산이 사용자를 기다리지도, 사용자가 정산을 길게 기다리지도 않는다</li>
  * </ul>
@@ -151,7 +152,7 @@ class SettlementService {
 		}
 	}
 
-	/** 한 번의 전체 정산. 처리한 예측 수 (테스트용) */
+	/** 한 번의 전체 정산. 정산한 예측 수 (테스트용). 시도하는 프로필 수는 목록의 LIMIT max-profiles가 막는다 */
 	int sweepOnce() {
 		long deadline = clock.millis() + limits.maxTime().toMillis();
 		List<Integer> matches = jdbc.queryForList("""
@@ -165,12 +166,15 @@ class SettlementService {
 		List<Long> profiles = jdbc.queryForList("""
 				SELECT DISTINCT profile_id FROM game_picks WHERE status = 'pending' AND match_id = ANY (?::int[])
 				ORDER BY profile_id LIMIT ?
-				""", Long.class, chosen, limits.maxPicks());
+				""", Long.class, chosen, limits.maxProfiles());
 		int done = 0;
+		int attempted = 0;
 		for (long profileId : profiles) {
-			if (done > 0 && (done >= limits.maxPicks() || clock.millis() >= deadline)) {
+			// 상한은 '시도한 프로필' 기준(리뷰 ④): 정산한 수로 세면 앞 프로필이 모두 0개일 때 시간 상한 없이 목록 끝까지 돈다
+			if (attempted > 0 && clock.millis() >= deadline) {
 				break;
 			}
+			attempted++;
 			Instant now = clock.instant();
 			done += tx.run(() -> {
 				Account account = Account.tryLock(jdbc, profileId, now);

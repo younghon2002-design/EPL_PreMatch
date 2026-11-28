@@ -246,11 +246,37 @@ class GameSettlementTests {
 				""", matchIds.length);
 	}
 
-	/** 상한만 바꾼 정산 (기본값 경기 2·예측 200, 시간은 넉넉히 두어 경기·예측 상한만 본다) */
-	private SettlementService capped(int maxMatches, int maxPicks, Duration maxTime) {
+	/** 상한만 바꾼 정산 (기본값 경기 2·프로필 200, 시간은 넉넉히 두어 경기·프로필 상한만 본다) */
+	private SettlementService capped(int maxMatches, int maxProfiles, Duration maxTime) {
 		return new SettlementService(jdbc, gameTx, Clock.systemUTC(), new GameProperties("2027-01-31T23:59:00Z",
-				Duration.ofDays(90), Duration.ofSeconds(2), new GameProperties.Settle(Duration.ZERO, maxMatches, maxPicks, maxTime),
+				Duration.ofDays(90), Duration.ofSeconds(2),
+				new GameProperties.Settle(Duration.ZERO, maxMatches, maxProfiles, maxTime),
 				new GameProperties.Limits(30, 10, 30)));
+	}
+
+	/** 다른 트랜잭션이 이 프로필 행을 잡고 있는 동안 body를 부른다 (사용자가 쓰고 있는 프로필) */
+	private void whileLocked(long profileId, Runnable body) throws Exception {
+		CountDownLatch locked = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		Thread holder = new Thread(() -> tx.executeWithoutResult((s) -> {
+			jdbc.queryForList("SELECT 1 FROM game_profiles WHERE profile_id = ? FOR NO KEY UPDATE", profileId);
+			locked.countDown();
+			try {
+				release.await(10, TimeUnit.SECONDS);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+		}));
+		holder.start();
+		try {
+			assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+			body.run();
+		}
+		finally {
+			release.countDown();
+			holder.join();
+		}
 	}
 
 	@Test
@@ -268,7 +294,7 @@ class GameSettlementTests {
 	}
 
 	@Test
-	void oneSweepSettlesAtMostTwoHundredPredictions() {
+	void oneSweepTriesAtMostTwoHundredProfiles() {
 		pendingOnFinishedSeedMatches(205, 990001);
 		SettlementService sweep = capped(2, 200, Duration.ofSeconds(60));
 		assertThat(sweep.sweepOnce()).isEqualTo(200);
@@ -282,6 +308,21 @@ class GameSettlementTests {
 		assertThat(noTime.sweepOnce()).isOne();
 		assertThat(noTime.sweepOnce()).isOne();
 		assertThat(count("SELECT count(*) FROM game_picks WHERE status = 'pending'")).isEqualTo(2);
+	}
+
+	@Test
+	void theTimeLimitHoldsEvenWhenTheFirstProfileSettlesNothing() throws Exception {
+		// 리뷰 ④: 상한을 '정산한 수'로 세서, 앞 프로필이 잠겨(0개) 있으면 시간 상한 없이 목록 끝까지 돌았다
+		pendingOnFinishedSeedMatches(3, 990001);
+		long first = jdbc.queryForObject("SELECT min(profile_id) FROM game_profiles", Long.class);
+		SettlementService noTime = capped(2, 200, Duration.ZERO);
+		int[] settled = { -1 };
+		whileLocked(first, () -> settled[0] = noTime.sweepOnce());
+		// 첫 프로필(잠김)만 시도하고 시간이 다 돼 멈춘다. 다른 두 프로필은 다음 요청 몫
+		assertThat(settled[0]).isZero();
+		assertThat(count("SELECT count(*) FROM game_picks WHERE status = 'pending'")).isEqualTo(3);
+		assertThat(noTime.sweepOnce()).isOne();
+		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 
 	@Test
