@@ -35,24 +35,27 @@ function NewsPage() {
   const [sort, setSort] = useState('latest')
   const [query, setQuery] = useState('')
   const [pages, setPages] = useState(1)
-  const [items, setItems] = useState([])
-  const [hasNext, setHasNext] = useState(false)
   const [storedFav, setStoredFav] = useState(() => store.get(FAV_KEY, undefined))
   const favId = storedFav === undefined ? user?.teamId ?? null : storedFav
 
   const teams = useApi((signal) => api.teams(signal), [])
   const season = useSeason()
-  const list = useApi((signal) => api.news({ page: pages - 1, size: SIZE, ...(sort === 'views' ? { sort } : {}) }, signal), [pages, sort])
-
-  useEffect(() => {
-    setPages(1)
-  }, [sort])
-
-  useEffect(() => {
-    if (!list.data) return
-    setItems((prev) => (list.data.page === 0 ? list.data.items : [...prev, ...list.data.items.filter((n) => !prev.some((p) => p.id === n.id))]))
-    setHasNext(list.data.hasNext)
+  // '기사 더 보기'로 늘린 페이지까지 한 번에 받는다 (앞 페이지는 client 캐시라 다시 받지 않는다)
+  // → 목록을 effect 안에서 쌓지 않아도 된다 (lint set-state-in-effect)
+  const list = useApi(async (signal) => {
+    const res = []
+    for (let p = 0; p < pages; p += 1) res.push(await api.news({ page: p, size: SIZE, ...(sort === 'views' ? { sort } : {}) }, signal))
+    return res
+  }, [pages, sort])
+  const items = useMemo(() => {
+    const seen = new Set()
+    return (list.data ?? []).flatMap((r) => r.items).filter((n) => !seen.has(n.id) && seen.add(n.id))
   }, [list.data])
+  const hasNext = list.data?.at(-1)?.hasNext ?? false
+  const changeSort = (key) => {
+    setSort(key)
+    setPages(1)
+  }
 
   const searching = query.trim() !== ''
   // 서버 검색 q는 2~50자 (입력칸 maxLength 50, 한 글자는 보내지 않고 안내)
@@ -110,7 +113,7 @@ function NewsPage() {
           {NEWS_SORTS.length > 1 && (
             <div className={styles.sorts} role="group" aria-label="정렬">
               {NEWS_SORTS.map((o) => (
-                <button key={o.key} type="button" aria-pressed={sort === o.key} onClick={() => setSort(o.key)}>{o.label}</button>
+                <button key={o.key} type="button" aria-pressed={sort === o.key} onClick={() => changeSort(o.key)}>{o.label}</button>
               ))}
             </div>
           )}
@@ -168,9 +171,7 @@ function NewsPage() {
         </aside>
       </div>
 
-      <p className={styles.notice}>
-        비상업 수업 과제예요 · 기사와 사진의 권리는 각 언론사(BBC Sport · Sky Sports · The Athletic)에 있어요 · 제목·요약은 AI가 정리했고 원문은 언론사 사이트에서 볼 수 있어요
-      </p>
+      <p className={styles.notice}>제목·요약은 AI가 한국어로 정리했어요 · 기사 원문과 사진은 각 언론사 사이트에 있어요</p>
     </div>
   )
 }
@@ -248,7 +249,7 @@ function Article({ n, rank }) {
       <div className={styles.rowText}>
         <p className={styles.meta}>
           {rank && <strong>{rank}위 ·</strong>} {v.source} · {when(n.publishedAt)}
-          {typeof n.clickCount === 'number' && <> · 조회 {n.clickCount.toLocaleString('ko-KR')}회</>}
+          {rank && typeof n.clickCount === 'number' && <> · 조회 {n.clickCount.toLocaleString('ko-KR')}회</>}
         </p>
         <h3 className={styles.title}>
           <NewsLink n={n} href={v.href}>{v.headline}</NewsLink>
@@ -275,13 +276,20 @@ function Thumb({ n, v, className, badge }) {
       </span>
     )
   }
+  // 대체 카드 (Athletic은 사진이 거의 없어서 기사 1/3쯤이 이걸 쓴다 → 사진 카드처럼 보이게)
+  // 팀 대표 이미지가 있으면 깔고 엠블럼을 얹는다. 리그 전체 기사는 기본 그림. 큰 칸엔 아래에 언론사 이름
   const ts = (n.teams ?? []).slice(0, 2)
   const teamImg = teamHeroImage(ts[0]?.tla)
-  if (teamImg) return <img className={className} src={teamImg} alt="" loading="lazy" />
-  if (!ts.length) return <img className={className} src={NEWS_DEFAULT_IMAGE} alt="" loading="lazy" />
+  const bg = teamImg ?? (ts.length ? null : NEWS_DEFAULT_IMAGE)
   return (
-    <span className={`${className} ${styles.thumbCrest}`} aria-hidden="true">
-      {ts.map((t) => <TeamBadge key={t.id} team={t} size={ts.length > 1 ? Math.round(badge * 0.8) : badge} />)}
+    <span className={`${className} ${styles.fallback}`} aria-hidden="true">
+      {bg && <img className={styles.fallbackImg} src={bg} alt="" loading="lazy" />}
+      {ts.length > 0 && (
+        <span className={styles.fallbackCrests}>
+          {ts.map((t) => <TeamBadge key={t.id} team={t} size={ts.length > 1 ? Math.round(badge * 0.8) : badge} />)}
+        </span>
+      )}
+      {badge >= 40 && <span className={styles.fallbackSrc}>{v.source}</span>}
     </span>
   )
 }

@@ -185,7 +185,7 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   }
   if (p === '/api/news') {
     // 백엔드 12-1~2 배포 예정과 같게: sort=views(최근 7일, 많이 눌린 순, clickCount) · q(제목·한국어 제목·요약)
-    let items = newsSample(TEAM_BY_TLA)
+    let items = newsSample(TEAM_BY_TLA).map((n) => ({ ...n, clickCount: n.clickCount + (NEWS_CLICKS[n.id] ?? 0) }))
     if (q.get('team')) items = items.filter((n) => n.teams.some((t) => t.id === Number(q.get('team'))))
     if (q.get('q')) {
       const word = q.get('q').toLowerCase()
@@ -193,7 +193,6 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     }
     if (q.get('sort') === 'views') {
       items = items
-        .map((n, i) => ({ ...n, clickCount: (NEWS_CLICKS[n.id] ?? 0) + ((i * 37) % 23) * 11 + 5 }))
         .sort((a, b) => b.clickCount - a.clickCount)
     }
     const page = Number(q.get('page') ?? 0)

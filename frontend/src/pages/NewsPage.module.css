@@ -473,13 +473,42 @@ a.hero:focus-visible {
   text-overflow: ellipsis;
 }
 
-.thumbCrest {
+/* 사진이 없을 때의 대체 카드: 사진 칸과 같은 크기·둥글기, 은은한 빛 + 엠블럼 + 언론사 이름 */
+.fallback {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  background: var(--surface-2);
+  overflow: hidden;
   border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 28% 18%, rgb(255 255 255 / 0.09), transparent 58%),
+    linear-gradient(140deg, #26324a 0%, #1a2130 55%, #141922 100%);
+}
+
+.fallbackImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fallbackCrests {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45));
+}
+
+.fallbackSrc {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgb(232 236 241 / 0.7);
 }
 
 @media (max-width: 640px) {
@@ -487,8 +516,8 @@ a.hero:focus-visible {
     width: 96px;
   }
 
-  .thumbCrest img,
-  .thumbCrest span {
+  .fallbackCrests img,
+  .fallbackCrests span {
     width: 30px !important;
     height: 30px !important;
   }
