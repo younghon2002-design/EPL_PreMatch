@@ -10,7 +10,8 @@ export const MAX_MATCH_STAKE = 500
 export const SEASON_STAKES = [100, 300, 500, 1000]
 
 /** 맞혔을 때 받는 포인트 = 참여 포인트 × 보상 배수 (참여 포인트 포함, 소수점 버림) */
-export const payout = (stake, multiplier) => Math.floor(stake * multiplier)
+// 서버와 같은 정수 계산 (소수 곱셈은 100 × 1.13 = 112.99… → 112가 된다. 서버는 113)
+export const payout = (stake, multiplier) => Math.floor((stake * Math.round(multiplier * 100)) / 100)
 
 /** 확률(0~1) → 화면에 보이는 보상 배수(소수 둘째 자리). 예측한 시점 값으로 고정해 정산한다 */
 export const multiplierOf = (p) => toMultiplier(p)

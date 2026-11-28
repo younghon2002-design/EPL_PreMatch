@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { api } from '../../api/endpoints.js'
 import { errorMessage } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
+import { isFinished } from '../../lib/rounds.js'
 import { STAGES, kindLabel, lineupSlot, rowsByGrid, rowsByLine } from '../../lib/lineup.js'
 import TeamBadge from '../common/TeamBadge.jsx'
 import StateMessage from '../common/StateMessage.jsx'
@@ -16,7 +17,7 @@ function Lineups({ match }) {
   const { data, error, loading, reload } = useApi((signal) => api.lineups(match.id, signal), [match.id])
   const [picked, setPicked] = useState(null)
   const close = useCallback(() => setPicked(null), [])
-  const finished = match.status === 'FINISHED'
+  const finished = isFinished(match)
 
   let body
   if (loading && !data) body = <StateMessage kind="loading">라인업을 불러오는 중이에요</StateMessage>

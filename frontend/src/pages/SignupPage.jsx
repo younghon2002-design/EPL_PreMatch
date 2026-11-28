@@ -15,6 +15,18 @@ const TERMS = [
 
 // 프로필 만들기 (시안 Signup 자리): 이메일·비밀번호 없이 닉네임 + 응원 팀
 // C1: 이 브라우저에만 저장. C2: 서버에 닉네임 등록 후 브라우저 토큰과 복구 코드를 받는다
+// 서버(C2)와 같은 닉네임 규칙 중 화면에서 미리 막을 것: 빈칸처럼 보이는 글자 (서버는 400)
+// 한글 채움 문자(U+115F·U+1160·U+3164·U+FFA0), 일반 띄어쓰기(U+0020)가 아닌 공백(NBSP·전각 공백 등), 꺾쇠·따옴표·백틱
+const BLANKISH = /[\u115F\u1160\u3164\uFFA0]|[^\S ]/u
+const QUOTES = /[<>"'`]/
+function nicknameProblem(raw) {
+  const v = raw.trim().normalize('NFC')
+  if (v.length < 2 || v.length > 12) return '닉네임은 2~12자로 정해 주세요'
+  if (BLANKISH.test(v)) return '빈칸처럼 보이는 글자는 닉네임에 쓸 수 없어요'
+  if (QUOTES.test(v)) return '꺾쇠·따옴표·백틱(< > " \' `)은 닉네임에 쓸 수 없어요'
+  return null
+}
+
 function SignupPage() {
   const { createProfile } = useAuth()
   const navigate = useNavigate()
@@ -44,6 +56,11 @@ function SignupPage() {
 
   const submit = async (e) => {
     e.preventDefault()
+    const bad = nicknameProblem(f.nickname)
+    if (bad) {
+      setErr(bad)
+      return
+    }
     setBusy(true)
     setErr(null)
     try {
@@ -51,7 +68,7 @@ function SignupPage() {
       navigate('/me', { replace: true })
     } catch (e2) {
       const d = e2.detail ?? ''
-      setErr(d.startsWith('nickname: taken') ? '이미 쓰는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
+      setErr(d.startsWith('nickname: taken') ? '이미 쓰거나 쓸 수 없는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
     } finally {
       setBusy(false)
     }

@@ -15,7 +15,7 @@ export function Leaderboard({ lb, limit = 3, title = '예측 순이익 순위' }
       <h2 className="panel-title">{title}</h2>
       <ol className={styles.lb}>
         {rows.map((r) => (
-          <li key={r.rank}>
+          <li key={r.name}>
             <span className={styles.rank}>{r.rank}</span>
             <span className={styles.lbName}>{r.name}</span>
             <strong>{fmtProfit(r.profit)}</strong>

@@ -5,7 +5,11 @@ import { gameRoutes } from './game.js'
 import { currentRound, groupByMatchday } from '../../lib/rounds.js'
 import { pickFeatured } from '../../lib/featured.js'
 
-export const GAME_SERVER = import.meta.env.VITE_GAME_SERVER === 'on'
+// mock 모드에는 게임 서버가 없다 (같이 켜면 모든 게임 요청이 404) → mock에서는 늘 브라우저(C1)
+export const GAME_SERVER = import.meta.env.VITE_GAME_SERVER === 'on' && import.meta.env.MODE !== 'mock'
+if (import.meta.env.VITE_GAME_SERVER === 'on' && import.meta.env.MODE === 'mock') {
+  console.warn('[EPLPLUS] mock 모드라 VITE_GAME_SERVER=on을 무시하고 브라우저 저장(C1)으로 게임을 돌려요')
+}
 
 const LOCAL_RE = /^\/api\/(profile|shop|game|me\/(wallet|check-in|equipped|alerts))(\/|$)/
 

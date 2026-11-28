@@ -93,7 +93,7 @@ function FixtureRow({ match: m }) {
   const openAt = new Date(new Date(m.kickoffAt).getTime() - OPEN_DAYS * 86400000).toISOString()
   return (
     <Link to={`/matches/${m.id}`} className={styles.row}>
-      <span className={styles.time}>{done ? '종료' : m.status === 'POSTPONED' ? '연기' : formatKstTime(m.kickoffAt)}</span>
+      <span className={styles.time}>{done ? '종료' : m.status === 'POSTPONED' ? '연기' : m.status === 'CANCELLED' ? '취소' : formatKstTime(m.kickoffAt)}</span>
       <span className={styles.teams}>
         <span className={styles.team}>
           <TeamBadge team={m.home} size={22} /> {shortName(m.home)}

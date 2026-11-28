@@ -82,17 +82,26 @@ async function send(path, { method, body, signal }) {
     throw new ApiError(0, 'Network Error', null)
   }
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(res.status, data?.title, data?.detail)
+  if (!res.ok) {
+    // 게임 서버(C2) 세션이 끝났으면(쿠키 없음·만료) 로그아웃 상태로 (AuthProvider가 듣는다)
+    if (res.status === 401) window.dispatchEvent(new Event(PROFILE_EXPIRED))
+    throw new ApiError(res.status, data?.title, data?.detail)
+  }
   return data
 }
+
+/** 서버가 401 profile required를 주면 보내는 이벤트 이름 */
+export const PROFILE_EXPIRED = 'eplplus:profile-expired'
 
 /** 화면에 보여줄 오류 문구 */
 export function errorMessage(error) {
   if (!(error instanceof ApiError)) return '알 수 없는 오류가 났어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 0) return '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
   if (error.status === 404) return '찾는 정보가 없어요.'
-  if (error.status === 401) return '프로필을 먼저 만들어 주세요.'
-  if (error.status === 403) return '권한이 없어요.'
+  if (error.status === 401) return '프로필이 필요해요. 시작하기나 복구 코드로 들어와 주세요.'
+  if (error.status === 403) return error.detail === 'Origin is not this site' ? '이 사이트 주소에서만 할 수 있어요.' : '권한이 없어요.'
+  if (error.status === 429) return '요청이 너무 잦아요. 1분쯤 뒤에 다시 해 주세요.'
+  if (error.status === 503) return '지금 요청이 몰렸어요. 잠시 뒤 다시 해 주세요.'
   if (error.status === 409) return error.detail?.startsWith('Voting') ? '투표가 마감된 경기예요.' : '마감됐거나 이미 처리된 요청이에요.'
   if (error.status === 400) return '요청이 올바르지 않아요.'
   return '데이터를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.'

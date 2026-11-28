@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/endpoints.js'
-import { clearCache } from '../api/client.js'
+import { PROFILE_EXPIRED, clearCache } from '../api/client.js'
 import { AuthContext } from './auth.js'
 
 function AuthProvider({ children }) {
@@ -10,6 +10,16 @@ function AuthProvider({ children }) {
 
   useEffect(() => {
     api.me().then(setUser, () => setUser(null)).finally(() => setReady(true))
+  }, [])
+
+  // 게임 서버 세션이 끝나면(401) 로그아웃 상태로
+  useEffect(() => {
+    const onExpired = () => {
+      clearCache()
+      setUser(null)
+    }
+    window.addEventListener(PROFILE_EXPIRED, onExpired)
+    return () => window.removeEventListener(PROFILE_EXPIRED, onExpired)
   }, [])
 
   const enter = useCallback((u) => {
