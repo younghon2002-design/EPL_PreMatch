@@ -2,6 +2,7 @@ package com.eplprematch.backend.game;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import org.slf4j.Logger;
@@ -50,11 +51,20 @@ class Upkeep {
 	 * 모두 되돌린다(롤백). work가 그냥 돌아오면(바뀐 것이 없어도) 늘 save한다
 	 */
 	<T> T withAccount(long profileId, Function<Account, T> work) {
+		return withAccount(profileId, (account) -> null, (account, ignored) -> work.apply(account));
+	}
+
+	/**
+	 * withAccount와 같고, 잠근 직후 upkeep 전에 beforeUpkeep으로 읽은 것을 work에 넘긴다(예측 저장의 '같은 항목' 판정: upkeep이 방금
+	 * 무효로 한 예측도 화면이 보낸 그대로면 통과시키려고)
+	 */
+	<B, T> T withAccount(long profileId, Function<Account, B> beforeUpkeep, BiFunction<Account, B, T> work) {
 		Instant now = clock.instant();
 		return tx.run(() -> {
 			Account account = Account.lock(jdbc, profileId, now);
+			B before = beforeUpkeep.apply(account);
 			locked(account);
-			T result = work.apply(account);
+			T result = work.apply(account, before);
 			account.save();
 			return result;
 		});

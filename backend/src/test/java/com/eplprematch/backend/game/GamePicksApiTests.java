@@ -213,6 +213,24 @@ class GamePicksApiTests {
 	}
 
 	@Test
+	void aPickTheServerJustVoidedCanBeResentWithOtherChanges() throws Exception {
+		// 리뷰 ⑥: 화면은 들고 있던 대기 예측을 다시 보낸다. 그 경기가 연기돼 이 요청의 정산이 방금 무효로 했어도 저장 전체가 409가
+		// 되면 안 된다
+		GameApi.Created a = GameApi.create(mvc, "무효재전송");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(jsonPath("$.balance").value(900));
+		jdbc.update("UPDATE matches SET status = 'POSTPONED' WHERE match_id = 990005");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100},\"990006\":{\"choice\":\"AWAY\",\"stake\":50}}")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(950))
+			.andExpect(jsonPath("$.picks.990005").doesNotExist()).andExpect(jsonPath("$.picks.990006.stake").value(50));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "pick -100", "refund 100", "pick -50");
+		// 연기된 경기를 바꾸려 하면(같은 항목이 아님) 그대로 마감
+		save(a, "{\"990005\":{\"choice\":\"AWAY\",\"stake\":100}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990005: closed"));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
 	void moreThanThirtySavesAMinuteForOneProfileAreTooMany() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "많이저장");
 		int tooMany = 0;

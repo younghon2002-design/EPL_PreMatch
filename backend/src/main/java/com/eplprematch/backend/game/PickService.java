@@ -30,7 +30,8 @@ import com.eplprematch.backend.match.Outcome;
  * <li>킥오프 전에 바꾸면 이전 참여 포인트를 돌려준 뒤(refund) 새로 참여한다(pick). 배수도 그때 값으로 다시 고정된다</li>
  * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed</li>
  * <li><b>이미 저장된 것과 같은 항목은 상태와 관계없이 그냥 통과한다</b>(마감 검사도 하지 않는다): 예측 게임 화면은 저장할 때 킥오프가
- * 지난 대기 예측까지 다시 보내기 때문이다(C1 규칙이면 한 경기라도 시작되면 다른 경기 저장이 모두 409가 된다)</li>
+ * 지난 대기 예측까지 다시 보내기 때문이다(C1 규칙이면 한 경기라도 시작되면 다른 경기 저장이 모두 409가 된다). '저장된 것'은 이 요청의
+ * 정산(upkeep) 전 기준이라, 그 정산이 방금 연기·취소로 무효 처리한 예측을 다시 보내도 통과한다</li>
  * <li>검사 순서: 400(본문) → (같은 잠금 안에서 내 정산·주간 지급) → 400(바뀐 항목 수) → 409 마감 → 409 예측 없음 → 409 포인트 부족.
  * 잔액은 '바뀐 항목의 새 참여 포인트 − 그 항목의 이전 참여 포인트'로 판단하고, 환불을 먼저 쓴 뒤 차감한다</li>
  * </ul>
@@ -101,13 +102,15 @@ class PickService {
 		List<Wanted> wanted = parse(body);
 		Map<Integer, MatchSummary> featured = new LinkedHashMap<>();
 		round.matches().forEach((m) -> featured.put(m.id(), m));
-		return upkeep.withAccount(profileId, (account) -> {
+		return upkeep.withAccount(profileId, (account) -> existing(profileId), (account, before) -> {
 			Instant now = account.now;
+			// '같은 항목'은 upkeep 전의 예측으로 판정한다(리뷰 ⑥): upkeep이 방금 무효로 한 연기 경기 예측을 화면이 다시 보내도 통과.
+			// 환불·마감 판단은 upkeep 뒤의 예측(existing)으로 한다
 			Map<Integer, Existing> existing = existing(profileId);
 			List<Wanted> changed = new ArrayList<>();
 			for (Wanted w : wanted) {
-				Existing e = existing.get(w.matchId());
-				if (e == null || !e.choice().equals(w.choice()) || e.stake() != w.stake()) {
+				Existing b = before.get(w.matchId());
+				if (b == null || !b.choice().equals(w.choice()) || b.stake() != w.stake()) {
 					changed.add(w);
 				}
 			}
