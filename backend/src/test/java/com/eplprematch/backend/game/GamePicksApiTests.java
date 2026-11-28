@@ -50,6 +50,7 @@ class GamePicksApiTests {
 		jdbc.update("DELETE FROM predictions WHERE match_id IN (990015, 990016)");
 		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '3 days' WHERE match_id = 990006");
 		jdbc.update("UPDATE predictions SET p_home = 0.4200, p_draw = 0.2700, p_away = 0.3100 WHERE match_id = 990006");
+		jdbc.update("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE match_id = 990005");
 	}
 
 	private ResultActions save(GameApi.Created a, String picks) throws Exception {
@@ -260,6 +261,33 @@ class GamePicksApiTests {
 		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("balance: insufficient"));
 		saveSeason(a, "{\"teamId\":57,\"stake\":500}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void anUnchangedSeasonPickKeepsWhatItsUpkeepJustSettled() throws Exception {
+		// 리뷰 ①: 같은 시즌 예측 재전송이 정산만 커밋하고 잔액을 저장하지 않았다
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "그대로시즌");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isOk());
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(jsonPath("$.balance").value(800));
+		jdbc.update("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE match_id = 990005");
+		// 같은 내용이라 시즌 예측은 그대로, 그 안의 내 정산(적중 100 × 3.07 = 307)은 저장된다
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(1107)).andExpect(jsonPath("$.seasonPick.stake").value(100));
+		assertThat(balance()).isEqualTo(1107);
+		assertThat(jdbc.queryForObject("SELECT profit FROM game_profiles", Integer.class)).isEqualTo(207);
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void anUnchangedSeasonPickKeepsTheWeeklyRefillItsUpkeepJustGave() throws Exception {
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "그대로지급");
+		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(jsonPath("$.balance").value(0));
+		// 0P에 대기 중인 경기 예측이 없다 → 다음 쓰기의 upkeep이 이번 주 기본 지급 +300
+		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(300));
+		assertThat(balance()).isEqualTo(300);
 		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 

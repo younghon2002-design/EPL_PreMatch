@@ -54,8 +54,6 @@ class PickService {
 
 	private final JdbcTemplate jdbc;
 
-	private final GameTx tx;
-
 	private final Clock clock;
 
 	private final Upkeep upkeep;
@@ -66,10 +64,9 @@ class PickService {
 
 	private final int season;
 
-	PickService(JdbcTemplate jdbc, GameTx tx, Clock gameClock, Upkeep upkeep, SeasonOptions seasonOptions,
-			GameProperties props, AppProperties app) {
+	PickService(JdbcTemplate jdbc, Clock gameClock, Upkeep upkeep, SeasonOptions seasonOptions, GameProperties props,
+			AppProperties app) {
 		this.jdbc = jdbc;
-		this.tx = tx;
 		this.clock = gameClock;
 		this.upkeep = upkeep;
 		this.seasonOptions = seasonOptions;
@@ -261,11 +258,10 @@ class PickService {
 		if (!now.isBefore(props.seasonDeadlineInstant())) {
 			throw conflict("season pick: closed");
 		}
-		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
-			upkeep.locked(account);
+		return upkeep.withAccount(profileId, (account) -> {
 			SeasonPick prev = seasonPick(profileId);
 			if (prev != null && prev.teamId() == option.teamId() && prev.stake() == stake) {
+				// 바꿀 것은 없어도 upkeep이 방금 한 정산·주간 지급은 withAccount가 저장한다
 				return new SeasonSaved(account.balance, prev);
 			}
 			int refund = (prev != null && "pending".equals(prev.status())) ? prev.stake() : 0;
@@ -281,9 +277,8 @@ class PickService {
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT (profile_id, season) DO UPDATE SET team_id = EXCLUDED.team_id, name = EXCLUDED.name,
 					    stake = EXCLUDED.stake, multiplier = EXCLUDED.multiplier, status = 'pending', picked_at = EXCLUDED.picked_at
-					""", profileId, season, option.teamId(), option.name(), stake, option.multiplier(), Account.at(now));
+					""", profileId, season, option.teamId(), option.name(), stake, option.multiplier(), Account.at(account.now));
 			account.markFirstPick();
-			account.save();
 			return new SeasonSaved(account.balance, seasonPick(profileId));
 		});
 	}

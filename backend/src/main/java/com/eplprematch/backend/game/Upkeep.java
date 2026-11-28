@@ -60,8 +60,8 @@ class Upkeep {
 		});
 	}
 
-	/** 쓰기 트랜잭션 안에서, 이미 잠근 프로필에: 내 정산 → 주간 지급 (정산된 뒤 잔액으로 판단) */
-	void locked(Account account) {
+	/** withAccount 안에서만: 이미 잠근 프로필에 내 정산 → 주간 지급 (정산된 뒤 잔액으로 판단). 밖에서 부르면 save를 빠뜨릴 수 있다 */
+	private void locked(Account account) {
 		settlement.settleOwn(account);
 		refill(account);
 	}
