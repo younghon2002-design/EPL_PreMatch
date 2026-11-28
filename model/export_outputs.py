@@ -223,7 +223,9 @@ def performance(hist, model, feats, cur, as_of, after_round):
     PM = s[["p_home", "p_draw", "p_away"]].to_numpy()
     PM = PM / PM.sum(1, keepdims=True)
     Y = done.result.astype(int).to_numpy()
-    PE = ev.elo_baseline_probs(hist, s3.load_elo_warmup(), s3.SERVICE_TRAIN_END, done.match_id.tolist())
+    from sources import get_source            # Elo 사전 계산 결과(2011~2015): csv면 E0_*.csv, rds면 fduk_results
+    PE = ev.elo_baseline_probs(hist, get_source().elo_warmup(), s3.SERVICE_TRAIN_END, done.match_id.tolist(),
+                               coefs=model.elo_baseline)       # model.json 계수 (학습 없음)
     ev.check_probs(PM, "모델 성적"); ev.check_probs(PE, "Elo 기준선")
     lm, le = ev.match_losses(PM, Y), ev.match_losses(PE, Y)
     bs = ev.paired_bootstrap(le, lm)
@@ -298,7 +300,7 @@ def main(stamp=None):
         else:
             break
 
-    model = s3.train_service_model(hist)
+    model = s3.load_service_model()            # model.json 계수만 읽는다 (매일 다시 학습하지 않음, numpy·pandas만)
     with open(s3.MODEL_FILE, encoding="utf-8") as fp:
         model_json = json.load(fp)
     now_res, feats = state(hist, model, set(cur[cur.result.notna()].match_id), teams, as_of)

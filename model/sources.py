@@ -21,7 +21,11 @@
      열: <key>, round(int), kickoff_utc(UTC Timestamp), status(FT·NS 등 API-Football 짧은 코드), team1, team2(538 표기),
          home_api, away_api(int), home_api_name, away_api_name(API-Football 이름)
 
-선택 입력: Elo 기준선 비교용 football-data E0_*.csv(HomeTeam, AwayTeam, FTHG, FTAG, Date) — 서비스 예측에는 안 씀 (ELO_WARMUP=False)
+4) elo_warmup()      성적 화면 Elo 기준선(elo-baseline-v1)의 사전 계산 결과 2011~2015 시즌 (서비스 예측에는 안 씀, ELO_WARMUP=False)
+     열: date(datetime), season(int), team1, team2(538 표기), score1, score2(float)
+     csv: data/model/football_data/E0_*.csv · rds: fduk_results (백엔드 6단계 Elo 기준선과 같은 출처)
+
+선택 입력: 기준선 연구용 football-data E0_*.csv(HomeTeam, AwayTeam, FTHG, FTAG, Date)
 출력(predictions.csv · model.json · 결과 JSON)은 아직 파일로 쓴다. Lambda에서는 S3·DB로 보내는 부분만 바꾸면 된다
 """
 import atexit
@@ -83,6 +87,10 @@ class CsvSource:
                          "home_api": h["id"], "away_api": a["id"], "home_api_name": h["name"], "away_api_name": a["name"]})
         return pd.DataFrame(rows)
 
+    def elo_warmup(self):
+        import step3_model as s3
+        return s3.load_elo_warmup()
+
 
 # ─────────────────────────────────────────────
 # RDS (영훈 9-b 표 목록, 2026-11-25)
@@ -119,6 +127,14 @@ SQL_SEASON = f"""
 SELECT m.match_id, m.matchday, m.kickoff_at, m.status, th.apifootball_id AS home_api, ta.apifootball_id AS away_api{_TEAMS_JOIN}
 WHERE m.season = :season
 ORDER BY m.kickoff_at, m.match_id"""
+
+SQL_WARMUP = """
+SELECT season, match_date, home_name, away_name, home_score, away_score
+FROM fduk_results
+WHERE season BETWEEN :first AND :last
+ORDER BY match_date, home_name"""
+WARMUP_SEASONS = (2011, 2015)       # E0_1112~E0_1516과 같은 범위
+SEASON_MATCHES = 380
 
 # football-data.org 상태 → API-Football 짧은 코드 (export_outputs는 FT·AET·PEN을 끝난 경기로 본다)
 STATUS = {"FINISHED": "FT", "SCHEDULED": "NS", "TIMED": "NS", "IN_PLAY": "LIVE", "PAUSED": "LIVE",
@@ -241,6 +257,22 @@ class RdsSource:
         up = up.sort_values(["kickoff_utc", "team1"]).reset_index(drop=True)[cols]
         print(f"[RDS 예정 경기] {len(up)}경기 ({start:%Y-%m-%d}부터 {days or cv.UPCOMING_DAYS}일)")
         return up
+
+    # ── 4) Elo 사전 계산 결과 (2011~2015) ──
+    def elo_warmup(self):
+        import step3_model as s3
+        first, last = WARMUP_SEASONS
+        r = self._sql(SQL_WARMUP, first=first, last=last)
+        n = r.groupby("season").size().reindex(range(first, last + 1), fill_value=0)
+        if (n != SEASON_MATCHES).any():
+            raise self.cv.DataError(f"fduk_results {first}~{last}: 시즌마다 {SEASON_MATCHES}경기가 아님 {n.to_dict()}")
+        unknown = sorted((set(r.home_name) | set(r.away_name)) - set(s3.FD_TEAM_MAP))
+        if unknown:
+            raise self.cv.DataError(f"fduk_results: step3_model.FD_TEAM_MAP에 없는 팀 이름 {unknown}")
+        out = pd.DataFrame({"date": pd.to_datetime(r.match_date), "season": r.season.astype("int64"),
+                            "team1": r.home_name.map(s3.FD_TEAM_MAP), "team2": r.away_name.map(s3.FD_TEAM_MAP),
+                            "score1": r.home_score.astype(float), "score2": r.away_score.astype(float)})
+        return out.sort_values(["date", "team1"]).reset_index(drop=True)
 
     # ── 3) 시즌 일정 ──
     def season_fixtures(self):
