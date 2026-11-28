@@ -212,6 +212,57 @@ class GameProfileApiTests {
 	}
 
 	@Test
+	void everyGameWriteRefusesAnotherSitesOriginAndChangesNothing() throws Exception {
+		// 리뷰 10절: 시즌 예측·복구·새 코드·알림 PUT·장착에는 403 테스트가 없었다. 게임 쓰기 11개 모두
+		GameApi.Created a = GameApi.create(mvc, "모든쓰기");
+		byte[] recoveryHash = jdbc.queryForObject("SELECT recovery_hash FROM game_profiles", byte[].class);
+		String json = MediaType.APPLICATION_JSON_VALUE;
+		List<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> writes = List.of(
+				post("/api/profile").contentType(json).content(GameApi.profileBody("다른이름")),
+				post("/api/profile/logout"),
+				post("/api/profile/restore").contentType(json).content("{\"recoveryCode\":\"" + a.recoveryCode() + "\"}"),
+				post("/api/profile/recovery-code"),
+				delete("/api/profile"),
+				org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/game/picks").contentType(json)
+					.content("{\"picks\":{\"990005\":{\"choice\":\"HOME\",\"stake\":50}}}"),
+				org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/game/season-pick")
+					.contentType(json).content("{\"teamId\":57,\"stake\":100}"),
+				post("/api/me/check-in"),
+				org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/me/alerts").contentType(json)
+					.content("{\"teamIds\":[],\"lineup\":false,\"bigChange\":false,\"result\":false,\"gameDeadline\":false}"),
+				post("/api/shop/n-blue/purchase"),
+				org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/me/equipped").contentType(json)
+					.content("{\"category\":\"name\",\"itemId\":null}"));
+		for (var write : writes) {
+			mvc.perform(GameApi.as(write, a.cookie()).header("Origin", "http://evil.example"))
+				.andExpect(status().isForbidden()).andExpect(jsonPath("$.detail").value("Origin is not this site"));
+		}
+		// 아무것도 바뀌지 않았다: 프로필 하나, 세션 하나, 거래 내역은 시작 보상뿐, 복구 코드·알림 그대로
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_profiles", Integer.class)).isOne();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_sessions", Integer.class)).isOne();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_ledger", Integer.class)).isOne();
+		assertThat(jdbc.queryForObject("SELECT recovery_hash FROM game_profiles", byte[].class)).isEqualTo(recoveryHash);
+		assertThat(jdbc.queryForObject("SELECT alerts IS NULL FROM game_profiles", Boolean.class)).isTrue();
+		getMe(a.cookie()).andExpect(status().isOk());
+	}
+
+	@Test
+	void aSessionUsedAfterADayIsExtendedAndItsCookieRefreshedOnce() throws Exception {
+		// 리뷰 10절: 사용 시각·만료·쿠키는 하루에 한 번만 갱신한다
+		GameApi.Created a = GameApi.create(mvc, "하루뒤");
+		jdbc.update("UPDATE game_sessions SET last_seen_at = now() - interval '2 days', expires_at = now() + interval '1 day'");
+		MvcResult touched = getMe(a.cookie()).andExpect(status().isOk()).andReturn();
+		assertThat(GameApi.token(touched)).isEqualTo(a.token());
+		assertThat(touched.getResponse().getHeaders("Set-Cookie")).anySatisfy((h) -> assertThat(h)
+			.startsWith("epl_game=" + a.token() + ";").contains("Max-Age=7776000", "HttpOnly", "SameSite=Lax", "Path=/api"));
+		assertThat(jdbc.queryForObject("SELECT expires_at > now() + interval '89 days' AND last_seen_at > now() - interval '1 minute' "
+				+ "FROM game_sessions", Boolean.class)).isTrue();
+		// 같은 날 다시 쓰면 갱신하지 않는다(Set-Cookie 없음)
+		MvcResult again = getMe(a.cookie()).andExpect(status().isOk()).andReturn();
+		assertThat(again.getResponse().getHeaders("Set-Cookie")).isEmpty();
+	}
+
+	@Test
 	void moreThanThirtyNewProfilesAMinuteFromOneAddressAreTooMany() throws Exception {
 		String ip = GameApi.nextIp();
 		int ok = 0;

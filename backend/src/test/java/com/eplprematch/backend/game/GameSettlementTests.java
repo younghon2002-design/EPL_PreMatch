@@ -314,6 +314,34 @@ class GameSettlementTests {
 	}
 
 	@Test
+	void deletingProfilesWhileSweepsRunNeitherWaitsForeverNorLeavesRows() throws Exception {
+		// 리뷰 10절: 프로필 삭제(연쇄 삭제)와 전체 정산이 동시에. 둘 다 프로필 행을 먼저 잠그므로 서로 기다리다 멈추지 않는다
+		for (int round = 0; round < 5; round++) {
+			List<GameApi.Created> people = new ArrayList<>();
+			for (int i = 0; i < 3; i++) {
+				GameApi.Created p = GameApi.create(mvc, "삭제정산" + round + i);
+				save(p, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isOk());
+				people.add(p);
+			}
+			finish(990005, 1, 0);
+			List<Callable<Integer>> tasks = new ArrayList<>();
+			for (GameApi.Created p : people) {
+				tasks.add(() -> mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+					.delete("/api/profile").cookie(p.cookie())).andReturn().getResponse().getStatus());
+				tasks.add(() -> settlement.sweepOnce());
+			}
+			List<Integer> results = GameApi.concurrently(tasks);
+			for (int i = 0; i < results.size(); i += 2) {
+				assertThat(results.get(i)).as("DELETE").isEqualTo(200);
+			}
+			for (String table : List.of("game_profiles", "game_sessions", "game_ledger", "game_picks")) {
+				assertThat(count("SELECT count(*) FROM " + table)).as(table).isZero();
+			}
+			jdbc.update("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE match_id = 990005");
+		}
+	}
+
+	@Test
 	void anAwardedResultWithAScoreSettlesLikeAFinishedOne() throws Exception {
 		// 리뷰 ⑧: AWARDED(몰수 등)는 점수가 있으면 FINISHED처럼 정산하고, 모델 기준선에도 들어간다
 		GameApi.Created a = GameApi.create(mvc, "몰수승");
