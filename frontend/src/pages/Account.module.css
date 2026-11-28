@@ -502,3 +502,70 @@
 .profileList li + li {
   border-top: 1px solid var(--border);
 }
+
+/* 복구 코드: '한 번만 보여 드려요' 경고 (시안 Signup·MyPage) */
+.warnBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgb(242 196 109 / 0.35);
+  background: rgb(242 196 109 / 0.08);
+  color: var(--gold, #f2c46d);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.warnBox span {
+  color: var(--text-2);
+}
+
+.acctPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.acctPanel p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.acctPanel strong {
+  color: var(--gold, #f2c46d);
+}
+
+.acctBtns {
+  display: flex;
+  gap: 8px;
+}
+
+.acctBtns > * {
+  flex: 1;
+  justify-content: center;
+}
+
+.restore input {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fullBtn {
+  width: 100%;
+  min-height: 48px;
+  justify-content: center;
+}
+
+.acctBlock {
+  display: block !important;
+}
+
+.acctBlock .linkRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}

@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useAuth } from '../context/auth.js'
 import { POINTS_NOTICE, SIGNUP_BONUS, fmtP } from '../lib/points.js'
+import RecoveryCode from '../components/profile/RecoveryCode.jsx'
 import styles from './Account.module.css'
 
 const TERMS = [
@@ -36,6 +37,7 @@ function SignupPage() {
   const [nick, setNick] = useState(null) // {nickname, available}
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [code, setCode] = useState(null) // 서버(C2)가 만들 때 한 번 주는 복구 코드
   const set = (k) => (e) => {
     setF((x) => ({ ...x, [k]: e.target.value }))
     if (k === 'nickname') setNick(null)
@@ -64,14 +66,36 @@ function SignupPage() {
     setBusy(true)
     setErr(null)
     try {
-      await createProfile({ nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
-      navigate('/me', { replace: true })
+      const { recoveryCode } = await createProfile({ nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
+      if (recoveryCode) setCode(recoveryCode)
+      else navigate('/me', { replace: true })
     } catch (e2) {
       const d = e2.detail ?? ''
       setErr(d.startsWith('nickname: taken') ? '이미 쓰거나 쓸 수 없는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
     } finally {
       setBusy(false)
     }
+  }
+
+  // 만든 직후(서버): 복구 코드를 한 번만 보여 준다 (시안 Signup 완료 단계)
+  if (code) {
+    return (
+      <div className={`page ${styles.narrow}`}>
+        <section className={`panel ${styles.form}`} aria-labelledby="rc-title">
+          <p className={styles.hintOk}>프로필을 만들었어요 · 시작 보상 {fmtP(SIGNUP_BONUS)}를 받았어요</p>
+          <h1 className="page-title" id="rc-title">복구 코드를 저장해 주세요</h1>
+          <p className="page-sub">다른 기기에서 이어 하거나 이 브라우저 기록이 지워졌을 때, 이 코드로만 프로필을 되찾을 수 있어요.</p>
+          <RecoveryCode code={code} />
+          <div className={styles.warnBox} role="note">
+            <strong>지금 한 번만 보여 드려요</strong>
+            <span>캡처하거나 메모해 두세요. 잃어버리면 이 프로필이 열린 기기의 마이페이지에서 새 코드를 받을 수 있어요.</span>
+          </div>
+          <button type="button" className={`btn btn-primary ${styles.fullBtn}`} onClick={() => navigate('/me', { replace: true })}>
+            저장했어요, 시작하기
+          </button>
+        </section>
+      </div>
+    )
   }
 
   return (

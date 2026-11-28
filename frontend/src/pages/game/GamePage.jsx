@@ -24,9 +24,12 @@ function GamePage() {
   const [season, setSeason] = useState({ teamId: null, stake: 100 })
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+  // 마감 판단에 쓰는 지금 시각: 화면을 그릴 때마다 시계를 읽지 않고, 게임 데이터를 받을 때마다 새로 정한다 (lint react/purity)
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!data) return
+    setNow(Date.now())
     setPicks(Object.fromEntries(Object.entries(data.myPicks ?? {}).map(([id, b]) => [id, { choice: b.choice, stake: b.stake }])))
     setSeason(data.seasonPick ? { teamId: data.seasonPick.teamId, stake: data.seasonPick.stake } : { teamId: null, stake: data.rules.seasonStakes[0] })
   }, [data])
@@ -106,7 +109,7 @@ function GamePage() {
   }
 
   // 시즌 예측 마감 (서버가 주는 seasonDeadline, 지나면 저장이 409)
-  const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline) <= new Date() : false
+  const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline).getTime() <= now : false
   const seasonOpt = data.seasonOptions.find((o) => o.teamId === season.teamId)
 
   return (
@@ -160,7 +163,7 @@ function GamePage() {
           <h2 className={styles.h2}>{data.round.matchday}라운드 주요 매치 예측</h2>
           {matches.length === 0 && <StateMessage>이번 라운드에 예측할 경기가 아직 없어요</StateMessage>}
           {matches.map((m) => {
-            const open = isOpen(m) && new Date(m.kickoffAt) > new Date()
+            const open = isOpen(m) && new Date(m.kickoffAt).getTime() > now
             const model = topOutcome(m.prediction)
             const b = picks[m.id] ?? {}
             const opts = [

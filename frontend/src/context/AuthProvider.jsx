@@ -29,7 +29,12 @@ function AuthProvider({ children }) {
     return u
   }, [])
 
-  const createProfile = useCallback(async (body) => enter(await api.createProfile(body)), [enter])
+  // 서버(C2)는 만들 때 응답에 recoveryCode를 한 번 더해 준다 → 사용자 정보에는 넣지 않고 화면에 한 번만 넘긴다
+  const createProfile = useCallback(async (body) => {
+    const { recoveryCode = null, ...me } = await api.createProfile(body)
+    return { me: enter(me), recoveryCode }
+  }, [enter])
+  const restoreProfile = useCallback(async (code) => enter(await api.restoreProfile(code)), [enter])
   const switchProfile = useCallback(async (nickname) => enter(await api.switchProfile(nickname)), [enter])
   const demoLogin = useCallback(async () => enter(await api.demoLogin()), [enter])
 
@@ -48,8 +53,8 @@ function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, ready, walletVersion, createProfile, switchProfile, demoLogin, logout, refresh }),
-    [user, ready, walletVersion, createProfile, switchProfile, demoLogin, logout, refresh],
+    () => ({ user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, refresh }),
+    [user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, refresh],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
