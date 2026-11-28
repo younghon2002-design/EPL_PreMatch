@@ -254,7 +254,7 @@ class GameSettlementTests {
 		return new SettlementService(jdbc, gameTx, Clock.systemUTC(), new GameProperties("2027-01-31T23:59:00Z",
 				Duration.ofDays(90), Duration.ofSeconds(2),
 				new GameProperties.Settle(Duration.ZERO, maxMatches, maxProfiles, maxTime),
-				new GameProperties.Limits(30, 10, 30)));
+				new GameProperties.Limits(30, 10, 30), Duration.ZERO));
 	}
 
 	/** 다른 트랜잭션이 이 프로필 행을 잡고 있는 동안 body를 부른다 (사용자가 쓰고 있는 프로필) */

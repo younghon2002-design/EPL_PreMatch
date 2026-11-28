@@ -67,6 +67,30 @@ class GameHelpersTests {
 		assertThat(GameTx.busy(new IllegalStateException("settled twice"))).isFalse();
 	}
 
+	// ── 게임 읽기 캐시 (리뷰 ⑬) ──
+
+	@Test
+	void theReadCacheKeepsAValueForItsTtlAndZeroMeansNoCache() {
+		long[] now = { 1_000 };
+		int[] loads = { 0 };
+		TtlCache<Integer> cache = new TtlCache<>(10_000, () -> now[0], () -> ++loads[0]);
+		assertThat(cache.get()).isOne();
+		now[0] += 9_999;
+		assertThat(cache.get()).isOne();
+		now[0] += 1;
+		assertThat(cache.get()).isEqualTo(2);
+		assertThat(loads[0]).isEqualTo(2);
+		// 읽다가 예외가 나면 기억하지 않는다
+		TtlCache<Integer> failing = new TtlCache<>(10_000, () -> now[0], () -> {
+			throw new IllegalStateException("db down");
+		});
+		org.assertj.core.api.Assertions.assertThatThrownBy(failing::get).isInstanceOf(IllegalStateException.class);
+		// ttl 0: 늘 다시 읽는다
+		TtlCache<Integer> off = new TtlCache<>(0, () -> now[0], () -> ++loads[0]);
+		assertThat(off.get()).isEqualTo(3);
+		assertThat(off.get()).isEqualTo(4);
+	}
+
 	// ── KST ──
 
 	@Test

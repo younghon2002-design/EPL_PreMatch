@@ -49,9 +49,8 @@ class LeaderboardService {
 			Boolean meAboveModel) {
 	}
 
-	/** seasonMatches: 이번 시즌 경기 요약 전부 (모델 기준선 계산용) */
-	Board board(Long profileId, List<MatchSummary> seasonMatches) {
-		int modelProfit = modelProfit(seasonMatches);
+	/** modelProfit: 모델 기준선 순이익(modelProfit(이번 시즌 경기), GameReadCache가 서버마다 잠깐 기억한다). 참여자 줄은 늘 DB에서 */
+	Board board(Long profileId, int modelProfit) {
 		int participants = jdbc.queryForObject(
 				"SELECT count(*) FROM game_profiles WHERE first_pick_at IS NOT NULL AND NOT load_test", Integer.class);
 		List<Row> top = jdbc.query("""

@@ -50,21 +50,21 @@ class GameController {
 
 	private final PickService picks;
 
-	private final SeasonOptions seasonOptions;
+	private final GameReadCache cache;
 
 	private final GameProperties props;
 
 	private final ProfileService profiles;
 
 	GameController(GameSessions sessions, GameGuard guard, Upkeep upkeep, MatchService matches, LeaderboardService boards,
-			PickService picks, SeasonOptions seasonOptions, GameProperties props, ProfileService profiles) {
+			PickService picks, GameReadCache cache, GameProperties props, ProfileService profiles) {
 		this.sessions = sessions;
 		this.guard = guard;
 		this.upkeep = upkeep;
 		this.matches = matches;
 		this.boards = boards;
 		this.picks = picks;
-		this.seasonOptions = seasonOptions;
+		this.cache = cache;
 		this.props = props;
 		this.profiles = profiles;
 	}
@@ -109,13 +109,14 @@ class GameController {
 		Optional<GameUser> user = sessions.current(request, response);
 		upkeep.beforeBoardRead();
 		user.ifPresent(upkeep::beforeOwnRead);
-		List<MatchSummary> season = matches.search(null, null, null, null);
-		FeaturedRound.Round round = FeaturedRound.of(season);
+		// 시즌 경기 요약·모델 기준선·시즌 선택지는 서버별 짧은 캐시(리뷰 ⑬). 내 예측·잔액·랭킹 줄은 늘 DB에서
+		GameReadCache.Season season = cache.season();
+		FeaturedRound.Round round = FeaturedRound.of(season.matches());
 		Long profileId = user.map(GameUser::profileId).orElse(null);
-		LeaderboardService.Board board = boards.board(profileId, season);
+		LeaderboardService.Board board = boards.board(profileId, season.modelProfit());
 		return new Game(board.participants(), new Round(round.matchday(), round.matches().stream().map(GameMatch::of).toList()),
 				(profileId == null) ? Map.of() : picks.picks(profileId, true),
-				(profileId == null) ? null : picks.seasonPick(profileId), seasonOptions.current(), props.seasonDeadline(),
+				(profileId == null) ? null : picks.seasonPick(profileId), cache.seasonOptions(), props.seasonDeadline(),
 				(profileId == null) ? null : balance(profileId), RULES, board, null);
 	}
 
@@ -141,9 +142,9 @@ class GameController {
 	MyGame myGame(HttpServletRequest request, HttpServletResponse response) {
 		GameUser user = sessions.require(request, response);
 		upkeep.beforeOwnRead(user);
-		List<MatchSummary> season = matches.search(null, null, null, null);
+		GameReadCache.Season season = cache.season();
 		Map<Integer, MatchSummary> byId = new java.util.HashMap<>();
-		season.forEach((m) -> byId.put(m.id(), m));
+		season.matches().forEach((m) -> byId.put(m.id(), m));
 		List<MyPick> mine = picks.picks(user.profileId(), false).entrySet().stream()
 			.filter((e) -> byId.containsKey(Integer.valueOf(e.getKey())))
 			.map((e) -> {
@@ -154,7 +155,7 @@ class GameController {
 			.sorted(java.util.Comparator.comparing((MyPick p) -> p.match().kickoffAt()).reversed()
 				.thenComparing((MyPick p) -> p.match().id()))
 			.toList();
-		LeaderboardService.Board board = boards.board(user.profileId(), season);
+		LeaderboardService.Board board = boards.board(user.profileId(), season.modelProfit());
 		return new MyGame(new User(board.me().name()), profiles.balance(user.profileId()), board.me().profit(),
 				board.me().rank(), board.participants(), board.model().profit(), mine, picks.seasonPick(user.profileId()));
 	}
