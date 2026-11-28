@@ -114,7 +114,12 @@ const logRow = (m, teamId, s) => ({
 // eslint-disable-next-line no-unused-vars
 const publicStats = ({ cleanSheet, ...s }) => s
 
-/** 선수별 합계와 비중 (잠정 정의 ②: attShare = Σ(xg+xa) 비중, dfnShare = GKP·DEF 출전 시간 비중) */
+/**
+ * 선수별 합계와 비중 (팀원 정의 11-26, docs/api/conventions.md '핵심 선수와 기여 비중'을 따른다)
+ * - 가중치: 그 팀 끝난 경기마다 w = 0.5^(age/10), age는 가장 늦은 경기가 0인 경기 수
+ * - attShare = Σ w·(xg+xa) 비중, dfnShare = Σ w·pw·minutes 비중 (pw: GKP·DEF 1, MID 0.5, FWD 0)
+ * - 합계(totals)는 가중치 없는 시즌 합 (표시용)
+ */
 function teamTotals(team, allMatches) {
   const roster = rosterFor(team)
   const logs = teamLogs(team, allMatches)
@@ -129,15 +134,38 @@ function teamTotals(team, allMatches) {
     t.cleanSheets += s.cleanSheet ? 1 : 0
   }))
   sum.forEach((t) => { t.xg = r2(t.xg); t.xa = r2(t.xa) })
-  const attAll = [...sum.values()].reduce((a, t) => a + t.xg + t.xa, 0)
-  const dfnAll = roster.reduce((a, p) => a + (['GKP', 'DEF'].includes(p.position) ? sum.get(p.id).minutes : 0), 0)
+
+  const order = [...logs].sort((a, b) => b.match.kickoffAt.localeCompare(a.match.kickoffAt) || b.match.id - a.match.id)
+  const byId = new Map(roster.map((p) => [p.id, { att: 0, dfn: 0, min: 0 }]))
+  const posOf = new Map(roster.map((p) => [p.id, p.position]))
+  order.forEach(({ rows }, age) => {
+    const w = 0.5 ** (age / 10)
+    rows.forEach((s, id) => {
+      const x = byId.get(id)
+      if (!x) return
+      x.att += w * ((s.xg ?? 0) + (s.xa ?? 0))
+      x.dfn += w * (PW[posOf.get(id)] ?? 0) * s.minutes
+      x.min += w * s.minutes
+    })
+  })
+  const attAll = [...byId.values()].reduce((a, x) => a + x.att, 0)
+  const dfnAll = [...byId.values()].reduce((a, x) => a + x.dfn, 0)
+  const r4 = (v) => Math.round(v * 10000) / 10000
   const players = roster.map((p) => {
-    const t = sum.get(p.id)
-    return { ...p, totals: t, attShare: attAll ? (t.xg + t.xa) / attAll : null,
-      dfnShare: dfnAll ? (['GKP', 'DEF'].includes(p.position) ? t.minutes / dfnAll : 0) : null }
+    const x = byId.get(p.id)
+    return { ...p, totals: sum.get(p.id), weightedMinutes: x.min,
+      attShareRaw: attAll ? x.att / attAll : null, dfnShareRaw: dfnAll ? x.dfn / dfnAll : null,
+      attShare: attAll ? r4(x.att / attAll) : null, dfnShare: dfnAll ? r4(x.dfn / dfnAll) : null }
   })
   return { players, logs }
 }
+
+const PW = { GKP: 1, DEF: 1, MID: 0.5, FWD: 0 }
+
+/** keyPlayers·shareRank 순서: 반올림 전 attShare + dfnShare 큰 순 → 가중 출전 시간 → webName → id */
+const byShare = (a, b) =>
+  ((b.attShareRaw ?? 0) + (b.dfnShareRaw ?? 0)) - ((a.attShareRaw ?? 0) + (a.dfnShareRaw ?? 0)) ||
+  b.weightedMinutes - a.weightedMinutes || a.webName.localeCompare(b.webName) || a.id - b.id
 
 const inSquad = (p) => p.status !== 'u' && p.status !== 'n'
 const byMinutes = (a, b) => b.totals.minutes - a.totals.minutes || a.webName.localeCompare(b.webName)
@@ -152,9 +180,8 @@ export function teamPlayers(team, allMatches) {
   const unavailable = squadList.filter((p) => ['i', 's', 'd'].includes(p.status)).sort(byMinutes)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
       chanceOfPlayingNext: p.chanceOfPlayingNext, attShare: p.attShare, dfnShare: p.dfnShare }))
-  const keyPlayers = squadList.filter((p) => p.position !== 'GKP')
-    .sort((a, b) => (b.attShare ?? -1) - (a.attShare ?? -1) || b.totals.minutes - a.totals.minutes)
-    .slice(0, 5)
+  // keyPlayers 최대 6명 (11-27): 스쿼드(u·n 제외, GK·부상 포함)를 위 순서로
+  const keyPlayers = [...squadList].sort(byShare).slice(0, 6)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
       xg: p.totals.xg, xa: p.totals.xa, attShare: p.attShare, dfnShare: p.dfnShare, photoUrl: p.photoUrl }))
 
@@ -183,8 +210,8 @@ export function playerPage(id, teamsById, allMatches) {
   const { players, logs } = teamTotals(team, allMatches)
   const p = players.find((x) => x.id === id)
   if (!p) return null
-  const ranked = players.filter((x) => inSquad(x) && x.attShare != null)
-  const shareRank = inSquad(p) && p.attShare != null ? 1 + ranked.filter((x) => x.attShare > p.attShare).length : null
+  const ranked = players.filter(inSquad).sort(byShare)
+  const shareRank = inSquad(p) && (p.attShare != null || p.dfnShare != null) ? ranked.findIndex((x) => x.id === p.id) + 1 : null
   const matchLog = logs.filter(({ rows }) => rows.has(id)).map(({ match, rows }) => logRow(match, team.id, rows.get(id)))
   const upcoming = allMatches.filter((m) => !isFin(m) && plays(m, team.id)).slice(0, 5)
   return {

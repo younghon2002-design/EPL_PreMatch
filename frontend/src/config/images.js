@@ -9,6 +9,7 @@
 // 2) 선수 얼굴: API-Football 사진(photoUrl, 백엔드가 넘김)을 이름 옆 프로필 크기로만 쓴다. 없으면 이니셜
 // 3) 구단 표시(카드·이름 옆)는 지금처럼 API의 crestUrl (TeamBadge)
 // 4) 리그 섹션 헤더의 프리미어리그 사자 로고: .env에 VITE_LEAGUE_LOGO=off면 끄고 아이콘으로 (공개 배포 때)
+// 5) 뉴스 썸네일이 없을 때: 관련 팀 대문 이미지(1번) → 없으면 구단 엠블럼, 팀이 없는 리그 전체 기사는 기본 이미지(직접 그린 경기장 그림)
 
 export const HERO_SET = import.meta.env.VITE_HERO_SET === 'plain' ? 'plain' : 'kit'
 
@@ -34,3 +35,6 @@ export function playerPhoto(player) {
 
 /** 리그 섹션 헤더 로고 주소 (끄면 null → 아이콘) */
 export const LEAGUE_LOGO = import.meta.env.VITE_LEAGUE_LOGO === 'off' ? null : '/brand/premier-league-lion.png'
+
+/** 관련 팀이 없는 리그 전체 기사의 기본 이미지 (public/img/news-default.svg, /news 주소와 겹치지 않게 img 아래) */
+export const NEWS_DEFAULT_IMAGE = '/img/news-default.svg'

@@ -25,6 +25,10 @@ import { store } from '../local/store.js'
 const ok = (body) => ({ status: 200, body })
 const fail = (status, title, detail) => ({ status, body: { title, status, detail } })
 const notFound = (path) => fail(404, 'Not Found', `${path} not found`)
+
+/** mock 기사 클릭 수 (이 화면을 새로 고치면 처음부터) */
+const NEWS_CLICKS = {}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // 표시 예측 모양을 실제 서버처럼: 예측 없음 · Elo 기준선(xG 키 없음) · features null · xg-poisson 섞기
@@ -174,9 +178,23 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
   }
   if (p === '/api/ratings') return ok(ratings)
   if (p === '/api/simulation') return ok(simulation)
+  if ((m = p.match(/^\/api\/news\/([^/]+)\/click$/)) && method === 'POST') {
+    const id = decodeURIComponent(m[1])
+    NEWS_CLICKS[id] = (NEWS_CLICKS[id] ?? 0) + 1
+    return { status: 204, body: null }
+  }
   if (p === '/api/news') {
-    let items = newsSample(TEAM_BY_TLA)
+    // 백엔드 12-1~2 배포 예정과 같게: sort=views(최근 7일, 많이 눌린 순, clickCount) · q(제목·한국어 제목·요약)
+    let items = newsSample(TEAM_BY_TLA).map((n) => ({ ...n, clickCount: n.clickCount + (NEWS_CLICKS[n.id] ?? 0) }))
     if (q.get('team')) items = items.filter((n) => n.teams.some((t) => t.id === Number(q.get('team'))))
+    if (q.get('q')) {
+      const word = q.get('q').toLowerCase()
+      items = items.filter((n) => [n.title, n.titleKo, n.summaryKo].some((s) => s && s.toLowerCase().includes(word)))
+    }
+    if (q.get('sort') === 'views') {
+      items = items
+        .sort((a, b) => b.clickCount - a.clickCount)
+    }
     const page = Number(q.get('page') ?? 0)
     const size = Number(q.get('size') ?? 8)
     if (size > 50) return fail(400, 'Bad Request', 'size must be <= 50')   // 백엔드와 같게
