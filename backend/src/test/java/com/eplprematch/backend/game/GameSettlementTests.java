@@ -207,7 +207,7 @@ class GameSettlementTests {
 		List<Callable<Integer>> tasks = new ArrayList<>();
 		for (int i = 0; i < 4; i++) {
 			tasks.add(() -> gameTx.run(() -> {
-				Account account = Account.lock(jdbc, id, java.time.Instant.now());
+				Account account = Account.lock(jdbc, id, Clock.systemUTC());
 				int n = settlement.settleOwn(account);
 				account.save();
 				return n;

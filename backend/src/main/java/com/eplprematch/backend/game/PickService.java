@@ -1,9 +1,9 @@
 package com.eplprematch.backend.game;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,7 +28,8 @@ import com.eplprematch.backend.match.Outcome;
  * <ul>
  * <li>참여 포인트는 50·100·300·500(시즌 100·300·500·1000). 저장하는 순간 잔액에서 빠진다</li>
  * <li>킥오프 전에 바꾸면 이전 참여 포인트를 돌려준 뒤(refund) 새로 참여한다(pick). 배수도 그때 값으로 다시 고정된다</li>
- * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed</li>
+ * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed. 상태·킥오프와
+ * 시각은 프로필을 잠근 뒤 트랜잭션 안에서 다시 읽은 값이다(잠금을 기다리는 동안 킥오프가 지나거나 연기된 경기는 마감)</li>
  * <li><b>이미 저장된 것과 같은 항목은 상태와 관계없이 그냥 통과한다</b>(마감 검사도 하지 않는다): 예측 게임 화면은 저장할 때 킥오프가
  * 지난 대기 예측까지 다시 보내기 때문이다(C1 규칙이면 한 경기라도 시작되면 다른 경기 저장이 모두 409가 된다). '저장된 것'은 이 요청의
  * 정산(upkeep) 전 기준이라, 그 정산이 방금 연기·취소로 무효 처리한 예측을 다시 보내도 통과한다</li>
@@ -55,8 +56,6 @@ class PickService {
 
 	private final JdbcTemplate jdbc;
 
-	private final Clock clock;
-
 	private final Upkeep upkeep;
 
 	private final SeasonOptions seasonOptions;
@@ -65,10 +64,8 @@ class PickService {
 
 	private final int season;
 
-	PickService(JdbcTemplate jdbc, Clock gameClock, Upkeep upkeep, SeasonOptions seasonOptions, GameProperties props,
-			AppProperties app) {
+	PickService(JdbcTemplate jdbc, Upkeep upkeep, SeasonOptions seasonOptions, GameProperties props, AppProperties app) {
 		this.jdbc = jdbc;
-		this.clock = gameClock;
 		this.upkeep = upkeep;
 		this.seasonOptions = seasonOptions;
 		this.props = props;
@@ -117,11 +114,15 @@ class PickService {
 			if (changed.size() > MAX_CHANGES) {
 				throw ProfileService.bad("picks: at most " + MAX_CHANGES + " changes at once");
 			}
+			// 주요 매치인지·보상 배수는 요청 앞의 경기 요약으로, 상태·킥오프는 잠근 뒤 DB에서 다시 읽어 잠근 뒤의 시각과 비교한다(리뷰 ⑦:
+			// 잠금을 기다린 동안 킥오프가 지나거나 연기돼도 저장되던 길)
+			Map<Integer, MatchState> states = matchStates(changed);
 			Map<Wanted, BigDecimal> multipliers = new LinkedHashMap<>();
 			for (Wanted w : changed) {
 				MatchSummary m = featured.get(w.matchId());
+				MatchState s = states.get(w.matchId());
 				Existing e = existing.get(w.matchId());
-				if (m == null || !OPEN.contains(m.status()) || !m.kickoffAt().isAfter(now)
+				if (m == null || s == null || !OPEN.contains(s.status()) || !s.kickoffAt().isAfter(now)
 						|| (e != null && !"pending".equals(e.status()))) {
 					throw conflict("match " + w.matchId() + ": closed");
 				}
@@ -218,6 +219,22 @@ class PickService {
 		return null;
 	}
 
+	private record MatchState(String status, Instant kickoffAt) {
+	}
+
+	/** 바뀐 항목 경기의 지금 상태·킥오프 (트랜잭션 안, 잠근 뒤) */
+	private Map<Integer, MatchState> matchStates(List<Wanted> changed) {
+		Map<Integer, MatchState> out = new HashMap<>();
+		if (changed.isEmpty()) {
+			return out;
+		}
+		Integer[] ids = changed.stream().map(Wanted::matchId).toArray(Integer[]::new);
+		jdbc.query("SELECT match_id, status, kickoff_at FROM matches WHERE match_id = ANY (?::int[])", (rs) -> {
+			out.put(rs.getInt(1), new MatchState(rs.getString(2), rs.getTimestamp(3).toInstant()));
+		}, (Object) ids);
+		return out;
+	}
+
 	private Map<Integer, Existing> existing(long profileId) {
 		Map<Integer, Existing> out = new LinkedHashMap<>();
 		jdbc.query("SELECT match_id, pick_id, choice, stake, status FROM game_picks WHERE profile_id = ?", (rs) -> {
@@ -257,11 +274,11 @@ class PickService {
 		if (stake == null || !SEASON_STAKES.contains(stake)) {
 			throw ProfileService.bad("stake must be one of 100,300,500,1000");
 		}
-		Instant now = clock.instant();
-		if (!now.isBefore(props.seasonDeadlineInstant())) {
-			throw conflict("season pick: closed");
-		}
 		return upkeep.withAccount(profileId, (account) -> {
+			// 마감은 잠근 뒤의 시각으로 본다(리뷰 ⑦). 마감 409면 upkeep도 함께 되돌린다
+			if (!account.now.isBefore(props.seasonDeadlineInstant())) {
+				throw conflict("season pick: closed");
+			}
 			SeasonPick prev = seasonPick(profileId);
 			if (prev != null && prev.teamId() == option.teamId() && prev.stake() == stake) {
 				// 바꿀 것은 없어도 upkeep이 방금 한 정산·주간 지급은 withAccount가 저장한다

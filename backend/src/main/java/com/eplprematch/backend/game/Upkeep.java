@@ -59,9 +59,9 @@ class Upkeep {
 	 * 무효로 한 예측도 화면이 보낸 그대로면 통과시키려고)
 	 */
 	<B, T> T withAccount(long profileId, Function<Account, B> beforeUpkeep, BiFunction<Account, B, T> work) {
-		Instant now = clock.instant();
 		return tx.run(() -> {
-			Account account = Account.lock(jdbc, profileId, now);
+			// account.now는 잠금을 얻은 뒤의 시각(리뷰 ⑦)
+			Account account = Account.lock(jdbc, profileId, clock);
 			B before = beforeUpkeep.apply(account);
 			locked(account);
 			T result = work.apply(account, before);

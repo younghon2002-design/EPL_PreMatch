@@ -190,10 +190,9 @@ class SettlementService {
 	 * 순이라, 예외가 sweep을 끝내면 늘 같은 프로필에서 멈춰 뒤 프로필이 영영 정산되지 않는다
 	 */
 	private int sweepProfile(long profileId, Integer[] chosen) {
-		Instant now = clock.instant();
 		try {
 			return tx.run(() -> {
-				Account account = Account.tryLock(jdbc, profileId, now);
+				Account account = Account.tryLock(jdbc, profileId, clock);
 				if (account == null) {
 					return 0;
 				}

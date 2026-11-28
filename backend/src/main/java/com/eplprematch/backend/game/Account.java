@@ -1,6 +1,9 @@
 package com.eplprematch.backend.game;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -46,8 +49,11 @@ final class Account {
 		this.now = now;
 	}
 
-	/** 프로필 행을 잠근다(트랜잭션 안). 없으면(그 사이 삭제) 401 */
-	static Account lock(JdbcTemplate jdbc, long profileId, Instant now) {
+	/**
+	 * 프로필 행을 잠근다(트랜잭션 안). 없으면(그 사이 삭제) 401. now는 <b>잠금을 얻은 뒤</b>의 시각이다(리뷰 ⑦): 잠금을 기다린 동안
+	 * 킥오프·시즌 마감이 지났으면 그 시각으로 판단한다
+	 */
+	static Account lock(JdbcTemplate jdbc, long profileId, Clock clock) {
 		GameTx.requireTransaction();
 		return jdbc.query("""
 				SELECT profile_id, nickname, balance, profit, first_pick_at FROM game_profiles WHERE profile_id = ?
@@ -56,26 +62,23 @@ final class Account {
 			if (!rs.next()) {
 				throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "profile required");
 			}
-			Timestamp first = rs.getTimestamp("first_pick_at");
-			return new Account(jdbc, rs.getLong("profile_id"), rs.getString("nickname"), rs.getInt("balance"),
-					rs.getInt("profit"), (first == null) ? null : first.toInstant(), now);
+			return of(jdbc, rs, clock.instant());
 		}, profileId);
 	}
 
-	/** 사용 중인 다른 요청이 잠갔으면 건너뛴다(전체 정산용). 없거나 잠겨 있으면 null */
-	static Account tryLock(JdbcTemplate jdbc, long profileId, Instant now) {
+	/** 사용 중인 다른 요청이 잠갔으면 건너뛴다(전체 정산용). 없거나 잠겨 있으면 null. now는 잠근 뒤의 시각 */
+	static Account tryLock(JdbcTemplate jdbc, long profileId, Clock clock) {
 		GameTx.requireTransaction();
 		return jdbc.query("""
 				SELECT profile_id, nickname, balance, profit, first_pick_at FROM game_profiles WHERE profile_id = ?
 				FOR NO KEY UPDATE SKIP LOCKED
-				""", (rs) -> {
-			if (!rs.next()) {
-				return null;
-			}
-			Timestamp first = rs.getTimestamp("first_pick_at");
-			return new Account(jdbc, rs.getLong("profile_id"), rs.getString("nickname"), rs.getInt("balance"),
-					rs.getInt("profit"), (first == null) ? null : first.toInstant(), now);
-		}, profileId);
+				""", (rs) -> rs.next() ? of(jdbc, rs, clock.instant()) : null, profileId);
+	}
+
+	private static Account of(JdbcTemplate jdbc, ResultSet rs, Instant now) throws SQLException {
+		Timestamp first = rs.getTimestamp("first_pick_at");
+		return new Account(jdbc, rs.getLong("profile_id"), rs.getString("nickname"), rs.getInt("balance"), rs.getInt("profit"),
+				(first == null) ? null : first.toInstant(), now);
 	}
 
 	boolean add(String type, String text, int delta, String refKey) {

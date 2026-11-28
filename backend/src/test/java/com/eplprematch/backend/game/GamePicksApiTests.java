@@ -57,6 +57,46 @@ class GamePicksApiTests {
 		jdbc.update("UPDATE matches SET kickoff_at = date_trunc('hour', now()) + interval '3 days' WHERE match_id = 990006");
 		jdbc.update("UPDATE predictions SET p_home = 0.4200, p_draw = 0.2700, p_away = 0.3100 WHERE match_id = 990006");
 		jdbc.update("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE match_id = 990005");
+		jdbc.update("UPDATE matches SET status = 'TIMED' WHERE match_id = 990007");
+	}
+
+	@FunctionalInterface
+	private interface Call {
+
+		void run() throws Exception;
+
+	}
+
+	/**
+	 * 다른 트랜잭션이 이 프로필 행을 holdMillis 동안 쥔다(사용자의 다른 요청). 쥔 지 절반이 지나면 그 트랜잭션 안에서 during을 하고, 그동안
+	 * body를 부른다. during의 변경은 잠금이 풀릴 때 함께 커밋된다
+	 */
+	private void whileHeld(long profileId, long holdMillis, Runnable during, Call body) throws Exception {
+		CountDownLatch locked = new CountDownLatch(1);
+		Thread holder = new Thread(() -> tx.executeWithoutResult((s) -> {
+			jdbc.queryForList("SELECT 1 FROM game_profiles WHERE profile_id = ? FOR NO KEY UPDATE", profileId);
+			locked.countDown();
+			try {
+				Thread.sleep(holdMillis / 2);
+				during.run();
+				Thread.sleep(holdMillis - holdMillis / 2);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+		}));
+		holder.start();
+		try {
+			assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+			body.run();
+		}
+		finally {
+			holder.join();
+		}
+	}
+
+	private long profileId() {
+		return jdbc.queryForObject("SELECT profile_id FROM game_profiles", Long.class);
 	}
 
 	private ResultActions save(GameApi.Created a, String picks) throws Exception {
@@ -380,30 +420,35 @@ class GamePicksApiTests {
 	void aProfileLockedLongerThanTheLockTimeoutAnswers503Busy() throws Exception {
 		// 리뷰 ②: lock_timeout(55P03)이 500으로 나갔다. 다른 요청이 프로필 행을 3초 쥐면 2초 뒤 503
 		GameApi.Created a = GameApi.create(mvc, "잠긴사람");
-		long id = jdbc.queryForObject("SELECT profile_id FROM game_profiles", Long.class);
-		CountDownLatch locked = new CountDownLatch(1);
-		Thread holder = new Thread(() -> tx.executeWithoutResult((s) -> {
-			jdbc.queryForList("SELECT 1 FROM game_profiles WHERE profile_id = ? FOR NO KEY UPDATE", id);
-			locked.countDown();
-			try {
-				Thread.sleep(3000);
-			}
-			catch (InterruptedException ex) {
-				Thread.currentThread().interrupt();
-			}
-		}));
-		holder.start();
-		try {
-			assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
-			save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isServiceUnavailable())
-				.andExpect(jsonPath("$.detail").value("Busy; try again in a moment"));
-		}
-		finally {
-			holder.join();
-		}
+		whileHeld(profileId(), 3000, () -> {
+		}, () -> save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.detail").value("Busy; try again in a moment")));
 		assertThat(balance()).isEqualTo(1000);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_picks", Integer.class)).isZero();
 		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void theKickoffIsCheckedWithTheTimeAfterTheLockWait() throws Exception {
+		// 리뷰 ⑦: 시각을 잠금 전에 잡아서, 킥오프 직전 요청이 잠금을 기다리는 동안 킥오프가 지나도 저장됐다.
+		// 990006 킥오프 0.8초 뒤, 다른 요청이 프로필을 1.5초 쥔다 → 잠금을 얻은 때는 킥오프 뒤라 마감
+		GameApi.Created a = GameApi.create(mvc, "늦은저장");
+		jdbc.update("UPDATE matches SET kickoff_at = ? WHERE match_id = 990006",
+				Account.at(java.time.Instant.now().plusMillis(800)));
+		whileHeld(profileId(), 1500, () -> {
+		}, () -> save(a, "{\"990006\":{\"choice\":\"HOME\",\"stake\":50}}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("match 990006: closed")));
+		assertThat(balance()).isEqualTo(1000);
+	}
+
+	@Test
+	void aMatchPostponedWhileTheRequestWaitedForTheLockIsClosed() throws Exception {
+		// 리뷰 ⑦: 경기 상태도 잠근 뒤 다시 읽는다(요청 앞의 경기 요약은 TIMED였다)
+		GameApi.Created a = GameApi.create(mvc, "기다린사이");
+		whileHeld(profileId(), 1200, () -> jdbc.update("UPDATE matches SET status = 'POSTPONED' WHERE match_id = 990007"),
+				() -> save(a, "{\"990007\":{\"choice\":\"DRAW\",\"stake\":50}}").andExpect(status().isConflict())
+					.andExpect(jsonPath("$.detail").value("match 990007: closed")));
+		assertThat(balance()).isEqualTo(1000);
 	}
 
 }

@@ -72,7 +72,7 @@ class ProfileService {
 						VALUES (?, ?, ?, true, true, ?, ?, 0, ?, ?) RETURNING profile_id
 						""", Long.class, nickname, Nicknames.key(nickname), teamId, isTrue(agreements, "alerts"),
 						recoveryHash, loadTest && Nicknames.isLoadTest(nickname), Account.at(now));
-				Account account = Account.lock(jdbc, profileId, now);
+				Account account = Account.lock(jdbc, profileId, clock);
 				account.add("join", "시작 보상", SIGNUP_BONUS, "join");
 				account.save();
 				return profileId;
@@ -115,7 +115,7 @@ class ProfileService {
 	/** 프로필과 그 기록(세션·거래 내역·예측·아이템)을 모두 지운다. 다른 쓰기와 같은 순서로 프로필 행을 먼저 잠근다 */
 	void delete(long profileId) {
 		tx.run(() -> {
-			Account.lock(jdbc, profileId, clock.instant());
+			Account.lock(jdbc, profileId, clock);
 			jdbc.update("DELETE FROM game_profiles WHERE profile_id = ?", profileId);
 			return null;
 		});
