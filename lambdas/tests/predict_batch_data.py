@@ -9,7 +9,8 @@
 (예정 경기 14일 창 안 20경기, 창 경계 근처엔 경기 없음). 시즌은 38라운드 × 7일, 여름 휴식 SUMMER_DAYS(89일, 25/26 끝
 5-24 → 26/27 개막 8-21과 같음). 그래서 export_outputs가 0라운드 상태(이번 시즌 경기 없이 남은 짝을 모두 오늘 날짜로)를
 만들 때 지난 시즌 마지막 경기와의 간격이 185일로 실제 11월 말과 비슷하다(200일을 넘으면 팀원 check_stints가 멈춘다:
-실제 데이터에서는 2026-12-11쯤부터. 보고 참고).
+실제 데이터에서는 2026-12-11쯤부터. 보고 참고). 그 간격은 96일(이번 시즌 개막 → 오늘) + 여름 휴식이라, build의
+summer_days로 바꿀 수 있다(105면 201일 = 12-11 상황).
 팀원 predict_only가 predicted_at을 실제 지금으로 쓰므로 시간을 고정할 수 없어서다. 그래서 지금이 이번 시즌 기간
 (적재의 season_of: 7월~다음 해 6월) 안이어야 한다. 밖이면 모델의 CURRENT_SEASON을 먼저 올려야 한다는 오류로 멈춘다.
 existing=True면 이미 있는 이번 시즌 경기(dev-seed 등)의 홈·원정 짝은 두고 나머지 짝만 채운다.
@@ -32,8 +33,7 @@ MATCH_ID_BASE = 800000
 EXTRA_538 = ["Burnley", "Wolverhampton", "West Ham United", "Leicester City", "Southampton", "Watford",
              "Norwich City", "Sheffield United", "Luton Town", "West Bromwich Albion", "Stoke City", "Swansea City",
              "Middlesbrough", "Cardiff City", "Huddersfield Town"]
-SUMMER_DAYS = 89
-SEASON_DAYS = 7 * 37 + SUMMER_DAYS                # 한 시즌 시작에서 다음 시즌 시작까지
+SUMMER_DAYS = 89                                  # build의 summer_days 기본값
 NO_XG_INDEX = 25                                  # 이번 시즌 끝난 경기 하나는 match_stats가 없다 (xG 결측 경로)
 
 
@@ -81,8 +81,10 @@ def bulk_insert(con, table, columns, rows, casts):
     con.run(f"INSERT INTO {table} ({', '.join(columns)}) SELECT * FROM unnest({select})", **params)
 
 
-def build(con, out_dir, now=None, existing=False, seed=7):
-    """입력 파일 두 개를 out_dir에 쓰고 DB에 이번 시즌·fduk를 넣는다. 만든 것의 요약(dict)을 돌려준다."""
+def build(con, out_dir, now=None, existing=False, seed=7, summer_days=SUMMER_DAYS):
+    """입력 파일 두 개를 out_dir에 쓰고 DB에 이번 시즌·fduk를 넣는다. 만든 것의 요약(dict)을 돌려준다.
+    summer_days: 시즌 사이 여름 휴식(일). 0라운드 상태의 간격 = 7 × FINISHED_ROUNDS − 2 + summer_days (모듈 설명)."""
+    season_days = 7 * 37 + summer_days                              # 한 시즌 시작에서 다음 시즌 시작까지
     cv, sources, s3 = model_modules()
     current = cv.CURRENT_SEASON
     now = now or datetime.now(timezone.utc)
@@ -104,7 +106,7 @@ def build(con, out_dir, now=None, existing=False, seed=7):
     power = strengths(set().union(*league.values()), rng)
 
     def season_start(season):
-        return start - timedelta(days=SEASON_DAYS * (current - season))
+        return start - timedelta(days=season_days * (current - season))
 
     hist = []
     for season in range(FIRST_538, current):
