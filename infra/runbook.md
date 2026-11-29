@@ -394,11 +394,20 @@ SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official'
    - 걸리는 시간: 1대면 라운드 1번(7~8분), **2대면 라운드 2번(13~15분)**. 2대로 확인할 거면 배포 전에 늘려 두지 말고 배포 뒤에 늘리는 편이 빠르다(아래 5)
    - 버전 확인: SSM으로 인스턴스에서 `journalctl -u epl-app | grep -i "now at version v11"`, 또는 아래 4의 psql로 `SELECT max(version::int) FROM flyway_schema_history WHERE success` → `11`
    - ⚠️ **배포가 끝나면 다른 일(2대 늘리기·k6·화면 바꾸기)보다 먼저 바로 4를 한다.** V11이 적용되는 순간 `loader-role.sql`의 기본 권한(`ALTER DEFAULT PRIVILEGES`)이 새 `game_` 테이블 읽기·쓰기를 `epl_loader`에 준다. 4를 할 때까지 적재 사용자가 토큰 해시·잔액에 닿을 수 있다(11-29 C2 리뷰)
-4. **(3 직후 바로) 적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서:
+4. **(3 직후 바로) 적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서, **먼저 CA 파일을 읽을 수 있는지** 본다. Session Manager는 `ssm-user`로 들어오고 `/home/ec2-user`는 기본 700이라 그 아래 CA를 못 읽을 수 있다(배포 전 리뷰 H1, 실측 전)
 
 ```bash
+ls -ld /home/ec2-user; test -r /home/ec2-user/app/certs/global-bundle.pem && echo readable
+```
+
+   - `readable`이 나오면: `export PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem`
+   - 안 나오면(우회. CA 묶음은 공개 파일이라 `/tmp`에 둬도 된다): `sudo install -m 644 /home/ec2-user/app/certs/global-bundle.pem /tmp/rds-ca.pem; export PGSSLROOTCERT=/tmp/rds-ca.pem`
+   - 아래 psql은 모두 `PGSSLROOTCERT`로 CA를 찾는다(명령에 경로가 없다). 둘 중 어느 줄을 했든 같은 명령이 그대로 돈다. 결과(readable인지)는 1-c 표 '아직'의 SSM 칸에 적는다
+
+```bash
+test -r "$PGSSLROOTCERT" && echo "CA ok: $PGSSLROOTCERT"     # 안 나오면 위의 두 줄 중 하나부터
 eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
-export PGDATABASE=epl PGSSLMODE=verify-full PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem
+export PGDATABASE=epl PGSSLMODE=verify-full
 export PGPASSWORD="$(sudo sed -n 's/^DB_PASSWORD=//p' /etc/epl-app/epl-app.env)"
 psql <<'SQL'
 DO $$
@@ -422,7 +431,7 @@ unset PGPASSWORD
    - 기대: `loader_reads_profiles` = `f`, `loader_updates_matches` = `t`
    - 붙여 넣은 `DO` 블록은 `infra/sql/loader-role.sql`의 마지막 블록과 같다. 파일 전체를 다시 실행해도 된다(예비 epl-web에 `scp`로 올려 `psql -f`, `infra/ec2-deploy.md` ⑤에서 `ALTER ROLE ... PASSWORD`와 `LOADERPW` 단계만 빼고). 그 경우에도 적재 비밀번호는 필요 없다
    - 앞으로 Flyway가 `game_` 테이블을 더 만들면(기본 권한 때문에 `epl_loader`에 다시 권한이 간다) 이 단계를 다시 한다
-   - SSM이 안 되면 예비 epl-web을 켜서 `infra/ec2-deploy.md` ④처럼 `PGPASSWORD`를 env 파일에서 읽어 같은 heredoc을 실행한다
+   - SSM이 안 되면 예비 epl-web을 켜서 `infra/ec2-deploy.md` ④처럼 `PGPASSWORD`를 env 파일에서 읽어 같은 heredoc을 실행한다(SSH의 `ec2-user`는 CA를 읽으므로 먼저 `export PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem`)
 5. **서버 2대 이상에서 같은 쿠키로 이어지는지** (완성 기준). 서버마다 `/api` 응답에 `X-Served-By`(서버 이름 해시 8자)가 붙는다
    - 2대로 늘리기: 세션을 `-MinSize 2`로 시작했으면 그대로. 아니면 배포가 끝난 뒤(교체 중에는 하지 않는다)
 
@@ -443,13 +452,14 @@ $seen | Group-Object | Select-Object Count, Name     # 'HTTP/1.1 200'만, X-Serv
 curl.exe -s -b $jar -X DELETE "$alb/api/profile"; Remove-Item $jar, $body
 ```
 
+   - 중간에 끊겨 마지막 줄(DELETE)이 돌지 않았으면 `c2check` 프로필이 남아 다음 확인의 프로필 만들기가 409(`nickname: taken`)다. 4의 SSM psql(마스터)로 지운다(세션·거래 내역·예측은 연쇄 삭제): `psql -c "DELETE FROM game_profiles WHERE nickname = 'c2check';"`
    - 되돌리기(세션을 `-MinSize 1`로 시작했을 때): `aws autoscaling update-auto-scaling-group --auto-scaling-group-name epl-asg --min-size 1 --desired-capacity 1`. 축소 보호는 배포가 끝날 때 풀리므로 ASG가 1대를 지운다(등록 해제 30초). 세션을 끝낼 거면 그냥 `session-end.ps1`(0대)
    - 2대인 채로 다시 `deploy-asg.ps1`을 하면 라운드 2번(13~15분)이다
 6. k6 C2 (11절): 먼저 `-e PROFILE=smoke -e C2_RATE=1`, 그다음 시연 `-e PROFILE=demo -e C2_RATE=0.2`. setup이 `k6-…` 프로필을 만들고 teardown이 포인트를 확인하고 지운다
-7. **화면을 서버 게임으로 바꾸기** (프론트 준비 뒤: 복구 코드 보여주기·복구 화면 등, C2 보고의 '프론트 전달'). jar를 만들 때만 켜고 바로 끈다. 마이그레이션이 없어 `-AllowMigration`은 필요 없다
+7. **화면을 서버 게임으로 바꾸기** (프론트 준비 뒤: 복구 코드 보여주기·복구 화면 등, C2 보고의 '프론트 전달'). jar를 만들 때만 켜고 바로 끈다. 마이그레이션이 없어 `-AllowMigration`은 필요 없다. `--rerun-tasks`를 꼭 붙인다: `npmBuild`의 입력에 `VITE_*` 환경변수가 없어, 없으면 1에서 플래그 없이 만든 화면이 UP-TO-DATE로 그대로 들어가 같은 jar가 나온다(배포 전 리뷰 M1). 만든 뒤 '묶어서 할 때' P2의 플래그 확인 한 줄로 본다(이 경우 첫 값 `True`). 뉴스 2차(PR #3)도 켜려면 `VITE_NEWS_V2`도 함께(P2)
 
 ```powershell
-$env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-Item Env:VITE_GAME_SERVER
+$env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar --rerun-tasks; Remove-Item Env:VITE_GAME_SERVER
 .\infra\aws\deploy-asg.ps1 -SkipBuild
 ```
 
@@ -476,6 +486,7 @@ lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip .
 
    - 입력이 없거나 sha가 다르면 `WARNING: predict_batch.zip skipped: <이유>`이고 나머지 8개 zip은 그대로 만들어진다. 그 상태로 `deploy-app.ps1`을 돌리면 예측 배치 없이 배포된다(이미 있으면 그 함수의 코드는 그대로). 이 절은 zip이 있을 때만 한다
    - `--rehearsal-inputs`로 만든 zip(입력 sha 확인 없음, 리허설·측정용)은 `deploy-app.ps1`이 올리지 않고 멈춘다
+   - 빌드 뒤 manifest를 본다('묶어서 할 때' P5의 한 줄: `True` 두 개). `gitCommit`에 `-dirty`가 붙거나 HEAD와 다르면 다시 빌드한다. 세션에서는 이 빌드를 `deploy-app.ps1 -SkipBuild`로 올린다(5. 세션 중에 PyPI를 부르지 않는다)
 2. (PC) `.env.aws`에 `RDS_PREDICT_PASSWORD`. 값을 화면에 내지 않고 파일에 붙인다(명령 문장에는 값이 없다. 영숫자 32자)
 
 ```powershell
@@ -485,25 +496,85 @@ lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip .
    - 파일 끝에 줄바꿈이 없으면 먼저 넣는다(없이 붙이면 새 줄이 마지막 값 뒤에 이어져 그 값이 망가진다, 9-b 리뷰 L1)
    - `RDS_PREDICT_PASSWORD` 줄이 이미 있으면(빈 값 포함: `env-aws.example`에서 옮긴 빈 줄, 이 단계를 두 번) 아무것도 바꾸지 않고 멈춘다. 그 값을 4에서 DB에 이미 넣었으면 그 줄을 그대로 쓰고, 아니면 줄을 지우고 다시 실행한다. 두 줄이 되면 4의 복사와 `deploy-app.ps1`(마지막 줄)이 다른 값을 읽는다
 
-3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다
-4. (세션) DB 사용자 `epl_predict` 만들기. **V11(1-f) 뒤에 실행한다**: 아래 권한 확인 SQL이 V11의 `game_profiles`를 보므로 그 전이면 `relation "game_profiles" does not exist`로 멈춘다(9-b 리뷰 L8). SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다)
+3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다. 며칠 만의 세션이면(12-1~2처럼 끝난 라운드의 통계가 아직 없을 때) `-Backfill -MatchStatsLimit 25`를 붙인다(아래 '묶어서 할 때'의 세션 시작 옵션)
+4. (세션) DB 사용자 `epl_predict` 만들기. **V11(1-f) 뒤에 실행한다**: 아래 권한 확인 SQL이 V11의 `game_profiles`를 보므로 그 전이면 `relation "game_profiles" does not exist`로 멈춘다(9-b 리뷰 L8). SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다). 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 먼저 하면 된다(아래 '묶어서 할 때')
+
+   ⚠️ **아래 a~e는 블록 하나씩 따로 붙여 넣는다. 한꺼번에 붙이지 않는다.** 통째로 붙이면 c의 `\password`가 그 뒤의 줄들을 비밀번호 입력으로 읽어 `Passwords didn't match`로 끝나고(비밀번호는 바뀌지 않는다), 권한 확인과 `unset PGPASSWORD`가 돌지 않아 마스터 비밀번호가 셸에 남는다(배포 전 리뷰 M5)
+
+   **a. CA와 접속** (같은 SSM 세션에서 1-f 4를 했으면 건너뛴다). 먼저 CA를 읽을 수 있는지 본다(1-f 4와 같다, 배포 전 리뷰 H1)
 
 ```bash
+ls -ld /home/ec2-user; test -r /home/ec2-user/app/certs/global-bundle.pem && echo readable
+```
+
+   - `readable`이 나오면: `export PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem`
+   - 안 나오면(우회): `sudo install -m 644 /home/ec2-user/app/certs/global-bundle.pem /tmp/rds-ca.pem; export PGSSLROOTCERT=/tmp/rds-ca.pem`
+
+```bash
+test -r "$PGSSLROOTCERT" && echo "CA ok: $PGSSLROOTCERT"     # 안 나오면 위의 두 줄 중 하나부터
 eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
-export PGDATABASE=epl PGSSLMODE=verify-full PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem
+export PGDATABASE=epl PGSSLMODE=verify-full
 export PGPASSWORD="$(sudo sed -n 's/^DB_PASSWORD=//p' /etc/epl-app/epl-app.env)"
+```
+
+   **b. 역할과 권한** (heredoc: 첫 줄부터 끝의 `SQL` 줄까지가 한 블록)
+
+```bash
 psql <<'SQL'
 -- 여기에 infra/sql/predict-role.sql 내용을 그대로 붙여 넣는다 (비밀번호는 들어 있지 않다)
 SQL
-psql -c '\password epl_predict'      # 입력이 보이지 않는다: .env.aws의 RDS_PREDICT_PASSWORD (두 번)
+```
+
+   **c. 비밀번호** (이 한 줄만). 먼저 PC에서 값을 출력 없이 클립보드로 옮긴다: `. .\infra\aws\common.ps1; Copy-EnvSecret .env.aws RDS_PREDICT_PASSWORD`. 그다음 SSM에 이 줄 하나만 붙인다
+
+```bash
+psql -c '\password epl_predict'
+```
+
+   - `Enter new password`와 `Enter it again`에 한 번씩, 두 번 클립보드 값을 붙이고 Enter를 누른다(입력이 보이지 않는다). 끝나면 PC에서 바로 `Set-Clipboard -Value ' '`
+   - `Copy-EnvSecret`은 `deploy-app.ps1`과 같은 읽기(`Read-KeyValueFile`)로 값을 꺼내고, 그 줄이 정확히 하나이고 값이 있을 때만 복사한다. Windows 클립보드 기록(Win+V)이 켜져 있으면 비워도 기록에 남으므로 끄고 한다(설정 → 시스템 → 클립보드). `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
+
+   **d. 권한 확인**
+
+```bash
 psql -At -c "SELECT has_table_privilege('epl_predict','matches','SELECT'), has_table_privilege('epl_predict','matches','INSERT'), has_table_privilege('epl_predict','game_profiles','SELECT'), has_table_privilege('epl_predict','predictions','SELECT')"
-unset PGPASSWORD
 ```
 
    - 기대: `t|f|f|f`
-   - 값은 PC에서 출력 없이 클립보드로 옮겨 붙이고 바로 비운다: `. .\infra\aws\common.ps1; Copy-EnvSecret .env.aws RDS_PREDICT_PASSWORD` → 붙인 뒤 `Set-Clipboard -Value ' '`. `Copy-EnvSecret`은 `deploy-app.ps1`과 같은 읽기(`Read-KeyValueFile`)로 값을 꺼내고, 그 줄이 정확히 하나이고 값이 있을 때만 복사한다. Windows 클립보드 기록(Win+V)이 켜져 있으면 비워도 기록에 남으므로 끄고 한다(설정 → 시스템 → 클립보드). `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
-   - 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 함께 하면 된다(아래 '묶어서 할 때')
-5. (PC) `.\infra\aws\deploy-app.ps1` — `Deploying epl-app (..., predict batch artifacts/predict_batch-<sha12>.zip)`. 예약은 꺼진 채로 만들어진다(3~5분, zip 업로드 포함)
+
+   **e. 첫 실행(6) 전: 통계(xG) 없는 끝난 경기** (배포 전 리뷰 M3). 모델은 이번 시즌 끝난 경기의 xG를 `match_stats`에서 읽고(`model/sources.py` `SQL_FINISHED`, 같은 jsonpath), xG가 없는 경기는 알리지 않고 빼고 계산한다(로그 한 줄뿐, 실행 결과에 표시 없음). 그 결과가 그날 가장 늦은 예측이라 화면에 나온다. 세션 전에 끝난 라운드(12-1~2 세션이면 주말 12라운드)의 통계가 session-start 5·6단계로 들어왔는지 여기서 본다('묶어서 할 때'의 세션 시작 옵션)
+
+```bash
+psql <<'SQL'
+SELECT m.matchday, m.match_id, m.kickoff_at, CASE WHEN ms.match_id IS NULL THEN 'no stats' ELSE 'no xG' END AS why
+FROM matches m LEFT JOIN match_stats ms USING (match_id)
+WHERE m.season = 2026 AND m.status = 'FINISHED'
+  AND (ms.match_id IS NULL
+    OR (jsonb_path_query_first(ms.home_stats, 'lax $[*] ? (@.type == "expected_goals").value') #>> '{}') IS NULL
+    OR (jsonb_path_query_first(ms.away_stats, 'lax $[*] ? (@.type == "expected_goals").value') #>> '{}') IS NULL)
+ORDER BY m.kickoff_at, m.match_id;
+SQL
+unset PGPASSWORD
+```
+
+   - 기대: 0행(11-29 로컬 개발 DB로 SQL 확인: 통계 행이 없는 경기는 `no stats`, 행은 있는데 xG가 빠진 경기는 `no xG`로 나온다)
+   - 행이 있으면 PC에서 경기 통계를 다시 받고 적재한 뒤, SSM에서 a의 `PGPASSWORD` 줄을 다시 하고 같은 SQL로 다시 본다(끝나면 `unset PGPASSWORD`). 받기는 짝수 시 :25(UTC, 예약 경기 통계)와 같은 분을 피한다(같은 분 두 번째 실행은 저장 자리 잡기에서 멈춘다)
+
+```powershell
+. .\infra\aws\common.ps1
+$c = Invoke-Fn epl-collect-match-stats '{"limit": 20}'; $c.FunctionError; $c.Body | Select-Object status, calls, saved, stoppedBy, skipped; $c.Body.backfill.missing | Format-Table match, round, kickoff, reason
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "days": 8, "entryPoint": "manual"}').Body | Select-Object loaded, success, failed, pendingLeft
+```
+
+   - 적재가 `TooManyRequests`로 멈추면 적재 예약(5분, 동시성 1)이 도는 중이다. 1분 뒤 다시 하거나, 5분 기다렸다가 SQL만 다시 본다(그 예약이 같은 원본을 적재한다)
+   - 다시 봐도 남으면 받기 결과로 판단한다
+     - `missing`의 `probeWaiting`·`fetchWaiting`, `skipped`의 `incompleteWaiting`: 같은 경기는 1시간 뒤에야 다시 부른다. 첫 실행(6)은 그대로 하고, 통계가 들어온 뒤(다음 예약 경기 통계 → 적재) 6의 수동 실행을 한 번 더 한다. 더 늦게 계산한 쪽이 화면에 나온다
+     - `fetchGaveUp`·`probeGaveUp`: 3번 받아도 안 됐다. 5절 '포기한 경기'(`'{"fixtureIds": [ID], "refetch": true}'`, ID는 `missing`의 `fixtures`)
+     - 1~11라운드처럼 오래된 경기만 남고 받기에서 `alreadyStored`·`incompleteGaveUp`이면 API-Football에 xG가 없는 경기다. 그 수를 적고 진행한다(7의 마지막 SQL로 팀원 PC 결과와 경기별 차이를 본다)
+   - 이 호출도 API-Football 하루 100회 안이다(limit 20까지. '묶어서 할 때'의 한도 표)
+5. (PC) `.\infra\aws\deploy-app.ps1 -SkipBuild` — 1에서 만든 zip을 그대로 올린다(세션 중에 PyPI를 부르지 않는다). 먼저 manifest가 HEAD와 같은지 한 번 더 본다('묶어서 할 때' P5의 한 줄). 출력 `Deploying epl-app (..., predict batch artifacts/predict_batch-<sha12>.zip)`. 예약은 꺼진 채로 만들어진다(3~5분, zip 업로드 포함)
+   - `predict_batch.zip not built`라는 경고가 나오면 9-b 없이 배포된 것이다(manifest가 옛 빌드). 1(빌드)부터 다시 한다(세션 중이면 PyPI에 닿아야 한다)
+   - 실패하면 스택 전체가 배포 전으로 돌아간다(Lambda 8개는 옛 코드 그대로, 사이트 영향 없음). 이유는 `. .\infra\aws\common.ps1; Show-StackFailures epl-app`
 6. 수동 실행과 적재
 
 ```powershell
@@ -513,9 +584,11 @@ $r = Invoke-Fn epl-predict-batch '{"entryPoint": "manual"}'; $r.FunctionError; $
 ```
 
    - 기대: `FunctionError` 비어 있음, `status` success, `predictions` = 14일 안 예정 경기 수, 적재 `loaded` 4·`success` 4
+   - 적재가 `loaded` 0이거나 `TooManyRequests`로 멈춰도 실패가 아니다: 켜져 있는 적재 예약(5분, 동시성 1)이 먼저 가져갔거나 지금 돌고 있다(배포 전 리뷰). `model-batch`가 partial(`kickoffDiffers` 등)이면 `success` 3일 수도 있다. 어느 쪽이든 7의 첫 SQL(`model-batch` success 4줄, 키 시각 = at)로 판단한다
+   - `FunctionError`가 나오면 위 `Select-Object`는 빈 칸뿐이다. 이유는 `$r.Body.errorType; $r.Body.errorMessage`로 본다(첫 줄이 어느 단계에서 무엇을 저장했는지, 끝 줄이 모델이 낸 예외)
    - Duration·Max Memory Used: 콘솔 CloudWatch → Logs Insights → `/aws/lambda/epl-predict-batch`, `fields @timestamp, record.metrics.durationMs, record.metrics.maxMemoryUsedMB | filter type = "platform.report" | sort @timestamp desc | limit 5`. Duration × 3이 300초를 넘거나 메모리 × 2가 1769를 넘으면 `app.yaml`을 고친다. 이 함수만 `SystemLogLevel: INFO`라 성공한 실행의 REPORT가 남는다(9-b 리뷰 M1: WARN이면 성공한 `report`는 INFO라 오지 않아 이 조회가 비었다. AWS 문서 log-level filtering의 `report | status=success | INFO`). JSON 형식 REPORT는 `type: platform.report`, `record.metrics`의 `durationMs`·`maxMemoryUsedMB`다(Telemetry API 스키마). 결과가 비면 `SystemLogLevel`부터 본다. Duration은 지표(`AWS/Lambda Duration`)와 6의 `durations.total`로도 볼 수 있다
    - 실패하면 `epl/errors`에 `Predict batch failed (...)` 줄(모델 단계면 팀원 코드의 stderr 끝 20줄). DB 사용자가 읽기 전용이라 `collection_runs`에는 행이 없다. predict 단계가 실패하거나 결과 검사가 틀리면 S3에 아무것도 남기지 않는다(예측 CSV는 export 전에, 결과 3종은 export 뒤에 검사). **export 단계만 실패하면** 검사를 통과한 예측 CSV만 저장하고 `ExportFailed: export failed, saved the predictions only (<키>) ...`로 실패한다(알람 둘은 울린다. 적재 예약이 그 CSV를 적재). 드물게 S3 저장 도중 실패하거나 Lambda 시간이 다 되면 앞의 파일만 남을 수 있다(예측 CSV가 먼저, 원본마다 따로 적재된다)
-7. 확인 SQL (4의 SSM psql, 읽기만. `<at>`은 6의 `at`)
+7. 확인 SQL (4의 SSM psql, 읽기만. `<at>`은 6의 `at`. 4-e에서 `unset`했으면 4-a의 `PGPASSWORD` 줄을 다시 하고, 끝나면 `unset PGPASSWORD`)
 
 ```sql
 SELECT source, status, details->>'key' FROM collection_runs WHERE source = 'model-batch' ORDER BY run_id DESC LIMIT 4;   -- success 4줄, 키 시각 = at
@@ -549,7 +622,7 @@ $alb = 'http://<ALB 주소>'
 (curl.exe -s "$alb/api/ratings" | ConvertFrom-Json) | Select-Object generatedAt, asOf    # 둘 다 at
 ```
 
-9. 예약 켜기: 이번 세션만 손으로(다음 세션부터 session-start 7이 켠다). `Invoke-Aws events enable-rule --name epl-predict-batch; Get-RuleState epl-predict-batch   # ENABLED`
+9. 예약 켜기: 6~8이 모두 기대대로일 때만(실패한 채 켜면 매일 06:00 UTC 실패와 알람 둘. 그때는 켜지 않고 다음 세션부터 `-SkipPredict`, 아래 '묶어서 할 때'의 '실패했을 때'). 이번 세션만 손으로(다음 세션부터 session-start 7이 켠다). `Invoke-Aws events enable-rule --name epl-predict-batch; Get-RuleState epl-predict-batch   # ENABLED`
 
 **예약을 session-start·session-end가 켜고 끄는 이유**: 적재 예약과 같다. 폰으로 Start Lab만 누른 날은 RDS가 꺼져 있어 06:00 UTC 실행이 DB 접속에서 실패하고 `epl-lambda-errors`·`epl-failed-runs`가 운다. 그래서 기본 꺼짐, session-start 7(RDS `available` 뒤)이 켜고, session-end 1(RDS 멈추기 전)이 끈다. `deploy-app.ps1`은 지금 상태를 유지한다.
 
@@ -574,32 +647,118 @@ DELETE FROM model_results WHERE source_key = ANY('{<Lambda 키1>,<Lambda 키2>}'
 - 함수·예약 지우기: 같은 템플릿으로 `CodeKeyPredictBatch`만 비워 배포한다(다른 파라미터는 스택 값 그대로). `Invoke-Aws cloudformation deploy --stack-name epl-app --template-file infra\aws\app.yaml --no-fail-on-empty-changeset --parameter-overrides CodeKeyPredictBatch= DbPredictPassword=`
 - `epl_predict`는 남겨도 무해하다(지우려면 마스터로 `DROP ROLE epl_predict`)
 
-**묶어서 할 때: C2(V11) + 9-b + 새 프론트(PR #3·#4)를 한 세션에서** (약 70~95분)
+**묶어서 할 때: C2(V11) + 9-b + 새 프론트(PR #3·#4)를 한 세션에서** (약 80~110분)
 
-세션 전(PC, AWS 없음)
-- P1 테스트 전부 통과, 위 1의 zip이 있음(입력 sha 일치), `.env.aws`에 `RDS_PREDICT_PASSWORD`
+세션 전(PC, AWS 없음). P1부터 순서대로
+- P1 테스트 전부 통과(이 절 머리의 조건), `git status`가 비어 있다(빌드는 작업 트리 파일을 쓴다)
 - P2 jar를 두 플래그를 켜고 한 번에 만든다(5~8분). `--rerun-tasks`는 `npmBuild`의 입력에 `VITE_*` 환경변수가 없어 UP-TO-DATE로 옛 화면이 들어가는 것을 막는다
 
 ```powershell
 $env:VITE_NEWS_V2 = 'on'; $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar --rerun-tasks; Remove-Item Env:VITE_NEWS_V2, Env:VITE_GAME_SERVER
 ```
 
+   - 만든 뒤 플래그가 정말 들어갔는지 jar 안의 화면 코드로 본다(배포 전 리뷰 M1). 기준: **`True` 두 개, jar 시각이 방금**. 하나라도 `False`면 P2를 다시 한다(값은 정확히 소문자 `on`일 때만 켜진다: `frontend/src/api/local/index.js`, `frontend/src/lib/news.js`)
+
+```powershell
+Add-Type -AssemblyName System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path backend\build\libs\app.jar)); $e = @($z.Entries | ? { $_.FullName -match '^BOOT-INF/classes/static/assets/index-.*\.js$' }); $t = (New-Object IO.StreamReader($e[0].Open(), [Text.Encoding]::UTF8)).ReadToEnd(); $z.Dispose(); $t.Contains('복구 코드로 프로필 불러오기'); $t.Contains('조회순'); (Get-Item backend\build\libs\app.jar).LastWriteTime
+```
+
+   - 첫 값이 `VITE_GAME_SERVER`(복구 코드로 불러오기 폼은 서버 모드에만 있다), 둘째가 `VITE_NEWS_V2`(조회순 탭)다. 11-29 시험: 플래그 조합별 Vite 빌드 4개에서 두 문장이 그 플래그를 켰을 때만 들어갔고, 11-27 jar(옛 화면)는 `False` `False`였다. Gradle을 거친 새 jar로는 아직 보지 않았다
    - 1-f는 'C1 화면 jar 먼저 → 프론트 준비 뒤 `VITE_GAME_SERVER`'의 두 번 배포였다. 한 번에 하므로 V11 교체 1~3분 동안 옛 서버로 간 게임 요청은 404가 화면에 보일 수 있다(세션 중이라 사용자 없음, 감수)
+- P3 `.env.aws`에 `RDS_PREDICT_PASSWORD`(위 2): `. .\infra\aws\common.ps1; Add-EnvSecret .env.aws RDS_PREDICT_PASSWORD` → `Added ... (not shown)`
+- P4 Lambda zip 빌드(위 1): `lambdas\.venv\Scripts\python.exe lambdas\build_zips.py` → `predict_batch.zip ... = 31% of 250 MB`이 있고 `WARNING: predict_batch.zip skipped`가 없다. 패키지를 PyPI에서 sha256 고정으로 받으므로 인터넷이 필요하다. 세션 중에는 다시 빌드하지 않는다(`deploy-app.ps1 -SkipBuild`)
+- P5 manifest가 HEAD의 빌드인지(배포 전 리뷰 M2·M4). 기준: **`True` 두 개**. 첫째 = `gitCommit`이 HEAD와 같음(`-dirty`가 붙으면 다름), 둘째 = predict zip의 입력 sha가 고정값과 같음(빈 줄이면 predict zip이 없다). 세션 2에서 한 번 더 한다
+
+```powershell
+$m = Get-Content lambdas\build\lambda\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json; $m.gitCommit -eq (git rev-parse HEAD); $m.functions.predict_batch.inputsPinned
+```
+
+- P6 Windows 클립보드 기록(Win+V)을 끄고(위 4-c), `infra/sql/predict-role.sql`을 열어 둔다(4-b에 붙인다)
 
 세션
 
 | 순서 | 하는 일 | 시간 |
 | --- | --- | --- |
-| 1 | `set-credentials.ps1` → `session-start.ps1 -Web asg` (6c는 함수가 없어 건너뜀) | 15~20분 |
-| 2 | `deploy-asg.ps1 -SkipBuild -AllowMigration` (V11 + 새 프론트, 1대) | 7~8분 |
-| 3 | **바로** SSM 한 세션: 1-f 4(적재 사용자 게임 표 권한 빼기) → 위 4(`epl_predict`, `\password`, 권한 확인) | 5~7분 |
-| 4 | `deploy-app.ps1` (위 5. 2와 다른 창에서 겹쳐도 된다) | 4~6분 |
-| 5 | 위 6 수동 실행·적재, Duration·Max Memory Used 기록 | 2~5분 |
-| 6 | 위 7 확인 SQL, 8 API(`predictedAt` = 5의 at, `modelVersion` xg-poisson-v1) | 5~10분 |
-| 7 | 위 9 예측 예약 켜기 | 1분 |
-| 8 | 서버 2대로 늘려 `X-Served-By` 확인 (1-f 5) | 6~8분 |
-| 9 | 화면 확인: 가입 → 복구 코드 → 예측, 뉴스 조회순·검색, 이번 라운드 번호, 경기 카드 AI 확률과 모델 화면(레이팅·시뮬레이션)의 시각이 5의 at | 10~15분 |
-| 10 | `session-end.ps1` (적재·예측 예약 끔 → ASG 0 → ALB 삭제 → RDS 정지). 끝나면 `Get-RuleState epl-predict-batch` = DISABLED | 5~10분 |
+| 1 | `set-credentials.ps1` → **`session-start.ps1 -Web asg -Backfill -MatchStatsLimit 25`** (아래 '세션 시작 옵션과 API-Football 한도'). **`-Web asg`를 꼭 붙인다**: 기본이 `ec2`라 빠뜨리면 ALB 없이 예비 EC2만 켜진다(그러면 `session-start.ps1 -Web asg -SkipCollect`로 다시. 켜진 epl-web은 12의 session-end가 멈춘다). 6c는 함수가 없어 건너뜀. **4w 줄의 autostop 시각 − 50분(= 4w 시각 + 170분)을 '웹 마감'으로 적는다**(아래 '실패했을 때') | 15~20분 |
+| 2 | P5의 manifest 한 줄을 다시(`True` 두 개). 지금 웹 jar 키를 적는다(되돌리기용. 배포가 실패하면 스크립트가 `Roll back with` 줄을 출력하지 않는다): `aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Parameters[?ParameterKey=='JarKey'].ParameterValue" --output text` | 1~2분 |
+| 3 | `deploy-asg.ps1 -SkipBuild -AllowMigration` (V11 + 새 프론트, 1대). 4단계 출력의 `new:`가 `V11__game_tables.sql` 하나다. 끝의 `Roll back with` 줄이 2에서 적은 키다 | 7~8분 |
+| 4 | **바로** SSM 한 세션: 1-f 4(CA 확인 → 적재 사용자 게임 표 권한 빼기, `f`·`t`) → 위 4-b~4-e(`epl_predict` → **`\password`는 그 한 줄만** → 권한 `t\|f\|f\|f` → 통계 없는 끝난 경기 0행). 0행이 아니면 4-e의 받기·적재 뒤 다시 | 6~10분 (+받기 5~10분) |
+| 5 | ALB로 가입 → 복구 코드 → 예측 1건만 먼저 본다. 깨졌으면 1대인 지금 되돌린다(아래 '실패했을 때') | 2~3분 |
+| 6 | `deploy-app.ps1 -SkipBuild` (위 5. 3과 다른 창에서 겹쳐도 된다). 출력에 `predict batch artifacts/predict_batch-<sha12>.zip` | 4~6분 |
+| 7 | 위 6 수동 실행·적재, Duration·Max Memory Used 기록. 적재가 `loaded` 0이어도 실패가 아니다(8의 SQL로 판단). 실패면 `$r.Body.errorType; $r.Body.errorMessage` | 2~5분 |
+| 8 | 위 7 확인 SQL, 8 API(`predictedAt` = 7의 at, `modelVersion` xg-poisson-v1). 7의 마지막 SQL(같은 날 팀원 PC 결과와 경기별 차이)이 0.02 이하(PC 결과가 없으면 NULL, 넘어간다) | 5~10분 |
+| 9 | 7·8이 기대대로일 때만 위 9 예측 예약 켜기 | 1분 |
+| 10 | 서버 2대로 늘려 `X-Served-By` 확인 (1-f 5) | 6~8분 |
+| 11 | 화면 확인: 가입 → 복구 코드 → 예측, 뉴스 조회순·검색, 이번 라운드 번호, 경기 카드 AI 확률과 모델 화면(레이팅·시뮬레이션)의 시각이 7의 at | 10~15분 |
+| 12 | `session-end.ps1` (적재·예측 예약 끔 → ASG 0 → ALB 삭제 → RDS 정지). 끝나면 `. .\infra\aws\common.ps1; Get-RuleState epl-load-to-rds; Get-RuleState epl-predict-batch` 둘 다 DISABLED | 5~10분 |
+
+**세션 시작 옵션과 API-Football 한도** (배포 전 리뷰 M3 보강, 11-29 코드 확인)
+
+- 12라운드 10경기(11-28~30)는 세션이 없던 주말이라 경기 통계가 S3에도 없다. 9-b 첫 실행(7)은 RDS `match_stats`의 xG를 읽으므로 그 전에 들어와야 한다. 순서는 맞다: session-start 5단계 `epl-collect-match-stats`(받아 S3에) → 6단계 pending 적재(`match_stats`, `pendingLeft` 0까지) → 7 첫 실행. 들어왔는지는 4에서 4-e로 본다
+- session-start 5단계가 경기 통계에 보내는 event
+  - 옵션 없음: `{}` = limit 15, 번호 추정 10. 날짜 조회(UTC 어제·오늘)와 7일 백필은 이때도 한다(`collect_match_stats/handler.py`의 `DEFAULT_LIMIT`, `backfill.py`의 `DEFAULT_ESTIMATE_LIMIT`)
+  - `-Backfill`: `{"limit": <-MatchStatsLimit>, "estimateLimit": 30}`. **`-MatchStatsLimit`(기본 40)은 `-Backfill`과 함께일 때만 쓰인다**(혼자 주면 무시되고 15다)
+  - limit은 상한이다. 받을 경기가 없으면 그만큼 부르지 않는다
+  - `-HistoryRounds`는 FPL 선수 기록(API-Football 아님)이다. 기본이 '끝난 마지막 라운드 + 진행 중 라운드'라 12라운드는 받는다. 붙이지 않는다
+- 12라운드 경기 ID는 저장된 원본에 거의 없다(주말에 수집이 없었다). 날짜 조회(UTC 어제)에 걸린 경기만 ID를 알고, 나머지는 번호 추정이 12라운드 블록(1557477~1557486, `backfill.py` 머리말의 관찰한 번호 규칙)을 하나씩 받아 확인한 뒤 저장한다(그 호출 하나가 곧 그 경기 통계다). 호출 순서가 날짜 조회 → 날짜 조회로 찾은 경기 → ID를 아는 백필 → 번호 추정이라 **limit이 모자라면 12라운드(번호 추정)가 먼저 잘린다**
+- 예상 호출: 날짜 조회 2 + 12라운드 10 + (12-2 KST 세션이면) 12-1 UTC에 끝난 13라운드 경기(11-13 로컬 원본 기준 13라운드는 12-01~03 UTC. 바뀌었을 수 있다) ≈ 12~17. 기본 15로는 모자랄 수 있어 `-Backfill -MatchStatsLimit 25`로 한다
+
+API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
+
+| 쓰는 곳 | 예상 | 상한 |
+| --- | --- | --- |
+| session-start 5단계 경기 통계 | 12~17 | 25 |
+| 예약 경기 통계(2시간마다 :25, 4시간 세션에 2번) | 날짜 조회 2 + 남은 경기, 2~6씩 | 15씩, 30 |
+| 예약 공식 선발(5분마다) | 날짜 조회 6시간에 1번(경기가 없어도), 1~2 | 세션 안 킥오프 1경기당 +7 |
+| 4-e 다시 받기(필요할 때만) | 0 | 20 |
+| 합 | 약 15~25 | 약 80 |
+
+- 13라운드 킥오프는 UTC 저녁(KST 새벽)이라 KST 낮·저녁 세션에는 공식 선발 호출이 거의 없다. 세션 안에 킥오프가 있으면 2절대로 그 몫(경기당 7)을 남긴다
+- 같은 UTC 날에 로컬 수집을 돌리지 않는다(2절). 남은 호출은 Logs Insights `epl/api-football-quota`의 `dayRemaining`
+
+**실패했을 때** (배포 전 리뷰 M6·M7·M10)
+
+- **웹 마감**: 1에서 적은 시각(4w 시각 + 170분)이 지나면 `deploy-asg.ps1`이 아무것도 바꾸기 전에 멈춘다(autostop까지 50분 = 스택 15 + 교체 30 + 5 안 남음, 10절 '바꾸기 전 검사'). 되돌리기(`-JarKey`)도 같은 검사를 받으므로 **되돌릴 수 있는 마지막 시각**이다. Lab 타이머를 늘렸으면 먼저 `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>`. 화면 확인(5)을 2대(10) 전에 하는 이유: 되돌리기가 1대면 7~8분, 2대면 13~15분
+- **웹 배포(3)가 실패**: 옛 서버가 계속 받는다(새 인스턴스만 지워지고 ASG는 옛 시작 템플릿 버전으로 돌아간다, 10절 표). 그다음
+  1. V11이 적용됐는지 본다. 새 인스턴스가 앱을 띄우다 실패했으면 이미 적용됐을 수 있다. SSM(옛 인스턴스)에서 1-f 4의 CA 확인과 접속 줄 뒤에 `psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success"`
+  2. `11`이면 4의 1-f 4(적재 사용자 권한 빼기)를 그대로 바로 한다. V11이 적용된 순간 기본 권한이 `game_` 표를 `epl_loader`에 줬다. 옛 jar는 V11 DB에서도 뜬다(Flyway가 '더 새 버전' 경고만 남긴다, 11-29 로컬 확인). 9-b(4-b~4-e → 6~9)는 웹과 따로 계속해도 된다
+  3. `10`이면 1-f 4는 할 것이 없다(블록이 아무것도 하지 않는다). 9-b는 계속해도 되지만 4-d의 확인이 `game_profiles` 칸에서 멈추므로 그 칸을 뺀 `psql -At -c "SELECT has_table_privilege('epl_predict','matches','SELECT'), has_table_privilege('epl_predict','matches','INSERT'), has_table_privilege('epl_predict','predictions','SELECT')"` → `t|f|f`
+  4. 원인은 새 인스턴스 부팅 로그(5절 '대상이 정상이 되지 않음'). 웹 마감 전에 고친 jar가 있으면 P2부터 다시 해서 3
+  5. 이 세션에서 웹을 포기하면: 그대로 끝내도 다음 `session-start.ps1 -Web asg`는 옛 버전으로 뜬다(ASG가 옛 버전에 있다). 다만 스택 기록(`JarKey`, 시작 템플릿 최신 버전)은 실패한 jar라 다음 `deploy-asg.ps1 -SkipBuild`가 같은 jar를 다시 시도한다. 스택도 맞추려면 웹 마감 전에 `.\infra\aws\deploy-asg.ps1 -JarKey <2에서 적은 키>`(새 시작 템플릿 버전이 생겨 교체가 한 라운드 돈다, 7~8분. 옛 jar에는 새 마이그레이션이 없어 `-AllowMigration`은 필요 없다)
+- **교체는 됐는데 화면·게임이 깨짐**: `.\infra\aws\deploy-asg.ps1 -JarKey <2에서 적은 키>`(3의 `Roll back with` 줄과 같다). V11 표와 게임 데이터는 남고 옛 jar가 그대로 뜬다. 4(권한 빼기)는 했으면 그대로 두고, 안 했으면 한다
+- **deploy-app(6)이 실패**: 스택 전체가 배포 전으로 돌아간다(Lambda 8개 옛 코드, 사이트 영향 없음). 이유는 `. .\infra\aws\common.ps1; Show-StackFailures epl-app`. 4에서 만든 `epl_predict`는 남아도 무해하다. 함수가 없으므로 다음 세션의 6c는 'No epl-predict-batch yet'으로 건너뛴다
+- **9-b 첫 실행(7)이 실패하고 고치지 못한 채 끝냄**: 9(예약 켜기)를 하지 않는다. 다음 세션부터 고칠 때까지 **`session-start.ps1 -Web asg -SkipPredict`**(6c를 돌리지 않고 예약도 켜지 않는다). 붙이지 않으면 함수가 있어 6c가 돌아 실패하고(알람 둘), 7단계가 예약을 켜서 세션 동안 매일 06:00 UTC에도 실패한다(`session-start.ps1` 6c·7). 화면은 팀원 PC 결과(6b) 그대로다. 함수까지 지우려면 위 '되돌리기'
+
+**당일 한 장** (위 '묶어서 할 때'를 한 장으로. 빈칸은 그 자리에서 적는다. 자세한 것은 각 단계)
+
+세션 전 (PC, AWS 없음)
+1. `git status` 비어 있음, 테스트 통과(P1)
+2. P2 jar → 플래그 한 줄: `True` `True`, 시각이 방금
+3. `. .\infra\aws\common.ps1; Add-EnvSecret .env.aws RDS_PREDICT_PASSWORD` → `Added ... (not shown)` (이미 있다고 멈추면 위 2)
+4. `lambdas\.venv\Scripts\python.exe lambdas\build_zips.py` → `predict_batch.zip ... 31% of 250 MB`, `WARNING` 없음
+5. P5 manifest 한 줄: `True` `True`
+6. Win+V 클립보드 기록 끔, `predict-role.sql` 열어 둠
+
+세션
+1. `set-credentials.ps1` → `session-start.ps1 -Web asg -Backfill -MatchStatsLimit 25`
+   - 4w autostop ____ KST → **웹 마감(− 50분) ____**
+   - 5단계 `epl-collect-match-stats` status ____ (failed면 `failed`·`problem` 줄을 적는다), 6단계 `left 0`
+2. P5 manifest 다시 `True` `True` / 지금 JarKey ____________
+3. `deploy-asg.ps1 -SkipBuild -AllowMigration` → `new: V11__game_tables.sql`만 / 실패하면 '실패했을 때'
+4. 바로 SSM (블록 하나씩)
+   - CA: `readable` ☐ 나옴 ☐ 안 나옴 → `/tmp/rds-ca.pem` 우회 / `CA ok`
+   - 1-f 4 → `f` `t`
+   - 4-b heredoc → 4-c `\password` **한 줄만**, 값 두 번 → PC `Set-Clipboard -Value ' '`
+   - 4-d `t|f|f|f`
+   - 4-e 통계 없는 끝난 경기 ____행 (0이 아니면 받기 → 적재 → 다시) → `unset PGPASSWORD`
+5. ALB 가입 → 복구 코드 → 예측 1건 ☐ (깨졌으면 지금 `-JarKey`로 되돌림)
+6. `deploy-app.ps1 -SkipBuild` → `predict batch artifacts/predict_batch-<sha12>.zip` (실패 → `Show-StackFailures epl-app`)
+7. 수동 실행 → `FunctionError` 빈칸, at ____, Duration ____ ms, Max Memory ____ MB (실패 → `errorType`·`errorMessage`). 적재 `loaded` 0이어도 됨
+8. 1-g 7 SQL·8 API ☐, PC와 경기별 차이 ____ (≤ 0.02)
+9. 7·8 통과 → 예측 예약 켜기 `ENABLED` / 실패 → 켜지 않음, 다음 세션 `-SkipPredict`
+10. 2대 → `X-Served-By` 값 2개 이상, `HTTP/1.1 200`만 (끊기면 `c2check` 지우기, 1-f 5)
+11. 화면 확인 ☐ (뉴스 조회순·검색, 라운드 번호, AI 확률·모델 화면 시각 = 7의 at)
+12. `session-end.ps1` → '남은 과금 리소스 없음', 적재·예측 규칙 둘 다 `DISABLED` → 크레딧 기록(8절) → End Lab
 
 ## 2. 세션 시작
 
@@ -634,7 +793,7 @@ $env:VITE_NEWS_V2 = 'on'; $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p
 - 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(5분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
 - **같은 UTC 날에 로컬 수집을 돌리지 않는다**(API-Football 하루 100회). 11-21 경기일 실측은 로컬로 하고 그날은 AWS 수집을 켜지 않는다
-- 경기일에는 `-MatchStatsLimit`을 낮춰 collect_lineups 몫(경기당 최대 7회: 킥오프 35분 전부터 5분마다)을 남긴다. API-Football 하루 100회 ≈ 세션 시작 백필(`-MatchStatsLimit`) + 공식 선발(세션 안 경기 수 × 7 + 날짜 조회 2~4) + 예약 경기 통계(2시간마다 날짜 2 + 끝난 경기 1회씩). 4시간 세션에 드는 경기는 많아야 7경기 정도라 100 − 20 − 53 = 27이 남고 예약 경기 통계는 16회 안팎이다. 그래서 20을 쓴다. 실측대로(킥오프 20~25분 전 등장)면 공식 선발은 경기당 3~4회다
+- 경기일에는 `-MatchStatsLimit`을 낮춰(`-Backfill`과 함께일 때만 쓰인다. 없으면 collect_match_stats 기본 15, 1-g '묶어서 할 때'의 세션 시작 옵션) collect_lineups 몫(경기당 최대 7회: 킥오프 35분 전부터 5분마다)을 남긴다. API-Football 하루 100회 ≈ 세션 시작 백필(`-MatchStatsLimit`) + 공식 선발(세션 안 경기 수 × 7 + 날짜 조회 2~4) + 예약 경기 통계(2시간마다 날짜 2 + 끝난 경기 1회씩). 4시간 세션에 드는 경기는 많아야 7경기 정도라 100 − 20 − 53 = 27이 남고 예약 경기 통계는 16회 안팎이다. 그래서 20을 쓴다. 실측대로(킥오프 20~25분 전 등장)면 공식 선발은 경기당 3~4회다
 - 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
 - 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
