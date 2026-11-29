@@ -36,7 +36,7 @@ function RankingPage() {
             </thead>
             <tbody>
               {data.top.map((r) => (
-                <tr key={r.rank}>
+                <tr key={r.name}>
                   <td className="strong">{r.rank}</td>
                   <td>{r.name}</td>
                   <td className="num strong">{fmtProfit(r.profit)}</td>

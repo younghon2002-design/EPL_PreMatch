@@ -24,9 +24,12 @@ function GamePage() {
   const [season, setSeason] = useState({ teamId: null, stake: 100 })
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+  // 마감 판단에 쓰는 지금 시각: 화면을 그릴 때마다 시계를 읽지 않고, 게임 데이터를 받을 때마다 새로 정한다 (lint react/purity)
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!data) return
+    setNow(Date.now())
     setPicks(Object.fromEntries(Object.entries(data.myPicks ?? {}).map(([id, b]) => [id, { choice: b.choice, stake: b.stake }])))
     setSeason(data.seasonPick ? { teamId: data.seasonPick.teamId, stake: data.seasonPick.stake } : { teamId: null, stake: data.rules.seasonStakes[0] })
   }, [data])
@@ -62,16 +65,28 @@ function GamePage() {
     setPicks((all) => ({ ...all, [m.id]: { stake: data.rules.stakes[1], ...all[m.id], ...patch } }))
   }
 
+  // 바뀐 예측만 보낸다 (서버 권장, 11-29). 킥오프가 지난 예측까지 다시 보내지 않으니 마감 검사에 걸리지 않는다
   const save = async () => {
     setBusy(true)
     setMsg(null)
     try {
-      const payload = Object.fromEntries(Object.entries(picks).filter(([, b]) => b.choice))
+      const payload = Object.fromEntries(
+        Object.entries(picks).filter(([id, b]) => {
+          const prev = data.myPicks?.[id]
+          return b.choice && (!prev || prev.choice !== b.choice || prev.stake !== b.stake)
+        }),
+      )
       await api.savePicks(payload)
       setMsg({ ok: true, text: '예측을 저장했어요. 킥오프 전까지 바꿀 수 있어요' })
       await refresh()
     } catch (e) {
-      setMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족해요' : errorMessage(e) })
+      if (e.status === 409 && /^match \S+: closed$/.test(e.detail ?? '')) {
+        // 서버는 경기 상태·배수를 최대 10초 늦게 보여 줄 수 있다 → 다시 읽어서 마감된 경기를 보여 준다
+        setMsg({ ok: false, text: '그사이 마감된 경기가 있어요. 화면을 새로 불러왔으니 다시 확인해 주세요' })
+        reload()
+      } else {
+        setMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족해요' : errorMessage(e) })
+      }
     } finally {
       setBusy(false)
     }
@@ -84,10 +99,17 @@ function GamePage() {
       setMsg({ ok: true, text: '시즌 특별 예측을 저장했어요' })
       await refresh()
     } catch (e) {
-      setMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족해요' : errorMessage(e) })
+      if (e.detail === 'season pick: closed') {
+        setMsg({ ok: false, text: '시즌 특별 예측이 마감됐어요' })
+        reload()
+      } else {
+        setMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족해요' : errorMessage(e) })
+      }
     }
   }
 
+  // 시즌 예측 마감 (서버가 주는 seasonDeadline, 지나면 저장이 409)
+  const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline).getTime() <= now : false
   const seasonOpt = data.seasonOptions.find((o) => o.teamId === season.teamId)
 
   return (
@@ -120,15 +142,20 @@ function GamePage() {
               </p>
             )}
             {data.seasonOptions.length === 0 && <p className="note">시즌 시뮬레이션이 준비되면 열려요</p>}
-            <SeasonOptions options={data.seasonOptions} value={season.teamId} onPick={(teamId) => setSeason((s) => ({ ...s, teamId }))} disabled={!user} />
+            {data.seasonDeadline && (
+              <p className="small muted">
+                {seasonClosed ? '시즌 특별 예측은 마감됐어요' : `${formatShortDateTime(data.seasonDeadline)}까지 예측하거나 바꿀 수 있어요`}
+              </p>
+            )}
+            <SeasonOptions options={data.seasonOptions} value={season.teamId} onPick={(teamId) => setSeason((s) => ({ ...s, teamId }))} disabled={!user || seasonClosed} />
             <div className={styles.stakeRow}>
-              <StakePicker stakes={data.rules.seasonStakes} value={season.stake} onPick={(stake) => setSeason((s) => ({ ...s, stake }))} disabled={!user} />
+              <StakePicker stakes={data.rules.seasonStakes} value={season.stake} onPick={(stake) => setSeason((s) => ({ ...s, stake }))} disabled={!user || seasonClosed} />
               <PayoutLine stake={season.teamId !== null ? season.stake : 0} multiplier={seasonOpt?.multiplier} />
             </div>
             <div className={styles.saveRow}>
               <SimLink />
-              <button type="button" className="btn btn-sm" disabled={!user || season.teamId === null} onClick={saveSeason}>
-                시즌 예측 저장
+              <button type="button" className="btn btn-sm" disabled={!user || season.teamId === null || seasonClosed} onClick={saveSeason}>
+                {seasonClosed ? '마감' : '시즌 예측 저장'}
               </button>
             </div>
           </section>
@@ -136,7 +163,7 @@ function GamePage() {
           <h2 className={styles.h2}>{data.round.matchday}라운드 주요 매치 예측</h2>
           {matches.length === 0 && <StateMessage>이번 라운드에 예측할 경기가 아직 없어요</StateMessage>}
           {matches.map((m) => {
-            const open = isOpen(m) && new Date(m.kickoffAt) > new Date()
+            const open = isOpen(m) && new Date(m.kickoffAt).getTime() > now
             const model = topOutcome(m.prediction)
             const b = picks[m.id] ?? {}
             const opts = [

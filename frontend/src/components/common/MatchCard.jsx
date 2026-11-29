@@ -1,15 +1,15 @@
 import { Link } from 'react-router-dom'
 import { formatKstDate, formatKstTime } from '../../lib/time.js'
+import { isFinished } from '../../lib/rounds.js'
 import TeamBadge from './TeamBadge.jsx'
 import styles from './MatchCard.module.css'
 
-const FINISHED = 'FINISHED'
 const LIVE = ['IN_PLAY', 'PAUSED']
 
 // 경기 카드 (시안의 홈 시즌 일정 카드). 홈은 확률 없이 일정만 깔끔하게 보여주고, 누르면 경기 상세로 간다
 function MatchCard({ match }) {
   const { home, away, status, kickoffAt } = match
-  const done = status === FINISHED
+  const done = isFinished(match)
   const live = LIVE.includes(status)
 
   return (
@@ -19,8 +19,8 @@ function MatchCard({ match }) {
         <TeamRow team={away} score={done || live ? match.awayScore : null} />
       </div>
       <div className={styles.when}>
-        {status === 'POSTPONED' ? (
-          <span className={styles.badge}>연기</span>
+        {status === 'POSTPONED' || status === 'CANCELLED' ? (
+          <span className={styles.badge}>{status === 'POSTPONED' ? '연기' : '취소'}</span>
         ) : live ? (
           <span className={styles.live}>경기 중</span>
         ) : done ? (

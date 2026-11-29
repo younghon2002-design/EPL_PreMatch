@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useAuth } from '../context/auth.js'
 import { POINTS_NOTICE, SIGNUP_BONUS, fmtP } from '../lib/points.js'
+import RecoveryCode from '../components/profile/RecoveryCode.jsx'
 import styles from './Account.module.css'
 
 const TERMS = [
@@ -15,6 +16,18 @@ const TERMS = [
 
 // 프로필 만들기 (시안 Signup 자리): 이메일·비밀번호 없이 닉네임 + 응원 팀
 // C1: 이 브라우저에만 저장. C2: 서버에 닉네임 등록 후 브라우저 토큰과 복구 코드를 받는다
+// 서버(C2)와 같은 닉네임 규칙 중 화면에서 미리 막을 것: 빈칸처럼 보이는 글자 (서버는 400)
+// 한글 채움 문자(U+115F·U+1160·U+3164·U+FFA0), 일반 띄어쓰기(U+0020)가 아닌 공백(NBSP·전각 공백 등), 꺾쇠·따옴표·백틱
+const BLANKISH = /[\u115F\u1160\u3164\uFFA0]|[^\S ]/u
+const QUOTES = /[<>"'`]/
+function nicknameProblem(raw) {
+  const v = raw.trim().normalize('NFC')
+  if (v.length < 2 || v.length > 12) return '닉네임은 2~12자로 정해 주세요'
+  if (BLANKISH.test(v)) return '빈칸처럼 보이는 글자는 닉네임에 쓸 수 없어요'
+  if (QUOTES.test(v)) return '꺾쇠·따옴표·백틱(< > " \' `)은 닉네임에 쓸 수 없어요'
+  return null
+}
+
 function SignupPage() {
   const { createProfile } = useAuth()
   const navigate = useNavigate()
@@ -24,6 +37,7 @@ function SignupPage() {
   const [nick, setNick] = useState(null) // {nickname, available}
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [code, setCode] = useState(null) // 서버(C2)가 만들 때 한 번 주는 복구 코드
   const set = (k) => (e) => {
     setF((x) => ({ ...x, [k]: e.target.value }))
     if (k === 'nickname') setNick(null)
@@ -44,17 +58,44 @@ function SignupPage() {
 
   const submit = async (e) => {
     e.preventDefault()
+    const bad = nicknameProblem(f.nickname)
+    if (bad) {
+      setErr(bad)
+      return
+    }
     setBusy(true)
     setErr(null)
     try {
-      await createProfile({ nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
-      navigate('/me', { replace: true })
+      const { recoveryCode } = await createProfile({ nickname: f.nickname.trim(), teamId: f.teamId || null, agreements: agreed })
+      if (recoveryCode) setCode(recoveryCode)
+      else navigate('/me', { replace: true })
     } catch (e2) {
       const d = e2.detail ?? ''
-      setErr(d.startsWith('nickname: taken') ? '이미 쓰는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
+      setErr(d.startsWith('nickname: taken') ? '이미 쓰거나 쓸 수 없는 닉네임이에요' : d.startsWith('nickname') ? '닉네임은 2~12자로 정해 주세요' : errorMessage(e2))
     } finally {
       setBusy(false)
     }
+  }
+
+  // 만든 직후(서버): 복구 코드를 한 번만 보여 준다 (시안 Signup 완료 단계)
+  if (code) {
+    return (
+      <div className={`page ${styles.narrow}`}>
+        <section className={`panel ${styles.form}`} aria-labelledby="rc-title">
+          <p className={styles.hintOk}>프로필을 만들었어요 · 시작 보상 {fmtP(SIGNUP_BONUS)}를 받았어요</p>
+          <h1 className="page-title" id="rc-title">복구 코드를 저장해 주세요</h1>
+          <p className="page-sub">다른 기기에서 이어 하거나 이 브라우저 기록이 지워졌을 때, 이 코드로만 프로필을 되찾을 수 있어요.</p>
+          <RecoveryCode code={code} />
+          <div className={styles.warnBox} role="note">
+            <strong>지금 한 번만 보여 드려요</strong>
+            <span>캡처하거나 메모해 두세요. 잃어버리면 이 프로필이 열린 기기의 마이페이지에서 새 코드를 받을 수 있어요.</span>
+          </div>
+          <button type="button" className={`btn btn-primary ${styles.fullBtn}`} onClick={() => navigate('/me', { replace: true })}>
+            저장했어요, 시작하기
+          </button>
+        </section>
+      </div>
+    )
   }
 
   return (

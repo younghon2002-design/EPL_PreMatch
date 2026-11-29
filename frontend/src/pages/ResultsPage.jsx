@@ -73,13 +73,16 @@ function ResultsPage() {
           <p className="tile-value">{stats.logLoss.toFixed(3)}</p>
           <p className="tile-note">{extra ? `Elo ${extra.logLossElo.toFixed(3)} · 낮을수록 좋아요` : '낮을수록 좋아요'}</p>
         </div>
-        <div className="tile">
-          <p className="tile-label">예측 게임 참여자 평균</p>
-          <p className="tile-value">
-            {game.data?.stats ? game.data.stats.lastRoundAverage : '—'}
-            {game.data?.stats && <small>/ {game.data.stats.lastRoundMatches}</small>}
-          </p>
-        </div>
+        {/* 서버(C2)는 stats를 정의하지 않아 늘 null → 그때는 칸을 그리지 않는다 */}
+        {game.data?.stats && (
+          <div className="tile">
+            <p className="tile-label">예측 게임 참여자 평균</p>
+            <p className="tile-value">
+              {game.data.stats.lastRoundAverage}
+              <small>/ {game.data.stats.lastRoundMatches}</small>
+            </p>
+          </div>
+        )}
       </div>
 
       <div className={styles.grid}>

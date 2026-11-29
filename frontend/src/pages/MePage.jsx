@@ -12,6 +12,7 @@ import LoginGate from '../components/common/LoginGate.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ProfileAvatar from '../components/profile/ProfileAvatar.jsx'
 import ProfileName from '../components/profile/ProfileName.jsx'
+import RecoveryCode from '../components/profile/RecoveryCode.jsx'
 import styles from './Account.module.css'
 
 const CAT = { frame: '프로필 테두리', emblem: '휘장', title: '칭호', name: '닉네임 색' }
@@ -116,7 +117,7 @@ function MyPage({ user }) {
               </div>
             )}
             <p className={styles.depositNote}>
-              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 0P가 되면 매주 월요일 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
+              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
             </p>
           </section>
 
@@ -216,10 +217,13 @@ function MyPage({ user }) {
               <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
               <li><Link to="/game/me">내 예측 게임 기록 <Icon name="chevron" size={16} /></Link></li>
               <li><Link to="/alerts">알림 설정 <span className="badge">준비 중</span> <Icon name="chevron" size={16} /></Link></li>
-              <li>
-                <button type="button" className={styles.linkRow} onClick={async () => { await logout(); navigate('/login') }}>
-                  다른 프로필로 바꾸기
-                </button>
+              {user.storage === 'server' && (
+                <li className={styles.acctBlock}>
+                  <RecoveryRow />
+                </li>
+              )}
+              <li className={styles.acctBlock}>
+                <LogoutRow server={user.storage === 'server'} onLogout={async () => { await logout(); navigate('/login') }} />
               </li>
             </ul>
             <p className="note">
@@ -231,6 +235,72 @@ function MyPage({ user }) {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** 복구 코드 새로 받기 (서버만). 다시 볼 수는 없고, 새로 받으면 예전 코드와 다른 기기 로그인이 끊긴다 */
+function RecoveryRow() {
+  const [open, setOpen] = useState(false)
+  const [code, setCode] = useState(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const issue = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      setCode((await api.newRecoveryCode()).recoveryCode)
+    } catch (e) {
+      setErr(e.status === 429 ? '너무 자주 받았어요. 1분쯤 뒤에 다시 받아 주세요' : errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button type="button" className={styles.linkRow} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        복구 코드 새로 받기 <Icon name="chevron" size={16} />
+      </button>
+      {open && (
+        <div className={styles.acctPanel}>
+          <p>
+            복구 코드는 만들 때 한 번만 보여 드려서 다시 볼 수는 없어요. 새로 받으면 <strong>예전 코드는 쓸 수 없고, 이 기기 말고 다른 기기의 로그인도 끊겨요.</strong>
+          </p>
+          {code ? (
+            <>
+              <RecoveryCode code={code} compact />
+              <p><strong>지금 한 번만 보여요</strong> · 캡처하거나 메모해 두세요</p>
+            </>
+          ) : (
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={issue}>새 복구 코드 받기</button>
+          )}
+          {err && <p className={styles.err} role="alert">{err}</p>}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** 로그아웃 (다른 프로필로 바꾸기). 서버 모드에서는 복구 코드로만 돌아올 수 있다고 한 번 묻는다 */
+function LogoutRow({ server, onLogout }) {
+  const [open, setOpen] = useState(false)
+  if (!server) {
+    return <button type="button" className={styles.linkRow} onClick={onLogout}>다른 프로필로 바꾸기</button>
+  }
+  return (
+    <>
+      <button type="button" className={styles.linkRow} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        로그아웃 (다른 프로필로 바꾸기) <Icon name="chevron" size={16} />
+      </button>
+      {open && (
+        <div className={styles.acctPanel}>
+          <p>로그아웃하면 <strong>복구 코드로만</strong> 이 프로필에 다시 들어올 수 있어요. 코드를 저장해 두셨나요?</p>
+          <div className={styles.acctBtns}>
+            <button type="button" className="btn btn-sm" onClick={onLogout}>로그아웃</button>
+            <button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>취소</button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

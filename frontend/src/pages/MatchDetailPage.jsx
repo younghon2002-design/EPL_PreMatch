@@ -99,7 +99,7 @@ function Header({ match: m, result, features: f, rows, names }) {
   const done = isFinished(m)
   const left = daysLeft(m.kickoffAt)
   const status =
-    m.status === 'POSTPONED' ? '연기' : done ? '종료' : ['IN_PLAY', 'PAUSED'].includes(m.status) ? '경기 중' : left
+    m.status === 'POSTPONED' ? '연기' : m.status === 'CANCELLED' ? '취소' : done ? '종료' : ['IN_PLAY', 'PAUSED'].includes(m.status) ? '경기 중' : left
 
   return (
     <section className={`panel ${styles.header}`} id="overview">
@@ -194,7 +194,9 @@ function NoPrediction({ match: m }) {
   const text =
     m.status === 'POSTPONED'
       ? '연기된 경기예요. 새 일정이 정해지면 예측을 다시 계산해요.'
-      : !isOpen(m)
+      : m.status === 'CANCELLED'
+        ? '취소된 경기예요.'
+        : !isOpen(m)
         ? '이 경기는 킥오프 전 AI 예측 기록이 없어요.'
         : days > 14
           ? '예측은 킥오프 14일 전에 공개돼요.'

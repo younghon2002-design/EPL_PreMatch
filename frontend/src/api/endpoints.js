@@ -53,6 +53,10 @@ export const api = {
   switchProfile: (nickname) => request('/api/profile/switch', { method: 'POST', body: { nickname } }),
   demoLogin: () => request('/api/profile/demo', { method: 'POST' }), // mock 전용 체험 계정
   logout: () => request('/api/profile/logout', { method: 'POST' }),
+  /** C2: 복구 코드로 프로필 불러오기 → me. 400 형식, 404 profile not found, 429 */
+  restoreProfile: (recoveryCode) => request('/api/profile/restore', { method: 'POST', body: { recoveryCode } }),
+  /** C2: 복구 코드 새로 받기 → {recoveryCode}. 예전 코드·다른 기기 로그인이 끊긴다. 429(IP당 분당 10번) */
+  newRecoveryCode: () => request('/api/profile/recovery-code', { method: 'POST' }),
   nicknameAvailable: (nickname) => request(`/api/profile/nicknames/check${qs({ nickname })}`, { fresh: true }),
 
   // 보유 포인트: {balance, inPlay, potential, profit, checkedInToday, history[{at, type, text, delta, balance}]}
