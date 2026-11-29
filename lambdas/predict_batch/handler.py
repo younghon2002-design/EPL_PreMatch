@@ -139,6 +139,11 @@ def remaining_seconds(context):
     return context.get_remaining_time_in_millis() / 1000 - STEP_MARGIN_SECONDS
 
 
+def tail(output):
+    """자식 출력의 끝 TAIL_LINES줄."""
+    return "\n".join((output or "").strip().splitlines()[-TAIL_LINES:])
+
+
 def run_step(name, args, cwd, env, context, run=subprocess.run):
     """모델 단계 하나를 자식 프로세스로. 표준 출력은 줄마다 INFO, 실패하면 PredictError(종료 코드 + stderr 끝)."""
     timeout = remaining_seconds(context)
@@ -154,8 +159,7 @@ def run_step(name, args, cwd, env, context, run=subprocess.run):
         if line.strip():
             log.info("[%s] %s", name, line)
     if r.returncode != 0:
-        tail = "\n".join((r.stderr or "").strip().splitlines()[-TAIL_LINES:])
-        raise PredictError(f"{name} failed (exit {r.returncode}):\n{tail}")
+        raise PredictError(f"{name} failed (exit {r.returncode}):\n{tail(r.stderr)}")
     return round(time.monotonic() - started, 1)
 
 
