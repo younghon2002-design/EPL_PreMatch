@@ -381,14 +381,14 @@ def test_unusable_inputs_skip_only_the_predict_zip(tmp_path, ca_file, model_inpu
     assert json.loads((out / "manifest.json").read_text(encoding="utf-8"))["skipped"] == manifest["skipped"]
 
 
-def test_main_warns_and_only_fails_when_nothing_was_built(tmp_path, ca_file, model_inputs, monkeypatch, capsys):
+def test_main_warns_and_only_fails_when_nothing_was_built(tmp_path, ca_file, model_inputs, main_with_fake_pip, capsys):
+    # 네트워크 없이 (예전에는 pip_install만 바꿔서 나머지 8개 zip을 실제 pip로 받았다)
+    main = main_with_fake_pip
     (model_inputs / "apifootball_matches.csv").unlink()
-    monkeypatch.setattr(build_zips, "pip_install", fake_installer([]))
-    monkeypatch.setattr(build_zips, "git_commit", lambda: "test")
     common = ["--out", str(tmp_path / "out"), "--ca", str(ca_file), "--model-inputs", str(model_inputs)]
-    assert build_zips.main(common) == 0
+    assert main(common) == 0
     assert "WARNING: predict_batch.zip skipped" in capsys.readouterr().err
-    assert build_zips.main(common + ["--only", "predict_batch"]) == 1
+    assert main(common + ["--only", "predict_batch"]) == 1
 
 
 def test_rehearsal_inputs_skip_the_pin_and_say_so(tmp_path, ca_file, model_inputs, monkeypatch):
