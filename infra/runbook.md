@@ -1,11 +1,11 @@
 # 8-a·8-b 운영 런북 (Learner Lab)
 
-수집 7개(7-1부터 collect-news) + 적재 1개 Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
+수집 7개(7-1부터 collect-news) + 적재 1개 + 예측 배치 1개(9-b, 1-g) Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
 
 | 스크립트 | 하는 일 |
 | --- | --- |
 | `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
-| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개, 예약 실행, 알람 |
+| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개(예측 배치 zip이 있으면 9개, 1-g), 예약 실행, 알람 |
 | `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 스택은 시작 템플릿 버전만 바꾸고, 인스턴스 교체는 스크립트가 한다(새 것 먼저, 1-c, 10절) |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절). `-Web asg`면 `epl-alb` 스택(ALB·확장 정책·대시보드)을 만들고 ASG를 1대로 |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절). ASG 0대, `epl-alb` 삭제, 남은 과금 리소스 확인 |
@@ -457,6 +457,148 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 
 **되돌리기**: 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절). V11 테이블은 남는다(옛 jar는 쓰지 않고, Flyway는 기본값으로 앞선 버전을 허용해 시작한다). 게임 데이터를 지우려면 마스터로 `DELETE FROM game_profiles;`(나머지는 연쇄 삭제)
 
+## 1-g. 9-b 예측 배치 배포 (`epl-predict-batch`)
+
+**이 절을 하는 조건**: 리포가 9-b 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks`, `Invoke-Pester infra\tests`, cfn-lint 통과). `data/model/`에 고정 입력 둘이 있고 sha256이 `lambdas/build_zips.py`의 `PREDICT_INPUTS`와 같다(`EPL_xG_538_2016-2023.xlsx` = `51fb7e32cb61…e3f0`, `apifootball_matches.csv` = 팀원 사본을 받아 고정한 값. data/라 커밋하지 않는다). RDS의 `fduk_results` 2011~2015가 시즌마다 380경기, `teams` 20팀 모두 `apifootball_id`가 있다. 표시 모델이 `xg-poisson-v1`이다(asg.yaml `PredictionModelVersion`, 1-b 8).
+
+**무엇이 바뀌나**: 새 Lambda `epl-predict-batch`(VPC 안, 적재 함수와 같은 서브넷·보안 그룹: S3 게이트웨이 443 + RDS 5432만, 외부 호출 없음) + 예약 `epl-predict-batch`(06:00 UTC = 15:00 KST, 기본 꺼짐) + `epl-lambda-errors` m9 + ERROR 지표 필터. DB는 읽기 전용 사용자 `epl_predict`(`infra/sql/predict-role.sql`: 모델 입력 네 테이블 SELECT만). 웹(jar)·마이그레이션은 바뀌지 않는다. 함수는 팀원 `step3_model.py --predict-only` → `export_outputs.py --stamp`를 `MODEL_SOURCE=rds`로 실행마다 새 `/tmp` 폴더에서 돌리고, 결과 4종을 S3 원본(`raw/model-*/…/HHmmss`)에 쓴다. 적재는 기존 적재 예약(5분)이나 아래 6의 수동 호출이 한다(lambdas/README '예측 배치').
+
+**레이어 대신 zip에 동봉한 이유 (영훈 11-29 결정)**: ① 이 패키지(numpy·pandas·openpyxl·tzdata·pg8000)를 쓰는 함수가 하나뿐이라 레이어로 나눠 얻는 공유 이점이 없다 ② Learner Lab이 레이어 만들기(`PublishLayerVersion`)를 허용하는지 확인한 적이 없다 ③ 막혀 있으면 배포 세션에서 app 스택 갱신 전체가 롤백돼 그 세션의 9-b 배포를 잃는다. 실측(11-29, 실제 휠): zip **23.8 MB**(24,932,965바이트), 풀면 **77.6 MB**(81,328,066바이트) = 한도 250 MB의 **31%**(패키지의 tests 폴더를 뺀 값). 패키지는 `lambdas/requirements-predict.txt`의 버전·sha256으로만 받는다(`--no-deps --require-hashes`).
+
+**리허설 실측** (11-29, Lambda `python:3.13` 이미지 + 런타임 에뮬레이터, `--cpus 1 --memory 1769m`, 합성 전체 크기 데이터, N_SIM 10,000): 처음 34.9초(예측 9.5·내보내기 25.1), 같은 컨테이너 두 번째 40.4초, 컨테이너 최대 메모리 136 MB(cgroup `memory.peak`), 실행 뒤 `/tmp/predict-batch` 비어 있음. import(numpy 2.5.4·pandas 3.1.1·openpyxl·pg8000)와 `zoneinfo` Europe/London 확인. → MemorySize 1769(vCPU 1개, pandas는 단일 스레드), Timeout 300. 첫 AWS 실행의 Duration·Max Memory Used(아래 6)로 다시 본다.
+
+1. (PC) 입력 확인과 빌드
+
+```powershell
+Get-FileHash data\model\EPL_xG_538_2016-2023.xlsx, data\model\apifootball_matches.csv -Algorithm SHA256 | Format-Table Hash, Path
+lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip ... unzipped ... = 31% of 250 MB
+```
+
+   - 입력이 없거나 sha가 다르면 `WARNING: predict_batch.zip skipped: <이유>`이고 나머지 8개 zip은 그대로 만들어진다. 그 상태로 `deploy-app.ps1`을 돌리면 예측 배치 없이 배포된다(이미 있으면 그 함수의 코드는 그대로). 이 절은 zip이 있을 때만 한다
+   - `--rehearsal-inputs`로 만든 zip(입력 sha 확인 없음, 리허설·측정용)은 `deploy-app.ps1`이 올리지 않고 멈춘다
+2. (PC) `.env.aws`에 `RDS_PREDICT_PASSWORD`. 값을 화면에 내지 않고 파일에 붙인다(명령 문장에는 값이 없다. 영숫자 32자)
+
+```powershell
+$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+Add-Content -LiteralPath .env.aws -Value ('RDS_PREDICT_PASSWORD=' + ([Convert]::ToBase64String($b) -replace '[+/=]', 'x')); Remove-Variable b
+```
+
+3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다
+4. (세션) DB 사용자 `epl_predict` 만들기. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다)
+
+```bash
+eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
+export PGDATABASE=epl PGSSLMODE=verify-full PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem
+export PGPASSWORD="$(sudo sed -n 's/^DB_PASSWORD=//p' /etc/epl-app/epl-app.env)"
+psql <<'SQL'
+-- 여기에 infra/sql/predict-role.sql 내용을 그대로 붙여 넣는다 (비밀번호는 들어 있지 않다)
+SQL
+psql -c '\password epl_predict'      # 입력이 보이지 않는다: .env.aws의 RDS_PREDICT_PASSWORD (두 번)
+psql -At -c "SELECT has_table_privilege('epl_predict','matches','SELECT'), has_table_privilege('epl_predict','matches','INSERT'), has_table_privilege('epl_predict','game_profiles','SELECT'), has_table_privilege('epl_predict','predictions','SELECT')"
+unset PGPASSWORD
+```
+
+   - 기대: `t|f|f|f`
+   - 값은 PC에서 출력 없이 클립보드로 옮겨 붙이고 바로 비운다: `(Select-String -LiteralPath .env.aws -Pattern '^RDS_PREDICT_PASSWORD=').Line.Split('=', 2)[1] | Set-Clipboard` → 붙인 뒤 `Set-Clipboard -Value ' '`. `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
+   - 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 함께 하면 된다(아래 '묶어서 할 때')
+5. (PC) `.\infra\aws\deploy-app.ps1` — `Deploying epl-app (..., predict batch artifacts/predict_batch-<sha12>.zip)`. 예약은 꺼진 채로 만들어진다(3~5분, zip 업로드 포함)
+6. 수동 실행과 적재
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn epl-predict-batch '{"entryPoint": "manual"}'; $r.FunctionError; $r.Body | Select-Object status, at, predictions, afterRound, matchCount, durations
+(Invoke-Fn epl-load-to-rds ('{"mode": "pending", "days": 2, "entryPoint": "manual", "sources": ' + $ModelSources + '}')).Body | Select-Object loaded, success, failed
+```
+
+   - 기대: `FunctionError` 비어 있음, `status` success, `predictions` = 14일 안 예정 경기 수, 적재 `loaded` 4·`success` 4
+   - Duration·Max Memory Used: 콘솔 CloudWatch → Logs Insights → `/aws/lambda/epl-predict-batch`, `fields @timestamp, record.metrics.durationMs, record.metrics.maxMemoryUsedMB | filter type = "platform.report" | sort @timestamp desc | limit 5`. Duration × 3이 300초를 넘거나 메모리 × 2가 1769를 넘으면 `app.yaml`을 고친다
+   - 실패하면 `epl/errors`에 `Predict batch failed (...)` 줄(모델 단계면 팀원 코드의 stderr 끝 20줄). DB 사용자가 읽기 전용이라 `collection_runs`에는 행이 없다. 쓰기 전에 넷 다 검사하므로 실패한 실행은 S3에 아무것도 남기지 않는다
+7. 확인 SQL (4의 SSM psql, 읽기만. `<at>`은 6의 `at`)
+
+```sql
+SELECT source, status, details->>'key' FROM collection_runs WHERE source = 'model-batch' ORDER BY run_id DESC LIMIT 4;   -- success 4줄, 키 시각 = at
+SELECT count(*), count(fixture_id) FROM prediction_history WHERE model_version = 'xg-poisson-v1' AND predicted_at = '<at>';   -- (N, 0): Lambda 행은 fixture_id가 없다
+SELECT count(*) FROM matches WHERE season = 2026 AND status IN ('SCHEDULED', 'TIMED')
+  AND kickoff_at BETWEEN timestamptz '<at>' AND timestamptz '<at>' + interval '14 days';                                  -- 위 N과 같다
+SELECT count(*) FROM prediction_history WHERE predicted_at = '<at>' AND (abs(p_home + p_draw + p_away - 1) > 0.001
+  OR least(p_home, p_draw, p_away) < 0.02 OR greatest(p_home, p_draw, p_away) > 0.95);                                  -- 0
+SELECT count(*) FROM predictions WHERE model_version = 'xg-poisson-v1' AND predicted_at = '<at>';                     -- N (표시 행이 Lambda 값)
+SELECT kind, generated_at, payload->>'asOf' FROM model_results WHERE generated_at = '<at>' ORDER BY kind;             -- 3줄, asOf = at
+SELECT jsonb_array_length(payload->'items'),
+       (SELECT round(sum((i->>'title')::numeric), 3) FROM jsonb_array_elements(payload->'items') i),
+       (SELECT round(sum((i->>'top4')::numeric), 3) FROM jsonb_array_elements(payload->'items') i),
+       (SELECT round(sum((i->>'relegation')::numeric), 3) FROM jsonb_array_elements(payload->'items') i)
+FROM model_results WHERE kind = 'simulation' AND generated_at = '<at>';                                                -- 20, 1.000, 4.000, 3.000 (±0.003)
+SELECT payload->>'matchCount', (SELECT count(*) FROM matches WHERE season = 2026 AND status = 'FINISHED')
+FROM model_results WHERE kind = 'performance' AND generated_at = '<at>';                                               -- 같은 수
+SELECT season, count(*) FROM fduk_results WHERE season BETWEEN 2011 AND 2015 GROUP BY 1 ORDER BY 1;                   -- 380씩 (전제)
+-- (참고) 같은 날 팀원 PC 결과가 있으면 경기별 차이. 0.02를 넘으면 팀원과 입력(xG·킥오프)을 확인한다
+SELECT max(greatest(abs(l.p_home - p.p_home), abs(l.p_draw - p.p_draw), abs(l.p_away - p.p_away)))
+FROM prediction_history l JOIN prediction_history p ON p.match_id = l.match_id AND p.model_version = l.model_version
+ AND p.fixture_id IS NOT NULL AND p.predicted_at::date = l.predicted_at::date
+WHERE l.predicted_at = '<at>';
+```
+
+8. API: 경기 카드의 예측 시각이 Lambda 시각인지
+
+```powershell
+$alb = 'http://<ALB 주소>'
+(curl.exe -s "$alb/api/matches" | ConvertFrom-Json).items | Where-Object { $_.prediction.modelVersion -eq 'xg-poisson-v1' } | Group-Object { $_.prediction.predictedAt } | Select-Object Count, Name   # 6의 at이 N개
+(curl.exe -s "$alb/api/ratings" | ConvertFrom-Json) | Select-Object generatedAt, asOf    # 둘 다 at
+```
+
+9. 예약 켜기: 이번 세션만 손으로(다음 세션부터 session-start 7이 켠다). `Invoke-Aws events enable-rule --name epl-predict-batch; Get-RuleState epl-predict-batch   # ENABLED`
+
+**예약을 session-start·session-end가 켜고 끄는 이유**: 적재 예약과 같다. 폰으로 Start Lab만 누른 날은 RDS가 꺼져 있어 06:00 UTC 실행이 DB 접속에서 실패하고 `epl-lambda-errors`·`epl-failed-runs`가 운다. 그래서 기본 꺼짐, session-start 7(RDS `available` 뒤)이 켜고, session-end 1(RDS 멈추기 전)이 끈다. `deploy-app.ps1`은 지금 상태를 유지한다.
+
+**결정 대기**: 9-b AWS 첫 성공 뒤 session-start 6b(팀원 PC 결과 업로드)를 Lambda 실패 때만 돌릴지 팀원과 결정. 지금은 둘 다 돌고, 같은 모델 버전이면 킥오프 전 가장 늦게 계산한 쪽이 화면에 보인다(보통 6c의 Lambda). 두 결과가 조금 다르면 경기 상세의 예측 이력에 번갈아 '변화'로 보일 수 있다(확률은 소수 4자리로 적재돼 입력이 같으면 대부분 같다). 코드는 바꾸지 않았다.
+
+**알려진 위험 (팀원 코드, 9-b 밖. 팀원 확인 필요)**: `model/export_outputs.py`의 `state()`는 시즌 우승 확률 추이의 0라운드 점을 만들 때 남은 모든 짝을 오늘 날짜로 둔다. 오늘이 지난 시즌 마지막 경기보다 200일(`NEW_STINT_GAP_DAYS`) 넘게 뒤면 모든 팀이 '새 구간'이 되어 `check_stints`가 멈춘다. 25/26 마지막 경기가 2026-05-24면 **2026-12-11부터**다. 그러면 Lambda는 아무것도 쓰지 않고 실패하고(알람), 팀원 PC 배치도 4단계에서 멈춰 올리지 않는다. 합성 데이터 테스트는 여름 휴식을 실제처럼(89일) 두어 이 경계를 피한다.
+
+**나눠서 할 때**: 1~2는 세션 밖, 4는 6보다 먼저(사용자가 없으면 6이 DB 접속에서 실패한다).
+
+**되돌리기**
+
+- 예약만 끄기: `Invoke-Aws events disable-rule --name epl-predict-batch`(팀원 PC 배치가 예비). 다음 세션은 `session-start.ps1 -SkipPredict`(6c도 예약 켜기도 하지 않는다)
+- 화면을 PC 값으로: 적재 사용자는 DELETE 권한이 없어 마스터로 지운다. Lambda 행은 `fixture_id IS NULL`이다. 그다음 팀원 예측 키 하나를 다시 적재하면 표시 행을 다시 고른다
+
+```sql
+DELETE FROM prediction_history WHERE model_version = 'xg-poisson-v1' AND fixture_id IS NULL AND predicted_at >= '<처음 at>';
+DELETE FROM predictions WHERE model_version = 'xg-poisson-v1' AND predicted_at >= '<처음 at>';
+DELETE FROM model_results WHERE source_key = ANY('{<Lambda 키1>,<Lambda 키2>}');      -- 6의 결과·epl/errors의 'Predict batch' 줄에 키가 있다
+```
+
+   이어서 `(Invoke-Fn epl-load-to-rds '{"source": "model-predictions", "key": "<팀원 키>"}').Body`
+- 함수·예약 지우기: 같은 템플릿으로 `CodeKeyPredictBatch`만 비워 배포한다(다른 파라미터는 스택 값 그대로). `Invoke-Aws cloudformation deploy --stack-name epl-app --template-file infra\aws\app.yaml --no-fail-on-empty-changeset --parameter-overrides CodeKeyPredictBatch= DbPredictPassword=`
+- `epl_predict`는 남겨도 무해하다(지우려면 마스터로 `DROP ROLE epl_predict`)
+
+**묶어서 할 때: C2(V11) + 9-b + 새 프론트(PR #3·#4)를 한 세션에서** (약 70~95분)
+
+세션 전(PC, AWS 없음)
+- P1 테스트 전부 통과, 위 1의 zip이 있음(입력 sha 일치), `.env.aws`에 `RDS_PREDICT_PASSWORD`
+- P2 jar를 두 플래그를 켜고 한 번에 만든다(5~8분). `--rerun-tasks`는 `npmBuild`의 입력에 `VITE_*` 환경변수가 없어 UP-TO-DATE로 옛 화면이 들어가는 것을 막는다
+
+```powershell
+$env:VITE_NEWS_V2 = 'on'; $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar --rerun-tasks; Remove-Item Env:VITE_NEWS_V2, Env:VITE_GAME_SERVER
+```
+
+   - 1-f는 'C1 화면 jar 먼저 → 프론트 준비 뒤 `VITE_GAME_SERVER`'의 두 번 배포였다. 한 번에 하므로 V11 교체 1~3분 동안 옛 서버로 간 게임 요청은 404가 화면에 보일 수 있다(세션 중이라 사용자 없음, 감수)
+
+세션
+
+| 순서 | 하는 일 | 시간 |
+| --- | --- | --- |
+| 1 | `set-credentials.ps1` → `session-start.ps1 -Web asg` (6c는 함수가 없어 건너뜀) | 15~20분 |
+| 2 | `deploy-asg.ps1 -SkipBuild -AllowMigration` (V11 + 새 프론트, 1대) | 7~8분 |
+| 3 | **바로** SSM 한 세션: 1-f 4(적재 사용자 게임 표 권한 빼기) → 위 4(`epl_predict`, `\password`, 권한 확인) | 5~7분 |
+| 4 | `deploy-app.ps1` (위 5. 2와 다른 창에서 겹쳐도 된다) | 4~6분 |
+| 5 | 위 6 수동 실행·적재, Duration·Max Memory Used 기록 | 2~5분 |
+| 6 | 위 7 확인 SQL, 8 API(`predictedAt` = 5의 at, `modelVersion` xg-poisson-v1) | 5~10분 |
+| 7 | 위 9 예측 예약 켜기 | 1분 |
+| 8 | 서버 2대로 늘려 `X-Served-By` 확인 (1-f 5) | 6~8분 |
+| 9 | 화면 확인: 가입 → 복구 코드 → 예측, 뉴스 조회순·검색, 이번 라운드 번호, 경기 카드 AI 확률과 모델 화면(레이팅·시뮬레이션)의 시각이 5의 at | 10~15분 |
+| 10 | `session-end.ps1` (적재·예측 예약 끔 → ASG 0 → ALB 삭제 → RDS 정지). 끝나면 `Get-RuleState epl-predict-batch` = DISABLED | 5~10분 |
+
 ## 2. 세션 시작
 
 ```powershell
@@ -467,7 +609,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 .\infra\aws\session-start.ps1 -Web asg -MinSize 2   # 녹화·발표 날 (AZ마다 1대)
 ```
 
-순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → (6b) 팀원 모델 결과 업로드·적재 → 적재 예약 실행 켜기 → freshness·알람 확인.
+순서: 자격 증명 확인 → 크레딧 기록 안내 → EC2 시작, 22·8080을 이 PC IP/32에만 열기 → RDS 시작·대기 → 밀린 수집(동기 호출, 하나씩) → `pending days=8`을 `pendingLeft` 0까지 → (6b) 팀원 모델 결과 업로드·적재 → (6c) 예측 배치 한 번·모델 원본 적재 → 적재·예측 예약 실행 켜기 → freshness·알람 확인.
 
 **`-Web asg`** (8-b) — 3단계와 8단계가 바뀐다
 
@@ -485,6 +627,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 - 같은 세션에서 `session-start.ps1 -Web asg`를 다시 돌려도 `epl-alb`를 새로 만들지 않는다(ALB는 시간 단위 올림 과금이라 두 번 만들면 그 시간을 두 번 낸다)
 
 - **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
+- **6c 예측 배치** (9-b, 1-g를 마친 뒤부터. `epl-predict-batch`가 없으면 한 줄 안내 후 건너뜀): 6b 뒤에 한 번 실행하고(그날 결과 중 가장 늦어 화면에 보인다), 모델 원본 넷을 적재한다. 실패해도 경고만 내고 세션 시작은 계속한다(팀원 PC 배치가 예비, 실패 알람은 울린다). 7에서 적재 예약과 함께 예측 예약(06:00 UTC)도 켠다. 건너뛰려면 `-SkipPredict`(6c도 예측 예약 켜기도 하지 않는다)
 - **9-a 배포 전에는 `-SkipModelOutputs`를 붙인다**(예: 11-22 경기일 `.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -SkipModelOutputs`). 브랜치가 있으면 옛 load_to_rds가 6b 적재 호출의 `sources` 필드를 거절해(DB는 그대로) 경고로 끝나고 `epl-lambda-errors` 알람이 울린다. 브랜치가 없으면 붙이지 않아도 경고 한 줄로 끝나지만, 붙이면 fetch도 하지 않는다
 - 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(5분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
@@ -502,7 +645,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 .\infra\aws\session-end.ps1
 ```
 
-적재 예약 실행 끄기 → `epl-asg` 0대·인스턴스가 다 끝날 때까지 대기·`epl-asg-autostop` 지우기 → `epl-alb` 삭제·대기 → RDS 중지 → 예비 epl-web: 세션용 22·8080 규칙 지우기, 중지, 멈출 때까지 대기 → **남은 과금 리소스 확인**. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측). 8-b 스택이 없으면 ASG·ALB 단계는 건너뛴다.
+적재·예측 예약 실행 끄기(둘 다 RDS가 필요하다, 1-g) → `epl-asg` 0대·인스턴스가 다 끝날 때까지 대기·`epl-asg-autostop` 지우기 → `epl-alb` 삭제·대기 → RDS 중지 → 예비 epl-web: 세션용 22·8080 규칙 지우기, 중지, 멈출 때까지 대기 → **남은 과금 리소스 확인**. 그다음 크레딧을 8절 표에 적고 End Lab을 누른다. 수집 예약 실행은 켜 둔다(세션이 꺼지면 EventBridge도 멈춘다, 11-01 실측). 8-b 스택이 없으면 ASG·ALB 단계는 건너뛴다.
 
 RDS는 웹 서버가 다 끝난 **뒤에** 멈춘다(DB 없이 부팅하는 인스턴스가 생기지 않게).
 
@@ -545,7 +688,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
 | `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
-| `epl-lambda-errors` | 우리 함수 8개 중 하나가 예외·시간 초과로 끝남(8개 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표 |
+| `epl-lambda-errors` | 우리 함수 8개(예측 배치가 있으면 9개) 중 하나가 예외·시간 초과로 끝남(그 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표. 예측 배치는 `Predict batch failed (...)` 줄(1-g 6). 예약이 RDS가 꺼진 시간에 돌았으면 session-end를 건너뛴 것이다 |
 
 **먼저 볼 것 순서**
 
