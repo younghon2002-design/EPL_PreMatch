@@ -1063,6 +1063,25 @@ Describe '9-b predict batch in the session and deploy scripts' {
         $guard = $start.LastIndexOf('if ($predictDeployed -and -not $SkipPredict) {', $start.IndexOf('enable-rule --name $PredictRule'))
         $guard | Should BeGreaterThan $start.IndexOf("Write-Host '7. Loader schedule enabled")
     }
+    It 'a failed existence check in 6c only warns: nothing is invoked and step 7 will not turn the schedule on (L10)' {
+        # Runs the real 6c block (from '# 6c' to '# 7') with fakes: Test-LambdaExists fails with a non-NotFound error
+        $from = $start.IndexOf('# 6c')
+        $to = $start.IndexOf("# 7`n")
+        if ($to -lt 0) { $to = $start.IndexOf("# 7`r`n") }
+        $block = [ScriptBlock]::Create($start.Substring($from, $to - $from))
+        $script:invoked = 0
+        function Test-LambdaExists { throw 'aws lambda get-function failed (exit 255): AccessDenied' }
+        function Invoke-Fn { $script:invoked++ }
+        $appDeployed = $true
+        $SkipPredict = $false
+        $predictDeployed = 'unset'
+        $ErrorActionPreference = 'Stop'
+        $out = . $block 3>&1 6>&1 | Out-String
+        $ErrorActionPreference = 'Continue'
+        $predictDeployed | Should Be $false
+        $script:invoked | Should Be 0
+        $out | Should Match 'could not check whether epl-predict-batch exists \(aws lambda get-function failed \(exit 255\): AccessDenied\); skipped'
+    }
     It 'session-start never stops on a predict failure (warning only, like 6b)' {
         $c6 = $start.Substring($start.IndexOf('# 6c'), $start.IndexOf('enable-rule --name $LoaderRule') - $start.IndexOf('# 6c'))
         $c6 | Should Match 'try \{'

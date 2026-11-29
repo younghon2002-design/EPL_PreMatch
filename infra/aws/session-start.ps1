@@ -203,8 +203,18 @@ if ($appDeployed -and -not $SkipModelOutputs) {
 }
 
 # 6c
-$predictDeployed = $appDeployed -and (Test-LambdaExists $PredictFunction)
-if ($appDeployed -and -not $predictDeployed) { Write-Host '6c. No epl-predict-batch yet (runbook 1-g); skipped' }
+# The existence check is inside try too (9-b review L10): an error other than "not found" (expired credentials, no
+# permission) must not stop the session start before step 7. Then 6c is skipped and step 7 leaves the predict schedule
+# as it is.
+$predictDeployed = $false
+if ($appDeployed) {
+    try {
+        $predictDeployed = Test-LambdaExists $PredictFunction
+        if (-not $predictDeployed) { Write-Host '6c. No epl-predict-batch yet (runbook 1-g); skipped' }
+    } catch {
+        Write-Warning "6c: could not check whether $PredictFunction exists ($(Get-FirstLine $_.Exception.Message)); skipped, and step 7 leaves its schedule as it is. Session start goes on"
+    }
+}
 if ($predictDeployed -and $SkipPredict) { Write-Host '6c. Predict batch skipped (-SkipPredict); its schedule stays off' }
 if ($predictDeployed -and -not $SkipPredict) {
     Write-Host '6c. Predict batch (epl-predict-batch), then the loader for the model sources'
