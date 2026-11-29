@@ -1,269 +1,12 @@
-/* ── 시즌 일정 (일정 탭을 합침: 팀 필터 · 다가오는 경기/시즌 전체 · 날짜별 묶음) ── */
-.schedule {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  max-width: 880px;
-  scroll-margin-top: calc(var(--header-h) + 16px);
-}
-
-.scheduleHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px 16px;
-}
-
 .scheduleTitle {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.summary {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-3);
-}
-
-/* 필터: 마우스를 올리면 열림, 누르면 고정. 넓은 화면은 일정(880px) 오른쪽 빈칸에, 좁으면 버튼 아래에 */
-.filter {
-  position: relative;
-}
-
-.filterBtn {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 20px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.filterBtnOn,
-.filterOpen .filterBtn {
-  border-color: var(--accent);
-}
-
-.filterOpen .filterBtn {
-  background: var(--surface-hover);
-}
-
-@media (hover: hover) {
-  .filter:hover .filterBtn {
-    border-color: var(--accent);
-    background: var(--surface-hover);
-  }
-}
-
-.filterCount {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: 12px;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.panelWrap {
-  display: none;
-  position: absolute;
-  z-index: 20;
-  right: 0;
-  top: 100%;
-  padding-top: 8px;
-}
-
-.panelWrap:focus-within,
-.filterOpen .panelWrap {
-  display: block;
-}
-
-/* 마우스가 있는 기기만 올리면 열기 (터치는 누르기로 열고, 누른 뒤 hover가 남아 안 닫히는 것을 막는다) */
-@media (hover: hover) {
-  .filter:hover .panelWrap {
-    display: block;
-  }
-}
-
-@media (min-width: 1240px) {
-  .panelWrap {
-    right: auto;
-    left: 100%;
-    top: 0;
-    padding-top: 0;
-    padding-left: 12px;
-  }
-}
-
-.panel {
-  width: 300px;
-  max-width: calc(100vw - 2 * var(--gutter));
-  box-sizing: border-box;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field :global(.seg) {
-  display: flex;
-}
-
-.field :global(.seg) button {
-  flex: 1;
-}
-
-.field select {
-  min-height: 40px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.fieldLabel {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 40px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-}
-
-.search:focus-within {
-  border-color: var(--accent);
-}
-
-.searchIcon {
-  position: absolute;
-  left: 12px;
-  color: var(--text-3);
-  pointer-events: none;
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 36px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 14px;
-  outline: none;
-}
-
-.search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.clear {
-  position: absolute;
-  right: 6px;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 0;
-  background: var(--surface-3);
-  color: var(--text-2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.panelFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.panelFoot:empty {
-  display: none;
-}
-
-.panelFoot :global(.btn) {
-  margin-left: auto;
-}
-
-.reset {
-  padding: 6px 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.doneLink {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  border-radius: var(--radius);
-  border: 1px dashed var(--border-strong);
-  color: var(--text-3);
-  font-size: 14px;
-  text-decoration: none;
-}
-
-.doneLink strong {
-  color: var(--text);
-}
-
-.doneLink:hover {
-  background: var(--surface);
-  color: var(--text-3);
-}
-
-.doneGo {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
+  scroll-margin-top: calc(var(--header-h) + 16px);
 }
 
 .round {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  max-width: 880px;
 }
 
 .roundTitle {
@@ -276,32 +19,10 @@
   font-weight: 700;
 }
 
-.roundLine {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-
 .range {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
-}
-
-.day {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.gridTight {
-  gap: 12px 32px;
-}
-
-.dayTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-2);
 }
 
 .grid {
@@ -311,7 +32,8 @@
 }
 
 .more {
-  align-self: center;
+  align-self: flex-start;
+  margin-left: calc((min(100%, 880px) - 200px) / 2);
   width: 200px;
   min-height: 48px;
   border-radius: 24px;
@@ -340,21 +62,10 @@
 }
 
 @media (max-width: 600px) {
-  /* 좁은 화면: 제목 아래 왼쪽에 필터 버튼, 창도 왼쪽 기준으로 (요약이 길어 줄이 바뀌어도 같은 자리) */
-  .scheduleHead {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .panelWrap {
-    left: 0;
-    right: auto;
-  }
   .more {
+    margin-left: 0;
+    align-self: center;
     width: 160px;
-  }
-  .doneLink {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 
