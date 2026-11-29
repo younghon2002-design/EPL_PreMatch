@@ -1,7 +1,8 @@
 import { useWidth } from '../../hooks/useWidth.js'
 import styles from './Charts.module.css'
 
-// 간단한 꺾은선 (SVG). series: [{name, color(CSS 변수), values: number[]}], xLabels: 첫·끝만 표시
+// 간단한 꺾은선 (SVG). series: [{name, color(CSS 변수), values: number[], icon?, legend?}], xLabels: 첫·끝만 표시
+// icon·legend가 있으면 범례에 이름 대신 아이콘(예: 엠블럼)+짧은 글을 보여 주고, 이름은 화면 낭독기용으로 남긴다
 // 그림 아래 sr-only 표로 같은 값을 읽을 수 있게 한다
 function LineChart({ series, xLabels = [], yTicks, height = 240, format = (v) => v, label }) {
   const [ref, W] = useWidth(640)
@@ -46,8 +47,17 @@ function LineChart({ series, xLabels = [], yTicks, height = 240, format = (v) =>
       </svg>
       <figcaption className={styles.legend}>
         {series.map((s) => (
-          <span key={s.name}>
-            <i style={{ background: s.color }} aria-hidden="true" /> {s.name}
+          <span key={s.name} className={s.icon ? styles.legendIcon : undefined} title={s.icon ? s.name : undefined}>
+            <i style={{ background: s.color }} aria-hidden="true" />
+            {s.icon ? (
+              <>
+                {s.icon}
+                <span className="sr-only">{s.name}</span>
+                {s.legend}
+              </>
+            ) : (
+              ` ${s.name}`
+            )}
           </span>
         ))}
       </figcaption>

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { fmtPct } from '../../lib/prob.js'
 import { MAX_MATCH_STAKE, POINTS_NOTICE, fmtP, fmtProfit, fmtX, payout } from '../../lib/points.js'
+import { MODEL_NAME } from '../../lib/model.js'
 import styles from './Game.module.css'
 
 // 예측 게임 화면들이 같이 쓰는 조각
@@ -36,7 +37,7 @@ export function Leaderboard({ lb, limit = 3, title = '예측 순이익 순위' }
 
 /** 모델 기준선과 나를 순이익 순으로 (표 아래 두 줄) */
 export function modelAndMe(lb) {
-  const rows = [{ kind: 'model', label: lb.model.name, ...lb.model }]
+  const rows = [{ kind: 'model', label: `${MODEL_NAME} (기준선)`, ...lb.model }]   // 서버·브라우저 이름과 상관없이 화면 이름으로
   if (lb.me) rows.push({ kind: 'me', label: `나 (${lb.me.name})`, ...lb.me })
   return rows.sort((a, b) => b.profit - a.profit)
 }

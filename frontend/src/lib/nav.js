@@ -53,7 +53,7 @@ export const MAIN_MENU = [
     icon: 'chart',
     to: '/model',
     paths: ['/model', '/legal'],
-    hero: { title: '모델', kicker: 'xG + Elo 포아송 모델 · 2024/25 시즌 검증' },
+    hero: { title: 'PLUS xG', kicker: 'EPLPLUS 예측 모델 · xG + Elo 포아송 · 2024/25 시즌 검증' },   // 모델 이름 (lib/model.js)
     tabs: [
       { label: '성적', to: '/model' },
       { label: '작동 원리', to: '/model/about' },

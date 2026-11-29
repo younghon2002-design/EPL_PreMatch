@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { MODEL_NAME } from '../lib/model.js'
 import styles from './AboutPage.module.css'
 
 const STEPS = [
@@ -29,7 +30,7 @@ function AboutPage() {
   return (
     <div className={`page ${styles.narrow}`}>
       <section>
-        <h1 className={styles.h1}>이 확률은 어떻게 나오나요?</h1>
+        <h1 className={styles.h1}>{MODEL_NAME}는 확률을 어떻게 내나요?</h1>
         <p className={styles.lead}>
           두 팀이 평소 얼마나 좋은 기회를 만들고 막는지(xG)와 실제로 얼마나 이겨 왔는지(Elo)를 바탕으로 각 팀의 예상 득점을 계산하고, 거기서 나올 수 있는 모든 스코어의 확률을 더해 승·무·패 확률을 만들어요.
         </p>
@@ -67,7 +68,7 @@ function AboutPage() {
       </section>
 
       <section className="panel panel-warm" aria-labelledby="unknown">
-        <h2 className={styles.h2} id="unknown">모델이 모르는 것</h2>
+        <h2 className={styles.h2} id="unknown">{MODEL_NAME}가 모르는 것</h2>
         <ul className={styles.unknown}>
           {UNKNOWN.map(([t, d]) => (
             <li key={t}>

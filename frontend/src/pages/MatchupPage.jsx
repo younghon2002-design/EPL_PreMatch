@@ -8,6 +8,7 @@ import ProbCards from '../components/common/ProbCards.jsx'
 import Segmented from '../components/common/Segmented.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import ModelPending from '../components/common/ModelPending.jsx'
+import TeamBadge from '../components/common/TeamBadge.jsx'
 import styles from './MatchupPage.module.css'
 
 // 팀 › 가상 매치업: 두 팀의 현재 레이팅을 모델 식에 넣어 바로 계산 (결장 정보는 빠짐)
@@ -70,7 +71,7 @@ function MatchupPage() {
         ) : (
           <div className={styles.result} aria-live="polite">
             <div className={styles.goals}>
-              <strong>{home.team.nameKo}</strong>
+              <strong className={styles.teamHead}><TeamBadge team={home.team} size={44} />{home.team.nameKo}</strong>
               <div className={styles.center}>
                 <span className="muted small">예상 득점</span>
                 <span className={styles.xg}>
@@ -78,10 +79,11 @@ function MatchupPage() {
                 </span>
                 <span className="muted small">가장 가능성 높은 스코어 {result.likelyScore}</span>
               </div>
-              <strong className={styles.right}>{away.team.nameKo}</strong>
+              <strong className={`${styles.teamHead} ${styles.right}`}>{away.team.nameKo}<TeamBadge team={away.team} size={44} /></strong>
             </div>
             <ProbBar prediction={result} variant="thick" homeLabel={home.team.nameKo} awayLabel={away.team.nameKo} />
-            <ProbCards prediction={result} homeName={home.team.nameKo} awayName={away.team.nameKo} showMultiplier={false} />
+            <ProbCards prediction={result} homeName={home.team.nameKo} awayName={away.team.nameKo} showMultiplier={false}
+              homeIcon={<TeamBadge team={home.team} size={18} />} awayIcon={<TeamBadge team={away.team} size={18} />} />
           </div>
         )}
       </section>

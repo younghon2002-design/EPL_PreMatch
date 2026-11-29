@@ -108,9 +108,12 @@ function NextCell({ match: m, teamId }) {
   const opp = home ? m.away : m.home
   const pct = predictionPercents(m.prediction)
   const win = pct ? (home ? pct[0] : pct[2]) : null
+  const label = `vs ${opp.nameKo} (${home ? '홈' : '원정'})${win !== null ? ` · 승 ${win}%` : ''}`
   return (
-    <Link to={`/matches/${m.id}`} className={styles.nextLink}>
-      vs {shortName(opp)} ({home ? '홈' : '원정'}){win !== null ? ` · 승 ${win}%` : ''}
+    <Link to={`/matches/${m.id}`} className={styles.nextLink} title={label} aria-label={`다음 경기 ${label}`}>
+      <span className={styles.vs}>vs</span>
+      <TeamBadge team={opp} size={24} />
+      {win !== null && <span>· 승 {win}%</span>}
     </Link>
   )
 }

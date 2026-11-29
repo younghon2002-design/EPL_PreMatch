@@ -10,22 +10,23 @@ function multipliers(prediction, probs) {
   return m ? [m.home, m.draw, m.away] : null
 }
 
-function ProbCards({ prediction, homeName, awayName, showMultiplier = true, size = 'lg' }) {
+// homeIcon·awayIcon: 이름 앞에 붙일 엠블럼 (가상 매치업)
+function ProbCards({ prediction, homeName, awayName, homeIcon, awayIcon, showMultiplier = true, size = 'lg' }) {
   const pct = predictionPercents(prediction)
   if (!pct) return null
   const probs = [prediction.pHome, prediction.pDraw, prediction.pAway]
   const top = probs.indexOf(Math.max(...probs))
   const mult = showMultiplier ? multipliers(prediction, probs) : null
   const items = [
-    { key: 'home', label: `${homeName} 승` },
+    { key: 'home', label: `${homeName} 승`, icon: homeIcon },
     { key: 'draw', label: '무승부' },
-    { key: 'away', label: `${awayName} 승` },
+    { key: 'away', label: `${awayName} 승`, icon: awayIcon },
   ]
   return (
     <div className={`${styles.cards} ${styles[size]}`}>
       {items.map((it, i) => (
         <div key={it.key} className={`${styles.card} ${styles[it.key]} ${i === top ? styles.top : ''}`}>
-          <span className={styles.label}>{it.label}</span>
+          <span className={it.icon ? `${styles.label} ${styles.withIcon}` : styles.label}>{it.icon}{it.label}</span>
           <span className={styles.pct}>{pct[i]}%</span>
           {mult?.[i] && <span className={styles.odds}>보상 ×{Number(mult[i]).toFixed(2)}</span>}
         </div>

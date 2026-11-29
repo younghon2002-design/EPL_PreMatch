@@ -32,6 +32,17 @@
   text-align: right;
 }
 
+.teamHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.teamHead.right {
+  justify-content: flex-end;
+}
+
 .center {
   display: flex;
   flex-direction: column;

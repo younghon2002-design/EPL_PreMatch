@@ -5,7 +5,8 @@ import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { fmtPct } from '../lib/prob.js'
-import { josa, shortName } from '../lib/teams.js'
+import { shortName } from '../lib/teams.js'
+import { MODEL_NAME } from '../lib/model.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import ModelPending from '../components/common/ModelPending.jsx'
@@ -14,7 +15,8 @@ import styles from './SimulationPage.module.css'
 
 const LINE_COLORS = ['var(--accent)', 'var(--prob-away)', 'var(--text-muted)']
 
-// 리그 › 시즌 예측: 남은 경기를 모델 확률로 10,000번 시뮬레이션한 결과
+// 리그 › 시즌 예측: 남은 경기를 모델(PLUS xG) 확률로 10,000번 시뮬레이션한 결과
+// 오른쪽 우승 확률 변화·가장 중요한 경기는 팀 이름 대신 엠블럼 (시안 Simulation, 11-29)
 /** k라운드 뒤 우승 확률. 모델 파일은 items[{team, p}] (팀은 서버가 우리 팀 객체로 바꿔 줌), 예전 mock은 title{TLA: p} */
 function titleAt(s, team) {
   if (s.items) return s.items.find((x) => x.team?.id === team.id)?.p ?? null
@@ -34,6 +36,7 @@ function SimulationPage() {
   const top3 = [...data.items].sort((a, b) => b.title - a.title).slice(0, 3)
   const key = data.keyMatch
   const keyMatch = key && matches.find((m) => m.id === key.matchId)
+  const keyTeam = keyMatch ? [keyMatch.home, keyMatch.away].find((t) => t.id === key.team?.id) ?? key.team : null   // 엠블럼이 있는 우리 팀 객체
 
   return (
     <div className="page">
@@ -41,7 +44,7 @@ function SimulationPage() {
         <p className="eyebrow">{data.afterRound}라운드 종료 기준</p>
         <h1 className="page-title">시즌 예측</h1>
         <p className="page-sub">
-          남은 {data.remaining}경기를 모델 확률로 {data.simulations.toLocaleString()}번 시뮬레이션한 결과예요
+          남은 {data.remaining}경기를 {MODEL_NAME} 확률로 {data.simulations.toLocaleString()}번 시뮬레이션한 결과예요
         </p>
       </div>
 
@@ -92,7 +95,9 @@ function SimulationPage() {
               label="라운드별 우승 확률"
               height={180}
               series={top3.map((t, i) => ({
-                name: `${shortName(t.team)} ${fmtPct(t.title)}`,
+                name: `${t.team.nameKo} ${fmtPct(t.title)}`,
+                icon: <TeamBadge team={t.team} size={18} />,
+                legend: fmtPct(t.title),
                 color: LINE_COLORS[i],
                 values: data.titleTrend.map((s) => titleAt(s, t.team)),
               }))}
@@ -105,11 +110,16 @@ function SimulationPage() {
             <section className="panel">
               <h2 className="panel-title">이번 라운드 가장 중요한 경기</h2>
               <Link to={`/matches/${key.matchId}`} className={styles.key}>
-                <strong>
-                  {keyMatch.home.nameKo} vs {keyMatch.away.nameKo}
+                <strong className={styles.keyTeams}>
+                  <TeamBadge team={keyMatch.home} size={30} />
+                  <span className={styles.vs}>vs</span>
+                  <TeamBadge team={keyMatch.away} size={30} />
+                  <span className="sr-only">{keyMatch.home.nameKo} 대 {keyMatch.away.nameKo}</span>
                 </strong>
-                <span>
-                  {josa(key.team.nameKo, '이', '가')} 이기면 우승 확률 {fmtPct(key.base)} → {fmtPct(key.ifWin)}, 지면 → {fmtPct(key.ifLose)}
+                <span className={styles.keyText}>
+                  <span className={styles.keyBadge} title={keyTeam.nameKo}><TeamBadge team={keyTeam} size={18} /></span>
+                  <span className="sr-only">{keyTeam.nameKo}</span>
+                  이기면 우승 확률 {fmtPct(key.base)} → {fmtPct(key.ifWin)}, 지면 → {fmtPct(key.ifLose)}
                 </span>
               </Link>
             </section>

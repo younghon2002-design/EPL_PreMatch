@@ -6,7 +6,6 @@ import { useSeason } from '../hooks/useSeason.js'
 import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
 import { formatShortDate, formatShortDateTime } from '../lib/time.js'
-import { shortName } from '../lib/teams.js'
 import { STATUS_BADGE, normalizePlayer, sharePct, statusLabel } from '../lib/players.js'
 import { rowsByLine } from '../lib/lineup.js'
 import Pitch from '../components/match/Pitch.jsx'
@@ -23,7 +22,7 @@ const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 �
 const SQUAD_GROUPS = [['gkp', '골키퍼'], ['def', '수비수'], ['mid', '미드필더'], ['fwd', '공격수']]
 const LINE_OF = { gkp: 'GKP', def: 'DEF', mid: 'MID', fwd: 'FWD' }
 
-// 팀 상세 (시안 Team, 기획서 팀 페이지): 레이팅 · 지표 추이 · 시즌 주요 선발 · 주요 선수 · 스쿼드 · 부상·결장 · 다음·최근 경기
+// 팀 상세 (시안 Team, 기획서 팀 페이지): 레이팅 · 지표 추이 · 시즌 주요 선발 · 주요 선수 · 스쿼드 · 다음·최근 경기(상대는 엠블럼) · 부상·결장
 // 레이팅은 팀 상세 응답이 아니라 /api/ratings(팀원 모델 결과)에서 이 팀을 찾는다
 function TeamPage() {
   const { id } = useParams()
@@ -169,7 +168,6 @@ function TeamPage() {
 
         <aside>
           {next && <NextMatch match={next} team={team} />}
-          <Unavailable list={unavailable} />
           <section className="panel">
             <h2 className="panel-title">최근 경기</h2>
             {recent.length === 0 && <p className="note">아직 끝난 경기가 없어요</p>}
@@ -182,9 +180,12 @@ function TeamPage() {
                   <li key={m.id}>
                     <Link to={`/matches/${m.id}`} className={styles.recentItem}>
                       <span className={`form ${styles.res}`}><span className={res}>{{ W: '승', D: '무', L: '패' }[res]}</span></span>
+                      <span className={styles.recentOpp} title={`vs ${(home ? m.away : m.home).nameKo} (${home ? '홈' : '원정'})`}>
+                        <TeamBadge team={home ? m.away : m.home} size={24} />
+                        <span className="sr-only">{(home ? m.away : m.home).nameKo}</span>
+                      </span>
                       <span className={styles.recentText}>
-                        <strong>{shortName(home ? m.away : m.home)}</strong> <span className="muted">{home ? '홈' : '원정'}</span>
-                        <span className={styles.recentDate}>{formatShortDate(m.kickoffAt)}</span>
+                        {formatShortDate(m.kickoffAt)} · {home ? '홈' : '원정'}
                       </span>
                       <strong>{home ? `${m.homeScore}-${m.awayScore}` : `${m.awayScore}-${m.homeScore}`}</strong>
                     </Link>
@@ -193,6 +194,7 @@ function TeamPage() {
               })}
             </ul>
           </section>
+          <Unavailable list={unavailable} />
         </aside>
       </div>
     </div>
@@ -308,7 +310,9 @@ function NextMatch({ match: m, team }) {
     <Link to={`/matches/${m.id}`} className={`panel ${styles.next}`}>
       <span className="small muted">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
       <strong className={styles.nextTitle}>
-        vs {opp.nameKo} ({home ? '홈' : '원정'})
+        <span className={styles.vs}>vs</span>
+        <TeamBadge team={opp} size={40} />
+        <span className="sr-only">{opp.nameKo} ({home ? '홈' : '원정'})</span>
       </strong>
       {pct ? (
         <>
@@ -318,9 +322,9 @@ function NextMatch({ match: m, team }) {
             <i style={{ width: `${theirs}%`, background: home ? 'var(--prob-away)' : 'var(--prob-home)' }} />
           </span>
           <span className={styles.nextNums}>
-            <span>{team.nameKo} 승<b>{mine}%</b></span>
+            <span><em className={styles.who}><TeamBadge team={team} size={18} /><span className="sr-only">{team.nameKo}</span>승</em><b>{mine}%</b></span>
             <span>무<b>{pct[1]}%</b></span>
-            <span>{opp.nameKo} 승<b>{theirs}%</b></span>
+            <span><em className={styles.who}><TeamBadge team={opp} size={18} /><span className="sr-only">{opp.nameKo}</span>승</em><b>{theirs}%</b></span>
           </span>
         </>
       ) : (
