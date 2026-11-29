@@ -21,8 +21,8 @@ export 뒤에 검사하고, 검사가 하나라도 틀리면 아무것도 쓰지
 match_id·matchId다(적재가 둘 다 받는다).
 
 export 단계만 실패하면(종료 코드 ≠ 0, 시간 초과, 남은 시간 없음) 검사를 통과한 예측 CSV만 저장하고 ExportFailed로
-실패한다: 결과 3종은 없고 경기 예측은 계속 나온다(팀원 export_outputs의 0라운드 상태가 2026-12-11쯤부터 멈추는 위험,
-runbook 1-g '알려진 위험'). 예정 경기가 없어 CSV가 없으면 지금처럼 아무것도 쓰지 않는다. predict 단계가 실패하거나
+실패한다: 결과 3종은 없고 경기 예측은 계속 나온다(예: export 시간 초과. 팀원 export_outputs가 2026-12-11부터 0라운드
+상태에서 멈추던 문제는 팀원 9f664e4로 해결, runbook 1-g '해결된 위험'). 예정 경기가 없어 CSV가 없으면 지금처럼 아무것도 쓰지 않는다. predict 단계가 실패하거나
 export가 끝났는데 결과 파일이 없거나 틀리면 아무것도 쓰지 않는다.
 
 실패: 예외를 ERROR 한 줄로 남기고(→ epl-failed-runs) 다시 던진다(Lambda Errors → epl-lambda-errors). 예측만 저장한

@@ -555,7 +555,7 @@ $alb = 'http://<ALB 주소>'
 
 **결정 대기**: 9-b AWS 첫 성공 뒤 session-start 6b(팀원 PC 결과 업로드)를 Lambda 실패 때만 돌릴지 팀원과 결정. 지금은 둘 다 돌고, 같은 모델 버전이면 킥오프 전 가장 늦게 계산한 쪽이 화면에 보인다(보통 6c의 Lambda). 두 결과가 조금 다르면 경기 상세의 예측 이력에 번갈아 '변화'로 보일 수 있다(확률은 소수 4자리로 적재돼 입력이 같으면 대부분 같다). 코드는 바꾸지 않았다.
 
-**알려진 위험 (팀원 코드, 9-b 밖. 팀원 확인 필요)**: `model/export_outputs.py`의 `state()`는 시즌 우승 확률 추이의 0라운드 점을 만들 때 남은 모든 짝을 오늘 날짜로 둔다. 오늘이 지난 시즌 마지막 경기보다 200일(`NEW_STINT_GAP_DAYS`) 넘게 뒤면 모든 팀이 '새 구간'이 되어 `check_stints`가 멈춘다. 25/26 마지막 경기가 2026-05-24면 **2026-12-11부터**다. 그러면 Lambda는 export 단계에서 멈추고 검사를 통과한 예측 CSV만 저장한 뒤 실패한다(H1 보험, 9-b 리뷰: 알람 둘, `ExportFailed`, 오류 마지막 줄 `AssertionError: 2026: 새 구간 팀 [20팀] ≠ 직전 시즌에 없던 팀 [3팀]`). 경기 예측은 계속 갱신되고, 레이팅·시뮬레이션·성적은 마지막 성공 값에 멈춘다. 팀원 PC 배치는 4단계에서 멈춰 아무것도 올리지 않는다. 합성 데이터 기본값은 여름 휴식을 실제처럼(89일) 두어 이 경계를 피하고, `tests/test_predict_batch_gap.py`가 201일(여름 휴식 105일)로 이 상황을 재현한다(예측 CSV만 저장 → 적재 success).
+**해결된 위험 (팀원 9f664e4, 11-29)**: 팀원 `model/export_outputs.py`의 `state()`는 예전에 시즌 우승 확률 추이의 0라운드 점을 만들 때 남은 모든 짝을 오늘 날짜로 두었다. 그래서 오늘이 지난 시즌 마지막 경기보다 200일(`NEW_STINT_GAP_DAYS`) 넘게 뒤면(25/26 마지막 경기 2026-05-24 → **2026-12-11부터**) 모든 팀이 '새 구간'이 되어 `check_stints`가 멈췄다. 팀원 수정은 그 날짜를 반영한 마지막 경기 다음 날로 둔다(200일 안에서는 결과가 예전과 같다. 팀원: 12-10 결과 JSON이 바이트까지 같음). `tests/test_predict_batch_gap.py`가 201일(합성 데이터 여름 휴식 105일)에서 export까지 성공하고 4종이 저장·적재되는지 본다. 이 수정 전의 `model/`로 만든 zip은 12-11부터 매일 export에서 멈추고 예측 CSV만 저장한다(H1 보험, 5절 표. 오류 마지막 줄 `AssertionError: 2026: 새 구간 팀 [20팀] ≠ 직전 시즌에 없던 팀 [3팀]`). H1 보험은 다른 export 실패(시간 초과 등)를 위해 그대로 두고, 같은 테스트 파일이 실제 export를 시간 초과로 멈춰 확인한다(예측 CSV만 저장 → 적재 success, 결과 3종은 앞 실행 것 그대로).
 
 **나눠서 할 때**: 1~2는 세션 밖, 4는 1-f(V11) 뒤·6보다 먼저(사용자가 없으면 6이 DB 접속에서 실패한다).
 
@@ -691,7 +691,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 | --- | --- | --- |
 | `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
 | `epl-lambda-errors` | 우리 함수 8개(예측 배치가 있으면 9개) 중 하나가 예외·시간 초과로 끝남(그 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표. 예측 배치는 `Predict batch failed (...)` 줄(1-g 6). 예약이 RDS가 꺼진 시간에 돌았으면 session-end를 건너뛴 것이다 |
-| 둘 다, 예측 배치에서 매일(2026-12-11부터) | `Predict batch failed (...): ExportFailed: export failed, saved the predictions only (...)`이고 오류 마지막 줄이 `AssertionError: 2026: 새 구간 팀 [...] ≠ 직전 시즌에 없던 팀 [...]`(`in check_stints`, `in state`) = 팀원 `export_outputs`의 0라운드 상태 문제(1-g '알려진 위험'). session-start 6c 경고 끝에도 이 `AssertionError` 줄이 나온다 | 경기 예측은 저장·적재된다(`collection_runs`의 `model-batch` success). 레이팅·시뮬레이션·성적이 멈춘 날짜를 적고 팀원에게 알린다. 팀원 PC 배치도 같은 이유로 멈춘다 |
+| 둘 다, 예측 배치에서 `ExportFailed` | `Predict batch failed (...): ExportFailed: export failed, saved the predictions only (...)` = export 단계만 실패(종료 코드·시간 초과·남은 시간 없음). 둘째 줄부터가 export의 원래 오류다. 마지막 줄이 `AssertionError: 2026: 새 구간 팀 [...] ≠ 직전 시즌에 없던 팀 [...]`(`in check_stints`, `in state`)이고 2026-12-11 이후면 팀원 수정(9f664e4) 전 `model/`로 만든 zip이다(1-g '해결된 위험'). session-start 6c 경고 끝에도 그 마지막 줄이 나온다 | 경기 예측은 저장·적재된다(`collection_runs`의 `model-batch` success). 레이팅·시뮬레이션·성적이 멈춘 날짜를 적는다. 그 `AssertionError`면 리포가 9f664e4를 담는지 보고 zip을 다시 만들어 올린다(1-g 1·5). 그 밖의 오류는 마지막 줄과 함께 팀원에게 알린다 |
 
 **먼저 볼 것 순서**
 

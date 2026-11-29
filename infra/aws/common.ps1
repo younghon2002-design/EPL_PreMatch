@@ -137,7 +137,7 @@ function Get-LastLine([string]$Text) {
 }
 
 # First and last lines of an error message (9-b review L2): a predict batch failure says on its first line which step
-# failed and what was saved, and ends with the exception the model raised (e.g. the check_stints AssertionError)
+# failed and what was saved, and ends with the exception the model raised (e.g. an AssertionError from a model check)
 function Get-ErrorSummary([string]$Text) {
     $first = Get-FirstLine $Text
     $last = Get-LastLine $Text
