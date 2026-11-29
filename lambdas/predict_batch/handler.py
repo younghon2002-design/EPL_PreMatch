@@ -159,17 +159,28 @@ def computed_at(predictions_path, now):
     return datetime.fromisoformat(first["predicted_at"].replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
+def prediction_output(data_dir, at):
+    """예측 CSV의 (source, 확장자, 바이트, 파싱 결과). 예정 경기가 없어 파일이 없으면 None. 적재와 같은 parse로 검사한다."""
+    csv_path = data_dir / "predictions.csv"
+    if not csv_path.is_file():
+        return None
+    body = csv_path.read_bytes()
+    key = storage.raw_key(model_predictions.SOURCE, at, "csv")
+    rows = model_predictions.parse({"key": key, "text": body.decode("utf-8-sig")})
+    if rows.key_column != "match_id":
+        raise ParseError(f"{key}: the predict batch reads RDS, so the match key must be match_id")
+    return (model_predictions.SOURCE, "csv", body, rows)
+
+
 def outputs(data_dir, at):
     """(source, 확장자, 바이트, 파싱 결과) 목록. 적재와 같은 parse로 넷 다 검사한다 (쓰기 전, 하나라도 틀리면 ParseError)."""
+    predictions = prediction_output(data_dir, at)
+    return ([predictions] if predictions else []) + result_outputs(data_dir, at)
+
+
+def result_outputs(data_dir, at):
+    """결과 JSON 3종의 (source, 확장자, 바이트, 파싱 결과). 없으면 PredictError, 틀리면 ParseError."""
     out = []
-    csv_path = data_dir / "predictions.csv"
-    if csv_path.is_file():
-        body = csv_path.read_bytes()
-        key = storage.raw_key(model_predictions.SOURCE, at, "csv")
-        rows = model_predictions.parse({"key": key, "text": body.decode("utf-8-sig")})
-        if rows.key_column != "match_id":
-            raise ParseError(f"{key}: the predict batch reads RDS, so the match key must be match_id")
-        out.append((model_predictions.SOURCE, "csv", body, rows))
     tag = at.strftime("%Y%m%dT%H%M%SZ")
     for kind in RESULT_KINDS:
         path = data_dir / "outputs" / kind / f"{kind}_{tag}.json"
@@ -183,6 +194,11 @@ def outputs(data_dir, at):
             raise ParseError(f"{key}: the predict batch reads RDS, so matches must be matchId")
         out.append((source, "json", body, result))
     return out
+
+
+def save(store, files, at):
+    """목록 순서대로 저장한다(예측 CSV가 먼저). source → 키."""
+    return {source: storage.save_raw_bytes(store, source, body, ext, at) for source, ext, body, _ in files}
 
 
 def summary_of(entry, at, written, files, durations):
@@ -214,9 +230,7 @@ def handler(event, context, store=None, run=subprocess.run, now=None):
         durations["export"] = run_step("export", [str(code / "export_outputs.py"), "--stamp",
                                                   at.strftime("%Y%m%dT%H%M%SZ")], work, env, context, run)
         files = outputs(data, at)
-        written = {}
-        for source, ext, body, _ in files:                     # 예측 CSV가 먼저 (목록 순서)
-            written[source] = storage.save_raw_bytes(store, source, body, ext, at)
+        written = save(store, files, at)
         durations["total"] = round(time.monotonic() - started, 1)
         result = summary_of(entry, at, written, files, durations)
         log.info("Predict batch %s: %s", entry, json.dumps(result, ensure_ascii=False))
