@@ -7,7 +7,8 @@
 
 실행마다 새 폴더: model/의 DATA_DIR은 import 때 MODEL_DATA_DIR로 한 번 정해진다. 그래서 두 단계를 매번 새 자식
 프로세스로 돌리고 MODEL_DATA_DIR = 이번 실행 폴더(run-*/data)를 넘긴다. warm 컨테이너가 다시 써도 지난 실행 파일을
-읽지 않는다. 폴더는 끝나면 지우고, 시간 초과로 못 지운 지난 run-*는 다음 실행이 먼저 지운다(이 함수가 만든 것만).
+읽지 않는다. 폴더는 끝나면 지우고, 시간 초과로 못 지운 지난 run-*는 다음 실행이 먼저 지운다(이 핸들러가 만든 것만:
+표시 파일 RUN_MARKER가 있는 진짜 폴더. 링크·정션·표시 없는 폴더는 남기고 경고).
 
 고정 입력(바뀌지 않음, data/라 커밋하지 않음. build_zips가 zip의 predict_batch/inputs/에 sha256을 확인해 넣는다):
   EPL_xG_538_2016-2023.xlsx  538 2016~2022 → 실행 폴더로 복사(DATA_DIR 안에서 읽는다)
@@ -53,6 +54,7 @@ EXCEL = "EPL_xG_538_2016-2023.xlsx"
 HISTORY = "apifootball_matches.csv"
 RESULT_KINDS = ("ratings", "simulation", "performance")
 RUN_PREFIX = "run-"
+RUN_MARKER = ".epl-predict-batch-run"                     # 이 핸들러가 만든 실행 폴더의 표시 (지난 폴더는 이것만 지운다)
 STEP_MARGIN_SECONDS = 20                                  # 자식 제한 시간 = Lambda 남은 시간 - 이만큼 (저장·정리 몫)
 TAIL_LINES = 20
 
@@ -112,13 +114,27 @@ def inputs():
     return paths
 
 
+def made_by_us(folder):
+    """지난 실행 폴더로 지워도 되는가: 링크·정션이 아닌 진짜 폴더이고, 그 안에 이 핸들러의 표시 파일이 있다."""
+    if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
+        return False
+    marker = folder / RUN_MARKER
+    return marker.is_file() and not marker.is_symlink()
+
+
 def new_run_dir(base):
-    """지난 실행이 남긴 run-*를 지우고 새 run-* 폴더를 만든다 (이 함수가 만든 폴더만 지운다)."""
+    """지난 실행이 남긴 run-* 중 이 핸들러가 만든 것(made_by_us)만 지우고, 새 run-* 폴더를 만들어 표시한다.
+    표시가 없는 run-*(사람이 만든 폴더, 링크)는 건드리지 않고 경고만 남긴다."""
     base.mkdir(parents=True, exist_ok=True)
     for old in base.glob(RUN_PREFIX + "*"):
-        if old.is_dir():
+        if made_by_us(old):
             shutil.rmtree(old, ignore_errors=True)
-    return Path(tempfile.mkdtemp(prefix=RUN_PREFIX, dir=base))
+        elif old.is_dir() or old.is_symlink() or old.is_junction():
+            log.warning("Left %s alone: not a run folder this handler made (no %s)", old, RUN_MARKER)
+    work = Path(tempfile.mkdtemp(prefix=RUN_PREFIX, dir=base))
+    (work / RUN_MARKER).write_text("epl-predict-batch run folder (deleted by the next run if left behind)\n",
+                                   encoding="utf-8")
+    return work
 
 
 def child_env(data_dir, history):

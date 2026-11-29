@@ -295,10 +295,16 @@ def written(store):
     return sorted(k for s in SOURCES for k in storage.keys_of(store, s))
 
 
+def left_run(folder):
+    """시간 초과로 남은 이 핸들러의 실행 폴더 (표시 파일 + 지난 결과)."""
+    (folder / "data").mkdir(parents=True)
+    (folder / pb.RUN_MARKER).write_text("epl-predict-batch\n", encoding="utf-8")
+    (folder / "data" / "predictions.csv").write_text("old", encoding="utf-8")
+
+
 def test_each_run_gets_a_new_folder_and_leaves_none(batch, unit):
     store, work = unit
-    (work / "run-left-by-a-timeout").mkdir(parents=True)
-    (work / "run-left-by-a-timeout" / "predictions.csv").write_text("old", encoding="utf-8")
+    left_run(work / "run-left-by-a-timeout")
     (work / "not-ours").mkdir()
     first, second = FakeModel(batch), FakeModel(batch, predictions=False, as_of="2030-01-01T00:00:00Z")
     pb.handler({}, None, store=store, run=first)
@@ -310,6 +316,36 @@ def test_each_run_gets_a_new_folder_and_leaves_none(batch, unit):
     assert sorted(p.name for p in work.iterdir()) == ["not-ours"]                    # 이번 것·지난 것 모두 지웠다
     assert later["predictions"] == 0 and later["at"] == "2030-01-01T00:00:00Z"
     assert set(later["keys"]) == set(SOURCES) - {"model-predictions"}                # 예정 경기가 없으면 결과 3종만
+
+
+def make_link(link, target):
+    """폴더 링크 (Windows는 정션: 관리자 권한 없이 된다). 만들 수 없으면 None."""
+    try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+    except (OSError, ImportError):
+        return None
+    return link
+
+
+def test_only_run_folders_this_handler_made_are_removed(tmp_path, caplog):
+    """L6: 이름이 run-*여도 표시 파일이 없는 폴더, 다른 곳을 가리키는 링크는 지우지 않는다."""
+    base, elsewhere = tmp_path / "work", tmp_path / "elsewhere"
+    left_run(base / "run-ours")
+    (base / "run-someone-else").mkdir()
+    (base / "run-someone-else" / "notes.txt").write_text("keep", encoding="utf-8")
+    left_run(elsewhere)                                   # 표시 파일이 있어도 링크 너머는 지우지 않는다
+    link = make_link(base / "run-link", elsewhere)
+    new = pb.new_run_dir(base)
+    expected = {"run-someone-else", new.name} | ({"run-link"} if link else set())
+    assert {p.name for p in base.iterdir()} == expected
+    assert (base / "run-someone-else" / "notes.txt").is_file() and (elsewhere / "data" / "predictions.csv").is_file()
+    assert (new / pb.RUN_MARKER).is_file() and pb.made_by_us(new)
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == (2 if link else 1) and all(pb.RUN_MARKER in w for w in warned)
 
 
 def test_the_child_gets_the_model_settings(batch, unit, monkeypatch):
