@@ -15,6 +15,8 @@ from common import storage
 LAMBDAS_DIR = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = LAMBDAS_DIR.parent / "backend/src/main/resources/db/migration"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+PREDICT_ROLE_SQL = LAMBDAS_DIR.parent / "infra" / "sql" / "predict-role.sql"
+PREDICT_TEST_PASSWORD = "predict-test-only-password"
 
 
 def migration_files():
@@ -108,6 +110,40 @@ def connect(pg):
                 "news_articles RESTART IDENTITY CASCADE")
     finally:
         con.close()
+
+
+def psql_statements(text):
+    """psql -f처럼 문장 단위로: 세미콜론으로 나누되 $$ 안과 -- 주석 줄은 건너뛴다."""
+    out, current, in_dollar = [], [], False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not in_dollar and stripped.startswith("--"):
+            continue
+        if stripped.count("$$") % 2 == 1:
+            in_dollar = not in_dollar
+        current.append(line)
+        if not in_dollar and stripped.endswith(";"):
+            out.append("\n".join(current).strip().rstrip(";"))
+            current = []
+    return [s for s in out if s]
+
+
+def run_sql_file(con, path):
+    for statement in psql_statements(path.read_text(encoding="utf-8")):
+        con.run(statement)
+
+
+@pytest.fixture
+def predict_role(pg, connect):
+    """infra/sql/predict-role.sql을 소유자로 두 번(다시 실행해도 되는지) 실행하고 epl_predict 접속 설정을 준다 (9-b)."""
+    admin = connect()
+    try:
+        for _ in range(2):
+            run_sql_file(admin, PREDICT_ROLE_SQL)
+        admin.run(f"ALTER ROLE epl_predict PASSWORD '{PREDICT_TEST_PASSWORD}'")
+    finally:
+        admin.close()
+    return {**pg, "user": "epl_predict", "password": PREDICT_TEST_PASSWORD}
 
 
 @pytest.fixture
