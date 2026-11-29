@@ -1,0 +1,1982 @@
+{
+ "modelVersion": "xg-poisson-v1",
+ "asOf": "2026-11-29T10:25:09Z",
+ "afterRound": 11,
+ "simulations": 10000,
+ "remaining": 266,
+ "items": [
+  {
+   "team": {
+    "apifootballId": 42,
+    "name": "Arsenal"
+   },
+   "points": 28,
+   "expectedPoints": 82.0,
+   "title": 0.7042,
+   "top4": 0.9896,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "apifootballId": 50,
+    "name": "Manchester City"
+   },
+   "points": 22,
+   "expectedPoints": 74.4,
+   "title": 0.1835,
+   "top4": 0.9074,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "apifootballId": 40,
+    "name": "Liverpool"
+   },
+   "points": 21,
+   "expectedPoints": 70.0,
+   "title": 0.0603,
+   "top4": 0.7506,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "apifootballId": 51,
+    "name": "Brighton"
+   },
+   "points": 22,
+   "expectedPoints": 67.6,
+   "title": 0.0355,
+   "top4": 0.6321,
+   "relegation": 0.0
+  },
+  {
+   "team": {
+    "apifootballId": 35,
+    "name": "Bournemouth"
+   },
+   "points": 18,
+   "expectedPoints": 63.9,
+   "title": 0.0122,
+   "top4": 0.3689,
+   "relegation": 0.0001
+  },
+  {
+   "team": {
+    "apifootballId": 63,
+    "name": "Leeds"
+   },
+   "points": 20,
+   "expectedPoints": 59.6,
+   "title": 0.0021,
+   "top4": 0.1571,
+   "relegation": 0.0007
+  },
+  {
+   "team": {
+    "apifootballId": 55,
+    "name": "Brentford"
+   },
+   "points": 20,
+   "expectedPoints": 59.1,
+   "title": 0.0021,
+   "top4": 0.1487,
+   "relegation": 0.0011
+  },
+  {
+   "team": {
+    "apifootballId": 66,
+    "name": "Aston Villa"
+   },
+   "points": 15,
+   "expectedPoints": 51.6,
+   "title": 0.0001,
+   "top4": 0.017,
+   "relegation": 0.0148
+  },
+  {
+   "team": {
+    "apifootballId": 49,
+    "name": "Chelsea"
+   },
+   "points": 16,
+   "expectedPoints": 50.4,
+   "title": 0.0,
+   "top4": 0.0097,
+   "relegation": 0.0219
+  },
+  {
+   "team": {
+    "apifootballId": 47,
+    "name": "Tottenham"
+   },
+   "points": 15,
+   "expectedPoints": 48.7,
+   "title": 0.0,
+   "top4": 0.0045,
+   "relegation": 0.0367
+  },
+  {
+   "team": {
+    "apifootballId": 45,
+    "name": "Everton"
+   },
+   "points": 16,
+   "expectedPoints": 48.3,
+   "title": 0.0,
+   "top4": 0.0057,
+   "relegation": 0.0451
+  },
+  {
+   "team": {
+    "apifootballId": 65,
+    "name": "Nottingham Forest"
+   },
+   "points": 12,
+   "expectedPoints": 48.1,
+   "title": 0.0,
+   "top4": 0.0047,
+   "relegation": 0.0469
+  },
+  {
+   "team": {
+    "apifootballId": 34,
+    "name": "Newcastle"
+   },
+   "points": 13,
+   "expectedPoints": 47.2,
+   "title": 0.0,
+   "top4": 0.0029,
+   "relegation": 0.0639
+  },
+  {
+   "team": {
+    "apifootballId": 36,
+    "name": "Fulham"
+   },
+   "points": 11,
+   "expectedPoints": 44.9,
+   "title": 0.0,
+   "top4": 0.0005,
+   "relegation": 0.1121
+  },
+  {
+   "team": {
+    "apifootballId": 33,
+    "name": "Manchester United"
+   },
+   "points": 8,
+   "expectedPoints": 43.4,
+   "title": 0.0,
+   "top4": 0.0003,
+   "relegation": 0.1691
+  },
+  {
+   "team": {
+    "apifootballId": 746,
+    "name": "Sunderland"
+   },
+   "points": 9,
+   "expectedPoints": 42.0,
+   "title": 0.0,
+   "top4": 0.0002,
+   "relegation": 0.2337
+  },
+  {
+   "team": {
+    "apifootballId": 64,
+    "name": "Hull City"
+   },
+   "points": 14,
+   "expectedPoints": 40.4,
+   "title": 0.0,
+   "top4": 0.0,
+   "relegation": 0.3045
+  },
+  {
+   "team": {
+    "apifootballId": 52,
+    "name": "Crystal Palace"
+   },
+   "points": 7,
+   "expectedPoints": 36.6,
+   "title": 0.0,
+   "top4": 0.0,
+   "relegation": 0.5684
+  },
+  {
+   "team": {
+    "apifootballId": 1346,
+    "name": "Coventry"
+   },
+   "points": 12,
+   "expectedPoints": 35.0,
+   "title": 0.0,
+   "top4": 0.0001,
+   "relegation": 0.6747
+  },
+  {
+   "team": {
+    "apifootballId": 57,
+    "name": "Ipswich"
+   },
+   "points": 12,
+   "expectedPoints": 34.5,
+   "title": 0.0,
+   "top4": 0.0,
+   "relegation": 0.7063
+  }
+ ],
+ "titleTrend": [
+  {
+   "afterRound": 0,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0137
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.5713
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0031
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0026
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0082
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0065
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0014
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0006
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0011
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0008
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0336
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.305
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0493
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0024
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0001
+    }
+   ]
+  },
+  {
+   "afterRound": 1,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0049
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.5357
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0005
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0077
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0261
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0084
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0005
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0263
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.3738
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0148
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0011
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 2,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.002
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.5066
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0036
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0074
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0155
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0076
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.4351
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0204
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.001
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 3,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0014
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.6087
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0017
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0036
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0069
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0069
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.3617
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0082
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0006
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 4,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0013
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.5566
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0009
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0049
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0019
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0008
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.004
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.4241
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0051
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 5,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.4544
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0038
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0197
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0005
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0004
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0007
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0157
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.4994
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0047
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0004
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 6,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.4579
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0011
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0208
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0005
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0029
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.5154
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.001
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 7,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.4237
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0002
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0231
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0016
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0053
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.5456
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 8,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0018
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.5664
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0151
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0007
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0102
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.4057
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 9,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0027
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.6881
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0004
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0305
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0013
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0087
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.2683
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 10,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0044
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.7564
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0587
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0003
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0001
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.013
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.1666
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  },
+  {
+   "afterRound": 11,
+   "items": [
+    {
+     "team": {
+      "apifootballId": 35,
+      "name": "Bournemouth"
+     },
+     "p": 0.0125
+    },
+    {
+     "team": {
+      "apifootballId": 42,
+      "name": "Arsenal"
+     },
+     "p": 0.7058
+    },
+    {
+     "team": {
+      "apifootballId": 66,
+      "name": "Aston Villa"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 55,
+      "name": "Brentford"
+     },
+     "p": 0.0007
+    },
+    {
+     "team": {
+      "apifootballId": 51,
+      "name": "Brighton"
+     },
+     "p": 0.0358
+    },
+    {
+     "team": {
+      "apifootballId": 49,
+      "name": "Chelsea"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 1346,
+      "name": "Coventry"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 52,
+      "name": "Crystal Palace"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 45,
+      "name": "Everton"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 36,
+      "name": "Fulham"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 64,
+      "name": "Hull City"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 57,
+      "name": "Ipswich"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 63,
+      "name": "Leeds"
+     },
+     "p": 0.0006
+    },
+    {
+     "team": {
+      "apifootballId": 40,
+      "name": "Liverpool"
+     },
+     "p": 0.0605
+    },
+    {
+     "team": {
+      "apifootballId": 50,
+      "name": "Manchester City"
+     },
+     "p": 0.1841
+    },
+    {
+     "team": {
+      "apifootballId": 33,
+      "name": "Manchester United"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 34,
+      "name": "Newcastle"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 65,
+      "name": "Nottingham Forest"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 746,
+      "name": "Sunderland"
+     },
+     "p": 0.0
+    },
+    {
+     "team": {
+      "apifootballId": 47,
+      "name": "Tottenham"
+     },
+     "p": 0.0
+    }
+   ]
+  }
+ ],
+ "keyMatch": {
+  "fixtureId": 1557477,
+  "team": {
+   "apifootballId": 42,
+   "name": "Arsenal"
+  },
+  "base": 0.7042,
+  "ifWin": 0.7938,
+  "ifLose": 0.5779,
+  "swing": 0.2159
+ }
+}
