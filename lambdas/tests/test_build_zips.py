@@ -229,14 +229,38 @@ def test_manifest_matches_the_files(built):
     assert manifest["python"] == "3.13" and manifest["boto3Bundled"] is False
 
 
-def test_bundle_boto3_goes_into_every_zip(tmp_path, ca_file, model_inputs):
+def test_bundle_boto3_goes_into_every_zip_but_the_hashed_predict_zip(tmp_path, ca_file, model_inputs):
+    """9-b 리뷰 L7: --require-hashes 설치에 해시 없는 boto3 줄을 더하면 pip가 거절한다(MissingHashes). 그래서
+    predict_batch에는 넣지 않고 빌드는 끝까지 간다(zip 9개와 manifest가 같은 빌드)."""
     calls = []
     manifest = build_zips.build(tmp_path / "out", ca_file, installer=fake_installer(calls), bundle_boto3=True,
                                 commit="test", model_inputs=model_inputs)
     assert len(calls) == len(build_zips.FUNCTIONS)
-    assert all(c[-2:] == ["boto3==1.43.121", "botocore==1.43.121"] for c in calls)
+    [hashed] = [c for c in calls if "--require-hashes" in c]
+    assert not any(a.startswith(("boto3", "botocore")) for a in hashed)
+    assert all(c[-2:] == ["boto3==1.43.121", "botocore==1.43.121"] for c in calls if c is not hashed)
     assert manifest["boto3Bundled"] is True
-    assert all("boto3/__init__.py" in names(tmp_path / "out" / f"{fn}.zip") for fn in build_zips.FUNCTIONS)
+    assert {fn: info["boto3Bundled"] for fn, info in manifest["functions"].items()} == {
+        **dict.fromkeys(build_zips.FUNCTIONS, True), "predict_batch": False}
+    for fn in build_zips.FUNCTIONS:
+        assert ("boto3/__init__.py" in names(tmp_path / "out" / f"{fn}.zip")) is (fn != "predict_batch")
+    on_disk = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
+    assert on_disk == manifest and all(
+        info["sha256"] == hashlib.sha256((tmp_path / "out" / info["zip"]).read_bytes()).hexdigest()
+        for info in on_disk["functions"].values())
+
+
+def test_main_says_the_predict_zip_uses_the_runtime_boto3(tmp_path, ca_file, model_inputs, monkeypatch, capsys):
+    # build의 installer 기본값은 정의할 때 묶여 pip_install을 바꿔도 main이 실제 pip를 부른다. build를 감싸 가짜만 쓴다
+    real_build = build_zips.build
+    monkeypatch.setattr(build_zips, "build", lambda *a, **k: real_build(*a, installer=fake_installer([]), **k))
+    monkeypatch.setattr(build_zips, "git_commit", lambda: "test")
+    args = ["--out", str(tmp_path / "out"), "--ca", str(ca_file), "--model-inputs", str(model_inputs)]
+    assert build_zips.main(args + ["--bundle-boto3"]) == 0
+    err = capsys.readouterr().err
+    assert "WARNING: predict_batch.zip has no bundled boto3 (--bundle-boto3 ignored" in err
+    assert err.count("WARNING") == 1
+    assert build_zips.main(args) == 0 and "WARNING" not in capsys.readouterr().err      # 플래그 없으면 경고 없음
 
 
 def test_unknown_function_is_refused(tmp_path, ca_file):

@@ -465,7 +465,7 @@ collect_fpl.zip            load_to_rds.zip
 **boto3 버전**: 원본 덮어쓰기 금지는 S3 `PutObject`의 `IfNoneMatch`로 하므로 botocore 1.35.2 이상이 필요하다. Lambda 문서에는 런타임의 boto3 버전이 나와 있지 않아 배포 뒤 확인한다. boto3 없이 올린 load_to_rds를 `{"source": "__probe__"}`로 실행하면 `S3Storage`가 시작할 때(외부 호출·DB 접속 전) 버전을 확인한다.
 
 - `Unknown source: '__probe__'` → 런타임 boto3로 충분하다
-- `boto3/botocore is too old for S3 IfNoneMatch` → `build_zips.py --bundle-boto3`로 다시 만든다. 모든 zip에 requirements-dev.txt와 같은 boto3·botocore(1.43.121)를 넣는다(zip이 수십 MB 커진다)
+- `boto3/botocore is too old for S3 IfNoneMatch` → `build_zips.py --bundle-boto3`로 다시 만든다. predict_batch를 뺀 모든 zip에 requirements-dev.txt와 같은 boto3·botocore(1.43.121)를 넣는다(zip이 수십 MB 커진다). predict_batch는 패키지를 해시 고정(`--require-hashes`)으로 받아 해시 없는 boto3를 더할 수 없으므로 런타임 boto3를 쓰고, 빌드는 경고 한 줄을 내고 끝까지 간다(manifest의 함수별 `boto3Bundled`, 9-b 리뷰 L7). 런타임 boto3가 정말 오래됐으면 예측 배치는 시작할 때 이 오류로 멈춘다(알람)
 
 zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치기). 실제 PyPI 휠로 확인하려면 `BUILD_ZIPS_REAL_PIP=1`을 주고 돌린다.
 

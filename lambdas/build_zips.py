@@ -18,6 +18,9 @@ zip 하나 = 그 함수 폴더 + common/ (+ load_to_rds만: requirements.txt 패
   입력 파일이 없거나, 고정 sha256이 아직 없거나(PREDICT_INPUTS 값 None), 다르면 predict_batch만 건너뛰고 경고한다
   (manifest.skipped). 나머지 zip은 그대로 만든다. --rehearsal-inputs는 sha 확인 없이 넣고 manifest에 inputsPinned=false
   (deploy-app.ps1이 올리기를 거절한다: Lambda 이미지 리허설·측정용)
+  --bundle-boto3는 predict_batch에는 넣지 않는다(9-b 리뷰 L7): 해시 고정 설치(--require-hashes)에 해시 없는 boto3 줄을
+  더하면 pip가 거절해 빌드가 traceback으로 멈추고 manifest.json이 지난 빌드 것으로 남았다. 그래서 predict_batch는 런타임
+  boto3를 쓰고(너무 오래되면 S3Storage가 시작할 때 멈춘다), 빌드는 끝까지 가며 manifest에 함수마다 boto3Bundled를 남기고 경고한다
 - zip마다 풀었을 때 크기(unzippedBytes)를 남기고 Lambda 한도 250MB(함수 + 레이어, 우리는 레이어 없음)를 넘으면 BuildError
 - CA 파일은 영훈이 받아 둔다(https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem). *.pem은 gitignore라
   커밋되지 않는다. 읽을 수 있는 인증서 묶음인지, 개인 키가 섞이지 않았는지 확인하고 개수·sha256·만료일을 출력한다
@@ -336,8 +339,9 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
                 entries.update({name: p.read_bytes() for name, p in model_files()})
                 entries.update({name: p.read_bytes() for name, p, _ in found})
                 inputs = {name.rsplit("/", 1)[1]: sha for name, _, sha in found}
+            boto3_here = bundle_boto3 and not spec.hashed       # 해시 고정 묶음에는 boto3를 더하지 않는다 (모듈 설명)
             requirements = ((requirement_args(spec) if spec.requirements else [])
-                            + (list(BOTO3_PINS) if bundle_boto3 else []))
+                            + (list(BOTO3_PINS) if boto3_here else []))
             versions = {}
             if requirements:
                 target = Path(tmp) / fn
@@ -348,7 +352,7 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
                         raise BuildError(f"{fn}: package file {name} would overwrite project code")
                     entries[name] = p.read_bytes()
                 versions = installed_versions(target)
-                if spec.hashed and set(versions) - {"boto3", "botocore"} != set(pinned_names(spec.requirements)):
+                if spec.hashed and set(versions) != set(pinned_names(spec.requirements)):
                     raise BuildError(f"{fn}: installed {sorted(versions)} differ from {spec.requirements}")
             if spec.ca:
                 entries[CA_ARCNAME] = Path(ca_path).read_bytes()
@@ -362,7 +366,7 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
             manifest["functions"][fn] = {"zip": zip_path.name, "sha256": sha256_of(zip_path), "bytes": size,
                                          "unzippedBytes": unzipped, "entries": len(entries),
                                          "handler": f"{fn}.handler.handler", "packages": versions,
-                                         "directUploadOk": size <= ZIP_DIRECT_UPLOAD_LIMIT}
+                                         "boto3Bundled": boto3_here, "directUploadOk": size <= ZIP_DIRECT_UPLOAD_LIMIT}
             if spec.model:
                 manifest["functions"][fn].update(inputs=inputs, inputsPinned=rehearsal_inputs is None)
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", "utf-8")
@@ -398,6 +402,11 @@ def main(argv=None):
         print(f"{fn}.zip  {info['bytes']:>10,} bytes  sha256 {info['sha256'][:12]}  {info['packages'] or ''}{note}")
     for fn, reason in manifest["skipped"].items():
         print(f"WARNING: {fn}.zip skipped: {reason}", file=sys.stderr)
+    for fn, info in manifest["functions"].items():
+        if manifest["boto3Bundled"] and not info["boto3Bundled"]:
+            print(f"WARNING: {fn}.zip has no bundled boto3 (--bundle-boto3 ignored: its packages are installed with "
+                  f"--require-hashes); it uses the runtime boto3 and stops at start if that is too old for IfNoneMatch",
+                  file=sys.stderr)
     print(f"manifest: {Path(args.out) / 'manifest.json'}")
     return 1 if manifest["skipped"] and not manifest["functions"] else 0
 
