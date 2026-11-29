@@ -4,9 +4,11 @@ evaluation.py는 `from step1_adjusted_xg import DATA_DIR`로 같은 폴더 모�
 sys.path '끝'에 붙인다(앞에 붙이면 같은 이름의 lambdas 모듈을 가릴 수 있다. 지금은 겹치는 이름이 없다).
 step1_adjusted_xg와 evaluation은 import할 때 파일을 읽지 않는다(상수·함수 정의뿐).
 
-elo_baseline_probs는 확률만 돌려주고 경기 전 Elo 차이를 밖으로 내지 않는다. 함수 안에서 모듈 전역 이름
-LogisticRegression으로 학습·예측하므로(evaluation.py 13·102줄), 그 이름을 기록용 하위 클래스로 잠시 바꿔 끼워
-학습 입력(fit_X·fit_y), 예측 입력(proba_X = test_ids 순서의 diff), 학습된 coef_·intercept_를 꺼낸다. 동작은 그대로다.
+elo_baseline_probs는 확률만 돌려주고 경기 전 Elo 차이를 밖으로 내지 않는다. 팀원 PR #2(numpy 전용 배치) 뒤로는
+학습이 _fit_logit 안의 `from sklearn.linear_model import LogisticRegression`(부를 때 import)이고, 확률은
+elo_logit_probs(계수, diff)가 numpy로 계산한다. 그래서 sklearn.linear_model.LogisticRegression을 기록용 하위 클래스로,
+evaluation.elo_logit_probs를 입력을 적어 두는 감싸개로 잠시 바꿔 끼워 학습 입력(fit_X·fit_y), 예측 입력
+(proba_X = test_ids 순서의 diff), 학습된 coef_·intercept_를 꺼낸다. 동작은 그대로다.
 numpy·pandas·scikit-learn은 requirements-dev.txt (model/requirements.txt와 같은 버전).
 """
 
@@ -17,11 +19,16 @@ from pathlib import Path
 MODEL_DIR = Path(__file__).resolve().parents[2] / "model"
 
 
-def load_evaluation():
+def load_module(name):
+    """model/의 모듈 하나를 이름으로 import한다 (model/은 sys.path 끝에, 위 설명)."""
     path = str(MODEL_DIR)
     if path not in sys.path:
         sys.path.append(path)
-    return importlib.import_module("evaluation")
+    return importlib.import_module(name)
+
+
+def load_evaluation():
+    return load_module("evaluation")
 
 
 def spy_class():
@@ -44,15 +51,30 @@ def spy_class():
 
 
 def run_elo_baseline_probs(evaluation, history, warmup, train_end, test_ids, **kwargs):
-    """evaluation.elo_baseline_probs를 그대로 부른다. (확률 배열, 학습된 모델) — 모델의 fit_X·proba_X가 diff다."""
+    """evaluation.elo_baseline_probs를 그대로 부른다. (확률 배열, 학습된 모델) — 모델의 fit_X·proba_X가 diff다.
+
+    계수를 넘기면(coefs=) 학습이 없어 모델은 None이다(예측 입력만 볼 때는 쓰지 않는다)."""
+    import pandas as pd
+    import sklearn.linear_model as linear_model
+
     spy = spy_class()
-    original = evaluation.LogisticRegression
-    evaluation.LogisticRegression = spy
+    seen = []
+    original_probs = evaluation.elo_logit_probs
+
+    def recording_probs(coefs, diffs):
+        seen.append(pd.DataFrame({"diff": pd.Series(diffs, dtype=float).to_numpy()}))
+        return original_probs(coefs, diffs)
+
+    original_class = linear_model.LogisticRegression
+    linear_model.LogisticRegression, evaluation.elo_logit_probs = spy, recording_probs
     try:
         probs = evaluation.elo_baseline_probs(history, warmup, train_end, test_ids, **kwargs)
     finally:
-        evaluation.LogisticRegression = original
-    return probs, spy.last
+        linear_model.LogisticRegression, evaluation.elo_logit_probs = original_class, original_probs
+    model = spy.last
+    if model is not None:
+        [model.proba_X] = seen
+    return probs, model
 
 
 def frames(games, ids):
