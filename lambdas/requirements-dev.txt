@@ -15,3 +15,6 @@ numpy==2.5.4
 pandas==3.1.1
 scipy==1.18.1
 scikit-learn==1.9.1
+# 9-b 예측 배치 테스트: 합성 538 엑셀을 쓰고 팀원 모델이 읽는다 (model/requirements-batch.txt와 같은 버전)
+openpyxl==3.1.5
+et_xmlfile==2.0.0
