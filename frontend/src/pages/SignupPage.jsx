@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
+import { GAME_SERVER } from '../api/local/index.js'
 import { useApi } from '../hooks/useApi.js'
 import { useAuth } from '../context/auth.js'
 import { POINTS_NOTICE, SIGNUP_BONUS, fmtP } from '../lib/points.js'
@@ -154,9 +155,18 @@ function SignupPage() {
         </button>
       </form>
       <p className="note">{POINTS_NOTICE}. 꾸미기 상점에서만 써요.</p>
-      <p className="note">지금은 프로필이 이 브라우저에만 저장돼요. 이메일·비밀번호 같은 개인정보는 받지 않아요.</p>
+      <p className="note">
+        {GAME_SERVER
+          ? '닉네임·약관 동의·알림 설정은 서버에 저장돼요. 가입하면 받는 복구 코드로 다른 기기에서도 다시 불러올 수 있어요.'
+          : '지금은 프로필이 이 브라우저에만 저장돼요.'}{' '}
+        이메일·비밀번호 같은 개인정보는 받지 않아요.
+      </p>
       <p className="small muted">
-        이 브라우저에 만든 프로필이 있나요? <Link to="/login">저장된 프로필 고르기</Link>
+        {GAME_SERVER ? (
+          <>전에 만든 프로필이 있나요? <Link to="/login">복구 코드로 불러오기</Link></>
+        ) : (
+          <>이 브라우저에 만든 프로필이 있나요? <Link to="/login">저장된 프로필 고르기</Link></>
+        )}
       </p>
     </div>
   )

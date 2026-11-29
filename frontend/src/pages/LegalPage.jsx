@@ -1,3 +1,4 @@
+import { GAME_SERVER } from '../api/local/index.js'
 import styles from './LegalPage.module.css'
 
 const NAV = [
@@ -87,7 +88,13 @@ function LegalPage() {
                 </tbody>
               </table>
             </div>
-            <p className="note">[제3자 제공, 파기 절차, 이용자 권리, 개인정보 보호책임자 연락처] · 이메일·비밀번호는 받지 않아요 · 지금은 프로필·포인트가 브라우저 저장소에만 있어요 · 팬 투표는 프로필 없이 익명으로 집계해요</p>
+            <p className="note">
+              [제3자 제공, 파기 절차, 이용자 권리, 개인정보 보호책임자 연락처] · 이메일·비밀번호는 받지 않아요 ·{' '}
+              {GAME_SERVER
+                ? '닉네임·약관 동의·예측 기록·포인트·알림 설정은 서버에 저장되고, 복구 코드로 다른 기기에서도 다시 불러올 수 있어요'
+                : '지금은 프로필·포인트가 브라우저 저장소에만 있어요'}{' '}
+              · 팬 투표는 프로필 없이 익명으로 집계해요
+            </p>
           </section>
           <section id="cookies" className="panel">
             <h2 className={styles.h2}>쿠키 정책</h2>
