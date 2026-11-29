@@ -1131,7 +1131,7 @@ Describe '9-b predict batch in the session and deploy scripts' {
         @($rds, $b6, $c6, $run, $s7, $enable) | ForEach-Object { $_ | Should BeGreaterThan 0 }
         ($rds -lt $b6 -and $b6 -lt $c6 -and $c6 -lt $run -and $run -lt $s7 -and $s7 -lt $enable) | Should Be $true
     }
-    It 'session-start asks whether the function exists and has -SkipPredict, which also leaves the schedule off' {
+    It 'session-start asks whether the function exists and has -SkipPredict, which does not turn the schedule on' {
         $start | Should Match 'Test-LambdaExists \$PredictFunction'
         $start | Should Match '\[switch\]\$SkipPredict'
         $guard = $start.LastIndexOf('if ($predictDeployed -and -not $SkipPredict) {', $start.IndexOf('enable-rule --name $PredictRule'))

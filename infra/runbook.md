@@ -467,7 +467,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 
 **리허설 실측** (11-29, Lambda `python:3.13` 이미지 + 런타임 에뮬레이터, `--cpus 1 --memory 1769m`, 합성 전체 크기 데이터, N_SIM 10,000): 처음 34.9초(예측 9.5·내보내기 25.1), 같은 컨테이너 두 번째 40.4초, 컨테이너 최대 메모리 136 MB(cgroup `memory.peak`), 실행 뒤 `/tmp/predict-batch` 비어 있음. import(numpy 2.5.4·pandas 3.1.1·openpyxl·pg8000)와 `zoneinfo` Europe/London 확인. → MemorySize 1769(vCPU 1개, pandas는 단일 스레드), Timeout 300. 첫 AWS 실행의 Duration·Max Memory Used(아래 6)로 다시 본다.
 
-1. (PC) 입력 확인과 빌드
+1. (PC) 입력 확인과 빌드. **팀원 `apifootball_matches.csv`가 오면** 먼저 그 sha256을 `lambdas/build_zips.py`의 `PREDICT_INPUTS['apifootball_matches.csv']`(지금 `None`)에 넣고 커밋한다. 값이 `None`이면 build_zips가 그 파일의 sha를 출력하며 predict_batch만 건너뛴다(9-b 리뷰 L11)
 
 ```powershell
 Get-FileHash data\model\EPL_xG_538_2016-2023.xlsx, data\model\apifootball_matches.csv -Algorithm SHA256 | Format-Table Hash, Path
@@ -486,7 +486,7 @@ lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip .
    - `RDS_PREDICT_PASSWORD` 줄이 이미 있으면(빈 값 포함: `env-aws.example`에서 옮긴 빈 줄, 이 단계를 두 번) 아무것도 바꾸지 않고 멈춘다. 그 값을 4에서 DB에 이미 넣었으면 그 줄을 그대로 쓰고, 아니면 줄을 지우고 다시 실행한다. 두 줄이 되면 4의 복사와 `deploy-app.ps1`(마지막 줄)이 다른 값을 읽는다
 
 3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다
-4. (세션) DB 사용자 `epl_predict` 만들기. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다)
+4. (세션) DB 사용자 `epl_predict` 만들기. **V11(1-f) 뒤에 실행한다**: 아래 권한 확인 SQL이 V11의 `game_profiles`를 보므로 그 전이면 `relation "game_profiles" does not exist`로 멈춘다(9-b 리뷰 L8). SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다)
 
 ```bash
 eval "$(sudo sed -n 's#^DB_URL=jdbc:postgresql://\([^:/]*\).*#PGHOST=\1#p; s/^DB_USER=/PGUSER=/p' /etc/epl-app/epl-app.env | sed 's/^/export /')"
@@ -557,7 +557,7 @@ $alb = 'http://<ALB 주소>'
 
 **알려진 위험 (팀원 코드, 9-b 밖. 팀원 확인 필요)**: `model/export_outputs.py`의 `state()`는 시즌 우승 확률 추이의 0라운드 점을 만들 때 남은 모든 짝을 오늘 날짜로 둔다. 오늘이 지난 시즌 마지막 경기보다 200일(`NEW_STINT_GAP_DAYS`) 넘게 뒤면 모든 팀이 '새 구간'이 되어 `check_stints`가 멈춘다. 25/26 마지막 경기가 2026-05-24면 **2026-12-11부터**다. 그러면 Lambda는 export 단계에서 멈추고 검사를 통과한 예측 CSV만 저장한 뒤 실패한다(H1 보험, 9-b 리뷰: 알람 둘, `ExportFailed`, 오류 마지막 줄 `AssertionError: 2026: 새 구간 팀 [20팀] ≠ 직전 시즌에 없던 팀 [3팀]`). 경기 예측은 계속 갱신되고, 레이팅·시뮬레이션·성적은 마지막 성공 값에 멈춘다. 팀원 PC 배치는 4단계에서 멈춰 아무것도 올리지 않는다. 합성 데이터 기본값은 여름 휴식을 실제처럼(89일) 두어 이 경계를 피하고, `tests/test_predict_batch_gap.py`가 201일(여름 휴식 105일)로 이 상황을 재현한다(예측 CSV만 저장 → 적재 success).
 
-**나눠서 할 때**: 1~2는 세션 밖, 4는 6보다 먼저(사용자가 없으면 6이 DB 접속에서 실패한다).
+**나눠서 할 때**: 1~2는 세션 밖, 4는 1-f(V11) 뒤·6보다 먼저(사용자가 없으면 6이 DB 접속에서 실패한다).
 
 **되돌리기**
 

@@ -25,7 +25,7 @@ param(
     [int]$LoaderDays = 8,
     [switch]$SkipCollect,
     [switch]$SkipModelOutputs,  # skip 6b (the 9-a deploy day: the old loader rejects the pending "sources" field)
-    [switch]$SkipPredict,       # skip 6c and leave the predict batch schedule off (runbook 1-g)
+    [switch]$SkipPredict,       # skip 6c and do not turn the predict batch schedule on (one left ENABLED stays so; runbook 1-g)
     [switch]$RemoveOpenRules,   # also revoke 0.0.0.0/0 rules on ports 22/8080 of the backend security group
     [ValidateSet('ec2', 'asg')][string]$Web = 'ec2',   # asg: ALB + Auto Scaling (8-b) instead of the spare epl-web
     [ValidateRange(1, 2)][int]$MinSize = 1,            # 2 on recording / presentation days (one per AZ)
@@ -215,7 +215,7 @@ if ($appDeployed) {
         Write-Warning "6c: could not check whether $PredictFunction exists ($(Get-FirstLine $_.Exception.Message)); skipped, and step 7 leaves its schedule as it is. Session start goes on"
     }
 }
-if ($predictDeployed -and $SkipPredict) { Write-Host '6c. Predict batch skipped (-SkipPredict); its schedule stays off' }
+if ($predictDeployed -and $SkipPredict) { Write-Host '6c. Predict batch skipped (-SkipPredict); step 7 does not turn its schedule on (if it is already on, it stays on)' }
 if ($predictDeployed -and -not $SkipPredict) {
     Write-Host '6c. Predict batch (epl-predict-batch), then the loader for the model sources'
     try {
