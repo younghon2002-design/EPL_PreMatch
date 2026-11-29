@@ -1,5 +1,5 @@
 # Learner Lab session end (infra/runbook.md section 3). Order:
-#   1 loader schedule off
+#   1 loader schedule off, predict batch schedule off (both need RDS; session-start turns them on again)
 #   2 scale-in protection left by an interrupted deploy-asg.ps1 off (it would keep instances at 0), epl-asg to 0 and
 #     wait until its instances are gone, remove the epl-asg-autostop action
 #   3 delete epl-alb (billed by the hour, also while the lab is off) and wait
@@ -17,6 +17,10 @@ if ($null -eq (Get-RuleState $LoaderRule)) {
 } else {
     Invoke-Aws events disable-rule --name $LoaderRule | Out-Null
     Write-Host '1. Loader schedule disabled (the next session starts it after RDS is up)'
+}
+if ($null -ne (Get-RuleState $PredictRule)) {
+    Invoke-Aws events disable-rule --name $PredictRule | Out-Null
+    Write-Host '   Predict batch schedule disabled (the next session starts it after RDS is up)'
 }
 
 # 2

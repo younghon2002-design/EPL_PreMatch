@@ -10,6 +10,10 @@ $env:AWS_CLI_FILE_ENCODING = 'UTF-8'
 
 $LoaderRule = 'epl-load-to-rds'
 $LoaderFunction = 'epl-load-to-rds'
+# 9-b predict batch (exists only after deploy-app.ps1 built its zip, runbook 1-g)
+$PredictRule = 'epl-predict-batch'
+$PredictFunction = 'epl-predict-batch'
+$ModelSources = '["model-predictions", "model-ratings", "model-simulation", "model-performance"]'
 $DbInstanceId = 'epl-prematch-db'
 $SessionRuleDescription = 'epl-session'
 

@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  EPL PreMatch 8-a app (stack epl-app): 7 collectors (7-1 collect_news) + load_to_rds, log groups, async settings, schedules,
-  ERROR metric filters and 2 alarms. No IAM resources (LabRole). Deployed by infra/aws/deploy-app.ps1.
+  EPL PreMatch 8-a app (stack epl-app): 7 collectors (7-1 collect_news) + load_to_rds + 9-b predict_batch (only when
+  CodeKeyPredictBatch is set), log groups, async settings, schedules, ERROR metric filters and 2 alarms. No IAM resources
+  (LabRole). Deployed by infra/aws/deploy-app.ps1.
 
 Parameters:
   LabRoleArn:
@@ -18,6 +19,12 @@ Parameters:
   CodeKeyCollectLineups: {Type: String}
   CodeKeyCollectNews: {Type: String}
   CodeKeyLoadToRds: {Type: String}
+  CodeKeyPredictBatch:
+    Type: String
+    Default: ""
+    Description: >-
+      9-b predict_batch zip key. Empty = no predict batch resources. deploy-app.ps1 passes it only when build_zips made
+      the zip; left out, the stack keeps its value (runbook 1-g)
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
   LoaderSecurityGroupId:
@@ -32,6 +39,16 @@ Parameters:
     NoEcho: true
     MinLength: 16
     Description: From .env.aws RDS_LOADER_PASSWORD (never printed)
+  DbPredictUser:
+    Type: String
+    Default: epl_predict
+    Description: Read-only DB user of the predict batch (infra/sql/predict-role.sql)
+  DbPredictPassword:
+    Type: String
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^.{16,}$"
+    Description: From .env.aws RDS_PREDICT_PASSWORD (never printed). Empty only while there is no predict batch
   ApiKeySource:
     Type: String
     AllowedValues: [secrets, env]
@@ -73,14 +90,29 @@ Parameters:
     AllowedValues: [ENABLED, DISABLED]
     Default: DISABLED
     Description: session-start.ps1 enables it after RDS is up; session-end.ps1 disables it
+  PredictScheduleState:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Default: DISABLED
+    Description: >-
+      Same as LoaderScheduleState (session-start.ps1 enables it after RDS is up, session-end.ps1 disables it): on a day
+      with only Start Lab the RDS is stopped and a scheduled run would fail and raise the alarm
   AlarmEmail:
     Type: String
     Default: ""
     Description: Optional; an SNS email subscription must be confirmed from the mail
 
+Rules:
+  PredictBatchNeedsItsPassword:
+    RuleCondition: !Not [!Equals [!Ref CodeKeyPredictBatch, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DbPredictPassword, ""]]
+        AssertDescription: DbPredictPassword (.env.aws RDS_PREDICT_PASSWORD) is needed with the predict batch
+
 Conditions:
   UseSecrets: !Equals [!Ref ApiKeySource, secrets]
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+  HasPredictBatch: !Not [!Equals [!Ref CodeKeyPredictBatch, ""]]
 
 Resources:
   # ---------- log groups (14 days) ----------
@@ -92,6 +124,7 @@ Resources:
   LogCollectLineups: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-lineups, RetentionInDays: 14}}
   LogCollectNews: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-collect-news, RetentionInDays: 14}}
   LogLoadToRds: {Type: AWS::Logs::LogGroup, Properties: {LogGroupName: /aws/lambda/epl-load-to-rds, RetentionInDays: 14}}
+  LogPredictBatch: {Type: AWS::Logs::LogGroup, Condition: HasPredictBatch, Properties: {LogGroupName: /aws/lambda/epl-predict-batch, RetentionInDays: 14}}
 
   # ---------- functions ----------
   # 제한 시간 계산: 첫 호출에 75초(HTTP 30 + 저장 여유 45). 자리 파일 2개인 collect_fpl·collect_football_data는 88초(저장 58).
@@ -252,6 +285,38 @@ Resources:
           # news thumbnails switch (load_to_rds/news.py). deploy-app.ps1 -NewsThumbnails on|off; left out = kept as it is
           NEWS_THUMBNAILS: !Ref NewsThumbnails
 
+  # 9-b 예측 배치: 팀원 모델(xg-poisson-v1)을 RDS 입력으로 → S3 원본 4종 → 적재 예약이 집어 간다 (lambdas/README '예측 배치').
+  # 적재 함수와 같은 서브넷·보안 그룹(S3 게이트웨이 443 + RDS 5432만, NAT 없음). DB는 읽기 전용 사용자 epl_predict.
+  # 의존성(numpy·pandas 등)은 레이어가 아니라 zip에 동봉(풀면 약 78MB, 한도 250MB의 31%). 1769MB = vCPU 1개(pandas는 단일 스레드).
+  # 시간: 로컬 1 CPU Lambda 이미지 리허설 35~40초(합성 전체 크기, N_SIM 10,000) → 300초. 예약 동시성은 두지 않는다
+  # (계정 미예약 한도. 겹쳐도 같은 초면 두 번째가 덮어쓰기 금지로 실패, 다른 초면 무해)
+  PredictBatch:
+    Type: AWS::Lambda::Function
+    Condition: HasPredictBatch
+    Properties:
+      FunctionName: epl-predict-batch
+      Runtime: python3.13
+      Architectures: [x86_64]
+      Handler: predict_batch.handler.handler
+      Role: !Ref LabRoleArn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyPredictBatch}
+      MemorySize: 1769
+      Timeout: 300
+      VpcConfig:
+        SubnetIds: !Ref SubnetIds
+        SecurityGroupIds: [!Ref LoaderSecurityGroupId]
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogPredictBatch}
+      Environment:
+        Variables:
+          STORAGE: s3
+          S3_BUCKET: !Ref BucketName
+          DB_URL: !Sub "jdbc:postgresql://${DbEndpoint}:5432/epl?sslmode=verify-full"
+          DB_USER: !Ref DbPredictUser
+          DB_PASSWORD: !Ref DbPredictPassword
+          DB_SSLMODE: verify-full
+          DB_SSLROOTCERT: /var/task/certs/global-bundle.pem
+          MODEL_SOURCE: rds
+
   # ---------- async: no retries (collectors must not repeat API calls; the next run catches up) ----------
   AsyncCollectFootballData: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFootballData, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
   AsyncCollectFpl: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectFpl, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
@@ -265,6 +330,7 @@ Resources:
   AsyncCollectNews: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref CollectNews, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60}}
   # 예약 동시성 1이라 앞 실행이 끝나지 않았으면 밀린 이벤트는 600초 안에서 다시 시도된다 (함수 오류 재시도는 0)
   AsyncLoadToRds: {Type: AWS::Lambda::EventInvokeConfig, Properties: {FunctionName: !Ref LoadToRds, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
+  AsyncPredictBatch: {Type: AWS::Lambda::EventInvokeConfig, Condition: HasPredictBatch, Properties: {FunctionName: !Ref PredictBatch, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 600}}
 
   # ---------- schedules (UTC). Every target has a fixed Input: the default scheduled event would reach load_to_rds as {"source": "aws.events"} ----------
   RuleCollectFootballData:
@@ -327,6 +393,16 @@ Resources:
       ScheduleExpression: cron(3/5 * * * ? *)
       State: !Ref LoaderScheduleState
       Targets: [{Id: fn, Arn: !GetAtt LoadToRds.Arn, Input: '{"mode": "pending", "days": 2, "entryPoint": "schedule"}'}]
+  # 예측 배치 (9-b, 영훈 11-29): 하루 1번 06:00 UTC = 15:00 KST (전날 밤 경기 통계 적재 뒤, 토요일 첫 경기 12:30 UTC 앞,
+  # 팀원 PC 배치 10:00 KST보다 늦다). 세션마다 session-start 6c에서도 한 번. 결과는 3분 뒤부터 적재 예약이 받는다
+  RulePredictBatch:
+    Type: AWS::Events::Rule
+    Condition: HasPredictBatch
+    Properties:
+      Name: epl-predict-batch
+      ScheduleExpression: cron(0 6 * * ? *)
+      State: !Ref PredictScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt PredictBatch.Arn, Input: '{"entryPoint": "schedule"}'}]
 
   PermCollectFootballData: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFootballData, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFootballData.Arn}}
   PermCollectFpl: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectFpl, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectFpl.Arn}}
@@ -336,6 +412,7 @@ Resources:
   PermCollectLineups: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectLineups, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectLineups.Arn}}
   PermCollectNews: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectNews, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectNews.Arn}}
   PermLoadToRds: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref LoadToRds, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleLoadToRds.Arn}}
+  PermPredictBatch: {Type: AWS::Lambda::Permission, Condition: HasPredictBatch, Properties: {FunctionName: !Ref PredictBatch, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RulePredictBatch.Arn}}
 
   # ---------- ERROR log lines -> EplPreMatch/FailedRuns (collectors log ERROR when their run fails; load_batch logs ERROR on load exceptions) ----------
   FailCollectFootballData: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectFootballData, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
@@ -347,6 +424,8 @@ Resources:
   # collect_news: failed 실행과 설정 오류(키·모델)만 ERROR. 피드 일부 실패·429·503은 partial(WARNING)이라 세지 않는다
   FailCollectNews: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogCollectNews, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
   FailLoadToRds: {Type: AWS::Logs::MetricFilter, Properties: {LogGroupName: !Ref LogLoadToRds, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
+  # predict_batch: 실행이 실패하면 ERROR 한 줄(예외는 다시 던져 epl-lambda-errors도 운다)
+  FailPredictBatch: {Type: AWS::Logs::MetricFilter, Condition: HasPredictBatch, Properties: {LogGroupName: !Ref LogPredictBatch, FilterPattern: '{ $.level = "ERROR" }', MetricTransformations: [{MetricNamespace: EplPreMatch, MetricName: FailedRuns, MetricValue: "1"}]}}
 
   AlarmTopic:
     Type: AWS::SNS::Topic
@@ -371,13 +450,14 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
 
-  # 우리 함수 8개의 Errors 합 (계정 전체 지표는 같은 Learner Lab 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다).
-  # 수식 알람은 넣은 지표마다 과금된다: 8 × $0.10/월. 함수를 더하면 m9를 더한다(수식은 지표 10개까지)
+  # 우리 함수 8개(예측 배치가 있으면 9개)의 Errors 합 (계정 전체 지표는 같은 Learner Lab 계정의 다른 Lambda 오류까지 세어
+  # 11-18에 4시간 ALARM이었다). 수식 알람은 넣은 지표마다 과금된다: 9 × $0.10/월. 수식은 지표 10개까지라 e1 + m1~m9로
+  # 한도에 찼다: 함수를 더 늘리면 알람을 둘로 나눈다
   LambdaErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: epl-lambda-errors
-      AlarmDescription: One of the 8 epl Lambdas ended with an exception or timeout. Runbook infra/runbook.md section 5
+      AlarmDescription: One of the epl Lambdas (8, or 9 with the predict batch) ended with an exception or timeout. Runbook infra/runbook.md section 5
       EvaluationPeriods: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
@@ -436,13 +516,25 @@ Resources:
             Metric: {Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{Name: FunctionName, Value: !Ref CollectNews}]}
             Period: 300
             Stat: Sum
+        - !If
+          - HasPredictBatch
+          - Id: m9
+            ReturnData: false
+            MetricStat:
+              Metric: {Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{Name: FunctionName, Value: !Ref PredictBatch}]}
+              Period: 300
+              Stat: Sum
+          - !Ref AWS::NoValue
 
   # ---------- Logs Insights saved queries ----------
   QueryErrors:
     Type: AWS::Logs::QueryDefinition
     Properties:
       Name: epl/errors
-      LogGroupNames: [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogCollectNews, !Ref LogLoadToRds]
+      LogGroupNames: !If
+        - HasPredictBatch
+        - [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogCollectNews, !Ref LogLoadToRds, !Ref LogPredictBatch]
+        - [!Ref LogCollectFootballData, !Ref LogCollectFpl, !Ref LogCollectFootballDataUk, !Ref LogCollectFplHistory, !Ref LogCollectMatchStats, !Ref LogCollectLineups, !Ref LogCollectNews, !Ref LogLoadToRds]
       QueryString: |
         fields @timestamp, @log, level, message
         | filter level = "ERROR" or level = "WARN" or level = "WARNING"
@@ -474,3 +566,9 @@ Outputs:
     Value: !Ref LoadToRds
   LoaderRule:
     Value: !Ref RuleLoadToRds
+  PredictFunction:
+    Condition: HasPredictBatch
+    Value: !Ref PredictBatch
+  PredictRule:
+    Condition: HasPredictBatch
+    Value: !Ref RulePredictBatch

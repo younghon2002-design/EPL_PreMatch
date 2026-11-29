@@ -6,6 +6,9 @@
 RDS_MASTER_PASSWORD=
 # epl_loader (load_to_rds, DML only). Set the same value with \password in psql (infra/sql/loader-role.sql).
 RDS_LOADER_PASSWORD=
+# epl_predict (9-b predict batch, read only). deploy-app.ps1 needs it once the predict_batch zip is built. Set the same
+# value with \password in psql (infra/sql/predict-role.sql, runbook 1-g).
+RDS_PREDICT_PASSWORD=
 # Existing backend EC2 (its security group gets 5432 to RDS; session-start opens 22/8080 to this PC only)
 BACKEND_INSTANCE_ID=
 # Optional: alarm mails (confirm the SNS subscription mail once)

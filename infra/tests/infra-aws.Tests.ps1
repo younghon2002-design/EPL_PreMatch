@@ -1021,6 +1021,57 @@ Describe 'deploy-app.ps1 news thumbnail switch' {
     }
 }
 
+Describe '9-b predict batch in the session and deploy scripts' {
+    $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+    $end = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-end.ps1')
+    $app = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'deploy-app.ps1')
+    It 'session-start runs the predict batch after RDS and 6b, then turns its schedule on in step 7' {
+        $rds = $start.IndexOf('wait db-instance-available')
+        $b6 = $start.IndexOf('# 6b')
+        $c6 = $start.IndexOf('# 6c')
+        $run = $start.IndexOf('Invoke-Fn $PredictFunction')
+        $s7 = $start.IndexOf("# 7`n")
+        if ($s7 -lt 0) { $s7 = $start.IndexOf("# 7`r`n") }
+        $enable = $start.IndexOf('enable-rule --name $PredictRule')
+        @($rds, $b6, $c6, $run, $s7, $enable) | ForEach-Object { $_ | Should BeGreaterThan 0 }
+        ($rds -lt $b6 -and $b6 -lt $c6 -and $c6 -lt $run -and $run -lt $s7 -and $s7 -lt $enable) | Should Be $true
+    }
+    It 'session-start asks whether the function exists and has -SkipPredict, which also leaves the schedule off' {
+        $start | Should Match 'Test-LambdaExists \$PredictFunction'
+        $start | Should Match '\[switch\]\$SkipPredict'
+        $guard = $start.LastIndexOf('if ($predictDeployed -and -not $SkipPredict) {', $start.IndexOf('enable-rule --name $PredictRule'))
+        $guard | Should BeGreaterThan $start.IndexOf("Write-Host '7. Loader schedule enabled")
+    }
+    It 'session-start never stops on a predict failure (warning only, like 6b)' {
+        $c6 = $start.Substring($start.IndexOf('# 6c'), $start.IndexOf('enable-rule --name $LoaderRule') - $start.IndexOf('# 6c'))
+        $c6 | Should Match 'try \{'
+        $c6 | Should Match '\} catch \{'
+        $c6 | Should Not Match 'throw'
+    }
+    It 'session-end turns the predict schedule off before it stops RDS' {
+        $off = $end.IndexOf('disable-rule --name $PredictRule')
+        $off | Should BeGreaterThan 0
+        $off | Should BeLessThan $end.IndexOf('stop-db-instance')
+    }
+    It 'deploy-app passes the predict code key and password only with a pinned zip, and keeps the schedule state' {
+        @([regex]::Matches($app, 'CodeKeyPredictBatch=')).Count | Should Be 1
+        @([regex]::Matches($app, 'DbPredictPassword=')).Count | Should Be 1
+        $inside = $app.IndexOf('if ($predict) {')
+        $inside | Should BeGreaterThan 0
+        $app.IndexOf('inputsPinned') | Should BeGreaterThan $inside
+        $app.IndexOf('inputsPinned') | Should BeLessThan $app.IndexOf('CodeKeyPredictBatch=')
+        $app.IndexOf("Get-Required `$cfg 'RDS_PREDICT_PASSWORD'") | Should BeGreaterThan $inside
+        $app.IndexOf('} else {', $inside) | Should BeGreaterThan $app.IndexOf('DbPredictPassword=')
+        $app | Should Match 'PredictScheduleState=\$predictState'
+        $app | Should Match '\$predictState = Get-RuleState \$PredictRule'
+    }
+    It 'common.ps1 names the predict function and rule' {
+        $PredictRule | Should Be 'epl-predict-batch'
+        $PredictFunction | Should Be 'epl-predict-batch'
+        ($ModelSources | ConvertFrom-Json).Count | Should Be 4
+    }
+}
+
 Describe 'Test-NoCarriageReturn' {
     $lf = Join-Path $env:TEMP "epl-pester-lf-$([guid]::NewGuid()).sh"
     $crlf = Join-Path $env:TEMP "epl-pester-crlf-$([guid]::NewGuid()).sh"

@@ -1,6 +1,6 @@
 """infra/aws/app.yaml 구조 확인 (AWS를 부르지 않는다. cfn-lint는 따로 돌린다).
 
-epl-lambda-errors 알람은 우리 함수 8개의 AWS/Lambda Errors 합만 본다: 계정 전체 지표(차원 없음)는 같은 Learner Lab
+epl-lambda-errors 알람은 우리 함수 8개(예측 배치가 있으면 9개)의 AWS/Lambda Errors 합만 본다: 계정 전체 지표(차원 없음)는 같은 Learner Lab
 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다. 수식 알람은 ReturnData true가 정확히 하나여야 배포된다.
 """
 
@@ -12,9 +12,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+import build_zips
 from collect_lineups import handler as lineups
 from collect_news import handler as news
 from collect_news import rss, summarize
+from predict_batch import handler as predict
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "infra" / "aws" / "app.yaml"
 
@@ -45,10 +47,31 @@ def lambda_functions(resources):
     return {name for name, r in resources.items() if r["Type"] == "AWS::Lambda::Function"}
 
 
+def template():
+    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=CfnLoader)
+
+
+def when_predict(node):
+    """!If [HasPredictBatch, 있을 때, 없을 때] → (있을 때, 없을 때). 그 밖의 값은 (값, 값)."""
+    if isinstance(node, dict) and "!If" in node:
+        condition, present, absent = node["!If"]
+        assert condition == "HasPredictBatch"
+        return present, absent
+    return node, node
+
+
+PREDICT_RESOURCES = ("PredictBatch", "LogPredictBatch", "AsyncPredictBatch", "RulePredictBatch", "PermPredictBatch",
+                     "FailPredictBatch")
+
+
 def test_the_errors_alarm_sums_exactly_our_functions(resources):
     alarm = resources["LambdaErrorsAlarm"]["Properties"]
     assert "MetricName" not in alarm and "Namespace" not in alarm  # 계정 전체 지표로 되돌리지 않는다
     metrics = alarm["Metrics"]
+    # 예측 배치 m9는 그 함수가 있을 때만 (없으면 AWS::NoValue로 빠진다)
+    conditional = [m for m in metrics if "!If" in m]
+    assert len(conditional) == 1 and when_predict(conditional[0])[1] == {"!Ref": "AWS::NoValue"}
+    metrics = [when_predict(m)[0] for m in metrics]
     returned = [m for m in metrics if m.get("ReturnData") is True]
     assert len(returned) == 1 and returned[0]["Expression"] == "SUM(METRICS())"
     stats = [m for m in metrics if "MetricStat" in m]
@@ -62,7 +85,7 @@ def test_the_errors_alarm_sums_exactly_our_functions(resources):
         dims = metric["Dimensions"]
         assert len(dims) == 1 and dims[0]["Name"] == "FunctionName"
         refs.append(dims[0]["Value"]["!Ref"])
-    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 8
+    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 9
     assert len(metrics) <= 10  # 수식 알람의 지표 상한
     assert alarm["TreatMissingData"] == "notBreaching"
     assert alarm["Threshold"] == 1 and alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
@@ -71,6 +94,9 @@ def test_the_errors_alarm_sums_exactly_our_functions(resources):
 def test_the_failed_runs_alarm_still_counts_error_lines_of_every_function(resources):
     filters = [r["Properties"] for r in resources.values() if r["Type"] == "AWS::Logs::MetricFilter"]
     assert len(filters) == len(lambda_functions(resources))
+    # 함수마다 자기 로그 그룹에 하나씩 (다른 함수의 그룹을 두 번 보면 개수는 같아도 한 함수의 ERROR를 못 센다)
+    groups = [resources[n]["Properties"]["LoggingConfig"]["LogGroup"] for n in lambda_functions(resources)]
+    assert sorted(f["LogGroupName"]["!Ref"] for f in filters) == sorted(g["!Ref"] for g in groups)
     assert {f["FilterPattern"] for f in filters} == {'{ $.level = "ERROR" }'}
     assert resources["FailedRunsAlarm"]["Properties"]["MetricName"] == "FailedRuns"
 
@@ -162,5 +188,55 @@ def test_news_has_the_same_companions_as_every_function(resources):
     refs = [r["Properties"]["FunctionName"] for r in resources.values()
             if r["Type"] in ("AWS::Lambda::EventInvokeConfig", "AWS::Lambda::Permission")]
     assert refs.count({"!Ref": "CollectNews"}) == 2
-    groups = resources["QueryErrors"]["Properties"]["LogGroupNames"]
-    assert {"!Ref": "LogCollectNews"} in groups and len(groups) == len(lambda_functions(resources))
+    present, absent = when_predict(resources["QueryErrors"]["Properties"]["LogGroupNames"])
+    assert {"!Ref": "LogCollectNews"} in present and len(present) == len(lambda_functions(resources))
+    assert absent == [g for g in present if g != {"!Ref": "LogPredictBatch"}] and len(absent) == len(present) - 1
+
+
+# 9-b 예측 배치 (영훈 11-29: 동봉 zip, 06:00 UTC, 예약은 적재처럼 session-start가 켜고 session-end가 끈다)
+
+def test_every_predict_resource_exists_only_with_its_code_key(resources):
+    t = template()
+    assert t["Conditions"]["HasPredictBatch"] == {"!Not": [{"!Equals": [{"!Ref": "CodeKeyPredictBatch"}, ""]}]}
+    assert {n for n, r in resources.items() if r.get("Condition") == "HasPredictBatch"} == set(PREDICT_RESOURCES)
+    assert {n for n, o in t["Outputs"].items() if o.get("Condition") == "HasPredictBatch"} == {"PredictFunction",
+                                                                                               "PredictRule"}
+    params = t["Parameters"]
+    assert params["CodeKeyPredictBatch"]["Default"] == ""                  # 없으면 예측 배치 없이 배포된다
+    password = params["DbPredictPassword"]
+    assert password["NoEcho"] is True and password["Default"] == "" and password["AllowedPattern"] == "^$|^.{16,}$"
+    rule = t["Rules"]["PredictBatchNeedsItsPassword"]
+    assert rule["RuleCondition"] == t["Conditions"]["HasPredictBatch"]
+    assert rule["Assertions"][0]["Assert"] == {"!Not": [{"!Equals": [{"!Ref": "DbPredictPassword"}, ""]}]}
+
+
+def test_the_predict_function_runs_inside_the_vpc_as_the_read_only_user(resources):
+    fn, loader = resources["PredictBatch"]["Properties"], resources["LoadToRds"]["Properties"]
+    assert fn["FunctionName"] == "epl-predict-batch" and fn["Handler"] == "predict_batch.handler.handler"
+    assert fn["Runtime"] == "python3.13" and fn["Architectures"] == ["x86_64"] and fn["Role"] == {"!Ref": "LabRoleArn"}
+    assert fn["VpcConfig"] == loader["VpcConfig"]                          # 같은 서브넷·보안 그룹 (S3 게이트웨이 + RDS만)
+    assert fn["Code"] == {"S3Bucket": {"!Ref": "BucketName"}, "S3Key": {"!Ref": "CodeKeyPredictBatch"}}
+    assert fn["LoggingConfig"]["LogFormat"] == "JSON" and fn["LoggingConfig"]["LogGroup"] == {"!Ref": "LogPredictBatch"}
+    env = fn["Environment"]["Variables"]
+    assert env["DB_USER"] == {"!Ref": "DbPredictUser"} and env["DB_PASSWORD"] == {"!Ref": "DbPredictPassword"}
+    assert {k: env[k] for k in ("STORAGE", "DB_URL", "DB_SSLMODE", "DB_SSLROOTCERT")} == \
+           {k: loader["Environment"]["Variables"][k] for k in ("STORAGE", "DB_URL", "DB_SSLMODE", "DB_SSLROOTCERT")}
+    assert env["DB_SSLROOTCERT"] == build_zips.CA_PATH_IN_LAMBDA and env["MODEL_SOURCE"] == "rds"
+    # 실행 폴더·입력은 핸들러가 정한다 (실행마다 새 /tmp 폴더, zip 안 입력)
+    assert not {"MODEL_DATA_DIR", "MODEL_HISTORY_CSV", "MODEL_INPUT_DIR", "PREDICT_WORK_DIR"} & set(env)
+    assert fn["MemorySize"] == 1769 and "ReservedConcurrentExecutions" not in fn
+    # 리허설(Lambda 이미지, 1 CPU, 합성 전체 크기) 35~40초 + 자식 단계 여유(STEP_MARGIN) < 제한 시간
+    assert 40 * 5 + predict.STEP_MARGIN_SECONDS < fn["Timeout"] <= 900
+
+
+def test_the_predict_schedule_is_daily_and_switched_like_the_loader(resources):
+    rule = resources["RulePredictBatch"]["Properties"]
+    assert rule["Name"] == "epl-predict-batch" and rule["ScheduleExpression"] == "cron(0 6 * * ? *)"   # 15:00 KST
+    assert rule["State"] == {"!Ref": "PredictScheduleState"}
+    event = json.loads(rule["Targets"][0]["Input"])
+    assert event == {"entryPoint": "schedule"} and predict.check_event(event) == "schedule"
+    params = template()["Parameters"]
+    assert params["PredictScheduleState"]["Default"] == "DISABLED" == params["LoaderScheduleState"]["Default"]
+    assert params["PredictScheduleState"]["AllowedValues"] == ["ENABLED", "DISABLED"]
+    perm = resources["PermPredictBatch"]["Properties"]
+    assert perm["SourceArn"] == {"!GetAtt": "RulePredictBatch.Arn"} and perm["Principal"] == "events.amazonaws.com"

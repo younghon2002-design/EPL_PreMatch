@@ -10,7 +10,11 @@
 #   5 catch-up collection (sync invokes, one at a time)  6 pending load until nothing is left
 #   6b teammate model outputs: fetch branch model-outputs, upload new files, load the model sources
 #      (upload-model-outputs.ps1; after 6 so new matches are there for the team-pair lookup; a failure is only a warning)
-#   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap)
+#   6c 9-b predict batch (if epl-predict-batch exists): one run on the RDS just loaded, then the model sources are
+#      loaded (after 6b, so its results are the latest of the day; a failure is only a warning, the PC batch is the
+#      backup)
+#   7 enable the loader schedule (after the manual load: reserved concurrency 1 would throttle an overlap) and the
+#     predict batch schedule (06:00 UTC). Both stay off on a day with only Start Lab, when RDS is stopped
 #   8 checks (-Web asg: healthy targets, then the ALB address)
 # Do not run collectors locally on the same UTC day (API-Football 100 calls/day).
 # Before the app stack exists (no loader rule, as on the 8-a2 day) steps 5-7 are skipped: EC2 and RDS only.
@@ -21,6 +25,7 @@ param(
     [int]$LoaderDays = 8,
     [switch]$SkipCollect,
     [switch]$SkipModelOutputs,  # skip 6b (the 9-a deploy day: the old loader rejects the pending "sources" field)
+    [switch]$SkipPredict,       # skip 6c and leave the predict batch schedule off (runbook 1-g)
     [switch]$RemoveOpenRules,   # also revoke 0.0.0.0/0 rules on ports 22/8080 of the backend security group
     [ValidateSet('ec2', 'asg')][string]$Web = 'ec2',   # asg: ALB + Auto Scaling (8-b) instead of the spare epl-web
     [ValidateRange(1, 2)][int]$MinSize = 1,            # 2 on recording / presentation days (one per AZ)
@@ -197,10 +202,39 @@ if ($appDeployed -and -not $SkipModelOutputs) {
     }
 }
 
+# 6c
+$predictDeployed = $appDeployed -and (Test-LambdaExists $PredictFunction)
+if ($appDeployed -and -not $predictDeployed) { Write-Host '6c. No epl-predict-batch yet (runbook 1-g); skipped' }
+if ($predictDeployed -and $SkipPredict) { Write-Host '6c. Predict batch skipped (-SkipPredict); its schedule stays off' }
+if ($predictDeployed -and -not $SkipPredict) {
+    Write-Host '6c. Predict batch (epl-predict-batch), then the loader for the model sources'
+    try {
+        $p = Invoke-Fn $PredictFunction '{"entryPoint": "session-start"}'
+        if ($p.FunctionError) {
+            Write-Warning "6c: the predict batch failed ($($p.Body.errorType): $(Get-FirstLine $p.Body.errorMessage)). Session start goes on (the teammate PC batch is the backup); runbook 1-g"
+        } else {
+            $b = $p.Body
+            Write-Host ("   at {0}: {1} predictions, after round {2}, {3}s" -f $b.at, $b.predictions, $b.afterRound, $b.durations.total)
+            $l = Invoke-Fn $LoaderFunction ('{"mode": "pending", "days": 2, "entryPoint": "session-start", "sources": ' + $ModelSources + '}')
+            if ($l.FunctionError) {
+                Write-Warning "6c: loading the model sources raised $($l.Body.errorType); the loader schedule takes them later"
+            } else {
+                Write-Host ("   loaded {0} (failed {1})" -f $l.Body.loaded, $l.Body.failed)
+            }
+        }
+    } catch {
+        Write-Warning "6c failed: $($_.Exception.Message). Session start goes on; run it again by hand (runbook 1-g)"
+    }
+}
+
 # 7
 if ($appDeployed) {
     Invoke-Aws events enable-rule --name $LoaderRule | Out-Null
     Write-Host '7. Loader schedule enabled (every 5 minutes)'
+    if ($predictDeployed -and -not $SkipPredict) {
+        Invoke-Aws events enable-rule --name $PredictRule | Out-Null
+        Write-Host '   Predict batch schedule enabled (06:00 UTC = 15:00 KST)'
+    }
 }
 
 # 8
