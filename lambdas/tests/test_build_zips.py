@@ -1,16 +1,19 @@
 """배포용 zip(build_zips.py): 들어갈 것과 들어가면 안 되는 것, CA 확인, 같은 입력 → 같은 해시, 압축을 푼 곳에서 import.
 
-pip는 부르지 않는다(가짜 설치기가 최소 pg8000 흉내를 만든다). 실제 PyPI 휠로 확인하려면
-BUILD_ZIPS_REAL_PIP=1 로 test_real_pip_build_imports_the_loader 를 켠다(네트워크 필요).
+pip는 부르지 않는다(가짜 설치기가 최소 pg8000 흉내를 만든다. predict_batch는 requirements-predict.txt의 패키지 이름마다
+빈 패키지를 만든다). predict_batch의 고정 입력은 가짜 파일로 두고 고정 sha256을 그 값으로 바꿔 끼운다.
+실제 PyPI 휠로 확인하려면 BUILD_ZIPS_REAL_PIP=1 로 test_real_pip_build_imports_the_loader 를 켠다(네트워크 필요).
 """
 
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from cryptography import x509
@@ -42,10 +45,36 @@ def ca_file(tmp_path):
     return path
 
 
+IMPORT_NAMES = {"python-dateutil": "dateutil"}
+
+
+def fake_predict_packages(requirements, target):
+    """-r requirements-predict.txt: 고정한 이름마다 빈 패키지 + dist-info, tzdata Europe/London, 빼야 할 tests 폴더."""
+    for line in Path(requirements[requirements.index("-r") + 1]).read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, version = line.split()[0].split("==")
+        module = IMPORT_NAMES.get(name, name.replace("-", "_"))
+        (target / module).mkdir()
+        (target / module / "__init__.py").write_text("", encoding="utf-8")
+        (target / f"{name.replace('-', '_')}-{version}.dist-info").mkdir()
+    (target / "numpy" / "tests").mkdir()
+    (target / "numpy" / "tests" / "test_core.py").write_text("", encoding="utf-8")
+    (target / "tzdata" / "zoneinfo" / "Europe").mkdir(parents=True)
+    (target / "tzdata" / "zoneinfo" / "Europe" / "London").write_bytes(b"TZif")
+
+
 def fake_installer(calls):
     """pip 대신: requirements를 기록하고 pg8000 흉내와 dist-info, 버려야 할 캐시를 만든다."""
     def install(requirements, target):
         calls.append(list(requirements))
+        if "-r" in requirements:
+            fake_predict_packages(requirements, target)
+            if any(r.startswith("boto3==") for r in requirements):
+                (target / "boto3").mkdir()
+                (target / "boto3" / "__init__.py").write_text("", encoding="utf-8")
+                (target / "boto3-1.43.121.dist-info").mkdir()
+            return
         pkg = target / "pg8000"
         pkg.mkdir()
         (pkg / "__init__.py").write_text("", encoding="utf-8")
@@ -64,10 +93,23 @@ def fake_installer(calls):
 
 
 @pytest.fixture
-def built(tmp_path, ca_file):
+def model_inputs(tmp_path, monkeypatch):
+    """predict_batch 고정 입력 가짜 두 개. 고정 sha256을 이 파일들 값으로 바꿔 끼운다."""
+    folder = tmp_path / "model-inputs"
+    folder.mkdir()
+    pins = {}
+    for name in build_zips.PREDICT_INPUTS:
+        (folder / name).write_bytes(f"fake {name}".encode())
+        pins[name] = build_zips.sha256_of(folder / name)
+    monkeypatch.setattr(build_zips, "PREDICT_INPUTS", pins)
+    return folder
+
+
+@pytest.fixture
+def built(tmp_path, ca_file, model_inputs):
     calls = []
     out = tmp_path / "out"
-    manifest = build_zips.build(out, ca_file, installer=fake_installer(calls), commit="test")
+    manifest = build_zips.build(out, ca_file, installer=fake_installer(calls), commit="test", model_inputs=model_inputs)
     return out, manifest, calls
 
 
@@ -95,15 +137,18 @@ def test_nothing_forbidden_goes_into_any_zip(built):
             assert not name.endswith((".pyc", ".env")) and not any(p.startswith(".env") for p in parts), name
             assert name not in ("run_local.py", "build_zips.py", "labsuser.pem"), name
             if name.endswith(".pem"):
-                assert (fn, name) == ("load_to_rds", "certs/global-bundle.pem")
-            # 다른 함수의 코드가 섞이지 않는다
-            assert parts[0] not in set(build_zips.FUNCTIONS) - {fn}, name
+                assert fn in ("load_to_rds", "predict_batch") and name == "certs/global-bundle.pem"
+            # 다른 함수의 코드가 섞이지 않는다 (예측 배치의 적재 파서만 예외: 쓰기 전 검사)
+            if parts[0] in set(build_zips.FUNCTIONS) - {fn}:
+                assert fn == "predict_batch" and name in build_zips.PREDICT_SHARED, name
 
 
-def test_only_the_loader_gets_packages_and_the_ca(built, ca_file):
+def test_only_the_db_functions_get_packages_and_the_ca(built, ca_file):
     out, manifest, calls = built
     assert calls == [["pg8000==1.31.6", "scramp==1.5.0", "asn1crypto==1.5.1", "python-dateutil==2.9.0.post0",
-                      "six==1.17.0"]]
+                      "six==1.17.0"],
+                     ["-r", str(build_zips.LAMBDAS_DIR / "requirements-predict.txt"), "--no-deps", "--require-hashes",
+                      "--platform", "manylinux_2_28_x86_64"]]
     loader = names(out / "load_to_rds.zip")
     assert "pg8000/native.py" in loader and "pg8000-1.31.6.dist-info/METADATA" in loader
     with zipfile.ZipFile(out / "load_to_rds.zip") as zf:
@@ -184,10 +229,10 @@ def test_manifest_matches_the_files(built):
     assert manifest["python"] == "3.13" and manifest["boto3Bundled"] is False
 
 
-def test_bundle_boto3_goes_into_every_zip(tmp_path, ca_file):
+def test_bundle_boto3_goes_into_every_zip(tmp_path, ca_file, model_inputs):
     calls = []
     manifest = build_zips.build(tmp_path / "out", ca_file, installer=fake_installer(calls), bundle_boto3=True,
-                                commit="test")
+                                commit="test", model_inputs=model_inputs)
     assert len(calls) == len(build_zips.FUNCTIONS)
     assert all(c[-2:] == ["boto3==1.43.121", "botocore==1.43.121"] for c in calls)
     assert manifest["boto3Bundled"] is True
@@ -261,3 +306,121 @@ def test_the_unzipped_news_collector_reads_its_feed_table(built, tmp_path):
                             timeout=60)
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["62", "20", "collect-news"]
+
+
+# 예측 배치 (9-b)
+
+def test_the_predict_zip_holds_the_model_inputs_parsers_and_packages(built, model_inputs, ca_file):
+    out, manifest, _ = built
+    entries = names(out / "predict_batch.zip")
+    with zipfile.ZipFile(out / "predict_batch.zip") as zf:
+        for name in build_zips.MODEL_FILES:
+            assert zf.read(f"model/{name}") == (build_zips.REPO_ROOT / "model" / name).read_bytes()
+        for name in build_zips.PREDICT_INPUTS:
+            assert zf.read(f"predict_batch/inputs/{name}") == (model_inputs / name).read_bytes()
+        assert zf.read("certs/global-bundle.pem") == ca_file.read_bytes()
+    assert set(build_zips.PREDICT_SHARED) <= set(entries)
+    assert not any(n.startswith("load_to_rds/") and n not in build_zips.PREDICT_SHARED for n in entries)
+    assert "numpy/__init__.py" in entries and "tzdata/zoneinfo/Europe/London" in entries
+    assert not any("/tests/" in n for n in entries)                     # 패키지 tests 폴더는 뺀다
+    assert not any(n.startswith("model/") and n[6:] not in build_zips.MODEL_FILES for n in entries)
+    info = manifest["functions"]["predict_batch"]
+    assert info["inputsPinned"] is True and info["inputs"] == build_zips.PREDICT_INPUTS
+    assert info["unzippedBytes"] == sum(i.file_size for i in zipfile.ZipFile(out / "predict_batch.zip").infolist())
+    assert set(info["packages"]) == set(build_zips.pinned_names("requirements-predict.txt"))
+    assert manifest["skipped"] == {}
+
+
+@pytest.mark.parametrize("problem", ["missing", "unpinned", "different"])
+def test_unusable_inputs_skip_only_the_predict_zip(tmp_path, ca_file, model_inputs, monkeypatch, capsys, problem):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "predict_batch.zip").write_bytes(b"from an earlier build")
+    if problem == "missing":
+        (model_inputs / "apifootball_matches.csv").unlink()
+    elif problem == "unpinned":
+        monkeypatch.setitem(build_zips.PREDICT_INPUTS, "apifootball_matches.csv", None)
+    else:
+        (model_inputs / "apifootball_matches.csv").write_bytes(b"another file")
+    manifest = build_zips.build(out, ca_file, installer=fake_installer([]), commit="test", model_inputs=model_inputs)
+    assert set(manifest["functions"]) == set(build_zips.FUNCTIONS) - {"predict_batch"}
+    reason = manifest["skipped"]["predict_batch"]
+    assert {"missing": "not in", "unpinned": "no pinned sha256 yet", "different": "is not the pinned"}[problem] in reason
+    assert not (out / "predict_batch.zip").exists()                      # 지난 zip이 남아 올라가지 않게
+    assert json.loads((out / "manifest.json").read_text(encoding="utf-8"))["skipped"] == manifest["skipped"]
+
+
+def test_main_warns_and_only_fails_when_nothing_was_built(tmp_path, ca_file, model_inputs, monkeypatch, capsys):
+    (model_inputs / "apifootball_matches.csv").unlink()
+    monkeypatch.setattr(build_zips, "pip_install", fake_installer([]))
+    monkeypatch.setattr(build_zips, "git_commit", lambda: "test")
+    common = ["--out", str(tmp_path / "out"), "--ca", str(ca_file), "--model-inputs", str(model_inputs)]
+    assert build_zips.main(common) == 0
+    assert "WARNING: predict_batch.zip skipped" in capsys.readouterr().err
+    assert build_zips.main(common + ["--only", "predict_batch"]) == 1
+
+
+def test_rehearsal_inputs_skip_the_pin_and_say_so(tmp_path, ca_file, model_inputs, monkeypatch):
+    monkeypatch.setattr(build_zips, "PREDICT_INPUTS", dict.fromkeys(build_zips.PREDICT_INPUTS))   # 고정값 없음
+    manifest = build_zips.build(tmp_path / "out", ca_file, functions=("predict_batch",), installer=fake_installer([]),
+                                commit="test", rehearsal_inputs=model_inputs)
+    info = manifest["functions"]["predict_batch"]
+    assert info["inputsPinned"] is False and set(info["inputs"]) == set(build_zips.PREDICT_INPUTS)
+
+
+def test_packages_must_be_exactly_the_pinned_ones(tmp_path, ca_file, model_inputs):
+    def install(requirements, target):
+        fake_installer([])(requirements, target)
+        (target / "requests-2.0.dist-info").mkdir()                       # 목록에 없는 패키지가 따라옴
+
+    with pytest.raises(build_zips.BuildError, match="differ from requirements-predict.txt"):
+        build_zips.build(tmp_path / "out", ca_file, functions=("predict_batch",), installer=install, commit="test",
+                         model_inputs=model_inputs)
+
+
+def test_the_unzipped_size_limit_stops_the_build(tmp_path, ca_file, model_inputs, monkeypatch):
+    monkeypatch.setattr(build_zips, "LAMBDA_UNZIPPED_LIMIT", 1000)
+    with pytest.raises(build_zips.BuildError, match="over the Lambda limit"):
+        build_zips.build(tmp_path / "out", ca_file, functions=("predict_batch",), installer=fake_installer([]),
+                         commit="test", model_inputs=model_inputs)
+
+
+def test_predict_requirements_are_fully_pinned_and_match_the_model():
+    lines = build_zips.read_requirements("requirements-predict.txt")
+    assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[^ ]+ --hash=sha256:[0-9a-f]{64}", line) for line in lines), lines
+    ours = build_zips.pinned_names("requirements-predict.txt")
+    batch = {}
+    for line in (build_zips.REPO_ROOT / "model" / "requirements-batch.txt").read_text(encoding="utf-8").splitlines():
+        if "==" in line and not line.startswith("#"):
+            name, version = line.split("#")[0].split("==")
+            batch[name.strip().lower()] = version.strip()
+    assert {k: ours[k] for k in batch} == batch                          # numpy·pandas·openpyxl
+    loader = {line.split("==")[0].lower(): line.split("==")[1] for line in build_zips.read_requirements("requirements.txt")}
+    assert {k: ours[k] for k in loader} == loader                        # pg8000과 그 의존성
+    assert "tzdata" in ours and not {"scipy", "scikit-learn"} & set(ours)
+
+
+
+@pytest.mark.parametrize(("name", "allowed"), [
+    ("pandas/core/tools/datetimes.py", True),      # 패키지 코드 (pd.to_datetime)
+    ("tools/model_ref.py", False), ("common/tools/x.py", False), ("collect_fpl/tools/x.py", False),
+    ("numpy/tests/test_x.py", False), ("pg8000/__pycache__/x.pyc", False),
+], ids=["package-tools", "repo-tools", "common-tools", "function-tools", "package-tests", "pycache"])
+def test_tools_is_only_forbidden_in_our_folders(name, allowed):
+    entries = ["collect_fpl/__init__.py", "collect_fpl/handler.py", "common/__init__.py", name]
+    if allowed:
+        build_zips.check_entries("collect_fpl", entries)
+    else:
+        with pytest.raises(build_zips.BuildError, match="forbidden entry"):
+            build_zips.check_entries("collect_fpl", entries)
+
+
+def test_another_functions_code_is_refused_except_the_predict_parsers():
+    with pytest.raises(build_zips.BuildError, match="belongs to another function"):
+        build_zips.check_entries("collect_fpl", ["collect_fpl/__init__.py", "collect_fpl/handler.py",
+                                                 "common/__init__.py", "load_to_rds/base.py"])
+    required = sorted({f"predict_batch/{n}" for n in ("__init__.py", "handler.py")} | {"common/__init__.py"}
+                      | set(build_zips.SPECS["predict_batch"].required) | {"certs/global-bundle.pem"})
+    build_zips.check_entries("predict_batch", required + list(build_zips.PREDICT_SHARED))
+    with pytest.raises(build_zips.BuildError, match="belongs to another function"):
+        build_zips.check_entries("predict_batch", required + ["load_to_rds/handler.py"])
