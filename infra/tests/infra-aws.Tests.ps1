@@ -179,6 +179,27 @@ Describe 'Error text never carries key-like values (Get-FirstLine)' {
     }
 }
 
+Describe 'Get-ErrorSummary (9-b review L2: the 6c warning shows the exception line too)' {
+    It 'joins the first line and the last line of a predict batch failure' {
+        $m = "export failed, saved the predictions only (raw/model-predictions/2026-12-11/060012.csv); ratings, simulation and performance were not written`nexport failed (exit 1):`nTraceback (most recent call last):`n  File ""/var/task/model/step1_adjusted_xg.py"", line 109, in check_stints`nAssertionError: 2026: new stint teams [x] != teams not in the previous season [y]`n"
+        $s = Get-ErrorSummary $m
+        $s | Should Match '^export failed, saved the predictions only \(raw/model-predictions/2026-12-11/060012\.csv\)'
+        $s | Should Match ' \.\.\. AssertionError: 2026: new stint teams \[x\] != teams not in the previous season \[y\]$'
+    }
+    It 'gives a one-line message once' { Get-ErrorSummary 'MODEL_SOURCE must be rds' | Should Be 'MODEL_SOURCE must be rds' }
+    It 'hides key-like values and cuts long lines in the last line too' {
+        $s = Get-ErrorSummary "first`nDB_PASSWORD=hunter2"
+        $s | Should Not Match 'hunter2'
+        (Get-LastLine ("a`n" + ('y' * 500))).Length | Should Be 200
+    }
+    It 'session-start 6c shows it and says when only the export failed' {
+        $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+        $start | Should Match 'Get-ErrorSummary \$p\.Body\.errorMessage'
+        $start | Should Match "errorType -eq 'ExportFailed'"
+        $start | Should Not Match 'Get-FirstLine \$p\.Body\.errorMessage'
+    }
+}
+
 Describe 'Windows PowerShell 5.1: a missing resource does not stop the script (11-26 session-start step 5)' {
     # A fake aws.cmd first on PATH writes the error to stderr like the real CLI. Under 'Stop' the old
     # "& aws ... 2>$null" turned that stderr into a terminating NativeCommandError.

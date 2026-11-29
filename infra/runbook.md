@@ -627,7 +627,7 @@ $env:VITE_NEWS_V2 = 'on'; $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p
 - 같은 세션에서 `session-start.ps1 -Web asg`를 다시 돌려도 `epl-alb`를 새로 만들지 않는다(ALB는 시간 단위 올림 과금이라 두 번 만들면 그 시간을 두 번 낸다)
 
 - **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
-- **6c 예측 배치** (9-b, 1-g를 마친 뒤부터. `epl-predict-batch`가 없으면 한 줄 안내 후 건너뜀): 6b 뒤에 한 번 실행하고(그날 결과 중 가장 늦어 화면에 보인다), 모델 원본 넷을 적재한다. 실패해도 경고만 내고 세션 시작은 계속한다(팀원 PC 배치가 예비, 실패 알람은 울린다). 7에서 적재 예약과 함께 예측 예약(06:00 UTC)도 켠다. 건너뛰려면 `-SkipPredict`(6c도 예측 예약 켜기도 하지 않는다)
+- **6c 예측 배치** (9-b, 1-g를 마친 뒤부터. `epl-predict-batch`가 없으면 한 줄 안내 후 건너뜀): 6b 뒤에 한 번 실행하고(그날 결과 중 가장 늦어 화면에 보인다), 모델 원본 넷을 적재한다. 실패해도 경고만 내고 세션 시작은 계속한다(팀원 PC 배치가 예비, 실패 알람은 울린다). 경고에는 오류의 첫 줄(어느 단계, 무엇을 저장했는지)과 마지막 줄(모델이 낸 예외, 예: `AssertionError ...`)이 나온다. `ExportFailed`면 예측은 저장됐고 7의 적재 예약이 적재한다(5절 표). 7에서 적재 예약과 함께 예측 예약(06:00 UTC)도 켠다. 건너뛰려면 `-SkipPredict`(6c도 예측 예약 켜기도 하지 않는다)
 - **9-a 배포 전에는 `-SkipModelOutputs`를 붙인다**(예: 11-22 경기일 `.\infra\aws\session-start.ps1 -Backfill -MatchStatsLimit 20 -SkipModelOutputs`). 브랜치가 있으면 옛 load_to_rds가 6b 적재 호출의 `sources` 필드를 거절해(DB는 그대로) 경고로 끝나고 `epl-lambda-errors` 알람이 울린다. 브랜치가 없으면 붙이지 않아도 경고 한 줄로 끝나지만, 붙이면 fetch도 하지 않는다
 - 팀원은 매일 10:30(KST)까지 push한다. 그보다 일찍 세션을 켰으면 push 뒤에 `.\infra\aws\upload-model-outputs.ps1`만 다시 돌린다(5분 예약 적재와 겹치면 1분 뒤 다시 시도). 올리기 전에 확인만 하려면 `-DryRun`
 
@@ -689,7 +689,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 | --- | --- | --- |
 | `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
 | `epl-lambda-errors` | 우리 함수 8개(예측 배치가 있으면 9개) 중 하나가 예외·시간 초과로 끝남(그 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표. 예측 배치는 `Predict batch failed (...)` 줄(1-g 6). 예약이 RDS가 꺼진 시간에 돌았으면 session-end를 건너뛴 것이다 |
-| 둘 다, 예측 배치에서 매일(2026-12-11부터) | `Predict batch failed (...): ExportFailed: export failed, saved the predictions only (...)`이고 오류 마지막 줄이 `AssertionError: 2026: 새 구간 팀 [...] ≠ 직전 시즌에 없던 팀 [...]`(`in check_stints`, `in state`) = 팀원 `export_outputs`의 0라운드 상태 문제(1-g '알려진 위험') | 경기 예측은 저장·적재된다(`collection_runs`의 `model-batch` success). 레이팅·시뮬레이션·성적이 멈춘 날짜를 적고 팀원에게 알린다. 팀원 PC 배치도 같은 이유로 멈춘다 |
+| 둘 다, 예측 배치에서 매일(2026-12-11부터) | `Predict batch failed (...): ExportFailed: export failed, saved the predictions only (...)`이고 오류 마지막 줄이 `AssertionError: 2026: 새 구간 팀 [...] ≠ 직전 시즌에 없던 팀 [...]`(`in check_stints`, `in state`) = 팀원 `export_outputs`의 0라운드 상태 문제(1-g '알려진 위험'). session-start 6c 경고 끝에도 이 `AssertionError` 줄이 나온다 | 경기 예측은 저장·적재된다(`collection_runs`의 `model-batch` success). 레이팅·시뮬레이션·성적이 멈춘 날짜를 적고 팀원에게 알린다. 팀원 PC 배치도 같은 이유로 멈춘다 |
 
 **먼저 볼 것 순서**
 

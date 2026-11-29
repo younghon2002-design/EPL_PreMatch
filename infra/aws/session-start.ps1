@@ -211,7 +211,10 @@ if ($predictDeployed -and -not $SkipPredict) {
     try {
         $p = Invoke-Fn $PredictFunction '{"entryPoint": "session-start"}'
         if ($p.FunctionError) {
-            Write-Warning "6c: the predict batch failed ($($p.Body.errorType): $(Get-FirstLine $p.Body.errorMessage)). Session start goes on (the teammate PC batch is the backup); runbook 1-g"
+            Write-Warning "6c: the predict batch failed ($($p.Body.errorType): $(Get-ErrorSummary $p.Body.errorMessage)). Session start goes on (the teammate PC batch is the backup); runbook 1-g, section 5"
+            if ($p.Body.errorType -eq 'ExportFailed') {
+                Write-Host '   Only the export failed: the predictions were saved, and the loader schedule (step 7) loads them'
+            }
         } else {
             $b = $p.Body
             Write-Host ("   at {0}: {1} predictions, after round {2}, {3}s" -f $b.at, $b.predictions, $b.afterRound, $b.durations.total)

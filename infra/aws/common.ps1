@@ -85,6 +85,23 @@ function Get-FirstLine([string]$Text) {
     return $line
 }
 
+# Last non-empty line, the same way (hidden values, at most 200 characters)
+function Get-LastLine([string]$Text) {
+    $line = "$($Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)".Trim()
+    $line = Protect-SecretText $line
+    if ($line.Length -gt 200) { $line = $line.Substring(0, 200) }
+    return $line
+}
+
+# First and last lines of an error message (9-b review L2): a predict batch failure says on its first line which step
+# failed and what was saved, and ends with the exception the model raised (e.g. the check_stints AssertionError)
+function Get-ErrorSummary([string]$Text) {
+    $first = Get-FirstLine $Text
+    $last = Get-LastLine $Text
+    if ($last -eq $first) { return $first }
+    return "$first ... $last"
+}
+
 # Does the Lambda function exist (epl-collect-news before deploy-app.ps1 with collect_news)? Other failures throw.
 function Test-LambdaExists([string]$Name) {
     return (Invoke-AwsLookup 'ResourceNotFoundException' lambda get-function --function-name $Name --query 'Configuration.FunctionName' --output text).Found
