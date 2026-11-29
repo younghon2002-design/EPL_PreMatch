@@ -106,6 +106,16 @@ def model_inputs(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def main_with_fake_pip(monkeypatch):
+    """가짜 pip로 도는 build_zips.main. build의 installer 기본값은 정의할 때 묶여서 pip_install을 바꿔도 main이
+    실제 pip(PyPI)를 부른다. 그래서 build를 감싸 가짜 installer만 쓰게 하고, 커밋도 고정한다."""
+    real_build = build_zips.build
+    monkeypatch.setattr(build_zips, "build", lambda *a, **k: real_build(*a, installer=fake_installer([]), **k))
+    monkeypatch.setattr(build_zips, "git_commit", lambda: "test")
+    return build_zips.main
+
+
+@pytest.fixture
 def built(tmp_path, ca_file, model_inputs):
     calls = []
     out = tmp_path / "out"
@@ -250,17 +260,14 @@ def test_bundle_boto3_goes_into_every_zip_but_the_hashed_predict_zip(tmp_path, c
         for info in on_disk["functions"].values())
 
 
-def test_main_says_the_predict_zip_uses_the_runtime_boto3(tmp_path, ca_file, model_inputs, monkeypatch, capsys):
-    # build의 installer 기본값은 정의할 때 묶여 pip_install을 바꿔도 main이 실제 pip를 부른다. build를 감싸 가짜만 쓴다
-    real_build = build_zips.build
-    monkeypatch.setattr(build_zips, "build", lambda *a, **k: real_build(*a, installer=fake_installer([]), **k))
-    monkeypatch.setattr(build_zips, "git_commit", lambda: "test")
+def test_main_says_the_predict_zip_uses_the_runtime_boto3(tmp_path, ca_file, model_inputs, main_with_fake_pip, capsys):
+    main = main_with_fake_pip
     args = ["--out", str(tmp_path / "out"), "--ca", str(ca_file), "--model-inputs", str(model_inputs)]
-    assert build_zips.main(args + ["--bundle-boto3"]) == 0
+    assert main(args + ["--bundle-boto3"]) == 0
     err = capsys.readouterr().err
     assert "WARNING: predict_batch.zip has no bundled boto3 (--bundle-boto3 ignored" in err
     assert err.count("WARNING") == 1
-    assert build_zips.main(args) == 0 and "WARNING" not in capsys.readouterr().err      # 플래그 없으면 경고 없음
+    assert main(args) == 0 and "WARNING" not in capsys.readouterr().err      # 플래그 없으면 경고 없음
 
 
 def test_unknown_function_is_refused(tmp_path, ca_file):
