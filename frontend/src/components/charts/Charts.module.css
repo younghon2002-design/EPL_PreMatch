@@ -29,12 +29,6 @@
   font-size: 12px;
 }
 
-.dotLabel {
-  fill: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-}
-
 /* 지도의 팀 엠블럼 (원 없이). 엠블럼을 못 불러오면 약칭을 원 안에 */
 .crest {
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
@@ -90,16 +84,45 @@
 }
 
 .dot:hover .crest,
-.dot:focus-visible .crest {
+.dot:focus-visible .crest,
+.dotOn .crest {
   filter: drop-shadow(0 0 3px var(--accent));
 }
 
 .dot:hover .crestBg,
-.dot:focus-visible .crestBg {
+.dot:focus-visible .crestBg,
+.dotOn .crestBg {
   stroke: var(--accent);
   stroke-width: 2;
 }
 
 .dot:focus-visible {
   outline: none;
+}
+
+/* 지도 아래: 고른(마우스·누르기·포커스) 팀 이름과 수치 */
+.mapPick {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.mapPickLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.mapPickLink strong {
+  color: var(--text);
+}
+
+.mapPickGo {
+  color: var(--accent-text);
+  font-weight: 700;
 }

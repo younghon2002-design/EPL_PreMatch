@@ -48,13 +48,14 @@ function StandingsPage() {
                 <tr>
                   <th>#</th>
                   <th>팀</th>
+                  <th className={`num ${styles.ptsEarly}`}>승점</th>
                   <th className="num">경기</th>
                   <th className="num">승</th>
                   <th className="num">무</th>
                   <th className="num">패</th>
                   <th className="num">득실</th>
                   <th className="num">득실차</th>
-                  <th className="num">승점</th>
+                  <th className={`num ${styles.ptsLate}`}>승점</th>
                   <th className={styles.formCol}>최근 5경기</th>
                   <th className={styles.nextCol}>다음 상대</th>
                 </tr>
@@ -71,13 +72,14 @@ function StandingsPage() {
                         {shortName(r.team)}
                       </Link>
                     </td>
+                    <td className={`num strong ${styles.ptsEarly}`}>{r.points}</td>
                     <td className="num muted">{r.played}</td>
                     <td className="num">{r.won}</td>
                     <td className="num">{r.draw}</td>
                     <td className="num">{r.lost}</td>
                     <td className="num muted">{r.goalsFor}:{r.goalsAgainst}</td>
                     <td className="num">{r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}</td>
-                    <td className="num strong">{r.points}</td>
+                    <td className={`num strong ${styles.ptsLate}`}>{r.points}</td>
                     <td className={styles.formCol}><Form results={r.form} /></td>
                     <td className={styles.nextCol}><NextOpponent match={nextMatch(season.items, r.team.id)} teamId={r.team.id} /></td>
                   </tr>

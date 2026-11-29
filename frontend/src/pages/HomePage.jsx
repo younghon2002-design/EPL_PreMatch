@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { errorMessage } from '../api/client.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
@@ -17,6 +17,12 @@ function HomePage() {
   const { rounds, current, error, loading, reload } = useSeason()
   const [shown, setShown] = useState(STEP)
   const featured = useMemo(() => pickFeatured(current), [current])
+  const { hash } = useLocation()
+
+  // 예전 /fixtures 주소(→ /#schedule): ScrollToTop은 0.3초 뒤 한 번만 찾으니, 경기 일정이 늦게 오면 다 불러온 뒤 한 번 더
+  useEffect(() => {
+    if (!loading && hash === '#schedule') document.getElementById('schedule')?.scrollIntoView({ block: 'start' })
+  }, [loading, hash])
 
   const start = current ? rounds.indexOf(current) : 0
   const visible = rounds.slice(start, start + shown)

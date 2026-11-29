@@ -80,3 +80,17 @@
 .next:hover {
   background: var(--surface-hover);
 }
+
+/* 승점: 넓은 화면은 득실차 뒤, 좁은 화면(가로 스크롤)은 팀 이름 바로 뒤에 보이게 */
+:global(.tbl) .ptsEarly {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  :global(.tbl) .ptsEarly {
+    display: table-cell;
+  }
+  :global(.tbl) .ptsLate {
+    display: none;
+  }
+}

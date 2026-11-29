@@ -48,7 +48,9 @@ function ResultsPage() {
         <div className={styles.headText}>
           <h1 className="page-title">경기 결과</h1>
           <p className={styles.sub}>
-            {q ? `‘${query.trim()}’ 검색 · ${count}경기 · 최근 라운드부터` : '최근 라운드부터 · 경기를 누르면 상세를 볼 수 있어요'}
+            {q
+              ? `‘${query.trim()}’ 검색 · ${count}경기${count ? ' · 최근 라운드부터' : ''}`
+              : '최근 라운드부터 · 경기를 누르면 상세를 볼 수 있어요'}
           </p>
         </div>
         <TeamSearch value={query} onChange={setQuery} />
@@ -80,7 +82,7 @@ function ResultsPage() {
           더보기 · 이전 라운드 전체
         </button>
       )}
-      {!q && all && found.length > 1 && <p className={styles.end}>1라운드까지 모두 봤어요</p>}
+      {!q && all && found.length > 1 && <p className={styles.end}>{found.at(-1).matchday}라운드까지 모두 봤어요</p>}
     </div>
   )
 }
