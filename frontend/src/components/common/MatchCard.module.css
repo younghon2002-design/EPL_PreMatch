@@ -70,6 +70,17 @@
   font-weight: 700;
 }
 
+.timeOnly {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* 팀 필터: 고른 팀이 아닌 쪽 */
+.dim .name {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
 .ended {
   font-size: 12px;
   color: var(--text-muted);

@@ -33,7 +33,7 @@ function MatchDetailPage() {
         <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
           {error.status === 404 ? '찾는 경기가 없어요.' : errorMessage(error)}
         </StateMessage>
-        <Link to="/" className="link-btn">이번 라운드로 돌아가기</Link>
+        <Link to="/" className="link-btn">일정으로 돌아가기</Link>
       </div>
     )
   }

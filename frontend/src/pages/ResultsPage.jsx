@@ -55,7 +55,7 @@ function ResultsPage() {
           <button type="button" className="btn btn-sm" disabled={idx >= finishedRounds.length - 1} onClick={() => setMd(finishedRounds[idx + 1].matchday)}>
             다음 라운드 ›
           </button>
-          <Link to="/" className="btn btn-sm">이번 라운드 예측으로</Link>
+          <Link to="/" className="btn btn-sm">일정·예측 보기</Link>
         </div>
       </div>
 

@@ -8,12 +8,11 @@ export const MAIN_MENU = [
     icon: 'trophy',
     to: '/',
     // 이 주소들에 있으면 '리그'가 켜진다
-    paths: ['/', '/news', '/fixtures', '/results', '/standings', '/simulation', '/matches'],
+    paths: ['/', '/news', '/results', '/standings', '/simulation', '/matches'],
     hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true }, // 알림 받기 버튼은 발송이 생길 때까지 숨김
     tabs: [
-      { label: '이번 라운드', to: '/' },
+      { label: '일정', to: '/' },   // 홈 = 주요 매치 + 시즌 일정 (예전 일정 탭을 합침, 11-29)
       { label: '뉴스', to: '/news' },
-      { label: '일정', to: '/fixtures' },
       { label: '결과', to: '/results' },
       { label: '순위', to: '/standings' },
       { label: '시즌 예측', to: '/simulation' },

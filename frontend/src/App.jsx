@@ -1,9 +1,8 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/layout/AppLayout.jsx'
 import AdminLayout from './components/layout/AdminLayout.jsx'
 import HomePage from './pages/HomePage.jsx'
 import NewsPage from './pages/NewsPage.jsx'
-import FixturesPage from './pages/FixturesPage.jsx'
 import ResultsPage from './pages/ResultsPage.jsx'
 import StandingsPage from './pages/StandingsPage.jsx'
 import SimulationPage from './pages/SimulationPage.jsx'
@@ -35,7 +34,8 @@ function App() {
         {/* 리그 */}
         <Route index element={<HomePage />} />
         <Route path="news" element={<NewsPage />} />
-        <Route path="fixtures" element={<FixturesPage />} />
+        {/* 일정 탭은 홈으로 합침 (11-29). 예전 주소·즐겨찾기는 홈 시즌 일정으로 */}
+        <Route path="fixtures" element={<Navigate to="/#schedule" replace />} />
         <Route path="results" element={<ResultsPage />} />
         <Route path="standings" element={<StandingsPage />} />
         <Route path="simulation" element={<SimulationPage />} />
