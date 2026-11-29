@@ -15,11 +15,18 @@
 DB 접속은 팀원 RdsSource가 lambdas/common/db.py로 한다(DB_URL·DB_USER·DB_PASSWORD 등을 자식이 물려받는다).
 
 결과 키: raw/model-{predictions,ratings,simulation,performance}/{날짜}/{HHmmss}.{csv,json}. 시각 = 예측 CSV의 predicted_at
-(예정 경기가 없으면 지금 초) = 결과 JSON의 asOf (9-a 규칙). 쓰기 전에 적재와 같은 parse로 넷 다 검사하고, 하나라도 틀리면
-아무것도 쓰지 않는다. CSV 먼저 쓴다. rds 입력이라 경기 키는 match_id·matchId다(적재가 둘 다 받는다).
+(예정 경기가 없으면 지금 초) = 결과 JSON의 asOf (9-a 규칙). 적재와 같은 parse로 예측 CSV는 export 전에, 결과 3종은
+export 뒤에 검사하고, 검사가 하나라도 틀리면 아무것도 쓰지 않는다. CSV 먼저 쓴다. rds 입력이라 경기 키는
+match_id·matchId다(적재가 둘 다 받는다).
 
-실패: 예외를 남기고(ERROR → epl-failed-runs) 다시 던진다(Lambda Errors → epl-lambda-errors). DB 사용자가 읽기 전용이라
-collection_runs 행은 없다(수집 함수가 예외로 끝날 때와 같은 한계, lambdas/README '예측 배치').
+export 단계만 실패하면(종료 코드 ≠ 0, 시간 초과, 남은 시간 없음) 검사를 통과한 예측 CSV만 저장하고 ExportFailed로
+실패한다: 결과 3종은 없고 경기 예측은 계속 나온다(팀원 export_outputs의 0라운드 상태가 2026-12-11쯤부터 멈추는 위험,
+runbook 1-g '알려진 위험'). 예정 경기가 없어 CSV가 없으면 지금처럼 아무것도 쓰지 않는다. predict 단계가 실패하거나
+export가 끝났는데 결과 파일이 없거나 틀리면 아무것도 쓰지 않는다.
+
+실패: 예외를 ERROR 한 줄로 남기고(→ epl-failed-runs) 다시 던진다(Lambda Errors → epl-lambda-errors). 예측만 저장한
+실행도 같다. DB 사용자가 읽기 전용이라 collection_runs 행은 없다(수집 함수가 예외로 끝날 때와 같은 한계,
+lambdas/README '예측 배치').
 """
 
 import csv
@@ -52,6 +59,10 @@ TAIL_LINES = 20
 
 class PredictError(Exception):
     """모델 단계가 실패했다(종료 코드·stderr 끝을 담는다)."""
+
+
+class ExportFailed(PredictError):
+    """export 단계만 실패해 검사를 통과한 예측 CSV만 저장했다(결과 3종 없음). 실행은 실패로 끝난다(알람 둘)."""
 
 
 def model_dir():
@@ -172,12 +183,6 @@ def prediction_output(data_dir, at):
     return (model_predictions.SOURCE, "csv", body, rows)
 
 
-def outputs(data_dir, at):
-    """(source, 확장자, 바이트, 파싱 결과) 목록. 적재와 같은 parse로 넷 다 검사한다 (쓰기 전, 하나라도 틀리면 ParseError)."""
-    predictions = prediction_output(data_dir, at)
-    return ([predictions] if predictions else []) + result_outputs(data_dir, at)
-
-
 def result_outputs(data_dir, at):
     """결과 JSON 3종의 (source, 확장자, 바이트, 파싱 결과). 없으면 PredictError, 틀리면 ParseError."""
     out = []
@@ -199,6 +204,17 @@ def result_outputs(data_dir, at):
 def save(store, files, at):
     """목록 순서대로 저장한다(예측 CSV가 먼저). source → 키."""
     return {source: storage.save_raw_bytes(store, source, body, ext, at) for source, ext, body, _ in files}
+
+
+def predictions_only(store, predictions, at, error):
+    """export 단계만 실패했을 때: 검사를 통과한 예측 CSV를 저장하고 던질 예외를 돌려준다. 첫 줄이 무엇을 했는지,
+    그 뒤가 export의 원래 오류(종료 코드·stderr 끝)다. 저장도 실패하면 두 오류를 함께 담은 PredictError."""
+    try:
+        key = save(store, [predictions], at)[predictions[0]]
+    except Exception as e:  # noqa: BLE001 - export의 원래 오류를 잃지 않게 함께 남긴다
+        return PredictError(f"export failed and saving the predictions failed too ({type(e).__name__}: {e})\n{error}")
+    return ExportFailed(f"export failed, saved the predictions only ({key}); ratings, simulation and performance "
+                        f"were not written\n{error}")
 
 
 def summary_of(entry, at, written, files, durations):
@@ -227,9 +243,15 @@ def handler(event, context, store=None, run=subprocess.run, now=None):
         durations = {"predict": run_step("predict", [str(code / "step3_model.py"), "--predict-only"], work, env,
                                          context, run)}
         at = computed_at(data / "predictions.csv", now)
-        durations["export"] = run_step("export", [str(code / "export_outputs.py"), "--stamp",
-                                                  at.strftime("%Y%m%dT%H%M%SZ")], work, env, context, run)
-        files = outputs(data, at)
+        predictions = prediction_output(data, at)              # export 전에 검사: export만 실패하면 이것만 저장한다
+        try:
+            durations["export"] = run_step("export", [str(code / "export_outputs.py"), "--stamp",
+                                                      at.strftime("%Y%m%dT%H%M%SZ")], work, env, context, run)
+        except PredictError as e:
+            if predictions is None:
+                raise
+            raise predictions_only(store, predictions, at, e) from e
+        files = ([predictions] if predictions else []) + result_outputs(data, at)
         written = save(store, files, at)
         durations["total"] = round(time.monotonic() - started, 1)
         result = summary_of(entry, at, written, files, durations)

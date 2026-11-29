@@ -11,6 +11,7 @@
 import csv
 import io
 import json
+import logging
 import math
 import os
 import shutil
@@ -323,12 +324,83 @@ def test_the_child_gets_the_model_settings(batch, unit, monkeypatch):
     assert [c["script"] for c in fake.calls] == ["step3_model.py", "export_outputs.py"]
 
 
-@pytest.mark.parametrize("step", ["step3_model.py", "export_outputs.py"])
-def test_a_failed_step_writes_nothing(batch, unit, step):
+def test_a_failed_predict_step_writes_nothing(batch, unit):
     store, work = unit
-    with pytest.raises(pb.PredictError, match=r"failed \(exit 1\):\nTraceback.*\nRuntimeError: boom"):
-        pb.handler({}, None, store=store, run=FakeModel(batch, fail=step))
+    with pytest.raises(pb.PredictError, match=r"^predict failed \(exit 1\):\nTraceback.*\nRuntimeError: boom$") as raised:
+        pb.handler({}, None, store=store, run=FakeModel(batch, fail="step3_model.py"))
+    assert type(raised.value) is pb.PredictError
     assert written(store) == [] and list(work.iterdir()) == []
+
+
+def error_lines(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_a_failed_export_saves_the_checked_predictions_only(batch, unit, caplog):
+    """H1 보험: export만 실패하면 예측 CSV는 저장하고 실패로 끝난다 (ERROR 한 줄 + 예외 = 알람 둘)."""
+    store, work = unit
+    with pytest.raises(pb.ExportFailed) as raised:
+        pb.handler({"entryPoint": "schedule"}, None, store=store, run=FakeModel(batch, fail="export_outputs.py"))
+    [key] = written(store)
+    assert key == batch["result"]["keys"]["model-predictions"]                    # 같은 계산 시각의 같은 키
+    assert storage.load_raw_bytes(store, key) == stored(batch, "model-predictions")
+    lines = str(raised.value).splitlines()
+    assert lines[0] == (f"export failed, saved the predictions only ({key}); ratings, simulation and performance "
+                        "were not written")
+    assert lines[1] == "export failed (exit 1):" and lines[-1] == "RuntimeError: boom"
+    [error] = error_lines(caplog)
+    assert error.startswith("Predict batch failed (schedule): ExportFailed: export failed, saved the predictions only")
+    assert list(work.iterdir()) == []
+
+
+class Shrinking:
+    """Lambda context: 부를 때마다 다음 남은 시간(초)."""
+
+    def __init__(self, *seconds):
+        self.seconds = list(seconds)
+
+    def get_remaining_time_in_millis(self):
+        return int(self.seconds.pop(0) * 1000)
+
+
+def test_no_time_left_for_the_export_also_saves_the_predictions(batch, unit):
+    store, _ = unit
+    fake = FakeModel(batch)
+    with pytest.raises(pb.ExportFailed, match=r"(?s)saved the predictions only.*\nexport: no time left before the step$"):
+        pb.handler({}, Shrinking(300, pb.STEP_MARGIN_SECONDS), store=store, run=fake)
+    assert [c["script"] for c in fake.calls] == ["step3_model.py"]
+    assert [storage.source_of(k) for k in written(store)] == ["model-predictions"]
+
+
+def test_a_failed_export_without_upcoming_matches_writes_nothing(batch, unit):
+    store, _ = unit
+    with pytest.raises(pb.PredictError, match=r"^export failed \(exit 1\):") as raised:
+        pb.handler({}, None, store=store, run=FakeModel(batch, predictions=False, fail="export_outputs.py"))
+    assert type(raised.value) is pb.PredictError and written(store) == []
+
+
+def test_when_saving_the_predictions_fails_too_both_errors_are_kept(batch, unit, caplog):
+    _, work = unit
+
+    class FullDisk(storage.LocalStorage):
+        def put(self, key, body):
+            raise storage.StorageError("disk full (test)")
+
+    with pytest.raises(pb.PredictError) as raised:
+        pb.handler({}, None, store=FullDisk(work.parent / "full"), run=FakeModel(batch, fail="export_outputs.py"))
+    assert type(raised.value) is pb.PredictError
+    lines = str(raised.value).splitlines()
+    assert lines[0] == "export failed and saving the predictions failed too (StorageError: disk full (test))"
+    assert lines[1] == "export failed (exit 1):" and lines[-1] == "RuntimeError: boom"
+    assert len(error_lines(caplog)) == 1
+
+
+def test_the_predictions_are_checked_before_the_export_runs(batch, unit):
+    store, _ = unit
+    fake = FakeModel(batch, csv_change=lambda body: body.replace(b"xg-poisson-v1", b"xg-poisson-v9"))
+    with pytest.raises(ParseError, match="unknown model_version 'xg-poisson-v9'"):
+        pb.handler({}, None, store=store, run=fake)
+    assert [c["script"] for c in fake.calls] == ["step3_model.py"] and written(store) == []
 
 
 @pytest.mark.parametrize(("kind", "change", "message"), [

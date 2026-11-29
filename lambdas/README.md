@@ -55,7 +55,7 @@
 | API-Football 수집이 하루 한도(`overQuota`)·실행 상한(`overLimit`)으로 아무것도 받지 못함 | 실패가 아니라 원본을 만들지 않아 행 없음(다음 실행이 이어 받는다) |
 | collect-lineups에 새로 얻은 것이 없음 | 원본을 만들지 않아 행 없음(정상) |
 | load-to-rds가 `runs.start` 전에 멈춤(잘못된 event·키, DB 연결 실패, V7 미적용) | 행 없음 |
-| 예측 배치(predict_batch)가 실패함 | 행 없음(DB 사용자가 읽기 전용, 쓰기 전에 검사하므로 원본도 없음). ERROR 로그와 Errors 지표로 본다 |
+| 예측 배치(predict_batch)가 실패함 | 행 없음(DB 사용자가 읽기 전용). predict 단계나 검사가 실패하면 원본도 없다. export 단계만 실패하면 예측 CSV 원본만 있고 적재 예약이 그것을 적재한다(`model-batch` success 1줄). ERROR 로그와 Errors 지표로 본다 |
 | load-to-rds가 적재 중 Lambda 시간 초과·강제 종료 | `running` 행이 끝나지 않고 남음(`lastStatus`·`lastRunAt`에 나오지 않음) |
 | load-to-rds가 적재 중 네트워크 끊김(TCP는 붙어 있는데 응답이 안 옴) | 소켓 대기(`statement_timeout` + 10초) 뒤 원래 오류(시간 초과)로 실패하고 로그에 먼저 남는다. 끊긴 연결로는 실패를 기록할 수 없어 `running` 행이 남는다. 서버 쪽 세션은 트랜잭션 안에서 30초 동안 아무것도 오지 않으면 끝나 잠금이 풀린다 |
 
@@ -411,8 +411,10 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --event-file e
 
 - 하는 일: 팀원 `daily_batch.py`의 3·4단계를 그대로 실행한다: `python model/step3_model.py --predict-only` → `python model/export_outputs.py --stamp <계산 시각>`(`MODEL_SOURCE=rds`). 수집·변환·브랜치 올리기는 하지 않는다. 입력은 RDS(`matches`·`teams`·`match_stats` xG·`fduk_results`, 사용자 `epl_predict`)와 고정 파일 둘(538 엑셀, 2025 이하 API-Football CSV)
 - 실행마다 새 폴더: 팀원 `DATA_DIR`은 import 때 `MODEL_DATA_DIR`로 한 번 정해지므로 두 단계를 매번 새 자식 프로세스로 돌리고 `MODEL_DATA_DIR = /tmp/predict-batch/run-*/data`를 넘긴다. 끝나면 지우고, 시간 초과로 남은 지난 `run-*`는 다음 실행이 먼저 지운다. warm 컨테이너가 지난 실행 파일을 읽지 않는다
-- 결과: `raw/model-{predictions,ratings,simulation,performance}/{날짜}/{HHmmss}`. 시각 = 예측 CSV의 `predicted_at`(예정 경기가 없으면 지금 초, 그때는 결과 3종만) = 결과 JSON `asOf`. rds 입력이라 경기 키는 `match_id`·`matchId`다(위 '팀원 모델 결과'). 쓰기 전에 적재와 같은 `parse`로 넷 다 검사하고 하나라도 틀리면 아무것도 쓰지 않는다. 예측 CSV를 먼저 쓴다
-- 실패: 예외를 ERROR로 남기고 다시 던진다(`epl-failed-runs`·`epl-lambda-errors`). 모델 단계가 실패하면 그 stderr 끝 20줄이 오류 문장에 들어간다. 자식 제한 시간 = Lambda 남은 시간 − 20초
+- 결과: `raw/model-{predictions,ratings,simulation,performance}/{날짜}/{HHmmss}`. 시각 = 예측 CSV의 `predicted_at`(예정 경기가 없으면 지금 초, 그때는 결과 3종만) = 결과 JSON `asOf`. rds 입력이라 경기 키는 `match_id`·`matchId`다(위 '팀원 모델 결과'). 적재와 같은 `parse`로 예측 CSV는 export 전에, 결과 3종은 export 뒤에 검사하고, 검사가 하나라도 틀리면 아무것도 쓰지 않는다. 예측 CSV를 먼저 쓴다
+- 실패: 예외를 ERROR 한 줄로 남기고 다시 던진다(`epl-failed-runs`·`epl-lambda-errors`). 모델 단계가 실패하면 그 stderr 끝 20줄이 오류 문장에 들어간다. 자식 제한 시간 = Lambda 남은 시간 − 20초
+- export만 실패할 때(H1 보험, 9-b 리뷰): export 단계가 종료 코드 ≠ 0·시간 초과·남은 시간 없음으로 끝나면 검사를 통과한 예측 CSV만 저장하고 `ExportFailed`로 실패한다(알람 둘은 그대로). 오류 첫 줄은 `export failed, saved the predictions only (<키>); ratings, simulation and performance were not written`, 그 뒤가 export의 원래 오류다. 결과 3종(레이팅·시뮬레이션·성적)은 지난 값이 그대로 보이고 경기 예측은 계속 바뀐다. 예정 경기가 없어 CSV가 없으면 아무것도 쓰지 않는다. CSV 저장까지 실패하면 두 오류를 함께 담은 `PredictError`다
+- 알려진 위험(팀원 코드): `export_outputs.state()`의 0라운드 상태가 지난 시즌 마지막 경기에서 200일을 넘으면 `check_stints`가 멈춘다. 실제 데이터에서는 **2026-12-11부터** 매일 위의 'export만 실패'가 된다(runbook 1-g '알려진 위험', `tests/test_predict_batch_gap.py`)
 - 고정 입력: zip 안 `predict_batch/inputs/`(build_zips가 리포 `data/model/`에서 sha256을 확인해 넣는다, 소스 폴더에는 두지 않는다). 로컬에서는 `MODEL_INPUT_DIR`(기본 리포 `data/model`), 작업 폴더는 `PREDICT_WORK_DIR`(기본 임시 폴더). 고정 sha가 없거나 다르면 build_zips가 predict_batch만 건너뛴다
 - 패키지: zip에 동봉(레이어 아님, runbook 1-g의 이유). `requirements-predict.txt`(버전·sha256, `--no-deps --require-hashes`). scikit-learn·scipy는 없다(팀원 배치는 numpy 전용, 테스트가 막고 돌린다)
 - 로컬 실행: `lambdas\.venv\Scripts\python.exe lambdas\run_local.py predict_batch`(DB·입력 환경변수 필요, `STORAGE=local`이면 리포 `data/raw/`). 시간·메모리 실측은 `lambdas\tools\measure_predict_batch.py --synthetic`(Docker, 합성 전체 크기, 11-29 로컬 17초·자식 최대 133 MB)
