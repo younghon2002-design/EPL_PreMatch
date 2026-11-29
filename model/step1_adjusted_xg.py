@@ -13,8 +13,8 @@ import pandas as pd
 # ─────────────────────────────────────────────
 # 설정값
 # ─────────────────────────────────────────────
-# 입력·출력 파일은 리포 루트의 data/model/ 에 둔다 (data/ 는 커밋하지 않음)
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "model")
+# 입력·출력 파일은 리포 루트의 data/model/ 에 둔다 (data/ 는 커밋하지 않음). MODEL_DATA_DIR이 있으면 그 폴더 (9-b Lambda는 /tmp만 쓸 수 있다)
+DATA_DIR = os.environ.get("MODEL_DATA_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "model")
 DATA_PATH = os.path.join(DATA_DIR, "EPL_xG_538_2016-2023.xlsx")     # 538: 2016~2022 시즌
 API_PATH = os.path.join(DATA_DIR, "apifootball_matches.csv")       # API-Football: 2023~ (convert_apifootball.py가 만든다)
 SHEET = "EPL 경기"
