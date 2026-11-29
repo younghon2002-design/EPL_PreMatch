@@ -48,6 +48,18 @@ FUNCTIONS = COLLECTORS + (LOADER,)
 # 함수별로 zip에 함께 넣는 데이터 파일 (LAMBDAS_DIR 기준 경로 = zip 안 경로). 코드가 __file__ 옆에서 읽는다
 DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json",), "collect_news": ("collect_news/feeds.json",)}
 
+
+@dataclass(frozen=True)
+class Spec:
+    """함수별 묶음 규칙. 소스(함수 폴더 + common/)와 DATA_FILES는 모든 함수에 같다."""
+    requirements: str | None = None     # LAMBDAS_DIR 기준 requirements 파일 → 패키지를 zip 루트에
+    ca: bool = False                    # DB TLS용 RDS CA 묶음(certs/global-bundle.pem)
+    required: tuple = ()                # 반드시 들어 있어야 하는 항목 (패키지 확인)
+
+
+SPECS = {**{fn: Spec() for fn in COLLECTORS},
+         LOADER: Spec(requirements="requirements.txt", ca=True, required=("pg8000/__init__.py",))}
+
 # zip에 들어가면 안 되는 이름 (복사 규칙이 바뀌어도 마지막에 한 번 더 막는다)
 FORBIDDEN_PARTS = ("__pycache__", "tests", "tools", ".pytest_cache")
 FORBIDDEN_SUFFIXES = (".pyc", ".pyo", ".key")
@@ -115,6 +127,11 @@ def data_files(fn):
     return files
 
 
+def read_requirements(name):
+    return [line.strip() for line in (LAMBDAS_DIR / name).read_text("utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
 def pip_install(requirements, target):
     """Lambda용 휠을 target에 설치한다 (네트워크: PyPI)."""
     cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--quiet",
@@ -145,11 +162,12 @@ def check_entries(fn, names):
             raise BuildError(f"{fn}: forbidden entry {name}")
         if any(p.startswith(".env") for p in parts):
             raise BuildError(f"{fn}: forbidden entry {name}")
-        if name.endswith(".pem") and not (fn == LOADER and name == CA_ARCNAME):
+        if name.endswith(".pem") and not (SPECS[fn].ca and name == CA_ARCNAME):
             raise BuildError(f"{fn}: unexpected pem {name}")
-    required = {f"{fn}/__init__.py", f"{fn}/handler.py", "common/__init__.py", *DATA_FILES.get(fn, ())}
-    if fn == LOADER:
-        required |= {CA_ARCNAME, "pg8000/__init__.py"}
+    spec = SPECS[fn]
+    required = {f"{fn}/__init__.py", f"{fn}/handler.py", "common/__init__.py", *DATA_FILES.get(fn, ()), *spec.required}
+    if spec.ca:
+        required.add(CA_ARCNAME)
     missing = sorted(required - set(names))
     if missing:
         raise BuildError(f"{fn}: missing {', '.join(missing)}")
@@ -189,9 +207,7 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
         raise BuildError(f"Unknown function: {', '.join(unknown)} (known: {', '.join(FUNCTIONS)})")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    ca = check_ca(ca_path) if LOADER in functions else None
-    loader_requirements = [line.strip() for line in (LAMBDAS_DIR / "requirements.txt").read_text("utf-8").splitlines()
-                           if line.strip() and not line.lstrip().startswith("#")]
+    ca = check_ca(ca_path) if any(SPECS[fn].ca for fn in functions) else None
     manifest = {"python": PYTHON_VERSION, "platform": PLATFORM, "boto3Bundled": bundle_boto3,
                 "gitCommit": commit if commit is not None else git_commit(), "functions": {}}
     if ca is not None:
@@ -201,7 +217,9 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
     with tempfile.TemporaryDirectory() as tmp:
         for fn in functions:
             entries = {name: p.read_bytes() for name, p in common + source_files(fn) + data_files(fn)}
-            requirements = (loader_requirements if fn == LOADER else []) + (list(BOTO3_PINS) if bundle_boto3 else [])
+            spec = SPECS[fn]
+            requirements = ((read_requirements(spec.requirements) if spec.requirements else [])
+                            + (list(BOTO3_PINS) if bundle_boto3 else []))
             versions = {}
             if requirements:
                 target = Path(tmp) / fn
@@ -212,7 +230,7 @@ def build(out_dir=DEFAULT_OUT, ca_path=DEFAULT_CA, functions=FUNCTIONS, bundle_b
                         raise BuildError(f"{fn}: package file {name} would overwrite project code")
                     entries[name] = p.read_bytes()
                 versions = installed_versions(target)
-            if fn == LOADER:
+            if spec.ca:
                 entries[CA_ARCNAME] = Path(ca_path).read_bytes()
             check_entries(fn, entries)
             zip_path = out_dir / f"{fn}.zip"
