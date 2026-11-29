@@ -179,6 +179,80 @@ Describe 'Error text never carries key-like values (Get-FirstLine)' {
     }
 }
 
+Describe 'Add-EnvSecret and Copy-EnvSecret (runbook 1-g 2 and 4, 9-b review L1; fake values only)' {
+    $utf8 = New-Object Text.UTF8Encoding $false
+    It '(a) a file whose last line has no newline gets one first, and that last value stays as it was' {
+        $f = Join-Path $TestDrive 'a.env'
+        [IO.File]::WriteAllText($f, 'RDS_LOADER_PASSWORD=fakeLoaderValue1234', $utf8)
+        $out = Add-EnvSecret $f 'RDS_PREDICT_PASSWORD' 6>&1 3>&1 | Out-String
+        $v = Read-KeyValueFile $f
+        $v['RDS_LOADER_PASSWORD'] | Should Be 'fakeLoaderValue1234'
+        $v['RDS_PREDICT_PASSWORD'] | Should Match '^[A-Za-z0-9]{32}$'
+        [IO.File]::ReadAllText($f) | Should Be ("RDS_LOADER_PASSWORD=fakeLoaderValue1234`nRDS_PREDICT_PASSWORD=" + $v['RDS_PREDICT_PASSWORD'] + "`n")
+        $out | Should Match 'not shown'
+        $out.Contains($v['RDS_PREDICT_PASSWORD']) | Should Be $false
+    }
+    It '(a) a CRLF file stays CRLF' {
+        $f = Join-Path $TestDrive 'crlf.env'
+        [IO.File]::WriteAllText($f, "BACKEND_INSTANCE_ID=i-0fake`r`nRDS_LOADER_PASSWORD=fakeLoaderValue1234", $utf8)
+        Add-EnvSecret $f 'RDS_PREDICT_PASSWORD' 6>&1 | Out-Null
+        $text = [IO.File]::ReadAllText($f)
+        $text | Should Match "^BACKEND_INSTANCE_ID=i-0fake`r`nRDS_LOADER_PASSWORD=fakeLoaderValue1234`r`nRDS_PREDICT_PASSWORD=[A-Za-z0-9]{32}`r`n$"
+    }
+    It '(b) an empty RDS_PREDICT_PASSWORD= line (copied from env-aws.example) stops it and changes nothing' {
+        $f = Join-Path $TestDrive 'b-empty.env'
+        $before = "RDS_LOADER_PASSWORD=fakeLoaderValue1234`r`nRDS_PREDICT_PASSWORD=`r`n"
+        [IO.File]::WriteAllText($f, $before, $utf8)
+        { Add-EnvSecret $f 'RDS_PREDICT_PASSWORD' } | Should Throw 'RDS_PREDICT_PASSWORD is already in'
+        [IO.File]::ReadAllText($f) | Should Be $before
+    }
+    It '(b) a line with a value stops it too (step 2 run twice), also with spaces around the key' {
+        $f = Join-Path $TestDrive 'b-twice.env'
+        $before = "RDS_LOADER_PASSWORD=fakeLoaderValue1234`n  RDS_PREDICT_PASSWORD = firstFakeValue000000`n"
+        [IO.File]::WriteAllText($f, $before, $utf8)
+        { Add-EnvSecret $f 'RDS_PREDICT_PASSWORD' } | Should Throw 'nothing added'
+        [IO.File]::ReadAllText($f) | Should Be $before
+    }
+    It 'a commented-out line does not count, and a missing file stops it' {
+        $f = Join-Path $TestDrive 'comment.env'
+        [IO.File]::WriteAllText($f, "# RDS_PREDICT_PASSWORD=`n", $utf8)
+        Add-EnvSecret $f 'RDS_PREDICT_PASSWORD' 6>&1 | Out-Null
+        (Read-KeyValueFile $f)['RDS_PREDICT_PASSWORD'] | Should Match '^[A-Za-z0-9]{32}$'
+        { Add-EnvSecret (Join-Path $TestDrive 'none.env') 'RDS_PREDICT_PASSWORD' } | Should Throw 'not found'
+    }
+    It 'Copy-EnvSecret copies what deploy-app.ps1 reads and never prints it' {
+        Mock Set-Clipboard { $global:EplPesterClip = $Value }
+        $f = Join-Path $TestDrive 'copy.env'
+        [IO.File]::WriteAllText($f, "RDS_PREDICT_PASSWORD=fakePredictValue5678abcdefghijkl`n", $utf8)
+        $out = Copy-EnvSecret $f 'RDS_PREDICT_PASSWORD' 6>&1 | Out-String
+        $global:EplPesterClip | Should Be 'fakePredictValue5678abcdefghijkl'
+        $global:EplPesterClip | Should Be (Read-KeyValueFile $f)['RDS_PREDICT_PASSWORD']
+        $out | Should Not Match 'fakePredictValue5678'
+        Remove-Variable -Name EplPesterClip -Scope Global
+    }
+    It 'Copy-EnvSecret copies nothing when the line is missing, doubled or empty' {
+        Mock Set-Clipboard { }
+        $two = Join-Path $TestDrive 'two.env'
+        [IO.File]::WriteAllText($two, "RDS_PREDICT_PASSWORD=`nRDS_PREDICT_PASSWORD=fakePredictValue5678abcdefghijkl`n", $utf8)
+        { Copy-EnvSecret $two 'RDS_PREDICT_PASSWORD' } | Should Throw 'has 2 RDS_PREDICT_PASSWORD lines'
+        $empty = Join-Path $TestDrive 'empty.env'
+        [IO.File]::WriteAllText($empty, "RDS_PREDICT_PASSWORD=`n", $utf8)
+        { Copy-EnvSecret $empty 'RDS_PREDICT_PASSWORD' } | Should Throw 'is empty'
+        $none = Join-Path $TestDrive 'nokey.env'
+        [IO.File]::WriteAllText($none, "RDS_LOADER_PASSWORD=fakeLoaderValue1234`n", $utf8)
+        { Copy-EnvSecret $none 'RDS_PREDICT_PASSWORD' } | Should Throw 'has 0 RDS_PREDICT_PASSWORD lines'
+        Assert-MockCalled Set-Clipboard -Times 0 -Exactly -Scope It
+    }
+    It 'runbook 1-g steps 2 and 4 use them' {
+        $book = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path (Split-Path -Parent $awsDir) 'runbook.md')
+        $g = $book.Substring($book.IndexOf('## 1-g.'), $book.IndexOf('## 2.') - $book.IndexOf('## 1-g.'))
+        $g | Should Match 'Add-EnvSecret \.env\.aws RDS_PREDICT_PASSWORD'
+        $g | Should Match 'Copy-EnvSecret \.env\.aws RDS_PREDICT_PASSWORD'
+        $g | Should Not Match 'Add-Content -LiteralPath \.env\.aws'
+        $g | Should Not Match 'Select-String -LiteralPath \.env\.aws'
+    }
+}
+
 Describe 'Get-ErrorSummary (9-b review L2: the 6c warning shows the exception line too)' {
     It 'joins the first line and the last line of a predict batch failure' {
         $m = "export failed, saved the predictions only (raw/model-predictions/2026-12-11/060012.csv); ratings, simulation and performance were not written`nexport failed (exit 1):`nTraceback (most recent call last):`n  File ""/var/task/model/step1_adjusted_xg.py"", line 109, in check_stints`nAssertionError: 2026: new stint teams [x] != teams not in the previous season [y]`n"

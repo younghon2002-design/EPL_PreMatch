@@ -479,9 +479,11 @@ lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip .
 2. (PC) `.env.aws`에 `RDS_PREDICT_PASSWORD`. 값을 화면에 내지 않고 파일에 붙인다(명령 문장에는 값이 없다. 영숫자 32자)
 
 ```powershell
-$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-Add-Content -LiteralPath .env.aws -Value ('RDS_PREDICT_PASSWORD=' + ([Convert]::ToBase64String($b) -replace '[+/=]', 'x')); Remove-Variable b
+. .\infra\aws\common.ps1; Add-EnvSecret .env.aws RDS_PREDICT_PASSWORD     # Added ... (not shown)
 ```
+
+   - 파일 끝에 줄바꿈이 없으면 먼저 넣는다(없이 붙이면 새 줄이 마지막 값 뒤에 이어져 그 값이 망가진다, 9-b 리뷰 L1)
+   - `RDS_PREDICT_PASSWORD` 줄이 이미 있으면(빈 값 포함: `env-aws.example`에서 옮긴 빈 줄, 이 단계를 두 번) 아무것도 바꾸지 않고 멈춘다. 그 값을 4에서 DB에 이미 넣었으면 그 줄을 그대로 쓰고, 아니면 줄을 지우고 다시 실행한다. 두 줄이 되면 4의 복사와 `deploy-app.ps1`(마지막 줄)이 다른 값을 읽는다
 
 3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다
 4. (세션) DB 사용자 `epl_predict` 만들기. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다)
@@ -499,7 +501,7 @@ unset PGPASSWORD
 ```
 
    - 기대: `t|f|f|f`
-   - 값은 PC에서 출력 없이 클립보드로 옮겨 붙이고 바로 비운다: `(Select-String -LiteralPath .env.aws -Pattern '^RDS_PREDICT_PASSWORD=').Line.Split('=', 2)[1] | Set-Clipboard` → 붙인 뒤 `Set-Clipboard -Value ' '`. `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
+   - 값은 PC에서 출력 없이 클립보드로 옮겨 붙이고 바로 비운다: `. .\infra\aws\common.ps1; Copy-EnvSecret .env.aws RDS_PREDICT_PASSWORD` → 붙인 뒤 `Set-Clipboard -Value ' '`. `Copy-EnvSecret`은 `deploy-app.ps1`과 같은 읽기(`Read-KeyValueFile`)로 값을 꺼내고, 그 줄이 정확히 하나이고 값이 있을 때만 복사한다. Windows 클립보드 기록(Win+V)이 켜져 있으면 비워도 기록에 남으므로 끄고 한다(설정 → 시스템 → 클립보드). `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
    - 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 함께 하면 된다(아래 '묶어서 할 때')
 5. (PC) `.\infra\aws\deploy-app.ps1` — `Deploying epl-app (..., predict batch artifacts/predict_batch-<sha12>.zip)`. 예약은 꺼진 채로 만들어진다(3~5분, zip 업로드 포함)
 6. 수동 실행과 적재

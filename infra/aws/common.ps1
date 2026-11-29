@@ -32,6 +32,49 @@ function Read-KeyValueFile([string]$Path) {
 
 function Read-EnvAws { return Read-KeyValueFile (Join-Path $RepoRoot '.env.aws') }
 
+# Does a key=value file have a line for this key (an empty value or spaces around the key count, a # comment does not)?
+# Case-insensitive like the Read-KeyValueFile hashtable.
+function Test-KeyLine([string]$Text, [string]$Name) {
+    return [regex]::IsMatch($Text, '(?mi)^[ \t]*' + [regex]::Escape($Name) + '[ \t]*=')
+}
+
+# Adds NAME=<32 random letters and digits> to a key=value file such as .env.aws (runbook 1-g 2, 9-b review L1). The
+# value is never printed. If the file already has a NAME line (an empty one too, e.g. copied from env-aws.example) it
+# changes nothing and stops: two lines would make the clipboard step and deploy-app.ps1 read different values. A file
+# whose last line has no newline gets one first, so the new line does not run into the last value.
+function Add-EnvSecret([string]$Path, [string]$Name) {
+    if ($Name -notmatch '^[A-Z][A-Z0-9_]*$') { throw "Bad key name: $Name" }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$Path not found (see infra/runbook.md)" }
+    $full = (Resolve-Path -LiteralPath $Path).Path
+    $bytes = [IO.File]::ReadAllBytes($full)
+    $text = (New-Object Text.UTF8Encoding $false).GetString($bytes).TrimStart([char]0xFEFF)
+    if (Test-KeyLine $text $Name) {
+        throw "$Name is already in $Path (maybe empty): nothing added. If the DB already has that value keep the line; otherwise delete the line and run this again (runbook 1-g 2)"
+    }
+    $newline = "`n"
+    if ($text.Contains("`r`n")) { $newline = "`r`n" }
+    $lead = ''
+    if ($bytes.Length -gt 0 -and $bytes[$bytes.Length - 1] -ne 10) { $lead = $newline }
+    $random = New-Object byte[] 24
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($random) } finally { $rng.Dispose() }
+    [IO.File]::AppendAllText($full, ($lead + $Name + '=' + ([Convert]::ToBase64String($random) -replace '[+/=]', 'x') + $newline),
+        (New-Object Text.UTF8Encoding $false))
+    Write-Host "Added $Name to $Path (32 letters and digits, not shown)"
+}
+
+# Puts the value of NAME on the clipboard without printing it (runbook 1-g 4). Reads it with Read-KeyValueFile, the
+# reader deploy-app.ps1 uses, and stops unless the file has exactly one NAME line with a value.
+function Copy-EnvSecret([string]$Path, [string]$Name) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$Path not found (see infra/runbook.md)" }
+    $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { Test-KeyLine $_ $Name })
+    if ($lines.Count -ne 1) { throw "$Path has $($lines.Count) $Name lines, needs exactly one: nothing copied (runbook 1-g 2)" }
+    $value = (Read-KeyValueFile $Path)[$Name]
+    if ([string]::IsNullOrWhiteSpace($value)) { throw "$Name in $Path is empty: nothing copied (runbook 1-g 2)" }
+    Set-Clipboard -Value $value
+    Write-Host "Copied $Name to the clipboard (not shown). After pasting it twice: Set-Clipboard -Value ' '"
+}
+
 function Get-Required($Values, [string]$Name, [string]$File = '.env.aws') {
     if (-not $Values.ContainsKey($Name) -or [string]::IsNullOrWhiteSpace($Values[$Name])) {
         throw "Missing $Name in $File"
