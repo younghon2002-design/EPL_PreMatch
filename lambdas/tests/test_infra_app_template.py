@@ -217,6 +217,11 @@ def test_the_predict_function_runs_inside_the_vpc_as_the_read_only_user(resource
     assert fn["VpcConfig"] == loader["VpcConfig"]                          # 같은 서브넷·보안 그룹 (S3 게이트웨이 + RDS만)
     assert fn["Code"] == {"S3Bucket": {"!Ref": "BucketName"}, "S3Key": {"!Ref": "CodeKeyPredictBatch"}}
     assert fn["LoggingConfig"]["LogFormat"] == "JSON" and fn["LoggingConfig"]["LogGroup"] == {"!Ref": "LogPredictBatch"}
+    # 9-b 리뷰 M1: 이 함수만 시스템 로그 INFO라 성공한 실행의 REPORT(Duration·Max Memory Used)가 남는다(runbook 1-g 6)
+    assert fn["LoggingConfig"]["SystemLogLevel"] == "INFO"
+    others = {n: resources[n]["Properties"]["LoggingConfig"]["SystemLogLevel"] for n in lambda_functions(resources)
+              if n != "PredictBatch"}
+    assert len(others) == 8 and set(others.values()) == {"WARN"}
     env = fn["Environment"]["Variables"]
     assert env["DB_USER"] == {"!Ref": "DbPredictUser"} and env["DB_PASSWORD"] == {"!Ref": "DbPredictPassword"}
     assert {k: env[k] for k in ("STORAGE", "DB_URL", "DB_SSLMODE", "DB_SSLROOTCERT")} == \

@@ -305,7 +305,10 @@ Resources:
       VpcConfig:
         SubnetIds: !Ref SubnetIds
         SecurityGroupIds: [!Ref LoaderSecurityGroupId]
-      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogPredictBatch}
+      # SystemLogLevel INFO (이 함수만, 9-b 리뷰 M1): 성공한 실행의 REPORT(platform.report: durationMs·maxMemoryUsedMB)는
+      # INFO라 WARN이면 오지 않는다(AWS Lambda 문서 'log-level filtering'). Max Memory Used는 다른 출처가 없어 runbook 1-g 6이
+      # 이 줄로 메모리를 본다. 하루 1~2번 실행이라 늘어나는 줄은 실행마다 start·report 두 줄이다
+      LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: INFO, LogGroup: !Ref LogPredictBatch}
       Environment:
         Variables:
           STORAGE: s3

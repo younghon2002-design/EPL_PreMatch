@@ -511,7 +511,7 @@ $r = Invoke-Fn epl-predict-batch '{"entryPoint": "manual"}'; $r.FunctionError; $
 ```
 
    - 기대: `FunctionError` 비어 있음, `status` success, `predictions` = 14일 안 예정 경기 수, 적재 `loaded` 4·`success` 4
-   - Duration·Max Memory Used: 콘솔 CloudWatch → Logs Insights → `/aws/lambda/epl-predict-batch`, `fields @timestamp, record.metrics.durationMs, record.metrics.maxMemoryUsedMB | filter type = "platform.report" | sort @timestamp desc | limit 5`. Duration × 3이 300초를 넘거나 메모리 × 2가 1769를 넘으면 `app.yaml`을 고친다
+   - Duration·Max Memory Used: 콘솔 CloudWatch → Logs Insights → `/aws/lambda/epl-predict-batch`, `fields @timestamp, record.metrics.durationMs, record.metrics.maxMemoryUsedMB | filter type = "platform.report" | sort @timestamp desc | limit 5`. Duration × 3이 300초를 넘거나 메모리 × 2가 1769를 넘으면 `app.yaml`을 고친다. 이 함수만 `SystemLogLevel: INFO`라 성공한 실행의 REPORT가 남는다(9-b 리뷰 M1: WARN이면 성공한 `report`는 INFO라 오지 않아 이 조회가 비었다. AWS 문서 log-level filtering의 `report | status=success | INFO`). JSON 형식 REPORT는 `type: platform.report`, `record.metrics`의 `durationMs`·`maxMemoryUsedMB`다(Telemetry API 스키마). 결과가 비면 `SystemLogLevel`부터 본다. Duration은 지표(`AWS/Lambda Duration`)와 6의 `durations.total`로도 볼 수 있다
    - 실패하면 `epl/errors`에 `Predict batch failed (...)` 줄(모델 단계면 팀원 코드의 stderr 끝 20줄). DB 사용자가 읽기 전용이라 `collection_runs`에는 행이 없다. predict 단계가 실패하거나 결과 검사가 틀리면 S3에 아무것도 남기지 않는다(예측 CSV는 export 전에, 결과 3종은 export 뒤에 검사). **export 단계만 실패하면** 검사를 통과한 예측 CSV만 저장하고 `ExportFailed: export failed, saved the predictions only (<키>) ...`로 실패한다(알람 둘은 울린다. 적재 예약이 그 CSV를 적재). 드물게 S3 저장 도중 실패하거나 Lambda 시간이 다 되면 앞의 파일만 남을 수 있다(예측 CSV가 먼저, 원본마다 따로 적재된다)
 7. 확인 SQL (4의 SSM psql, 읽기만. `<at>`은 6의 `at`)
 
