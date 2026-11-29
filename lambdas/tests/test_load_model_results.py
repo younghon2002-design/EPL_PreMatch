@@ -43,6 +43,24 @@ def key_of(kind, when=T1):
     return storage.raw_key(f"model-{kind}", when)
 
 
+MATCH_OF = {1557461: 700010, 1557471: 700001, 1557472: 700002}    # matches 픽스처의 fixture → match
+
+
+def with_match_ids(node):
+    """같은 파일을 예측 배치 Lambda(MODEL_SOURCE=rds) 모양으로: fixtureId 대신 우리 matchId (9-b)."""
+    if isinstance(node, dict):
+        return {("matchId" if k == "fixtureId" else k): (MATCH_OF[v] if k == "fixtureId" else with_match_ids(v))
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [with_match_ids(v) for v in node]
+    return node
+
+
+def mix_keys(payload):
+    match = payload["rounds"]["11"]["matches"][1]
+    match["matchId"] = MATCH_OF[match.pop("fixtureId")]
+
+
 def parse(kind, payload, when=T1):
     return mr.parse({"key": key_of(kind, when), "payload": payload})
 
@@ -103,18 +121,33 @@ def test_the_fixture_files_parse(kind):
     ("simulation", lambda p: p["titleTrend"][0].update(items=[]), r"titleTrend\[0\] must be"),
     ("simulation", lambda p: p["titleTrend"][1]["items"][0].pop("p"), r"titleTrend\[1\] must be"),
     ("simulation", lambda p: p.pop("titleTrend"), "titleTrend must be a list"),
-    ("simulation", lambda p: p["keyMatch"].update(matchId=1557472), "refer to matches by fixtureId"),
+    ("simulation", lambda p: p["keyMatch"].update(matchId=700002), "has both fixtureId and matchId"),
+    ("performance", mix_keys, "mixes fixtureId"),
     ("performance", lambda p: p["rounds"]["11"]["matches"][0].update(fixtureId="1557461"), "must be an integer"),
 ], ids=["no-version", "baseline-version", "generatedAt", "basis-live", "basis-on-ratings", "generatedAt-on-performance",
         "empty-items", "item-without-team",
         "team-without-apifootballId", "old-team-with-our-id", "string-apifootballId", "team-not-object",
         "trend-team-without-apifootballId", "old-title-trend", "trend-without-items", "trend-item-without-p",
-        "no-title-trend", "matchId", "string-fixtureId"])
+        "no-title-trend", "both-keys", "mixed-keys", "string-fixtureId"])
 def test_bad_files_fail_in_parse(kind, change, message):
     payload = fixture(kind)
     change(payload)
     with pytest.raises(ParseError, match=message):
         parse(kind, payload)
+
+
+@pytest.mark.parametrize("kind", ["simulation", "performance"])
+def test_a_match_id_file_parses(kind):
+    [result] = parse(kind, with_match_ids(fixture(kind)))
+    assert result.match_key == "matchId" and parse(kind, fixture(kind))[0].match_key == "fixtureId"
+    assert parse("ratings", fixture("ratings"))[0].match_key is None
+
+
+def test_a_string_match_id_fails():
+    payload = with_match_ids(fixture("simulation"))
+    payload["keyMatch"]["matchId"] = "700002"
+    with pytest.raises(ParseError, match=r"keyMatch\.matchId must be an integer"):
+        parse("simulation", payload)
 
 
 def test_performance_may_say_it_is_a_replay():
@@ -177,6 +210,25 @@ def test_fixture_ids_get_our_match_ids(store, connect, query, matches):
     # 끝난 경기는 matches.apifootball_fixture_id로, 예정 경기는 예측 이력의 fixture_id로 찾는다
     assert [(m["fixtureId"], m["matchId"]) for m in matches_] == [(1557461, 700010), (1557471, 700001)]
     assert perf["status"] == "success"
+
+
+def test_match_ids_get_their_fixture_ids_next_to_them(store, connect, query, matches):
+    sim = load(store, connect, "simulation", with_match_ids(fixture("simulation")))
+    assert sim["status"] == "success" and sim["warnings"] == {} and sim["matchIds"] == 1
+    # 응답 모양이 fixtureId 파일과 같다: 예정 경기라 matches.apifootball_fixture_id가 없으면 fixtureId는 null
+    assert stored(query, "simulation")[0][2]["keyMatch"] == {**fixture("simulation")["keyMatch"], "team": ARS,
+                                                             "matchId": 700002, "fixtureId": None}
+    load(store, connect, "performance", with_match_ids(fixture("performance")))
+    matches_ = stored(query, "performance")[0][2]["rounds"]["11"]["matches"]
+    assert [(m["fixtureId"], m["matchId"]) for m in matches_] == [(1557461, 700010), (None, 700001)]
+
+
+def test_an_unknown_match_id_fails_and_stores_nothing(store, connect, query, matches):
+    payload = with_match_ids(fixture("performance"))
+    payload["rounds"]["11"]["matches"][1]["matchId"] = 799999
+    with pytest.raises(ParseError, match=r"matchId\(s\) \[799999\] are not in matches"):
+        load(store, connect, "performance", payload)
+    assert stored(query, "performance") == [] and runs(query) == [["model-batch", "failed", 0]]
 
 
 def test_an_unknown_or_ambiguous_fixture_is_null_with_a_warning(store, connect, query, matches):

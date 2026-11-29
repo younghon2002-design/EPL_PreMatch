@@ -50,6 +50,14 @@ def with_probs(text, fixture_id, probs):
     return "\n".join(out) + "\n"
 
 
+def as_match_ids(text):
+    """같은 파일을 예측 배치 Lambda(MODEL_SOURCE=rds) 모양으로: fixture_id 열 대신 우리 match_id (9-b)."""
+    text = text.replace(",fixture_id,", ",match_id,", 1)
+    for match_id, (*_, fixture_id) in MATCHES.items():
+        text = text.replace(f",{fixture_id},", f",{match_id},")
+    return text
+
+
 def parse(text, key="raw/model-predictions/2026-11-20/010203.csv"):
     return mp.parse({"key": key, "text": text})
 
@@ -148,6 +156,31 @@ def test_bad_files_fail_in_parse(change, message):
         parse(change(fixture_text()))
 
 
+def test_a_match_id_file_parses_with_our_match_ids():
+    rows = parse(as_match_ids(fixture_text()))
+    assert rows.key_column == "match_id" and rows.ignored_columns == []
+    assert [(r.match_id, r.fixture_id) for r in rows] == [(MCI_FUL, None), (ARS_CHE, None), (LIV_SUN, None)]
+    assert parse(fixture_text()).key_column == "fixture_id" and parse(fixture_text())[0].match_id is None
+
+
+def both_keys(text):
+    text = text.replace(",fixture_id,", ",fixture_id,match_id,", 1)
+    for match_id, (*_, fixture_id) in MATCHES.items():
+        text = text.replace(f",{fixture_id},", f",{fixture_id},{match_id},")
+    return text
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    (lambda t: t.replace(",fixture_id,", ",fixture,", 1), "exactly one match key column.*got none"),
+    (both_keys, r"exactly one match key column.*\['fixture_id', 'match_id'\]"),
+    (lambda t: as_match_ids(t).replace(",700003,", ",700001,"), "the same match appears twice"),
+    (lambda t: as_match_ids(t).replace(",700003,", ",abc,"), "match_id must be an integer"),
+], ids=["no-key", "both-keys", "duplicate-match-id", "bad-match-id"])
+def test_bad_match_keys_fail_in_parse(change, message):
+    with pytest.raises(ParseError, match=message):
+        parse(change(fixture_text()))
+
+
 def test_a_season_column_must_match_the_kickoff():
     text = fixture_text().replace("predicted_at,", "season,predicted_at,", 1)
     lines = text.splitlines()
@@ -171,6 +204,26 @@ def test_a_file_writes_history_and_display_rows(seeded, store, connect, query):
     assert shown[MCI_FUL][:4] == (T1, Decimal("0.6123"), Decimal("0.2235"), Decimal("0.1642"))
     assert set(shown[MCI_FUL][4]) == FEATURE_KEYS
     assert runs(query) == [["model-batch", "success", 3]]
+
+
+def test_a_match_id_file_writes_history_without_fixture_ids(seeded, store, connect, query):
+    query("UPDATE matches SET apifootball_fixture_id = 999 WHERE match_id = :m", m=MCI_FUL)
+    result = load(store, connect, as_match_ids(fixture_text()))
+    # fixture_id가 없으니 fixtureIdMismatch도 없다 (matches의 API-Football ID와 비교할 값이 없음)
+    assert result["status"] == "success" and result["warnings"] == {} and result["upserted"] == 3
+    assert {m: r[4] for (m, _), r in history(query).items()} == dict.fromkeys(MATCHES)
+    assert display(query)[MCI_FUL][:4] == (T1, Decimal("0.6123"), Decimal("0.2235"), Decimal("0.1642"))
+    assert runs(query) == [["model-batch", "success", 3]]
+
+
+def test_a_match_id_that_is_not_the_team_pair_fails_the_whole_file(seeded, store, connect, query):
+    lines = as_match_ids(fixture_text()).splitlines()
+    lines[2] = lines[2].replace(",700002,", ",700003,")       # 아스널-첼시 줄에 리버풀-선덜랜드 경기 ID
+    lines[3] = lines[3].replace(",700003,", ",700002,")
+    before = tables(query)
+    with pytest.raises(ParseError, match=r"match_id is not the match of its season and team pair.*700003 -> 700002"):
+        load(store, connect, "\n".join(lines) + "\n")
+    assert tables(query) == before and runs(query) == [["model-batch", "failed", 0]]
 
 
 def test_matching_uses_the_team_pair_even_without_a_fixture_id(seeded, store, connect, query):

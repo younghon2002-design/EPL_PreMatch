@@ -158,7 +158,7 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | 어느 결과 | 종류마다 적재된 결과 중 `generatedAt`(파일 이름의 계산 시각, 초까지)이 가장 늦은 것. 같으면 모델 버전 순. 표시 모델(`app.prediction.model-version`)로 거르지 않는다(전환 전에도 팀원 결과가 보인다) |
 | 응답 모양 | 팀원 파일 jsonb를 그대로 내보내고 서버는 `generatedAt`(와 performance의 `basis`)만 더한다. 이 세 API는 '응답 객체는 record를 따로 둔다'의 예외다. 서버가 정하는 키는 파일에 있으면 서버가 넣을 값과 같아야 한다: `generatedAt`은 파일에 있으면 안 되고, `basis`는 performance 파일의 `"replay"`만 받는다(팀원 파일이 재현 성적임을 밝힌다). 다른 값이면 적재가 거절하고, 응답 값은 늘 서버가 정한다 |
 | 팀 객체 | `team`은 어디서나(`items[].team`, `titleTrend[].items[].team`, `keyMatch.team`) 팀 요약 `{id, name, shortName, tla, nameKo, crestUrl}`이다. 팀원 파일은 팀을 `{apifootballId, name}`(API-Football 팀 ID)으로 적고, 팀 정보의 기준은 우리 DB라 적재가 `teams.apifootball_id`로 찾아 우리 요약으로 바꾼다 |
-| 경기 | 팀원 파일은 경기를 API-Football 경기 ID `fixtureId`로 적는다. 적재가 그 옆에 우리 경기 id `matchId`를 붙인다(`matches.apifootball_fixture_id` → 팀원 예측 이력의 `fixture_id`). 못 찾으면 `matchId`는 `null` |
+| 경기 | 팀원 PC 배치 파일은 경기를 API-Football 경기 ID `fixtureId`로 적는다. 적재가 그 옆에 우리 경기 id `matchId`를 붙인다(`matches.apifootball_fixture_id` → 팀원 예측 이력의 `fixture_id`). 못 찾으면 `matchId`는 `null`. 예측 배치 Lambda(9-b) 파일은 처음부터 `matchId`이고, 적재가 옆에 `fixtureId`(`matches.apifootball_fixture_id`, 예정 경기처럼 없으면 `null`)를 붙인다. 어느 쪽이든 응답에는 `fixtureId`·`matchId`가 함께 있다 |
 | 시각 | 팀원 파일의 `asOf`(계산 시각, 필수)는 파일 이름 시각(초까지)과 같아야 한다. 다르면 적재가 거절한다. 그래서 응답의 `asOf`(파일 그대로)와 `generatedAt`(서버가 더함)은 같은 값이다. `modelVersion`은 파일 그대로이고 저장 열 `model_results.model_version`이 된다 |
 | 없음 | 적재된 결과가 없으면 404 ProblemDetail (`detail`: `No ratings result loaded yet` 등) |
 

@@ -9,8 +9,10 @@
     최상위는 객체이고 modelVersion이 허용 목록(model_predictions.ALLOWED_MODEL_VERSIONS) 안. 서버가 응답에 정하는 키
     (RESERVED: generatedAt·basis)는 파일에 있으면 서버가 넣을 값과 같아야 한다(SERVER_VALUES): performance의
     basis "replay"(팀원 파일이 스스로 재현 성적임을 밝힌다)만 받고, 다른 값·다른 종류의 basis·generatedAt은 실패.
-    응답 값은 그래도 서버가 정한다(backend ModelResultController.REPLAY). 경기는 fixtureId(API-Football 경기 ID)로 적는다: matchId 키가 어디든
-    있으면 실패(우리 경기 ID와 뜻이 섞이지 않게). ratings·simulation은 items 목록(항목마다 team 객체)이 있어야 한다.
+    응답 값은 그래도 서버가 정한다(backend ModelResultController.REPLAY). 경기 키는 한 파일 안에서 한 종류만 쓴다(9-b):
+    fixtureId(API-Football 경기 ID, 팀원 PC 배치) 또는 matchId(우리 matches.match_id, 예측 배치 Lambda의 MODEL_SOURCE=rds).
+    둘이 섞인 파일·한 객체에 둘 다 있는 파일은 실패(뜻이 섞이지 않게). 값은 정수.
+    ratings·simulation은 items 목록(항목마다 team 객체)이 있어야 한다.
     'team' 키의 객체는 팀원 형식 {apifootballId, name}이다: 정수 apifootballId(API-Football 팀 ID)가 있어야 한다.
     팀원 배치는 API-Football 데이터만 써서 우리 teams.team_id(football-data 팀 ID)를 모른다. name 등 다른 키는 보지 않는다.
     simulation titleTrend는 [{afterRound, items: [{team, p}]}] (라운드마다 팀별 우승 확률).
@@ -22,9 +24,11 @@
     teams.apifootball_id로 찾아(없으면 파일 전체 실패) 우리 teams 행으로 통째로 바꾼다
     {id, name, shortName, tla, nameKo, crestUrl}(backend TeamSummary와 같은 열, 응답 모양). 바꾼 객체 수는 details.teams.
     파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이므로 경고로 남기지 않는다.
-    fixtureId가 있는 모든 객체에 우리 matchId를 붙인다: matches.apifootball_fixture_id → 없으면 prediction_history.fixture_id
-    (팀원 예측 CSV에서 팀 쌍으로 찾은 경기). 못 찾으면 null + warnings.unknownFixture, 이력이 두 경기를 가리키면
-    null + warnings.ambiguousFixture.
+    fixtureId 파일: fixtureId가 있는 모든 객체에 우리 matchId를 붙인다: matches.apifootball_fixture_id → 없으면
+    prediction_history.fixture_id(팀원 예측 CSV에서 팀 쌍으로 찾은 경기). 못 찾으면 null + warnings.unknownFixture,
+    이력이 두 경기를 가리키면 null + warnings.ambiguousFixture.
+    matchId 파일: 모든 matchId가 matches에 있어야 한다(없으면 파일 전체 실패: 우리 DB에서 읽은 값이라 없으면 잘못된 파일).
+    응답 모양이 같게 옆에 fixtureId(= matches.apifootball_fixture_id, 예정 경기 등 없으면 null)를 붙인다.
     (종류, 모델, generated_at)이 같으면 payload가 다를 때만 덮는다: 같은 원본을 다시 적재하면 그대로이고,
     그사이 teams 값이 바뀌었거나 경기 ID가 더 풀렸으면 갱신된다.
 """
@@ -43,6 +47,7 @@ RESERVED = frozenset({"generatedAt", "basis"})
 SERVER_VALUES = {("performance", "basis"): "replay"}
 _NOT_ALLOWED = object()                         # SERVER_VALUES에 없는 (종류, 키): 어떤 값도 같지 않다
 WITH_ITEMS = frozenset({"ratings", "simulation"})
+MATCH_KEYS = ("fixtureId", "matchId")
 
 
 @dataclass
@@ -52,6 +57,7 @@ class ResultFile:
     model_version: str
     generated_at: datetime
     payload: dict
+    match_key: str | None = None              # "fixtureId" | "matchId" | None(경기 키 없음)
 
 
 def read_json(store, key):
@@ -93,13 +99,19 @@ def parse(raw):
         items = payload.get("items")
         if not isinstance(items, list) or not items or not all(isinstance(i, dict) and "team" in i for i in items):
             raise ParseError(f"{key}: items must be a non-empty list of objects with a team")
+    used = set()
     for path, node in _walk(payload):
-        if "matchId" in node:
-            raise ParseError(f"{key}: {path} has matchId; files refer to matches by fixtureId (API-Football)")
-        if "fixtureId" in node and not _is_int(node["fixtureId"]):
-            raise ParseError(f"{key}: {path}.fixtureId must be an integer, got {node['fixtureId']!r}")
+        here = [k for k in MATCH_KEYS if k in node]
+        if len(here) > 1:
+            raise ParseError(f"{key}: {path} has both fixtureId and matchId; a file uses one match key")
+        for k in here:
+            if not _is_int(node[k]):
+                raise ParseError(f"{key}: {path}.{k} must be an integer, got {node[k]!r}")
+            used.add(k)
         if "team" in node and not (isinstance(node["team"], dict) and _is_int(node["team"].get("apifootballId"))):
             raise ParseError(f"{key}: {path}.team must be an object with an integer apifootballId (API-Football team id)")
+    if len(used) > 1:
+        raise ParseError(f"{key}: mixes fixtureId (API-Football) and matchId (our matches); a file uses one match key")
     if kind == "simulation":
         _check_title_trend(key, payload.get("titleTrend"))
     generated_at = storage.key_time(key)
@@ -108,7 +120,7 @@ def parse(raw):
         raise ParseError(f"{key}: asOf (the computation time, same as the file name time) is missing")
     if as_of != generated_at:
         raise ParseError(f"{key}: asOf {payload['asOf']} does not match the file time {generated_at.isoformat()}")
-    return Rows([ResultFile(key, kind, version, generated_at, payload)])
+    return Rows([ResultFile(key, kind, version, generated_at, payload, next(iter(used), None))])
 
 
 def _is_number(value):
@@ -177,6 +189,22 @@ def _attach_match_ids(con, payload):
     return resolved, unknown, ambiguous
 
 
+def _attach_fixture_ids(con, payload, key):
+    """matchId 파일: 모든 matchId가 matches에 있는지 보고 옆에 fixtureId(없으면 null). 붙인 수."""
+    nodes = [node for _, node in _walk(payload) if "matchId" in node]
+    ids = sorted({node["matchId"] for node in nodes})
+    if not ids:
+        return 0
+    fixtures = {m: f for m, f in con.run(
+        "SELECT match_id, apifootball_fixture_id FROM matches WHERE match_id = ANY(CAST(:m AS integer[]))", m=ids)}
+    unknown = [m for m in ids if m not in fixtures]
+    if unknown:
+        raise ParseError(f"{key}: matchId(s) {unknown} are not in matches")
+    for node in nodes:
+        node["fixtureId"] = fixtures[node["matchId"]]
+    return len(nodes)
+
+
 UPSERT = """
 INSERT INTO model_results (kind, model_version, generated_at, payload, source_key)
 VALUES (:kind, :version, :generated_at, CAST(:payload AS jsonb), :key)
@@ -191,7 +219,10 @@ def upsert(con, rows):
     payload = json.loads(json.dumps(result.payload))          # 파싱 결과를 고치지 않게 복사
     teams = _team_summaries(con)
     replaced = _replace_teams(payload, teams, result.key)
-    resolved, unknown, ambiguous = _attach_match_ids(con, payload)
+    if result.match_key == "matchId":
+        resolved, unknown, ambiguous = _attach_fixture_ids(con, payload, result.key), 0, 0
+    else:
+        resolved, unknown, ambiguous = _attach_match_ids(con, payload)
     written = len(con.run(UPSERT, kind=result.kind, version=result.model_version, generated_at=result.generated_at,
                           payload=json.dumps(payload, ensure_ascii=False), key=result.key))
     warnings = {k: v for k, v in (("unknownFixture", unknown), ("ambiguousFixture", ambiguous)) if v}

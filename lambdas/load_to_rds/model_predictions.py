@@ -4,19 +4,23 @@
 (tools/upload_model_outputs.py)가 raw/model-predictions/{계산 날짜}/{계산 시각 HHmmss}.csv로 올린다(lambdas/README '팀원 모델 결과').
 
 파싱 (DB 없이. 업로드 도구도 올리기 전에 같은 함수로 검사한다)
-    필수 열 REQUIRED. 파일 안 모든 줄의 predicted_at(UTC, 팀원 배치가 실제로 계산한 시각)이 같아야 하고, 그 값이
+    필수 열 REQUIRED + 경기 키 열 KEY_COLUMNS 중 정확히 하나(9-b):
+      fixture_id = API-Football 경기 ID (팀원 PC 배치, MODEL_SOURCE=csv)
+      match_id   = 우리 matches.match_id (예측 배치 Lambda, MODEL_SOURCE=rds. 예정 경기에는 fixture_id가 없다)
+    파일 안 모든 줄의 predicted_at(UTC, 팀원 배치가 실제로 계산한 시각)이 같아야 하고, 그 값이
     키 시각(= 파일 이름 시각, 초까지)과 같아야 한다.
     model_version은 ALLOWED_MODEL_VERSIONS 안. 확률은 4자리 반올림 뒤 각각 0~1, 합 0.999~1.001(predictions_sum_check).
     시즌은 줄마다 kickoff_utc로 정한다(7월 기준, base.season_of). season 열이 있으면 같아야 한다.
     features = FEATURES의 10열을 camelCase로(끝에 Home/Away, 없으면 접미사 없음). 열이 없거나 빈칸이면 null.
     odds_*·date·home·away는 쓰지 않는다. 모르는 열은 결과 ignoredColumns에 남긴다.
-    파일 안에 같은 경기(시즌·홈·원정)나 같은 fixture_id가 두 줄이면 실패.
+    파일 안에 같은 경기(시즌·홈·원정)나 같은 경기 키가 두 줄이면 실패.
 
 적재 (한 트랜잭션)
     1. 경기 찾기: (시즌, 홈·원정 API-Football 팀 ID) → teams.apifootball_id → matches(season, home, away).
        matches.apifootball_fixture_id는 예정 경기에 비어 있어 fixture_id로는 못 찾는다.
        팀 ID가 teams에 없음 / 경기가 없음 / 같은 쌍이 둘 이상 → 파일 전체 실패(DB 그대로).
        matches.apifootball_fixture_id가 있는데 CSV fixture_id와 다름 → warnings.fixtureIdMismatch(matches는 고치지 않는다).
+       match_id 파일이면 팀 쌍으로 찾은 경기가 그 match_id여야 한다(다르면 파일 전체 실패). 이력의 fixture_id는 NULL.
        CSV kickoff_utc ≠ matches.kickoff_at → warnings.kickoffDiffers. 아래 규칙은 DB의 kickoff_at으로 판단한다.
     2. 킥오프 전 규칙: kickoff_at <= predicted_at인 줄은 쓰지 않는다(skippedBy.afterKickoff, 이 적재의 예상된 건너뛰기).
        늦게 올라와도 킥오프 전에 계산한 줄이면 인정한다.
@@ -45,8 +49,8 @@ ALLOWED_MODEL_VERSIONS = frozenset({"xg-poisson-v1"})
 
 # 팀원에게 요청한 열 이름 (11-20, 답이 오면 여기만 바꾼다)
 HOME_TEAM, AWAY_TEAM = "home_apifootball_id", "away_apifootball_id"
-REQUIRED = ("predicted_at", "model_version", "fixture_id", "kickoff_utc", "p_home", "p_draw", "p_away",
-            HOME_TEAM, AWAY_TEAM)
+REQUIRED = ("predicted_at", "model_version", "kickoff_utc", "p_home", "p_draw", "p_away", HOME_TEAM, AWAY_TEAM)
+KEY_COLUMNS = ("fixture_id", "match_id")      # 둘 중 정확히 하나 (모듈 설명)
 FEATURES = {"xg_home": "xgHome", "xg_away": "xgAway", "likely_score": "likelyScore", "p_over25": "pOver25",
             "elo_home": "eloHome", "elo_away": "eloAway", "att_home": "attHome", "dfn_home": "dfnHome",
             "att_away": "attAway", "dfn_away": "dfnAway"}
@@ -58,7 +62,8 @@ MAX_FEATURE_ABS = Decimal("100000")
 @dataclass(frozen=True)
 class PredictionRow:
     line: int                                 # CSV 줄 번호 (머리줄 = 1)
-    fixture_id: int
+    fixture_id: int | None                    # fixture_id 파일만
+    match_id: int | None                      # match_id 파일만
     season: int
     kickoff: datetime                         # CSV kickoff_utc
     api_home: int
@@ -134,7 +139,12 @@ def parse(raw):
     missing = [c for c in REQUIRED if c not in columns]
     if missing:
         raise ParseError(f"{key}: missing columns {missing}")
-    predicted, versions, rows, seen_pairs, seen_fixtures = set(), set(), [], set(), set()
+    keys = [c for c in KEY_COLUMNS if c in columns]
+    if len(keys) != 1:
+        raise ParseError(f"{key}: needs exactly one match key column, fixture_id (API-Football) or match_id "
+                         f"(our matches), got {keys or 'none'}")
+    [key_column] = keys
+    predicted, versions, rows, seen_pairs, seen_keys = set(), set(), [], set(), set()
     for line, record in enumerate(reader, start=2):
         what = f"{key} line {line}"
         if None in record:
@@ -148,7 +158,9 @@ def parse(raw):
         if "season" in columns and (record["season"] or "").strip():
             if _integer(record["season"], f"{what} season") != season:
                 raise ParseError(f"{what}: season {record['season']} does not match kickoff_utc {record['kickoff_utc']}")
-        row = PredictionRow(line, _integer(record["fixture_id"], f"{what} fixture_id"), season, kickoff,
+        match_key = _integer(record[key_column], f"{what} {key_column}")
+        row = PredictionRow(line, match_key if key_column == "fixture_id" else None,
+                            match_key if key_column == "match_id" else None, season, kickoff,
                             _integer(record[HOME_TEAM], f"{what} {HOME_TEAM}"),
                             _integer(record[AWAY_TEAM], f"{what} {AWAY_TEAM}"),
                             *round_probs((record["p_home"], record["p_draw"], record["p_away"]), what),
@@ -156,10 +168,10 @@ def parse(raw):
         if row.api_home == row.api_away:
             raise ParseError(f"{what}: home and away are the same team {row.api_home}")
         pair = (row.season, row.api_home, row.api_away)
-        if pair in seen_pairs or row.fixture_id in seen_fixtures:
-            raise ParseError(f"{what}: the same match appears twice (fixture {row.fixture_id}, teams {pair[1:]})")
+        if pair in seen_pairs or match_key in seen_keys:
+            raise ParseError(f"{what}: the same match appears twice ({key_column} {match_key}, teams {pair[1:]})")
         seen_pairs.add(pair)
-        seen_fixtures.add(row.fixture_id)
+        seen_keys.add(match_key)
         rows.append(row)
     if not rows:
         raise ParseError(f"{key}: no prediction rows")
@@ -177,7 +189,8 @@ def parse(raw):
         raise ParseError(f"{key}: predicted_at {out.predicted_at.isoformat()} does not match the file time "
                          f"{storage.key_time(key).isoformat()}")
     out.model_version = version
-    out.ignored_columns = sorted(set(columns) - set(REQUIRED) - set(FEATURES) - UNUSED)
+    out.key_column = key_column
+    out.ignored_columns = sorted(set(columns) - set(REQUIRED) - {key_column} - set(FEATURES) - UNUSED)
     return out
 
 
@@ -249,12 +262,16 @@ def _resolve(con, rows):
 def upsert(con, rows):
     resolved = _resolve(con, rows)
     skipped = {"afterKickoff": 0}
+    wrong = [(r.line, r.match_id, m) for r, (m, _, _) in zip(rows, resolved) if r.match_id is not None and r.match_id != m]
+    if wrong:
+        raise ParseError(f"{rows.key}: match_id is not the match of its season and team pair for line(s) "
+                         f"{[(line, f'{given} -> {found}') for line, given, found in wrong]}")
     warnings = {"kickoffDiffers": 0, "fixtureIdMismatch": 0}
     keep = []
     for row, (match_id, kickoff_at, fixture_id) in zip(rows, resolved):
         if kickoff_at != row.kickoff:
             warnings["kickoffDiffers"] += 1
-        if fixture_id is not None and fixture_id != row.fixture_id:
+        if fixture_id is not None and row.fixture_id is not None and fixture_id != row.fixture_id:
             warnings["fixtureIdMismatch"] += 1
         if kickoff_at <= rows.predicted_at:
             skipped["afterKickoff"] += 1
