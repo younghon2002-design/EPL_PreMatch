@@ -372,6 +372,41 @@ def test_no_time_left_for_the_export_also_saves_the_predictions(batch, unit):
     assert [storage.source_of(k) for k in written(store)] == ["model-predictions"]
 
 
+@pytest.mark.parametrize("as_bytes", [True, False], ids=["posix-bytes", "windows-text"])
+def test_a_timed_out_step_keeps_the_end_of_its_output(batch, unit, caplog, as_bytes):
+    """L3: 시간 초과에도 stdout·stderr 끝 20줄이 오류 문장(→ ERROR 로그)에 남는다. POSIX는 bytes, Windows는 str로 온다."""
+    from conftest import LambdaContext
+    store, _ = unit
+    out = "\n".join(f"out {i}" for i in range(30))
+    err = "\n".join(f"err {i}" for i in range(29)) + "\n마지막 줄"
+
+    def run(args, **kwargs):
+        def as_output(text):
+            return text.encode("utf-8") if as_bytes else text
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"], output=as_output(out), stderr=as_output(err))
+
+    with pytest.raises(pb.PredictError) as raised:
+        pb.handler({}, LambdaContext(300), store=store, run=run)
+    lines = str(raised.value).splitlines()
+    assert lines[0] == f"predict: timed out after {300 - pb.STEP_MARGIN_SECONDS}s"
+    assert lines[1] == "stdout (last 20 lines):" and lines[2:22] == [f"out {i}" for i in range(10, 30)]
+    assert lines[22] == "stderr (last 20 lines):" and lines[23:] == [f"err {i}" for i in range(10, 29)] + ["마지막 줄"]
+    [error] = error_lines(caplog)
+    assert "out 29" in error and error.endswith("마지막 줄")
+    assert written(store) == []
+
+
+def test_a_timeout_without_output_says_so(batch, unit):
+    from conftest import LambdaContext
+    store, _ = unit
+
+    def run(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    with pytest.raises(pb.PredictError, match=r"\nstdout \(last 20 lines\):\n\(none\)\nstderr \(last 20 lines\):\n\(none\)$"):
+        pb.handler({}, LambdaContext(300), store=store, run=run)
+
+
 def test_a_failed_export_without_upcoming_matches_writes_nothing(batch, unit):
     store, _ = unit
     with pytest.raises(pb.PredictError, match=r"^export failed \(exit 1\):") as raised:

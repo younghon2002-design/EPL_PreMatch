@@ -140,8 +140,18 @@ def remaining_seconds(context):
 
 
 def tail(output):
-    """자식 출력의 끝 TAIL_LINES줄."""
+    """자식 출력의 끝 TAIL_LINES줄. 시간 초과(TimeoutExpired)의 출력은 text=True여도 bytes다(POSIX, 파이썬 문서)."""
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", errors="replace")
     return "\n".join((output or "").strip().splitlines()[-TAIL_LINES:])
+
+
+def timed_out(name, timeout, error):
+    """시간 초과: 그때까지 받은 stdout·stderr 끝을 오류 문장에 담는다(어디서 멈췄는지 보이게)."""
+    parts = [f"{name}: timed out after {timeout:.0f}s"]
+    for label, output in (("stdout", error.stdout), ("stderr", error.stderr)):
+        parts += [f"{label} (last {TAIL_LINES} lines):", tail(output) or "(none)"]
+    return PredictError("\n".join(parts))
 
 
 def run_step(name, args, cwd, env, context, run=subprocess.run):
@@ -154,7 +164,7 @@ def run_step(name, args, cwd, env, context, run=subprocess.run):
         r = run([sys.executable, *args], cwd=str(cwd), env=env, capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as e:
-        raise PredictError(f"{name}: timed out after {timeout:.0f}s") from e
+        raise timed_out(name, timeout, e) from e
     for line in (r.stdout or "").splitlines():
         if line.strip():
             log.info("[%s] %s", name, line)
