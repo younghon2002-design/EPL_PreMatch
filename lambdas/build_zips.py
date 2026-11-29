@@ -83,7 +83,8 @@ MODEL_FILES = ("step1_adjusted_xg.py", "step3_model.py", "export_outputs.py", "e
 # 고정 입력: 이름 → sha256 (None = 아직 받지 않음 → predict_batch 건너뜀). 팀원 사본과 같은 값인지 확인한다(runbook 1-g)
 PREDICT_INPUTS = {
     "EPL_xG_538_2016-2023.xlsx": "51fb7e32cb61c6c6808f9e76879b7ae87e9bb85e6795c41afa8789df1369e3f0",
-    "apifootball_matches.csv": None,
+    # 팀원 사본(11-29): 2023~2025 1,140경기 + 2026 110경기. rds 모드는 지난 시즌만 쓴다(sources.RdsSource.api_matches)
+    "apifootball_matches.csv": "7406e816e47a167b8f821263025e431c9062963af5d320acc6ba4d871e6f9f8a",
 }
 DEFAULT_MODEL_INPUTS = REPO_ROOT / "data" / "model"
 PREDICT_SHARED = ("load_to_rds/__init__.py", "load_to_rds/base.py", "load_to_rds/elo.py",

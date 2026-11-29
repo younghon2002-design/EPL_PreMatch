@@ -459,7 +459,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 
 ## 1-g. 9-b 예측 배치 배포 (`epl-predict-batch`)
 
-**이 절을 하는 조건**: 리포가 9-b 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks`, `Invoke-Pester infra\tests`, cfn-lint 통과). `data/model/`에 고정 입력 둘이 있고 sha256이 `lambdas/build_zips.py`의 `PREDICT_INPUTS`와 같다(`EPL_xG_538_2016-2023.xlsx` = `51fb7e32cb61…e3f0`, `apifootball_matches.csv` = 팀원 사본을 받아 고정한 값. data/라 커밋하지 않는다). RDS의 `fduk_results` 2011~2015가 시즌마다 380경기, `teams` 20팀 모두 `apifootball_id`가 있다. 표시 모델이 `xg-poisson-v1`이다(asg.yaml `PredictionModelVersion`, 1-b 8).
+**이 절을 하는 조건**: 리포가 9-b 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks`, `Invoke-Pester infra\tests`, cfn-lint 통과). `data/model/`에 고정 입력 둘이 있고 sha256이 `lambdas/build_zips.py`의 `PREDICT_INPUTS`와 같다(`EPL_xG_538_2016-2023.xlsx` = `51fb7e32cb61…e3f0`, `apifootball_matches.csv` = `7406e816…9f8a`(팀원 사본 11-29). data/라 커밋하지 않는다). RDS의 `fduk_results` 2011~2015가 시즌마다 380경기, `teams` 20팀 모두 `apifootball_id`가 있다. 표시 모델이 `xg-poisson-v1`이다(asg.yaml `PredictionModelVersion`, 1-b 8).
 
 **무엇이 바뀌나**: 새 Lambda `epl-predict-batch`(VPC 안, 적재 함수와 같은 서브넷·보안 그룹: S3 게이트웨이 443 + RDS 5432만, 외부 호출 없음) + 예약 `epl-predict-batch`(06:00 UTC = 15:00 KST, 기본 꺼짐) + `epl-lambda-errors` m9 + ERROR 지표 필터. DB는 읽기 전용 사용자 `epl_predict`(`infra/sql/predict-role.sql`: 모델 입력 네 테이블 SELECT만). 웹(jar)·마이그레이션은 바뀌지 않는다. 함수는 팀원 `step3_model.py --predict-only` → `export_outputs.py --stamp`를 `MODEL_SOURCE=rds`로 실행마다 새 `/tmp` 폴더에서 돌리고, 결과 4종을 S3 원본(`raw/model-*/…/HHmmss`)에 쓴다. 적재는 기존 적재 예약(5분)이나 아래 6의 수동 호출이 한다(lambdas/README '예측 배치').
 
@@ -467,7 +467,7 @@ $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar; Remove-I
 
 **리허설 실측** (11-29, Lambda `python:3.13` 이미지 + 런타임 에뮬레이터, `--cpus 1 --memory 1769m`, 합성 전체 크기 데이터, N_SIM 10,000): 처음 34.9초(예측 9.5·내보내기 25.1), 같은 컨테이너 두 번째 40.4초, 컨테이너 최대 메모리 136 MB(cgroup `memory.peak`), 실행 뒤 `/tmp/predict-batch` 비어 있음. import(numpy 2.5.4·pandas 3.1.1·openpyxl·pg8000)와 `zoneinfo` Europe/London 확인. → MemorySize 1769(vCPU 1개, pandas는 단일 스레드), Timeout 300. 첫 AWS 실행의 Duration·Max Memory Used(아래 6)로 다시 본다.
 
-1. (PC) 입력 확인과 빌드. **팀원 `apifootball_matches.csv`가 오면** 먼저 그 sha256을 `lambdas/build_zips.py`의 `PREDICT_INPUTS['apifootball_matches.csv']`(지금 `None`)에 넣고 커밋한다. 값이 `None`이면 build_zips가 그 파일의 sha를 출력하며 predict_batch만 건너뛴다(9-b 리뷰 L11)
+1. (PC) 입력 확인과 빌드. 두 입력의 sha256은 `lambdas/build_zips.py`의 `PREDICT_INPUTS`에 고정돼 있다(CSV는 11-29 팀원 사본: 2023~2025 1,140경기 + 2026 110경기. rds 모드의 `RdsSource.api_matches()`가 `season < 2026`만 남기고 이번 시즌은 RDS에서 읽는다). 팀원이 CSV를 새로 주면 그 sha256을 넣고 커밋한다. 값이 `None`이거나 다르면 build_zips가 그 파일의 sha를 출력하며 predict_batch만 건너뛴다(9-b 리뷰 L11)
 
 ```powershell
 Get-FileHash data\model\EPL_xG_538_2016-2023.xlsx, data\model\apifootball_matches.csv -Algorithm SHA256 | Format-Table Hash, Path
