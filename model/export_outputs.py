@@ -79,13 +79,18 @@ def state(hist, model, known_ids, teams, as_of):
     known_ids: 반영할 이번 시즌 match_id (끝난 경기)
     반환: 남은 짝 예측 (index = (홈, 원정), 열 xg_home·xg_away·p_*·h_att… ) , 전체 피처
     한 시즌은 모든 홈·원정 짝이 한 번씩이므로, 남은 경기 = 아직 안 치른 짝
+    남은 짝의 날짜 = 반영한 마지막 경기 다음 날 (as_of는 날짜에 쓰지 않는다).
+      예전엔 as_of(오늘)였는데, 그러면 0라운드 상태(지난 시즌 마지막 경기 2026-05-24 뒤)가 12-11부터 200일을 넘어
+      모든 팀이 새 구간이 되고 check_stints가 멈췄다 (k라운드 상태도 시즌이 흐르면 같은 문제). 영훈 재현 11-29
+      피처는 경기 순서로만 계산하므로(날짜는 구간 판정·정렬에만 쓰임) 200일 안에서는 결과가 예전과 같다
     """
     cur = hist[hist.season == SEASON]
     known = hist[(hist.season < SEASON) | hist.match_id.isin(known_ids)]
     played = set(zip(cur[cur.match_id.isin(known_ids)].team1, cur[cur.match_id.isin(known_ids)].team2))
     rest = [(h, a) for h in teams for a in teams if h != a and (h, a) not in played]
     fx = pd.DataFrame(rest, columns=["team1", "team2"])
-    fx["date"], fx["season"], fx["is_fixture"] = pd.Timestamp(as_of.date()), SEASON, True
+    after_known = pd.Timestamp(known.date.max()).normalize() + pd.Timedelta(days=1)   # 반영한 경기보다 늘 뒤
+    fx["date"], fx["season"], fx["is_fixture"] = after_known, SEASON, True
     for c in ["xg1", "xg2", "score1", "score2", *s3.ABSENCE_COLS]:
         fx[c] = np.nan
     allm = pd.concat([known.drop(columns=["match_id", "result"]), fx], ignore_index=True)
