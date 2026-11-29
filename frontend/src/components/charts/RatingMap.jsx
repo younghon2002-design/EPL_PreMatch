@@ -1,11 +1,17 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useWidth } from '../../hooks/useWidth.js'
 import styles from './Charts.module.css'
 
-// 공격력 × 수비력 지도. 오른쪽일수록 공격, 위쪽일수록 수비(실점 적음)가 강하다. 점을 누르면 팀 상세
+const R = 11 // 엠블럼 자리 반지름 (누르는 자리)
+const LOGO = 22 // 엠블럼 크기 (테두리 원 없이)
+
+// 공격력 × 수비력 지도. 오른쪽일수록 공격, 위쪽일수록 수비(실점 적음)가 강하다
+// 팀마다 엠블럼만 (원 없이, 못 불러오면 약칭 원. 팀 이름은 마우스를 올리면) (시안 Teams, 11-29). 누르면 팀 상세
 function RatingMap({ items }) {
   const [ref, W] = useWidth(420)
   const navigate = useNavigate()
+  const [broken, setBroken] = useState(() => new Set()) // 엠블럼을 못 불러온 팀 id → 약칭으로
   const H = Math.round(Math.min(W, 460) * 0.95)
   const pad = { l: 28, r: 16, t: 16, b: 30 }
   const atts = items.map((t) => t.att)
@@ -31,15 +37,29 @@ function RatingMap({ items }) {
         </text>
         {items.map((t) => {
           const cx = x(t.att)
-          const right = cx > W - 60
+          const cy = y(t.dfn)
+          const href = `/teams/${t.team.id}`
+          const crest = t.team.crestUrl && !broken.has(t.team.id)
+          const label = `${t.team.nameKo} · 공격력 ${t.att.toFixed(2)} · 수비력 ${t.dfn.toFixed(2)}`
           return (
-            <g key={t.team.id} className={styles.dot} onClick={() => navigate(`/teams/${t.team.id}`)}>
-              <title>{`${t.team.nameKo} · 공격력 ${t.att.toFixed(2)} · 수비력 ${t.dfn.toFixed(2)}`}</title>
-              <circle cx={cx} cy={y(t.dfn)} r="7" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />
-              <text x={right ? cx - 11 : cx + 11} y={y(t.dfn) + 4} textAnchor={right ? 'end' : 'start'} className={styles.dotLabel}>
-                {t.team.tla}
-              </text>
-            </g>
+            <a key={t.team.id} href={href} className={styles.dot} aria-label={`${label}, 팀 정보 보기`}
+              onClick={(e) => {
+                e.preventDefault()
+                navigate(href)
+              }}>
+              <title>{label}</title>
+              {/* 누르기 쉬운 투명한 자리 */}
+              <circle cx={cx} cy={cy} r={R + 2} fill="transparent" />
+              {crest ? (
+                <image href={t.team.crestUrl} x={cx - LOGO / 2} y={cy - LOGO / 2} width={LOGO} height={LOGO} className={styles.crest}
+                  preserveAspectRatio="xMidYMid meet" onError={() => setBroken((s) => new Set(s).add(t.team.id))} />
+              ) : (
+                <>
+                  <circle cx={cx} cy={cy} r={R} className={styles.crestBg} />
+                  <text x={cx} y={cy + 2.5} textAnchor="middle" className={styles.crestText}>{t.team.tla}</text>
+                </>
+              )}
+            </a>
           )
         })}
       </svg>

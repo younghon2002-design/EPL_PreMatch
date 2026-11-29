@@ -35,6 +35,24 @@
   font-weight: 700;
 }
 
+/* 지도의 팀 엠블럼 (원 없이). 엠블럼을 못 불러오면 약칭을 원 안에 */
+.crest {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+}
+
+.crestBg {
+  fill: var(--bg);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+}
+
+.crestText {
+  fill: var(--text-2);
+  font-size: 7px;
+  font-weight: 800;
+}
+
 .axisLabel {
   fill: var(--text-3);
   font-size: 12px;
@@ -65,6 +83,17 @@
   cursor: pointer;
 }
 
-.dot:hover circle {
-  fill: var(--accent-text);
+.dot:hover .crest,
+.dot:focus-visible .crest {
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+
+.dot:hover .crestBg,
+.dot:focus-visible .crestBg {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.dot:focus-visible {
+  outline: none;
 }
