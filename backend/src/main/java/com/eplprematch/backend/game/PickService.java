@@ -276,15 +276,28 @@ class PickService {
 				rs.getString(5), rs.getTimestamp(6).toInstant()) : null, profileId, season);
 	}
 
-	/** 검사 순서(C1): 400 teamId → 400 stake → 409 마감 → (같으면 그대로) → 409 포인트 부족 */
+	/**
+	 * 검사 순서(C1): 400 teamId → 400 stake → 409 마감 → (같으면 그대로) → 409 포인트 부족.
+	 * <p>
+	 * <b>저장된 것과 같은 팀·같은 포인트는 그 팀이 지금 선택지에 없어도 그대로 통과한다</b>(11-30): 저장한 팀이 나중에 상위 7팀 밖으로
+	 * 밀려나도 재전송이 400이 되지 않게(경기 예측의 '같은 항목은 그냥 통과'와 같은 뜻). 그 팀으로 포인트만 바꾸는 것은 400(새로 고를 수
+	 * 없다). 선택지에 없는 팀은 잠그기 전에 저장된 것을 읽어 보고, 같지 않으면 바로 400이다(400이 409보다 먼저인 순서 그대로). 같으면
+	 * 잠근 뒤 마감 409 → 다시 같은지 본다(그사이 바뀌었으면 400)
+	 */
 	SeasonSaved saveSeasonPick(long profileId, JsonNode body) {
 		Integer teamId = integer(body, "teamId");
-		SeasonOptions.Option option = (teamId == null) ? null
-				: seasonOptions.current().stream().filter((o) -> o.teamId() == teamId).findFirst().orElse(null);
-		if (option == null) {
+		if (teamId == null) {
 			throw ProfileService.bad("teamId: invalid");
 		}
 		Integer stake = integer(body, "stake");
+		SeasonOptions.Option option = seasonOptions.current().stream()
+			.filter((o) -> o.teamId() == teamId)
+			.findFirst()
+			.orElse(null);
+		// 저장된 참여 포인트는 늘 SEASON_STAKES 안이라, 틀린 stake는 '같은 것'이 아니다(teamId 400이 stake 400보다 먼저, 그대로)
+		if (option == null && (stake == null || !same(seasonPick(profileId), teamId, stake))) {
+			throw ProfileService.bad("teamId: invalid");
+		}
 		if (stake == null || !SEASON_STAKES.contains(stake)) {
 			throw ProfileService.bad("stake must be one of 100,300,500,1000");
 		}
@@ -294,9 +307,13 @@ class PickService {
 				throw conflict("season pick: closed");
 			}
 			SeasonPick prev = seasonPick(profileId);
-			if (prev != null && prev.teamId() == option.teamId() && prev.stake() == stake) {
+			if (same(prev, teamId, stake)) {
 				// 바꿀 것은 없어도 upkeep이 방금 한 정산·주간 지급은 withAccount가 저장한다
 				return new SeasonSaved(account.balance, prev);
+			}
+			if (option == null) {
+				// 잠그기 전에는 저장된 것과 같았는데 그사이 다른 요청이 바꿨다
+				throw ProfileService.bad("teamId: invalid");
 			}
 			int refund = (prev != null && "pending".equals(prev.status())) ? prev.stake() : 0;
 			if (stake - refund > account.balance) {
@@ -315,6 +332,10 @@ class PickService {
 			account.markFirstPick();
 			return new SeasonSaved(account.balance, seasonPick(profileId));
 		});
+	}
+
+	private static boolean same(SeasonPick saved, int teamId, int stake) {
+		return saved != null && saved.teamId() == teamId && saved.stake() == stake;
 	}
 
 	/** C1 Number(x): 정수나 정수 문자열, 아니면 null */

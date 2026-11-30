@@ -383,6 +383,40 @@ class GamePicksApiTests {
 	}
 
 	@Test
+	void aSavedTeamThatFellOutOfTheTopSevenCanBeResentUnchanged() throws Exception {
+		// 11-30: 저장한 팀이 나중에 상위 7팀 밖으로 밀려나도 같은 팀·같은 포인트 재전송은 그대로(경기 예측의 '같은 항목 통과'와 같은 뜻)
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "밀려난팀");
+		saveSeason(a, "{\"teamId\":63,\"stake\":300}").andExpect(jsonPath("$.balance").value(700));
+		simulation("{\"items\":[{\"team\":{\"id\":57},\"title\":0.5},{\"team\":{\"id\":64},\"title\":0.3}]}", 1);
+		// 저장된 예측은 그대로(대기, 저장 때 배수)
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie()))
+			.andExpect(jsonPath("$.seasonOptions[*].teamId", contains(57, 64)))
+			.andExpect(jsonPath("$.seasonPick.teamId").value(63))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(50.00))
+			.andExpect(jsonPath("$.seasonPick.status").value("pending"));
+		saveSeason(a, "{\"teamId\":63,\"stake\":300}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(700))
+			.andExpect(jsonPath("$.seasonPick.teamId").value(63))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(50.00));
+		saveSeason(a, "{\"teamId\":\"63\",\"stake\":\"300\"}").andExpect(status().isOk());
+		// 그 팀으로 포인트만 바꾸기, 다른 밖의 팀은 400(새로 고를 수 없다). 팀·포인트가 둘 다 틀리면 teamId 400이 먼저(그대로)
+		for (String body : new String[] { "{\"teamId\":63,\"stake\":500}", "{\"teamId\":65,\"stake\":300}",
+				"{\"teamId\":63,\"stake\":7}" }) {
+			saveSeason(a, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("teamId: invalid"));
+		}
+		saveSeason(a, "{\"teamId\":57,\"stake\":7}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("stake must be one of 100,300,500,1000"));
+		assertThat(balance()).isEqualTo(700);
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "pick -300");
+		// 선택지 안의 팀으로는 바꿀 수 있다: 환불 후 새로, 배수는 그때 값
+		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(900))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(1.90));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
 	void aSimulationWithNoUsableTeamHasNoOptions() throws Exception {
 		// 전에는 이때도 '그 외 팀'(p 1, ×0.95) 하나가 나왔다. 이제 시뮬레이션이 없을 때와 같다
 		simulation("{\"items\":[{\"team\":{\"id\":62},\"title\":0},{\"team\":{\"id\":99999},\"title\":0.5}]}", 0);

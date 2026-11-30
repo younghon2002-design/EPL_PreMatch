@@ -49,6 +49,17 @@ class GameSeasonDeadlineTests {
 		// 400은 409보다 먼저
 		mvc.perform(GameApi.as(put("/api/game/season-pick"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
 			.content("{\"teamId\":57,\"stake\":7}")).andExpect(status().isBadRequest());
+		// 선택지 밖으로 밀려난 저장 팀(63): 같은 내용 재전송도 마감 뒤에는 409(선택지 안의 팀과 같다), 다른 내용은 400이 먼저
+		jdbc.update("""
+				INSERT INTO game_season_picks (profile_id, season, team_id, name, stake, multiplier, picked_at)
+				SELECT profile_id, 2026, 63, '풀럼', 100, 50.00, now() FROM game_profiles
+				""");
+		mvc.perform(GameApi.as(put("/api/game/season-pick"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"teamId\":63,\"stake\":100}")).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value("season pick: closed"));
+		mvc.perform(GameApi.as(put("/api/game/season-pick"), a.cookie()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"teamId\":63,\"stake\":300}")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("teamId: invalid"));
 	}
 
 }
