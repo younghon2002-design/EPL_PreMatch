@@ -17,6 +17,7 @@
 ## 0. 준비물
 
 - AWS CLI v2 (`aws --version`). 자격 증명은 세션마다 바뀐다: Learner Lab → AWS Details → AWS CLI → Show의 블록을 통째로 복사하고 `.\infra\aws\set-credentials.ps1`을 실행한다
+  - 스크립트는 **실행하는 순간의 클립보드**를 읽는다. 명령을 PowerShell에 먼저 불러 두고(↑ 또는 직접 입력) 블록을 복사한 뒤 Enter. 블록을 복사한 다음 명령을 문서·채팅에서 복사하면 클립보드가 그 명령으로 바뀌어 실패한다(기존 파일은 그대로)
   - 공백·줄바꿈을 정리하고, `[default]` 머리를 맞추고, `aws_` 세 줄을 검사한다. 그다음 다른 프로필은 그대로 두고 ASCII로 쓴다
   - 쓰기 전에 새 내용으로 `sts get-caller-identity`를 해 본다. 실패하면 기존 파일은 그대로다. 출력은 계정 끝 4자리뿐이고 키는 나오지 않는다
   - 끝나면 클립보드를 비운다. Windows 클립보드 기록(Win+V)이나 클라우드 동기화를 켜 두었다면 거기에 남으니 지운다
@@ -229,7 +230,7 @@ curl -s localhost:8080/api/predictions/accuracy | head -c 200     # "modelVersio
 4. `.\infra\aws\session-start.ps1 -Web asg` (2절). 끝나면 확인한다
    - ALB 주소로 `/`, `/api/matches`, `/actuator/health`가 200 (완성 기준)
    - 부팅 로그: `aws ec2 get-console-output --instance-id <id> --latest --output text`에 `epl-bootstrap ... 6/6 done jar=…` (콘솔 출력 권한 확인)
-   - SSM: `aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus]" --output text`가 `Online`이면 콘솔 EC2 → 연결 → Session Manager로 들어간다. 안 되면 디버깅은 콘솔 출력, psql은 예비 epl-web
+   - SSM: `aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus]" --output text`가 `Online`이면 콘솔 EC2 → 인스턴스 선택 → 연결 → 'SSM Session Manager' 카드 → 연결 → 셸이 뜨면 `bash`로 들어간다(11-30: 연결 화면이 탭에서 카드로 바뀌었다). 안 되면 디버깅은 콘솔 출력, psql은 예비 epl-web
    - TLS: 인스턴스 안(SSM)에서 `infra/ec2-deploy.md` ④의 `pg_stat_ssl` 쿼리 → ASG 인스턴스 연결의 `ssl`이 `t`
    - 무중단 교체: 10절의 '무중단 시험'을 한 번 (`http_req_failed` 0%)
 5. `.\infra\aws\session-end.ps1` → 마지막 줄이 '남은 과금 리소스 없음'
@@ -394,7 +395,7 @@ SELECT match_id, team_id, kind, hit_count FROM lineups WHERE kind IN ('official'
    - 걸리는 시간: 1대면 라운드 1번(7~8분), **2대면 라운드 2번(13~15분)**. 2대로 확인할 거면 배포 전에 늘려 두지 말고 배포 뒤에 늘리는 편이 빠르다(아래 5)
    - 버전 확인: SSM으로 인스턴스에서 `journalctl -u epl-app | grep -i "now at version v11"`, 또는 아래 4의 psql로 `SELECT max(version::int) FROM flyway_schema_history WHERE success` → `11`
    - ⚠️ **배포가 끝나면 다른 일(2대 늘리기·k6·화면 바꾸기)보다 먼저 바로 4를 한다.** V11이 적용되는 순간 `loader-role.sql`의 기본 권한(`ALTER DEFAULT PRIVILEGES`)이 새 `game_` 테이블 읽기·쓰기를 `epl_loader`에 준다. 4를 할 때까지 적재 사용자가 토큰 해시·잔액에 닿을 수 있다(11-29 C2 리뷰)
-4. **(3 직후 바로) 적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가서, **먼저 CA 파일을 읽을 수 있는지** 본다. Session Manager는 `ssm-user`로 들어오고 `/home/ec2-user`는 기본 700이라 그 아래 CA를 못 읽을 수 있다(배포 전 리뷰 H1, 실측 전)
+4. **(3 직후 바로) 적재 사용자에서 게임 테이블 권한 빼기** (`loader-role.sql` 다시 실행). 이 파일은 `epl_loader`의 비밀번호를 건드리지 않는다(역할이 이미 있으면 권한만 다시 준다). 그래서 **`RDS_LOADER_PASSWORD`는 필요 없고**, 마스터 비밀번호도 손으로 치지 않는다: 인스턴스의 env 파일에서 `PGPASSWORD`로 읽고 끝나면 지운다(셸 기록·로그·`~/.pgpass`에 남지 않는다). ASG 인스턴스에는 psql(postgresql16)과 CA 묶음이 있다. SSM(콘솔 EC2 → 인스턴스 선택 → 연결 → 'SSM Session Manager' 카드 → 연결 → 셸이 뜨면 `bash`, 1-c)으로 `epl-asg` 인스턴스에 들어가서, **먼저 CA 파일을 읽을 수 있는지** 본다. Session Manager는 `ssm-user`로 들어오고 `/home/ec2-user`는 기본 700이라 그 아래 CA를 못 읽을 수 있다(배포 전 리뷰 H1, 실측 전)
 
 ```bash
 ls -ld /home/ec2-user; test -r /home/ec2-user/app/certs/global-bundle.pem && echo readable
@@ -429,6 +430,7 @@ unset PGPASSWORD
 ```
 
    - 기대: `loader_reads_profiles` = `f`, `loader_updates_matches` = `t`
+   - **같은 SSM 세션에서 1-g 4-b(예측 사용자)로 이어 갈 때는 블록 끝의 `unset PGPASSWORD` 줄을 빼고 붙인다**(11-30). 1-g 4-a를 건너뛰므로, 지운 채로 가면 4-b의 psql이 마스터 비밀번호를 묻는다(손으로 치지 않는다). 이어서 할 때는 1-g 4-e 끝에서 `unset PGPASSWORD`(그 블록에 있다). 이미 지웠으면 1-g 4-a 둘째 블록의 마지막 `export PGPASSWORD` 줄만 다시 한다
    - 붙여 넣은 `DO` 블록은 `infra/sql/loader-role.sql`의 마지막 블록과 같다. 파일 전체를 다시 실행해도 된다(예비 epl-web에 `scp`로 올려 `psql -f`, `infra/ec2-deploy.md` ⑤에서 `ALTER ROLE ... PASSWORD`와 `LOADERPW` 단계만 빼고). 그 경우에도 적재 비밀번호는 필요 없다
    - 앞으로 Flyway가 `game_` 테이블을 더 만들면(기본 권한 때문에 `epl_loader`에 다시 권한이 간다) 이 단계를 다시 한다
    - SSM이 안 되면 예비 epl-web을 켜서 `infra/ec2-deploy.md` ④처럼 `PGPASSWORD`를 env 파일에서 읽어 같은 heredoc을 실행한다(SSH의 `ec2-user`는 CA를 읽으므로 먼저 `export PGSSLROOTCERT=/home/ec2-user/app/certs/global-bundle.pem`)
@@ -497,11 +499,11 @@ lambdas\.venv\Scripts\python.exe lambdas\build_zips.py     # predict_batch.zip .
    - `RDS_PREDICT_PASSWORD` 줄이 이미 있으면(빈 값 포함: `env-aws.example`에서 옮긴 빈 줄, 이 단계를 두 번) 아무것도 바꾸지 않고 멈춘다. 그 값을 4에서 DB에 이미 넣었으면 그 줄을 그대로 쓰고, 아니면 줄을 지우고 다시 실행한다. 두 줄이 되면 4의 복사와 `deploy-app.ps1`(마지막 줄)이 다른 값을 읽는다
 
 3. (세션) `set-credentials.ps1` → `session-start.ps1 -Web asg`. 함수가 아직 없어 6c는 '`No epl-predict-batch yet`'으로 건너뛴다. 며칠 만의 세션이면(12-1~2처럼 끝난 라운드의 통계가 아직 없을 때) `-Backfill -MatchStatsLimit 25`를 붙인다(아래 '묶어서 할 때'의 세션 시작 옵션)
-4. (세션) DB 사용자 `epl_predict` 만들기. **V11(1-f) 뒤에 실행한다**: 아래 권한 확인 SQL이 V11의 `game_profiles`를 보므로 그 전이면 `relation "game_profiles" does not exist`로 멈춘다(9-b 리뷰 L8). SSM(콘솔 EC2 → 연결 → Session Manager)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다). 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 먼저 하면 된다(아래 '묶어서 할 때')
+4. (세션) DB 사용자 `epl_predict` 만들기. **V11(1-f) 뒤에 실행한다**: 아래 권한 확인 SQL이 V11의 `game_profiles`를 보므로 그 전이면 `relation "game_profiles" does not exist`로 멈춘다(9-b 리뷰 L8). SSM(콘솔 EC2 → 인스턴스 선택 → 연결 → 'SSM Session Manager' 카드 → 연결 → 셸이 뜨면 `bash`, 1-c)으로 `epl-asg` 인스턴스에 들어가 1-f 4처럼 마스터 비밀번호를 env 파일에서 읽는다(손으로 치지 않는다). 같은 SSM 세션에서 1-f 4(적재 사용자의 게임 표 권한 빼기)를 먼저 하면 된다(아래 '묶어서 할 때')
 
    ⚠️ **아래 a~e는 블록 하나씩 따로 붙여 넣는다. 한꺼번에 붙이지 않는다.** 통째로 붙이면 c의 `\password`가 그 뒤의 줄들을 비밀번호 입력으로 읽어 `Passwords didn't match`로 끝나고(비밀번호는 바뀌지 않는다), 권한 확인과 `unset PGPASSWORD`가 돌지 않아 마스터 비밀번호가 셸에 남는다(배포 전 리뷰 M5)
 
-   **a. CA와 접속** (같은 SSM 세션에서 1-f 4를 했으면 건너뛴다). 먼저 CA를 읽을 수 있는지 본다(1-f 4와 같다, 배포 전 리뷰 H1)
+   **a. CA와 접속** (같은 SSM 세션에서 1-f 4를 끝의 `unset PGPASSWORD` 없이 했으면 건너뛴다. `unset`까지 했으면 아래 둘째 블록의 마지막 `export PGPASSWORD` 줄만 다시). 먼저 CA를 읽을 수 있는지 본다(1-f 4와 같다, 배포 전 리뷰 H1)
 
 ```bash
 ls -ld /home/ec2-user; test -r /home/ec2-user/app/certs/global-bundle.pem && echo readable
@@ -525,13 +527,18 @@ psql <<'SQL'
 SQL
 ```
 
-   **c. 비밀번호** (이 한 줄만). 먼저 PC에서 값을 출력 없이 클립보드로 옮긴다: `. .\infra\aws\common.ps1; Copy-EnvSecret .env.aws RDS_PREDICT_PASSWORD`. 그다음 SSM에 이 줄 하나만 붙인다
+   **c. 비밀번호** (이 한 줄만). ⚠️ **순서가 중요하다**: `Copy-EnvSecret` 뒤에 채팅이나 문서에서 명령을 복사하면 클립보드가 덮어써져 **그 명령 글자가 비밀번호로 들어간다**(11-30 실제로 겪음: 그 뒤 Lambda가 `28P01` password authentication failed). 그래서 명령을 먼저 붙이고 비밀번호는 맨 나중에 클립보드로 옮긴다
+   1. PC PowerShell에 `. .\infra\aws\common.ps1; Copy-EnvSecret .env.aws RDS_PREDICT_PASSWORD`를 한 번 실행해 둔다(3에서 ↑로 다시 부른다)
+   2. SSM에 아래 한 줄을 붙인다 → `Enter new password:`에서 기다리게 둔다
+   3. PC에서 ↑로 `Copy-EnvSecret` 줄을 다시 불러 Enter. **이때부터 아무것도 복사하지 않는다**
+   4. SSM에 붙여넣기 → Enter, `Enter it again:`에 붙여넣기 → Enter(입력이 보이지 않는다). 끝나면 PC에서 바로 `Set-Clipboard -Value ' '`
 
 ```bash
 psql -c '\password epl_predict'
 ```
 
-   - `Enter new password`와 `Enter it again`에 한 번씩, 두 번 클립보드 값을 붙이고 Enter를 누른다(입력이 보이지 않는다). 끝나면 PC에서 바로 `Set-Clipboard -Value ' '`
+   - 붙여넣기가 맞는지 먼저 보려면(값은 화면에 나오지 않는다): 2 전에 SSM에 `read -rs X; echo "${#X} chars"; unset X`를 붙여 기다리게 하고 → 3 → SSM에 붙여넣기 → Enter로 나온 글자 수를 PC의 `(Get-Clipboard -Raw).Length`와 비교한다. 이 PC 명령도 직접 친다(복사하면 클립보드가 바뀐다). 같으면 2로 간다. 2의 명령을 복사해 붙였으면 3을 다시 한다
+   - 잘못 들어갔으면(Lambda `28P01`) 4-c만 같은 순서로 다시 한다(`.env.aws` 값과 Lambda 설정은 그대로라 `deploy-app.ps1`은 필요 없다)
    - `Copy-EnvSecret`은 `deploy-app.ps1`과 같은 읽기(`Read-KeyValueFile`)로 값을 꺼내고, 그 줄이 정확히 하나이고 값이 있을 때만 복사한다. Windows 클립보드 기록(Win+V)이 켜져 있으면 비워도 기록에 남으므로 끄고 한다(설정 → 시스템 → 클립보드). `\password`는 psql이 SCRAM으로 해시해 보내므로 서버 로그·셸 기록·SSM 기록에 평문이 남지 않는다(`ALTER ROLE ... PASSWORD '...'` 문장은 쓰지 않는다)
 
    **d. 권한 확인**
@@ -682,7 +689,7 @@ $m = Get-Content lambdas\build\lambda\manifest.json -Raw -Encoding UTF8 | Conver
 | 1 | `set-credentials.ps1` → **`session-start.ps1 -Web asg -Backfill -MatchStatsLimit 25`** (아래 '세션 시작 옵션과 API-Football 한도'). **`-Web asg`를 꼭 붙인다**: 기본이 `ec2`라 빠뜨리면 ALB 없이 예비 EC2만 켜진다(그러면 `session-start.ps1 -Web asg -SkipCollect`로 다시. 켜진 epl-web은 12의 session-end가 멈춘다). 6c는 함수가 없어 건너뜀. **4w 줄의 autostop 시각 − 50분(= 4w 시각 + 170분)을 '웹 마감'으로 적는다**(아래 '실패했을 때') | 15~20분 |
 | 2 | P5의 manifest 한 줄을 다시(`True` 두 개). 지금 웹 jar 키를 적는다(되돌리기용. 배포가 실패하면 스크립트가 `Roll back with` 줄을 출력하지 않는다): `aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Parameters[?ParameterKey=='JarKey'].ParameterValue" --output text` | 1~2분 |
 | 3 | `deploy-asg.ps1 -SkipBuild -AllowMigration` (V11 + 새 프론트, 1대). 4단계 출력의 `new:`가 `V11__game_tables.sql` 하나다. 끝의 `Roll back with` 줄이 2에서 적은 키다 | 7~8분 |
-| 4 | **바로** SSM 한 세션: 1-f 4(CA 확인 → 적재 사용자 게임 표 권한 빼기, `f`·`t`) → 위 4-b~4-e(`epl_predict` → **`\password`는 그 한 줄만** → 권한 `t\|f\|f\|f` → 통계 없는 끝난 경기 0행). 0행이 아니면 4-e의 받기·적재 뒤 다시 | 6~10분 (+받기 5~10분) |
+| 4 | **바로** SSM 한 세션: 1-f 4(CA 확인 → 적재 사용자 게임 표 권한 빼기, `f`·`t`. **끝의 `unset PGPASSWORD`는 빼고**) → 위 4-b~4-e(`epl_predict` → **`\password`는 그 한 줄만, 명령을 먼저 붙이고 비밀번호 복사는 맨 나중** → 권한 `t\|f\|f\|f` → 통계 없는 끝난 경기 0행). 0행이 아니면 4-e의 받기·적재 뒤 다시 | 6~10분 (+받기 5~10분) |
 | 5 | ALB로 가입 → 복구 코드 → 예측 1건만 먼저 본다. 깨졌으면 1대인 지금 되돌린다(아래 '실패했을 때') | 2~3분 |
 | 6 | `deploy-app.ps1 -SkipBuild` (위 5. 3과 다른 창에서 겹쳐도 된다). 출력에 `predict batch artifacts/predict_batch-<sha12>.zip` | 4~6분 |
 | 7 | 위 6 수동 실행·적재, Duration·Max Memory Used 기록. 적재가 `loaded` 0이어도 실패가 아니다(8의 SQL로 판단). 실패면 `$r.Body.errorType; $r.Body.errorMessage` | 2~5분 |
@@ -718,7 +725,7 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 
 **실패했을 때** (배포 전 리뷰 M6·M7·M10)
 
-- **웹 마감**: 1에서 적은 시각(4w 시각 + 170분)이 지나면 `deploy-asg.ps1`이 아무것도 바꾸기 전에 멈춘다(autostop까지 50분 = 스택 15 + 교체 30 + 5 안 남음, 10절 '바꾸기 전 검사'). 되돌리기(`-JarKey`)도 같은 검사를 받으므로 **되돌릴 수 있는 마지막 시각**이다. Lab 타이머를 늘렸으면 먼저 `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>`. 화면 확인(5)을 2대(10) 전에 하는 이유: 되돌리기가 1대면 7~8분, 2대면 13~15분
+- **웹 마감**: 1에서 적은 시각(4w 시각 + 170분)이 지나면 `deploy-asg.ps1`이 아무것도 바꾸기 전에 멈춘다(autostop까지 50분 = 스택 15 + 교체 30 + 5 안 남음, 10절 '바꾸기 전 검사'). 되돌리기(`-JarKey`)도 같은 검사를 받으므로 **되돌릴 수 있는 마지막 시각**이다. Lab 타이머를 늘렸으면 먼저 `set-credentials.ps1`(자격 증명이 새로 나온다, 2절) → `. .\infra\aws\common.ps1; Set-AsgAutoStop <분>`(출력 시각 − 50분이 새 웹 마감). 화면 확인(5)을 2대(10) 전에 하는 이유: 되돌리기가 1대면 7~8분, 2대면 13~15분
 - **웹 배포(3)가 실패**: 옛 서버가 계속 받는다(새 인스턴스만 지워지고 ASG는 옛 시작 템플릿 버전으로 돌아간다, 10절 표). 그다음
   1. V11이 적용됐는지 본다. 새 인스턴스가 앱을 띄우다 실패했으면 이미 적용됐을 수 있다. SSM(옛 인스턴스)에서 1-f 4의 CA 확인과 접속 줄 뒤에 `psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success"`
   2. `11`이면 4의 1-f 4(적재 사용자 권한 빼기)를 그대로 바로 한다. V11이 적용된 순간 기본 권한이 `game_` 표를 `epl_loader`에 줬다. 옛 jar는 V11 DB에서도 뜬다(Flyway가 '더 새 버전' 경고만 남긴다, 11-29 로컬 확인). 9-b(4-b~4-e → 6~9)는 웹과 따로 계속해도 된다
@@ -747,8 +754,8 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 3. `deploy-asg.ps1 -SkipBuild -AllowMigration` → `new: V11__game_tables.sql`만 / 실패하면 '실패했을 때'
 4. 바로 SSM (블록 하나씩)
    - CA: `readable` ☐ 나옴 ☐ 안 나옴 → `/tmp/rds-ca.pem` 우회 / `CA ok`
-   - 1-f 4 → `f` `t`
-   - 4-b heredoc → 4-c `\password` **한 줄만**, 값 두 번 → PC `Set-Clipboard -Value ' '`
+   - 1-f 4(끝의 `unset PGPASSWORD`는 빼고) → `f` `t`
+   - 4-b heredoc → 4-c: SSM에 `\password` 한 줄 먼저(대기) → PC ↑ `Copy-EnvSecret`(이후 복사 금지) → 값 두 번 → PC `Set-Clipboard -Value ' '`
    - 4-d `t|f|f|f`
    - 4-e 통계 없는 끝난 경기 ____행 (0이 아니면 받기 → 적재 → 다시) → `unset PGPASSWORD`
 5. ALB 가입 → 복구 코드 → 예측 1건 ☐ (깨졌으면 지금 `-JarKey`로 되돌림)
@@ -824,7 +831,7 @@ unset PGPASSWORD
 
 - **ASG는 RDS가 `available`이 된 뒤에만 올린다.** 앱은 DB 없이 뜨지 않아서, DB보다 먼저 부팅한 인스턴스는 헬스 체크를 못 넘고 유예 600초 뒤 교체되기를 되풀이한다
 - **ALB 주소는 세션마다 바뀐다**(스택을 지우고 다시 만들므로). 8단계가 출력하는 주소를 그 세션 동안 쓰고 팀원에게 알린다
-- **Lab 타이머를 늘렸으면** 예약 작업도 미룬다: `. .\infra\aws\common.ps1; Set-AsgAutoStop 200` (지금부터 200분 뒤 0대). 세션이 저절로 끝나면 Learner Lab이 EC2를 멈추고 ASG는 멈춘 인스턴스를 새것으로 바꾸려 해서 이 작업이 있다. ALB는 이것으로 지워지지 않으므로 세션 끝에는 늘 `session-end.ps1`을 돌린다
+- **Lab 타이머를 늘렸으면**(세션 중에 Start Lab을 다시 눌러 연장): **자격 증명이 새로 발급된다**(11-30). ① `set-credentials.ps1`을 다시 한다. 이 스크립트도 실행하는 순간의 클립보드를 읽으므로 명령을 PowerShell에 먼저 불러 두고(↑) 새 AWS CLI 블록을 복사한 뒤 Enter(0절) ② 예약 작업도 미룬다: `. .\infra\aws\common.ps1; Set-AsgAutoStop 200` (지금부터 200분 뒤 0대. 출력 시각 − 50분이 새 '웹 마감', 10절). 세션이 저절로 끝나면 Learner Lab이 EC2를 멈추고 ASG는 멈춘 인스턴스를 새것으로 바꾸려 해서 이 작업이 있다. ALB는 이것으로 지워지지 않으므로 세션 끝에는 늘 `session-end.ps1`을 돌린다
 - 같은 세션에서 `session-start.ps1 -Web asg`를 다시 돌려도 `epl-alb`를 새로 만들지 않는다(ALB는 시간 단위 올림 과금이라 두 번 만들면 그 시간을 두 번 낸다)
 
 - **6b 팀원 모델 결과** (9-a, 1-b를 마친 뒤부터. 나눠서 했으면 세션 A 뒤부터): `upload-model-outputs.ps1`을 부른다. 브랜치 `model-outputs`를 fetch하고, 새 파일만 S3에 올리고(같은 파일은 같은 키라 `unchanged`), 모델 원본 넷만 브랜치의 가장 오래된 파일까지 덮는 창으로 적재한다. 일반 적재(6) 뒤라 새 경기가 먼저 들어가 있다. 실패해도 경고만 내고 세션 시작은 계속한다. `conflict`(같은 키에 다른 바이트: 팀원 배치가 같은 분에 두 번 돈 것)와 `invalid`(형식 오류, 올리지 않음)는 경고로 나온다. 팀원에게 그 파일을 알린다. 건너뛰려면 `-SkipModelOutputs`
