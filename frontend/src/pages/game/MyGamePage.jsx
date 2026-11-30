@@ -14,12 +14,12 @@ const STATUS = { pending: ['경기 전', ''], won: ['적중', 'badge-accent'], l
 // 예측 게임 › 내 기록: 내 예측과 결과
 function MyGamePage() {
   const { user, ready } = useAuth()
-  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
+  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중입니다</StateMessage></div>
   if (!user) {
     return (
       <div className="page">
         <h1 className="page-title">내 기록</h1>
-        <LoginGate>프로필을 만들면 내 예측과 포인트 기록을 볼 수 있어요</LoginGate>
+        <LoginGate>프로필을 만들면 내 예측과 포인트 기록을 볼 수 있습니다</LoginGate>
       </div>
     )
   }
@@ -29,7 +29,7 @@ function MyGamePage() {
 function MyGame({ user }) {
   const { walletVersion } = useAuth()
   const { data, error, loading, reload } = useApi((signal) => api.myGame(signal), [user.nickname, walletVersion])
-  if (loading && !data) return <div className="page"><StateMessage kind="loading">내 기록을 불러오는 중이에요</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">내 기록을 불러오는 중입니다</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   const settled = data.picks.filter((b) => b.status !== 'pending')
@@ -68,7 +68,7 @@ function MyGame({ user }) {
         <h2 className="panel-title">내 예측</h2>
         {data.picks.length === 0 ? (
           <p className="note">
-            아직 예측이 없어요 · <Link to="/game">이번 라운드 예측하러 가기</Link>
+            아직 예측이 없습니다 · <Link to="/game">예측 참여하러 가기</Link>
           </p>
         ) : (
           <div className="table-wrap">

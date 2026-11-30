@@ -20,12 +20,12 @@ function Lineups({ match }) {
   const finished = isFinished(match)
 
   let body
-  if (loading && !data) body = <StateMessage kind="loading">라인업을 불러오는 중이에요</StateMessage>
+  if (loading && !data) body = <StateMessage kind="loading">라인업을 불러오는 중입니다</StateMessage>
   else if (error) body = <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>
   else if (!data?.home && !data?.away) {
     body = (
       <p className="note">
-        {finished ? '이 경기는 라인업 기록이 없어요.' : '예상 선발은 킥오프 7일 전부터 나와요. 공식 라인업은 킥오프 약 25분 전에 반영돼요.'}
+        {finished ? '이 경기는 라인업 기록이 없습니다.' : '예상 선발은 킥오프 7일 전부터 나옵니다. 공식 라인업은 킥오프 약 25분 전에 반영됩니다.'}
       </p>
     )
   } else {
@@ -40,7 +40,7 @@ function Lineups({ match }) {
   return (
     <section className="panel" id="lineups" aria-labelledby="lineups-title">
       <h2 className="panel-title" id="lineups-title">라인업</h2>
-      <p className="panel-sub">선수를 누르면 {finished ? '이 경기 기록' : '상태와 최근 5경기 기록'}이 보여요</p>
+      <p className="panel-sub">선수를 누르면 {finished ? '이 경기 기록' : '상태와 최근 5경기 기록'}이 보입니다</p>
       {body}
       {picked && <PlayerDrawer key={picked} matchId={match.id} playerId={picked} onClose={close} />}
     </section>
@@ -52,7 +52,7 @@ function TeamLineup({ lineup: l, team, side, onPick }) {
     return (
       <div className={styles.team}>
         <TeamHead team={team} side={side} />
-        <p className="note">아직 이 팀 라인업이 없어요</p>
+        <p className="note">아직 이 팀 라인업이 없습니다</p>
       </div>
     )
   }
@@ -93,7 +93,7 @@ function TeamLineup({ lineup: l, team, side, onPick }) {
           {changed && <li><i className={styles.keyChanged} aria-hidden="true" /> 예상과 다른 선수</li>}
           {doubtful && <li><i className={styles.keyWarn} aria-hidden="true">!</i> 출전 불투명</li>}
           {unknown && <li><i className={styles.keyUnknown} aria-hidden="true" /> 선수 정보를 찾지 못한 자리</li>}
-          {l.players.length < 11 && <li>채울 선수가 없어 {l.players.length}명만 있어요</li>}
+          {l.players.length < 11 && <li>채울 선수가 없어 {l.players.length}명만 있습니다</li>}
         </ul>
       )}
     </div>

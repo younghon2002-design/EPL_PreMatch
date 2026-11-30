@@ -17,15 +17,15 @@ const fx = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d)
 //  - 재현(basis: replay, /api/predictions/performance): 같은 모델로 경기 전 정보만 써서 다시 계산한 값. 1라운드부터 있음
 //  - 실전(basis: live, /api/predictions/accuracy): 킥오프 전에 서버에 저장된 예측만 채점한 값. 서버 저장을 시작한 뒤부터
 const BASIS = {
-  replay: { label: '재현 성적', note: '같은 모델로 그 경기 전 정보만 써서 다시 계산한 값이에요' },
-  live: { label: '실전 기록', note: '킥오프 전에 서버에 저장된 예측만 채점한 값이에요' },
+  replay: { label: '재현 성적', note: '같은 모델로 그 경기 전 정보만 써서 다시 계산한 값입니다' },
+  live: { label: '실전 기록', note: '킥오프 전에 서버에 저장된 예측만 채점한 값입니다' },
 }
 
 function ModelPage() {
   const { data, error, loading, reload } = useApi((signal) => api.performance(signal), [])
   const live = useApi((signal) => api.accuracy(signal), [])
 
-  if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중이에요</StateMessage></div>
+  if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중입니다</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="모델 성적" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
@@ -38,7 +38,7 @@ function ModelPage() {
       <div className="head-row">
         <div>
           <h1 className="page-title">{MODEL_NAME} 성적</h1>
-          <p className="page-sub">모든 예측은 킥오프 전에 공개되고, 결과와 함께 그대로 남겨요 · 모델 버전 {data.modelVersion}</p>
+          <p className="page-sub">모든 예측은 킥오프 전에 공개되고, 결과와 함께 그대로 남깁니다 · 모델 버전 {data.modelVersion}</p>
         </div>
         <Link to="/results" className="btn">라운드별 결과 보기</Link>
       </div>
@@ -80,7 +80,7 @@ function ModelPage() {
       <div className={styles.charts}>
         <section className="panel" aria-labelledby="cum-title">
           <h2 className="panel-title" id="cum-title">라운드별 누적 log loss</h2>
-          <p className="panel-sub">같은 경기들로 두 방식을 비교 · 아래로 갈수록 좋아요</p>
+          <p className="panel-sub">같은 경기들로 두 방식을 비교 · 아래로 갈수록 좋습니다</p>
           <LineChart
             label="라운드별 누적 log loss"
             height={260}
@@ -96,7 +96,7 @@ function ModelPage() {
           <h2 className="panel-title" id="cal-title">확률을 믿어도 될까</h2>
           <p className="panel-sub">예측 확률별로 실제로 일어난 비율 · 점선에 가까울수록 정직한 확률</p>
           <Calibration bins={data.calibration} />
-          <p className="note">원 크기는 해당 구간의 결과 수예요 (경기마다 홈승·무·원정승 3개).</p>
+          <p className="note">원 크기는 해당 구간의 결과 수입니다 (경기마다 홈승·무·원정승 3개).</p>
         </section>
       </div>
 
@@ -140,7 +140,7 @@ function ModelPage() {
             </tbody>
           </table>
         </div>
-        <p className="note">2024/25는 설정을 고른 시즌이라 점수가 조금 낙관적일 수 있어요 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함 · Dixon-Coles 등 다른 모델 비교는 docs/progress 문서에</p>
+        <p className="note">2024/25는 설정을 고른 시즌이라 점수가 조금 낙관적일 수 있습니다 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함 · Dixon-Coles 등 다른 모델 비교는 docs/progress 문서에</p>
       </section>
     </div>
   )
@@ -155,9 +155,9 @@ function LiveRecord({ state }) {
       <h2 className="panel-title" id="live-title">
         <span className="badge badge-accent">{BASIS.live.label}</span> 서버에 저장된 예측 채점
       </h2>
-      <p className="panel-sub">{BASIS.live.note}. 재현 성적과 숫자가 다를 수 있어요 (저장을 시작한 뒤 경기만 들어가요)</p>
-      {state.loading && <p className="note">불러오는 중이에요</p>}
-      {(state.error || (d && !acc?.matchCount)) && <p className="note">아직 채점된 실전 경기가 없어요</p>}
+      <p className="panel-sub">{BASIS.live.note}. 재현 성적과 숫자가 다를 수 있습니다 (저장을 시작한 뒤 경기만 들어갑니다)</p>
+      {state.loading && <p className="note">불러오는 중입니다</p>}
+      {(state.error || (d && !acc?.matchCount)) && <p className="note">아직 채점된 실전 경기가 없습니다</p>}
       {acc?.matchCount > 0 && (
         <div className="tiles">
           <div className="tile">

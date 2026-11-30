@@ -17,12 +17,12 @@ const CHECK = { pass: ['통과', 'badge-success'], warning: ['확인 필요', 'b
 // 관리자 운영 화면 (시안 Admin): 배치 상태 · 데이터 검사 · 결장 입력
 function AdminPage() {
   const { user, ready } = useAuth()
-  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
+  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중입니다</StateMessage></div>
   if (!user?.admin) {
     return (
       <div className="page">
-        <StateMessage>관리자만 볼 수 있는 화면이에요</StateMessage>
-        {!user && <LoginGate>{IS_MOCK ? 'mock 모드에서는 닉네임을 admin으로 시작하는 프로필을 만들면 볼 수 있어요' : '관리자 화면은 서버 관리자 인증이 생기면 열려요'}</LoginGate>}
+        <StateMessage>관리자만 볼 수 있는 화면입니다</StateMessage>
+        {!user && <LoginGate>{IS_MOCK ? 'mock 모드에서는 닉네임을 admin으로 시작하는 프로필을 만들면 볼 수 있습니다' : '관리자 화면은 서버 관리자 인증이 생기면 열립니다'}</LoginGate>}
       </div>
     )
   }
@@ -32,7 +32,7 @@ function AdminPage() {
 function Admin() {
   const { data, error, loading, reload } = useApi((signal) => api.adminOverview(signal), [])
   const [adding, setAdding] = useState(false)
-  if (loading && !data) return <div className="page"><StateMessage kind="loading">운영 현황을 불러오는 중이에요</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">운영 현황을 불러오는 중입니다</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   const last = data.lastBatch
@@ -95,7 +95,7 @@ function Admin() {
         <aside>
           <section className="panel" aria-labelledby="checks-title">
             <h2 className="panel-title" id="checks-title">데이터 검사</h2>
-            <p className="panel-sub">하나라도 실패하면 예측 배치가 멈춰요</p>
+            <p className="panel-sub">하나라도 실패하면 예측 배치가 멈춥니다</p>
             <ul className={`list-plain ${styles.checks}`}>
               {data.checks.map((c) => (
                 <li key={c.name}>
@@ -112,7 +112,7 @@ function Admin() {
         <div className="panel-head">
           <div>
             <h2 className="panel-title" id="abs-title">결장 입력</h2>
-            <p className="panel-sub">확정 결장만 예측에 반영돼요 · 저장하면 해당 경기를 다시 예측해요</p>
+            <p className="panel-sub">확정 결장만 예측에 반영됩니다 · 저장하면 해당 경기를 다시 예측합니다</p>
           </div>
           <button type="button" className="btn btn-primary" onClick={() => setAdding((v) => !v)}>
             {adding ? '닫기' : '결장 추가'}

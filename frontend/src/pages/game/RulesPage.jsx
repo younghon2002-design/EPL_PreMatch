@@ -1,0 +1,95 @@
+import { Link } from 'react-router-dom'
+import { MODEL_NAME } from '../../lib/model.js'
+import { CHECKIN_BONUS, MATCH_STAKES, MAX_MATCH_STAKE, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout } from '../../lib/points.js'
+import styles from './Game.module.css'
+
+const STEPS = [
+  ['경기 고르기', '예측 참여에서 이번 라운드 주요 매치의 승·무·패 중 하나를 누릅니다. 새로 고른 걸 다시 누르면 빠집니다'],
+  ['포인트 정하기', `오른쪽 내 예측에서 경기당 참여 포인트를 정합니다 (${MATCH_STAKES.join(' · ')}P, 한 경기 최대 ${MAX_MATCH_STAKE}P)`],
+  ['저장하기', '저장 버튼을 눌러야 예측이 확정됩니다. 킥오프 전까지는 결과를 바꿀 수 있습니다'],
+  ['결과 확인', '경기가 끝나면 결과에 따라 포인트가 들어옵니다. 지난 예측은 내 기록에서 볼 수 있습니다'],
+]
+
+// 예시: 모델이 58%로 본 결과에 100P
+const EX_P = 0.58
+const EX_X = multiplierOf(EX_P)
+const EX_WIN = payout(100, EX_X)
+const fmt = (a) => a.map((n) => `${n.toLocaleString()}P`).join(' · ')
+
+// 예측 게임 › 규칙 (시안 GameRules, 11-30): 예측 참여 화면 옆에 있던 포인트 규칙을 따로 풀어 쓴 화면
+function RulesPage() {
+  return (
+    <div className="page">
+      <div className={styles.narrow}>
+        <div>
+          <h1 className="page-title">예측 게임은 이렇게 합니다</h1>
+          <p className="page-sub">경기 결과를 맞혀 포인트를 모으고, {MODEL_NAME}보다 높은 순위에 올라 보세요. 포인트는 이 사이트 안에서만 쓰는 가상 포인트입니다</p>
+        </div>
+
+        <section className={styles.rulesCard} aria-labelledby="rules-steps">
+          <h2 id="rules-steps">예측 순서</h2>
+          <div className={styles.steps}>
+            {STEPS.map(([title, text], i) => (
+              <div key={title} className={styles.step}>
+                <span>{i + 1}</span>
+                <strong>{title}</strong>
+                <p>{text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className={styles.rulesCard} aria-labelledby="rules-reward">
+          <h2 id="rules-reward">보상 계산</h2>
+          <div className={styles.formula}>보상 배수 = 1 ÷ (모델 확률 × 1.05)</div>
+          <ul className={styles.ruleList}>
+            <li>맞히면 <strong>참여 포인트 × 보상 배수</strong>를 받습니다 (참여 포인트 포함)</li>
+            <li>틀리면 참여 포인트는 사라집니다</li>
+            <li>모델이 낮게 본 결과일수록 배수가 큽니다</li>
+            <li>배수는 예측한 시점 값으로 고정됩니다. 나중에 확률이 바뀌어도 그대로입니다</li>
+            <li>여러 경기를 고르면 경기마다 따로 계산합니다. 한 경기만 맞혀도 그 경기 보상은 받습니다</li>
+          </ul>
+          <div className={styles.example}>
+            <span className="small muted">예시</span>
+            <p>
+              모델이 어떤 결과를 58%로 봤다면 배수는 1 ÷ (0.58 × 1.05) = <strong>×{EX_X.toFixed(2)}</strong>입니다. 100P를 걸고 맞히면{' '}
+              <strong>{EX_WIN}P</strong>를 받아 순이익은 <strong>+{EX_WIN - 100}P</strong>, 틀리면 −100P입니다
+            </p>
+          </div>
+        </section>
+
+        <section className={styles.rulesCard} aria-labelledby="rules-season">
+          <h2 id="rules-season">시즌 특별 예측</h2>
+          <ul className={styles.ruleList}>
+            <li>이번 시즌 우승팀을 한 팀 고릅니다. 목록 아래 '그 외 팀'에서 다른 선택지도 고를 수 있습니다</li>
+            <li>참여 포인트는 {fmt(SEASON_STAKES)} 중에 고릅니다</li>
+            <li>마감 전까지 바꿀 수 있고, 시즌이 끝나면 참여 포인트 × 보상 배수로 정산됩니다</li>
+          </ul>
+        </section>
+
+        <section className={styles.rulesCard} aria-labelledby="rules-rank">
+          <h2 id="rules-rank">랭킹</h2>
+          <ul className={styles.ruleList}>
+            <li>예측 순이익(받은 포인트 − 참여 포인트)이 큰 순서입니다. 출석·시작 보상은 들어가지 않습니다</li>
+            <li>{MODEL_NAME}(기준선)는 매 경기 자기 예측에 50P를 썼다고 계산합니다. 기준선보다 위에 있으면 모델을 이긴 것입니다</li>
+          </ul>
+        </section>
+
+        <section className={styles.rulesCard} aria-labelledby="rules-points">
+          <h2 id="rules-points">포인트</h2>
+          <ul className={styles.ruleList}>
+            <li>시작 보상 {SIGNUP_BONUS.toLocaleString()}P · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받습니다</li>
+            <li>50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다</li>
+            <li>돈으로 충전하거나 현금·상품으로 바꿀 수 없고, 다른 사람에게 보낼 수 없습니다</li>
+            <li>꾸미기 상점에서만 씁니다</li>
+          </ul>
+          <Link to="/shop" className="link-btn">꾸미기 상점 가기</Link>
+        </section>
+
+        <Link to="/game" className={`btn btn-primary ${styles.cta}`}>예측 참여하러 가기</Link>
+      </div>
+    </div>
+  )
+}
+
+export default RulesPage

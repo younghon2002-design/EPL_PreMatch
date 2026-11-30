@@ -37,10 +37,10 @@ function PlayerDrawer({ matchId, playerId, onClose }) {
           </button>
         </div>
         <div className={styles.body}>
-          {loading && !data && <StateMessage kind="loading">불러오는 중이에요</StateMessage>}
+          {loading && !data && <StateMessage kind="loading">불러오는 중입니다</StateMessage>}
           {error && (
             <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
-              {error.status === 404 ? '이 경기의 선수 기록을 찾지 못했어요.' : errorMessage(error)}
+              {error.status === 404 ? '이 경기의 선수 기록을 찾지 못했습니다.' : errorMessage(error)}
             </StateMessage>
           )}
           {p && (
@@ -98,7 +98,7 @@ function Recent({ rows }) {
     <section aria-labelledby="recent-title">
       <h3 className={styles.sub} id="recent-title">최근 {rows.length}경기</h3>
       {rows.length === 0 ? (
-        <p className="note">이 경기 전에 뛴 기록이 없어요</p>
+        <p className="note">이 경기 전에 뛴 기록이 없습니다</p>
       ) : (
         <div className="table-wrap">
           <table className="tbl">

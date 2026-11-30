@@ -30,7 +30,7 @@ function TeamsPage() {
   const [all, setAll] = useState(false)
   const rows = useMemo(() => [...(data?.items ?? [])].sort(SORTS[sort]), [data, sort])
 
-  if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중이에요</StateMessage></div>
+  if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중입니다</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
@@ -51,7 +51,7 @@ function TeamsPage() {
       <div className={styles.layout}>
         <section className="panel" aria-labelledby="map-title">
           <h2 className="panel-title" id="map-title">공격력 × 수비력 지도</h2>
-          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강해요 · 엠블럼에 마우스를 올리면 팀 이름, 누르면 팀 정보</p>
+          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강합니다 · 엠블럼에 마우스를 올리면 팀 이름, 누르면 팀 정보</p>
           <RatingMap items={data.items} />
         </section>
 
@@ -92,7 +92,7 @@ function TeamsPage() {
             </table>
           </div>
           <div className={styles.foot}>
-            <span className="note">공격력은 높을수록, 수비력은 낮을수록 강해요</span>
+            <span className="note">공격력은 높을수록, 수비력은 낮을수록 강합니다</span>
             <button type="button" className="btn btn-sm" onClick={() => setAll((v) => !v)}>
               {all ? '10팀만 보기' : '20팀 전체 보기'}
             </button>

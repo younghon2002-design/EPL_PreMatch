@@ -21,14 +21,14 @@ const CHOICE = (b) => ({ HOME: `${shortName(b.match.home)} 승`, DRAW: '무승�
 // 마이페이지 (시안 MyPage): 프로필(꾸미기) · 보유 포인트(Deposit) · 진행 중인 예측 · 포인트 내역 · 내 꾸미기 · 프로필 정보
 function MePage() {
   const { user, ready } = useAuth()
-  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
+  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중입니다</StateMessage></div>
   if (!user) {
     return (
       <div className={`page ${styles.narrow}`}>
         <h1 className="page-title">마이</h1>
-        <LoginGate>프로필을 만들면 보유 포인트와 꾸미기 아이템을 볼 수 있어요</LoginGate>
+        <LoginGate>프로필을 만들면 보유 포인트와 꾸미기 아이템을 볼 수 있습니다</LoginGate>
         <p className="small muted">
-          처음이신가요? <Link to="/signup">닉네임을 정하면</Link> {fmtP(SIGNUP_BONUS)}를 드려요
+          처음이십니까? <Link to="/signup">닉네임을 정하면</Link> {fmtP(SIGNUP_BONUS)}를 드립니다
         </p>
       </div>
     )
@@ -50,7 +50,7 @@ function MyPage({ user }) {
       await api.checkIn()
       await refresh()
     } catch (e) {
-      setMsg(e.status === 409 ? '오늘은 이미 출석했어요' : errorMessage(e))
+      setMsg(e.status === 409 ? '오늘은 이미 출석했습니다' : errorMessage(e))
     }
   }
 
@@ -117,7 +117,7 @@ function MyPage({ user }) {
               </div>
             )}
             <p className={styles.depositNote}>
-              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받아요. 50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드려요. {POINTS_NOTICE}.
+              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받습니다. 50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다. {POINTS_NOTICE}.
             </p>
           </section>
 
@@ -125,7 +125,7 @@ function MyPage({ user }) {
             <h2 className="panel-title" id="open-title">진행 중인 예측</h2>
             {pending.length === 0 && !seasonPick ? (
               <p className="note">
-                진행 중인 예측이 없어요 · <Link to="/game">이번 라운드 예측하러 가기</Link>
+                진행 중인 예측이 없습니다 · <Link to="/game">예측 참여하러 가기</Link>
               </p>
             ) : (
               <ul className={`list-plain ${styles.open}`}>
@@ -152,7 +152,7 @@ function MyPage({ user }) {
           <section className="panel" aria-labelledby="history-title">
             <h2 className="panel-title" id="history-title">포인트 내역</h2>
             {!w ? (
-              <StateMessage kind="loading">불러오는 중이에요</StateMessage>
+              <StateMessage kind="loading">불러오는 중입니다</StateMessage>
             ) : (
               <div className="table-wrap">
                 <table className="tbl">
@@ -189,7 +189,7 @@ function MyPage({ user }) {
               <h2 className="panel-title" id="inv-title">내 꾸미기</h2>
               <span className="small muted">눌러서 장착</span>
             </div>
-            {owned.length === 0 && <p className="note">아직 산 아이템이 없어요</p>}
+            {owned.length === 0 && <p className="note">아직 산 아이템이 없습니다</p>}
             {Object.entries(CAT).map(([cat, label]) => {
               const list = owned.filter((i) => i.category === cat)
               if (!list.length) return null
@@ -228,8 +228,8 @@ function MyPage({ user }) {
             </ul>
             <p className="note">
               {user.storage === 'browser'
-                ? '이 프로필과 포인트는 이 브라우저에만 저장돼요. 서버가 연결되면 복구 코드로 다른 기기에서도 불러올 수 있어요'
-                : '복구 코드는 다른 기기에서 프로필을 불러올 때 써요'}
+                ? '이 프로필과 포인트는 이 브라우저에만 저장됩니다. 서버가 연결되면 복구 코드로 다른 기기에서도 불러올 수 있습니다'
+                : '복구 코드는 다른 기기에서 프로필을 불러올 때 씁니다'}
             </p>
           </section>
         </aside>
@@ -250,7 +250,7 @@ function RecoveryRow() {
     try {
       setCode((await api.newRecoveryCode()).recoveryCode)
     } catch (e) {
-      setErr(e.status === 429 ? '너무 자주 받았어요. 1분쯤 뒤에 다시 받아 주세요' : errorMessage(e))
+      setErr(e.status === 429 ? '너무 자주 받았습니다. 1분쯤 뒤에 다시 받아 주세요' : errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -263,12 +263,12 @@ function RecoveryRow() {
       {open && (
         <div className={styles.acctPanel}>
           <p>
-            복구 코드는 만들 때 한 번만 보여 드려서 다시 볼 수는 없어요. 새로 받으면 <strong>예전 코드는 쓸 수 없고, 이 기기 말고 다른 기기의 로그인도 끊겨요.</strong>
+            복구 코드는 만들 때 한 번만 보여 드려서 다시 볼 수는 없습니다. 새로 받으면 <strong>예전 코드는 쓸 수 없고, 이 기기 말고 다른 기기의 로그인도 끊깁니다.</strong>
           </p>
           {code ? (
             <>
               <RecoveryCode code={code} compact />
-              <p><strong>지금 한 번만 보여요</strong> · 캡처하거나 메모해 두세요</p>
+              <p><strong>지금 한 번만 보입니다</strong> · 캡처하거나 메모해 두세요</p>
             </>
           ) : (
             <button type="button" className="btn btn-sm" disabled={busy} onClick={issue}>새 복구 코드 받기</button>
@@ -293,7 +293,7 @@ function LogoutRow({ server, onLogout }) {
       </button>
       {open && (
         <div className={styles.acctPanel}>
-          <p>로그아웃하면 <strong>복구 코드로만</strong> 이 프로필에 다시 들어올 수 있어요. 코드를 저장해 두셨나요?</p>
+          <p>로그아웃하면 <strong>복구 코드로만</strong> 이 프로필에 다시 들어올 수 있습니다. 코드를 저장해 두셨습니까?</p>
           <div className={styles.acctBtns}>
             <button type="button" className="btn btn-sm" onClick={onLogout}>로그아웃</button>
             <button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>취소</button>

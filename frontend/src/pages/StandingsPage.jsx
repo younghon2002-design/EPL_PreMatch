@@ -38,9 +38,9 @@ function StandingsPage() {
       </div>
 
       <section className="panel" aria-label="순위표">
-        {loading && <StateMessage kind="loading">순위를 불러오는 중이에요</StateMessage>}
+        {loading && <StateMessage kind="loading">순위를 불러오는 중입니다</StateMessage>}
         {error && <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>}
-        {!loading && !error && rows.length === 0 && <StateMessage>아직 순위가 없어요</StateMessage>}
+        {!loading && !error && rows.length === 0 && <StateMessage>아직 순위가 없습니다</StateMessage>}
         {rows.length > 0 && (
           <div className="table-wrap">
             <table className="tbl">

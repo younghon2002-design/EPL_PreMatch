@@ -27,12 +27,12 @@ function MatchDetailPage() {
   const { data, error, loading, reload } = useApi((signal) => api.match(id, signal), [id])
   const [sharing, setSharing] = useState(false)
 
-  if (loading && !data) return <div className="page"><StateMessage kind="loading">경기 정보를 불러오는 중이에요</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">경기 정보를 불러오는 중입니다</StateMessage></div>
   if (error) {
     return (
       <div className="page">
         <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
-          {error.status === 404 ? '찾는 경기가 없어요.' : errorMessage(error)}
+          {error.status === 404 ? '찾는 경기가 없습니다.' : errorMessage(error)}
         </StateMessage>
         <Link to="/" className="link-btn">일정으로 돌아가기</Link>
       </div>
@@ -137,7 +137,7 @@ function Header({ match: m, result, features: f, rows, names }) {
         <>
           <ProbBar prediction={pred} homeLabel={m.home.nameKo} awayLabel={m.away.nameKo} variant="thick" highlight={done ? outcome(m) : null} />
           <ProbCards prediction={pred} homeName={m.home.nameKo} awayName={m.away.nameKo} />
-          {done && <p className={styles.preNote}>킥오프 전 마지막 예측이에요 ({formatShortDateTime(pred.predictedAt)} 계산)</p>}
+          {done && <p className={styles.preNote}>킥오프 전 마지막 예측입니다 ({formatShortDateTime(pred.predictedAt)} 계산)</p>}
         </>
       )}
       {pred && isOpen(m) && (
@@ -153,7 +153,7 @@ function Header({ match: m, result, features: f, rows, names }) {
           </div>
           <a href="#lineups" className={styles.lineupNote}>
             <span className="badge">라인업</span>
-            <span>예상 선발을 먼저 보여 주고, 공식 라인업이 발표되면 바꿔 보여 줘요</span>
+            <span>예상 선발을 먼저 보여 주고, 공식 라인업이 발표되면 바꿔 보여 줍니다</span>
             <strong>라인업 보기</strong>
           </a>
         </>
@@ -177,16 +177,16 @@ const FACTOR_SHORT = ['공격력', '수비력', 'Elo']
 /** 개요 한 줄 요약: 가장 높은 결과 + 그 팀이 앞서는 지표 (지표가 없으면 확률만) */
 function oneLine(pred, rows, names) {
   const [h, d, a] = predictionPercents(pred)
-  if (d >= h && d >= a) return '두 팀 전력이 비슷해서 무승부 가능성이 가장 높아요.'
+  if (d >= h && d >= a) return '두 팀 전력이 비슷해서 무승부 가능성이 가장 높습니다.'
   const fav = h >= a ? 'home' : 'away'
   const team = names[fav]
   const leads = rows
     .filter((r) => r.h !== r.a && (r.better === 'low' ? r.h < r.a : r.h > r.a) === (fav === 'home'))
     .map((r) => FACTOR_SHORT[['att', 'dfn', 'elo'].indexOf(r.key)])
   const result = fav === 'home' ? '홈 승리' : '원정 승리'
-  if (!leads.length) return `${team} 쪽 ${result} 가능성이 가장 높아요.`
+  if (!leads.length) return `${team} 쪽 ${result} 가능성이 가장 높습니다.`
   const all = leads.length === rows.length && rows.length > 1 ? '모두 ' : ''
-  return `${josa(team, '이', '가')} ${leads.join('·')}에서 ${all}앞서 ${result} 가능성이 가장 높아요.`
+  return `${josa(team, '이', '가')} ${leads.join('·')}에서 ${all}앞서 ${result} 가능성이 가장 높습니다.`
 }
 
 // 예측이 없을 때 상태별 안내 (종료·진행 중 경기에 '14일 전 공개'가 나오지 않게)
@@ -194,14 +194,14 @@ function NoPrediction({ match: m }) {
   const days = daysUntil(m.kickoffAt)
   const text =
     m.status === 'POSTPONED'
-      ? '연기된 경기예요. 새 일정이 정해지면 예측을 다시 계산해요.'
+      ? '연기된 경기입니다. 새 일정이 정해지면 예측을 다시 계산합니다.'
       : m.status === 'CANCELLED'
-        ? '취소된 경기예요.'
+        ? '취소된 경기입니다.'
         : !isOpen(m)
-        ? '이 경기는 킥오프 전 AI 예측 기록이 없어요.'
+        ? '이 경기는 킥오프 전 AI 예측 기록이 없습니다.'
         : days > 14
-          ? '예측은 킥오프 14일 전에 공개돼요.'
-          : 'AI 확률 준비 중이에요. 다음 계산 때 나와요.'
+          ? '예측은 킥오프 14일 전에 공개됩니다.'
+          : 'AI 확률 준비 중입니다. 다음 계산 때 나옵니다.'
   return <StateMessage>{text}</StateMessage>
 }
 
@@ -235,7 +235,7 @@ function Overview({ match: m, features: f, unavailable }) {
         <p className={styles.tileText}>
           {outs.length ? `확정 결장 ${applied}명 · 출전 의심 ${outs.length - applied}명` : '알려진 결장 없음'}
         </p>
-        <p className="tile-note">결장은 아직 확률 계산에 넣지 않았어요</p>
+        <p className="tile-note">결장은 아직 확률 계산에 넣지 않았습니다</p>
       </div>
     ),
   ].filter(Boolean)
@@ -251,7 +251,7 @@ function ScoreTable({ features: f, names }) {
   return (
     <section className="panel" id="scores" aria-labelledby="scores-title">
       <h2 className="panel-title" id="scores-title">스코어 확률표</h2>
-      <p className="panel-sub">칸이 진할수록 나올 가능성이 높은 스코어예요 (단위 %)</p>
+      <p className="panel-sub">칸이 진할수록 나올 가능성이 높은 스코어입니다 (단위 %)</p>
       <div className="table-wrap">
         <table className={styles.matrix}>
           <thead>
@@ -292,8 +292,8 @@ function ScoreTable({ features: f, names }) {
 // 확률의 근거: 두 팀 값이 모두 숫자인 지표만 (elo 예측이면 Elo 한 줄)
 function factorRows(f) {
   return [
-    { key: 'att', label: '공격력 (상대 보정 xG 득점)', note: '경기당 만들어 내는 기회의 질 · 높을수록 강해요', h: f.attHome, a: f.attAway, fmt: (v) => v.toFixed(2), better: 'high', max: 2.6 },
-    { key: 'dfn', label: '수비력 (상대 보정 xG 실점)', note: '경기당 내주는 기회의 질 · 낮을수록 강해요 (막대는 강한 쪽이 길게)', h: f.dfnHome, a: f.dfnAway, fmt: (v) => v.toFixed(2), better: 'low', max: 2.6 },
+    { key: 'att', label: '공격력 (상대 보정 xG 득점)', note: '경기당 만들어 내는 기회의 질 · 높을수록 강합니다', h: f.attHome, a: f.attAway, fmt: (v) => v.toFixed(2), better: 'high', max: 2.6 },
+    { key: 'dfn', label: '수비력 (상대 보정 xG 실점)', note: '경기당 내주는 기회의 질 · 낮을수록 강합니다 (막대는 강한 쪽이 길게)', h: f.dfnHome, a: f.dfnAway, fmt: (v) => v.toFixed(2), better: 'low', max: 2.6 },
     { key: 'elo', label: 'Elo 레이팅', note: '실제 결과로 쌓은 전력 점수', h: f.eloHome, a: f.eloAway, fmt: (v) => String(Math.round(v)), better: 'high', min: 1350, max: 1950 },
   ].filter((r) => r.h != null && r.a != null)
 }
@@ -310,10 +310,10 @@ function Factors({ rows, names }) {
   const leader = away > home ? names.away : names.home
   const count = Math.max(away, home)
   let summary
-  if (away === home) summary = '두 팀 지표가 비슷해요.'
-  else if (rows.length === 1) summary = `${leader}의 ${rows[0].label}가 더 높아요 (${Math.abs(Math.round(rows[0].h - rows[0].a))}점 차).`
-  else if (count === rows.length) summary = `${josa(leader, '이', '가')} ${rows.length}개 지표에서 모두 앞서요.`
-  else summary = `${josa(leader, '이', '가')} ${rows.length}개 지표 중 ${count}개에서 앞서요.`
+  if (away === home) summary = '두 팀 지표가 비슷합니다.'
+  else if (rows.length === 1) summary = `${leader}의 ${rows[0].label}가 더 높습니다 (${Math.abs(Math.round(rows[0].h - rows[0].a))}점 차).`
+  else if (count === rows.length) summary = `${josa(leader, '이', '가')} ${rows.length}개 지표에서 모두 앞섭니다.`
+  else summary = `${josa(leader, '이', '가')} ${rows.length}개 지표 중 ${count}개에서 앞섭니다.`
   return (
     <section className="panel" id="factors" aria-labelledby="factors-title">
       <h2 className="panel-title" id="factors-title">확률의 근거</h2>
@@ -334,7 +334,7 @@ function Factors({ rows, names }) {
           </div>
         ))}
       </div>
-      <p className={styles.summary}>{summary} 홈 이점은 모델 식에 따로 들어가 있어요.</p>
+      <p className={styles.summary}>{summary} 홈 이점은 모델 식에 따로 들어가 있습니다.</p>
     </section>
   )
 }
@@ -370,7 +370,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
         /* 저장 못 해도 이번 화면에서는 막는다 */
       }
     } catch (e) {
-      setErr(e.status === 409 ? '투표가 마감된 경기예요.' : errorMessage(e))
+      setErr(e.status === 409 ? '투표가 마감된 경기입니다.' : errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -381,7 +381,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
     const diffs = fans.map((v, i) => v - model[i])
     const i = diffs.map(Math.abs).indexOf(Math.max(...diffs.map(Math.abs)))
     const label = [`${names.home} 승리`, '무승부', `${names.away} 승리`][i]
-    insight = diffs[i] === 0 ? '사용자들과 모델의 생각이 거의 같아요.' : `사용자들은 ${josa(label, '을', '를')} 모델보다 ${Math.abs(diffs[i])}%p ${diffs[i] > 0 ? '더 높게' : '더 낮게'} 봐요.`
+    insight = diffs[i] === 0 ? '사용자들과 모델의 생각이 거의 같습니다.' : `사용자들은 ${josa(label, '을', '를')} 모델보다 ${Math.abs(diffs[i])}%p ${diffs[i] > 0 ? '더 높게' : '더 낮게'} 봅니다.`
   }
 
   return (
@@ -391,7 +391,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
           <h2 className="panel-title" id="fans-title">{model ? `${MODEL_NAME} vs 사용자들` : '사용자 픽'}</h2>
           <p className="panel-sub">
             팬 투표 {vote?.total?.toLocaleString() ?? 0}명의 픽 비율{model ? `과 ${MODEL_NAME} 확률 비교` : ''}
-            {!reveal && ' · 픽하면 사용자 비율이 공개돼요'}
+            {!reveal && ' · 픽하면 사용자 비율이 공개됩니다'}
           </p>
         </div>
         <Link to="/game" className="link-btn">예측 게임으로</Link>
@@ -407,7 +407,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
         </div>
       )}
       {mine && <p className={styles.voted}>내 픽: {{ HOME: `${names.home} 승`, DRAW: '무승부', AWAY: `${names.away} 승` }[mine]}</p>}
-      {!open && <p className="note">킥오프 후에는 픽할 수 없어요{fanResult(result)}</p>}
+      {!open && <p className="note">킥오프 후에는 픽할 수 없습니다{fanResult(result)}</p>}
       {err && <p className={styles.err} role="alert">{err}</p>}
 
       <div className={styles.compare}>
@@ -454,7 +454,7 @@ function ProbHistory({ history, names }) {
   return (
     <section className="panel" id="history" aria-labelledby="history-title">
       <h2 className="panel-title" id="history-title">확률 변화 기록</h2>
-      <p className="panel-sub">새 경기 결과가 들어와 다시 계산될 때 확률이 바뀐 경우만 남겨요 (확률이 같은 계산은 접어요)</p>
+      <p className="panel-sub">새 경기 결과가 들어와 다시 계산될 때 확률이 바뀐 경우만 남깁니다 (확률이 같은 계산은 접습니다)</p>
       <ol className={styles.history}>
         {history.map((h, i) => {
           const pct = toPercents([h.pHome, h.pDraw, h.pAway])
@@ -492,12 +492,12 @@ function Absences({ unavailable, names, finished }) {
   return (
     <section className="panel" id="absences" aria-labelledby="abs-title">
       <h2 className="panel-title" id="abs-title">결장·부상</h2>
-      <p className="panel-sub">확정 결장과 출전 의심 선수예요 · 결장은 아직 확률 계산에 넣지 않았어요</p>
+      <p className="panel-sub">확정 결장과 출전 의심 선수입니다 · 결장은 아직 확률 계산에 넣지 않았습니다</p>
       <div className={styles.absCols}>
         {[[names.home, home, styles.homeVal], [names.away, away, styles.awayVal]].map(([name, list, cls]) => (
           <div key={name}>
             <p className={`${styles.absTeam} ${cls}`}>{name}</p>
-            {list.length === 0 && <p className="note">알려진 결장이 없어요</p>}
+            {list.length === 0 && <p className="note">알려진 결장이 없습니다</p>}
             <ul className="list-plain">
               {list.map((p) => (
                 <li key={p.id} className={styles.absItem}>

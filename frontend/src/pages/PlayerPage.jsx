@@ -22,12 +22,12 @@ function PlayerPage() {
   const { data, error, loading, reload } = useApi((signal) => api.player(id, signal), [id])
   const ratings = useApi((signal) => api.ratings(signal), [])
 
-  if (loading && !data) return <div className="page"><StateMessage kind="loading">선수 정보를 불러오는 중이에요</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">선수 정보를 불러오는 중입니다</StateMessage></div>
   if (error) {
     return (
       <div className="page">
         <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
-          {error.status === 404 ? '찾는 선수가 없어요.' : errorMessage(error)}
+          {error.status === 404 ? '찾는 선수가 없습니다.' : errorMessage(error)}
         </StateMessage>
       </div>
     )
@@ -101,7 +101,7 @@ function PlayerPage() {
           <h2 className="panel-title" id="games-title">경기별 기록</h2>
           <p className="panel-sub">이번 시즌 출전 {games.length}경기 · 최신순</p>
           {games.length === 0 ? (
-            <p className="note">이번 시즌 출전 기록이 없어요</p>
+            <p className="note">이번 시즌 출전 기록이 없습니다</p>
           ) : (
             <div className="table-wrap">
               <table className="tbl">
@@ -148,7 +148,7 @@ function Impact({ player: p, team, next, ratings }) {
     return (
       <section className="panel">
         <h2 className="panel-title">결장이 예측에 미치는 영향</h2>
-        <p className="note">{share === 0 && dshare === 0 ? '공격·수비 기여 비중이 없어 예측 보정에는 영향이 없어요' : '다음 경기와 팀 레이팅이 나오면 계산해요'}</p>
+        <p className="note">{share === 0 && dshare === 0 ? '공격·수비 기여 비중이 없어 예측 보정에는 영향이 없습니다' : '다음 경기와 팀 레이팅이 나오면 계산합니다'}</p>
       </section>
     )
   }
@@ -192,7 +192,7 @@ function Impact({ player: p, team, next, ratings }) {
         {share > 0 && <>공격력 × (1 − {ABSENCE_ALPHA} × {sharePct(share)})</>}
         {share > 0 && dshare > 0 && ' · '}
         {dshare > 0 && <>실점 × (1 + {ABSENCE_ALPHA} × {sharePct(dshare)})</>}
-        {' '}— 빠진 몫의 절반은 대체 선수가 메운다고 가정했어요. 이 비율은 아직 검증 전인 가정값이에요.
+        {' '}— 빠진 몫의 절반은 대체 선수가 메운다고 가정했습니다. 이 비율은 아직 검증 전인 가정값입니다.
       </p>
       <Link to={`/matches/${next.id}`} className="link-btn">
         {next.home.nameKo} vs {next.away.nameKo} 예측 보기

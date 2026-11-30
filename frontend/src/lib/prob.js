@@ -36,7 +36,7 @@ export function toMultiplier(p, margin = 0.05) {
 const HISTORY_REASON = { FIRST: '첫 예측 공개', UPDATE: '새 경기 결과 반영' }
 export const historyReason = (code) => HISTORY_REASON[code] ?? code ?? ''
 
-export const MULTIPLIER_NOTICE = '보상 배수는 모델 확률로 만든 예측 게임 포인트용 숫자예요. 실제 돈과 연결되지 않아요'
+export const MULTIPLIER_NOTICE = '보상 배수는 모델 확률로 만든 예측 게임 포인트용 숫자입니다. 실제 돈과 연결되지 않습니다'
 
 
 /** 0.0213 → '2.1%' · 0.0004 → '<0.1%' · 0.43 → '43%' */

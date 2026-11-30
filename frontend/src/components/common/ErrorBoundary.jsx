@@ -23,9 +23,9 @@ class ErrorBoundary extends Component {
     return (
       <div className="page">
         <div className="panel" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
-          <h1 className="panel-title" style={{ fontSize: 20 }}>이 화면을 보여 주지 못했어요</h1>
+          <h1 className="panel-title" style={{ fontSize: 20 }}>이 화면을 보여 주지 못했습니다</h1>
           <p className="note">
-            데이터 모양이 예상과 달라 화면을 그리다 멈췄어요. 다른 화면은 그대로 쓸 수 있어요. 계속되면 하단의 피드백·버그 신고로 알려 주세요.
+            데이터 모양이 예상과 달라 화면을 그리다 멈췄습니다. 다른 화면은 그대로 쓸 수 있습니다. 계속되면 하단의 피드백·버그 신고로 알려 주세요.
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn" onClick={() => this.setState({ error: null })}>

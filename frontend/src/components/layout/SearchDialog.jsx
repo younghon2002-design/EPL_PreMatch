@@ -51,7 +51,7 @@ function SearchDialog({ onClose }) {
               </button>
             </li>
           ))}
-          {data && hits.length === 0 && <li className={styles.empty}>맞는 팀이 없어요</li>}
+          {data && hits.length === 0 && <li className={styles.empty}>맞는 팀이 없습니다</li>}
         </ul>
       </div>
     </div>

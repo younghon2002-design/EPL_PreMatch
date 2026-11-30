@@ -6,7 +6,6 @@ import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { fmtPct } from '../lib/prob.js'
 import { shortName } from '../lib/teams.js'
-import { MODEL_NAME } from '../lib/model.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import ModelPending from '../components/common/ModelPending.jsx'
@@ -28,7 +27,7 @@ function SimulationPage() {
   const { items: matches } = useSeason()
   const [all, setAll] = useState(false)
 
-  if (loading) return <div className="page"><StateMessage kind="loading">시즌 예측을 불러오는 중이에요</StateMessage></div>
+  if (loading) return <div className="page"><StateMessage kind="loading">시즌 예측을 불러오는 중입니다</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="시즌 예측" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
@@ -43,9 +42,6 @@ function SimulationPage() {
       <div>
         <p className="eyebrow">{data.afterRound}라운드 종료 기준</p>
         <h1 className="page-title">시즌 예측</h1>
-        <p className="page-sub">
-          남은 {data.remaining}경기를 {MODEL_NAME} 확률로 {data.simulations.toLocaleString()}번 시뮬레이션한 결과예요
-        </p>
       </div>
 
       <div className="split">
@@ -81,7 +77,7 @@ function SimulationPage() {
             </table>
           </div>
           <div className={styles.tableFoot}>
-            <span className="note">칸이 진할수록 확률이 높아요</span>
+            <span className="note">칸이 진할수록 확률이 높습니다</span>
             <button type="button" className="btn btn-sm" onClick={() => setAll((v) => !v)}>
               {all ? '10팀만 보기' : '20팀 전체 보기'}
             </button>
@@ -124,7 +120,7 @@ function SimulationPage() {
               </Link>
             </section>
           )}
-          <p className="note">시뮬레이션은 매 라운드가 끝난 뒤 다시 돌려요. 승점이 같으면 득실차 → 다득점 → 무작위 순으로 정해요.</p>
+          <p className="note">시뮬레이션은 매 라운드가 끝난 뒤 다시 돌립니다. 승점이 같으면 득실차 → 다득점 → 무작위 순으로 정합니다.</p>
         </aside>
       </div>
     </div>

@@ -29,16 +29,16 @@ function MatchupPage() {
     return { lh, la, ...summarize(lh, la) }
   }, [data, home, away, venue])
 
-  if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중이에요</StateMessage></div>
+  if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중입니다</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
-  if (!home || !away) return <div className="page"><StateMessage>팀 레이팅이 두 팀 이상 있어야 비교할 수 있어요</StateMessage></div>
+  if (!home || !away) return <div className="page"><StateMessage>팀 레이팅이 두 팀 이상 있어야 비교할 수 있습니다</StateMessage></div>
 
   return (
     <div className={`page ${styles.narrow}`}>
       <div>
         <h1 className="page-title">가상 매치업</h1>
-        <p className="page-sub">지금 두 팀이 붙으면 어떻게 될까요? 현재 공격력·수비력·Elo로 바로 계산해요</p>
+        <p className="page-sub">지금 두 팀이 붙으면 어떤 결과가 나올지 현재 공격력·수비력·Elo로 바로 계산합니다</p>
       </div>
 
       <section className="panel">
@@ -88,8 +88,8 @@ function MatchupPage() {
         )}
       </section>
       <p className="note">
-        간이 계산이에요: 실제 경기 예측과 같은 식(공격력·상대 수비력·Elo 차이 → 예상 득점 → 스코어 확률표)을 쓰지만 결장 정보는 빠져 있어요.
-        중립 경기장은 홈·원정을 바꿔 두 번 계산한 값의 중간이에요. 실제 경기가 아니라 예측 게임과는 관계없어요.
+        간이 계산입니다: 실제 경기 예측과 같은 식(공격력·상대 수비력·Elo 차이 → 예상 득점 → 스코어 확률표)을 쓰지만 결장 정보는 빠져 있습니다.
+        중립 경기장은 홈·원정을 바꿔 두 번 계산한 값의 중간입니다. 실제 경기가 아니라 예측 게임과는 관계없습니다.
       </p>
     </div>
   )

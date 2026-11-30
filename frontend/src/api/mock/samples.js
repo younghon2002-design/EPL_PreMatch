@@ -51,7 +51,7 @@ export function newsSample(teamsByTla, now = Date.parse('2026-11-19T04:30:00Z'))
     teams: [a && teamsByTla[a], b && teamsByTla[b]].filter(Boolean),
     title: `[Original headline ${i + 1}]`,
     titleKo: `[${i === 0 ? '주요 ' : ''}기사 제목 — ${about}]`,
-    summaryKo: '[AI 요약 문구 한두 줄이 들어가요. 본문은 가져오지 않아요.]',
+    summaryKo: '[AI 요약 문구 한두 줄이 들어갑니다. 본문은 가져오지 않습니다.]',
     url: 'https://example.com/',
     // 11-27 V10: BBC는 폭 240px 작은 사진, Sky는 큰 사진, Athletic은 RSS에 사진이 없어 null (mock 사진은 public/img/mock의 가짜 그림)
     thumbnailUrl: SRC[i % 3] === 'athletic' ? null : `${ORIGIN}/img/mock/thumb-${SRC[i % 3] === 'bbc' ? 'small' : 'wide'}.svg`,

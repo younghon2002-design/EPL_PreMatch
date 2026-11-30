@@ -5,7 +5,7 @@ import { josa } from '../../lib/teams.js'
 function ModelPending({ what = '모델 결과', children }) {
   return (
     <StateMessage kind="empty">
-      {children ?? `${josa(what, '을', '를')} 준비 중이에요. 모델 배치가 끝나면 여기에 보여요`}
+      {children ?? `${josa(what, '을', '를')} 준비 중입니다. 모델 배치가 끝나면 여기에 보입니다`}
     </StateMessage>
   )
 }

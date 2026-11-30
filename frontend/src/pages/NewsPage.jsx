@@ -122,9 +122,9 @@ function NewsPage() {
 
       <div className="split">
         <div className={styles.main}>
-          {list.loading && items.length === 0 && <StateMessage kind="loading">뉴스를 불러오는 중이에요</StateMessage>}
+          {list.loading && items.length === 0 && <StateMessage kind="loading">뉴스를 불러오는 중입니다</StateMessage>}
           {list.error && <StateMessage kind="error" onRetry={list.reload}>{errorMessage(list.error)}</StateMessage>}
-          {!list.loading && !list.error && items.length === 0 && <StateMessage>아직 뉴스가 없어요</StateMessage>}
+          {!list.loading && !list.error && items.length === 0 && <StateMessage>아직 뉴스가 없습니다</StateMessage>}
 
           {searching ? (
             found.length > 0 ? (
@@ -133,7 +133,7 @@ function NewsPage() {
               </ul>
             ) : (
               items.length > 0 && !tooShort && !(NEWS_V2_ON && (serverSearch.loading || q !== query.trim())) && (
-                <StateMessage>‘{query.trim()}’ 검색 결과가 없어요. 팀이나 선수 이름으로 다시 찾아보세요</StateMessage>
+                <StateMessage>‘{query.trim()}’ 검색 결과가 없습니다. 팀이나 선수 이름으로 다시 찾아보세요</StateMessage>
               )
             )
           ) : (
@@ -171,7 +171,7 @@ function NewsPage() {
         </aside>
       </div>
 
-      <p className={styles.notice}>제목·요약은 AI가 한국어로 정리했어요 · 기사 원문과 사진은 각 언론사 사이트에 있어요</p>
+      <p className={styles.notice}>제목·요약은 AI가 한국어로 정리했습니다 · 기사 원문과 사진은 각 언론사 사이트에 있습니다</p>
     </div>
   )
 }
@@ -371,7 +371,7 @@ function FavTeamNews({ team, favId, teams, news, profileTeam, onChoose }) {
 
       {showPicker ? (
         <div className={styles.picker}>
-          <p className={styles.note}>응원하는 팀을 고르면 그 팀 기사만 여기에 모아 보여 줘요</p>
+          <p className={styles.note}>응원하는 팀을 고르면 그 팀 기사만 여기에 모아 보여 줍니다</p>
           <div className={styles.pickGrid} role="group" aria-label="응원 팀">
             {teams.map((t) => (
               <button key={t.id} type="button" aria-pressed={t.id === favId} onClick={() => choose(t.id)}>
@@ -380,7 +380,7 @@ function FavTeamNews({ team, favId, teams, news, profileTeam, onChoose }) {
             ))}
           </div>
           <p className={styles.note}>
-            이 브라우저에 저장돼요{profileTeam ? ` · 프로필 응원 팀은 ${shortName(profileTeam)}` : ''}
+            이 브라우저에 저장됩니다{profileTeam ? ` · 프로필 응원 팀은 ${shortName(profileTeam)}` : ''}
           </p>
           {favId != null && (
             <button type="button" className={styles.textBtn} onClick={() => choose(null)}>응원 팀 설정 지우기</button>
@@ -388,9 +388,9 @@ function FavTeamNews({ team, favId, teams, news, profileTeam, onChoose }) {
         </div>
       ) : (
         <>
-          {news.loading && !news.data && <p className={styles.note}>불러오는 중이에요</p>}
+          {news.loading && !news.data && <p className={styles.note}>불러오는 중입니다</p>}
           {news.error && <p className={styles.note}>{errorMessage(news.error)}</p>}
-          {news.data && all.length === 0 && <p className={styles.note}>아직 {name} 기사가 없어요</p>}
+          {news.data && all.length === 0 && <p className={styles.note}>아직 {name} 기사가 없습니다</p>}
           <ul id="fav-news-list" className="list-plain">
             {shown.map((n) => <li key={n.id}><SideArticle n={n} /></li>)}
           </ul>
@@ -408,7 +408,7 @@ function RecommendedNews({ recs, favTeam }) {
       <div className={styles.sideHeadCol}>
         <h2 id="rec-news" className={styles.sideTitle}>추천</h2>
         <p className={styles.note}>
-          {recs.some((r) => r.reason !== '최신 기사') ? `${shortName(favTeam)}의 다음 상대 기사와 최신 기사예요` : '최신 기사예요'}
+          {recs.some((r) => r.reason !== '최신 기사') ? `${shortName(favTeam)}의 다음 상대 기사와 최신 기사입니다` : '최신 기사입니다'}
         </p>
       </div>
       <ul className="list-plain">

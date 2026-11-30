@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { predictionPercents } from '../../lib/prob.js'
 import { formatShortDateTime } from '../../lib/time.js'
 import Icon from '../common/Icon.jsx'
 import { readFeatures, xgText } from '../../lib/features.js'
+import { copyText, selectAll } from '../../lib/clipboard.js'
 import styles from './ShareDialog.module.css'
 
 // 예측 공유 (시안 ShareCard 1200×630). 링크 복사 · 이미지 저장(캔버스로 직접 그림) · 기기 공유
 function ShareDialog({ match: m, onClose }) {
   const [msg, setMsg] = useState(null)
+  const [showUrl, setShowUrl] = useState(false) // 복사가 안 되면 링크를 보여 주고 선택해 둔다
+  const urlRef = useRef(null)
   const pct = predictionPercents(m.prediction)
   const f = readFeatures(m.prediction?.features) // 예상 득점이 없는 모델(elo)이면 VS
   const url = `${window.location.origin}/matches/${m.id}`
@@ -19,13 +22,19 @@ function ShareDialog({ match: m, onClose }) {
   }, [onClose])
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setMsg('링크를 복사했어요')
-    } catch {
-      setMsg('복사하지 못했어요. 주소창의 링크를 직접 복사해 주세요')
+    if (await copyText(url)) {
+      setShowUrl(false)
+      setMsg('링크를 복사했습니다')
+      return
     }
+    setShowUrl(true)
+    setMsg('자동 복사가 되지 않았습니다. 아래 링크를 길게 눌러 복사해 주세요 (PC는 Ctrl+C)')
   }
+
+  // 링크 칸이 처음 보일 때 전체 선택
+  useEffect(() => {
+    if (showUrl) selectAll(urlRef.current)
+  }, [showUrl])
 
   const save = () => {
     const canvas = drawCard(m, pct, f, window.location.host)
@@ -33,7 +42,7 @@ function ShareDialog({ match: m, onClose }) {
     a.href = canvas.toDataURL('image/png')
     a.download = `eplplus-${m.home.tla}-${m.away.tla}.png`.toLowerCase()
     a.click()
-    setMsg('이미지를 저장했어요')
+    setMsg('이미지를 저장했습니다')
   }
 
   const share = async () => {
@@ -87,6 +96,9 @@ function ShareDialog({ match: m, onClose }) {
             <button type="button" className="btn btn-primary" onClick={share}>공유</button>
           )}
         </div>
+        {showUrl && (
+          <input ref={urlRef} className={styles.url} type="text" readOnly value={url} aria-label="공유 링크" onFocus={(e) => e.target.select()} onClick={(e) => e.target.select()} />
+        )}
         {msg && <p className={styles.msg} role="status">{msg}</p>}
       </div>
     </div>

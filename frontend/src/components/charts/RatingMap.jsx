@@ -132,7 +132,7 @@ function RatingMap({ items }) {
             <span className={styles.mapPickGo}>팀 정보 →</span>
           </Link>
         ) : (
-          <span className="muted">엠블럼에 마우스를 올리거나 누르면 팀 이름이 나와요</span>
+          <span className="muted">엠블럼에 마우스를 올리거나 누르면 팀 이름이 나옵니다</span>
         )}
       </figcaption>
     </figure>

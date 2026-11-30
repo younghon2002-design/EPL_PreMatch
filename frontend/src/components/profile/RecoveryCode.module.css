@@ -1,3 +1,9 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .box {
   display: flex;
   flex-wrap: wrap;
@@ -17,13 +23,23 @@
   letter-spacing: 0.08em;
   color: var(--text);
   overflow-wrap: anywhere;
+  user-select: all; /* 한 번 누르면 코드 전체가 선택된다 (복사 버튼이 안 될 때) */
+  -webkit-user-select: all;
+  cursor: text;
 }
 
-.compact {
+.compact .box {
   padding: 12px;
 }
 
 .compact .code {
   font-size: 17px;
   letter-spacing: 0.06em;
+}
+
+.fail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--warning, #f2b66b);
 }

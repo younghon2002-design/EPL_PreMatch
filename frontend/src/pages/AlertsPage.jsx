@@ -21,7 +21,7 @@ const OPTIONS = [
 function AlertsPage() {
   const { user, ready } = useAuth()
   const navigate = useNavigate()
-  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중이에요</StateMessage></div>
+  if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중입니다</StateMessage></div>
   return (
     <div className={`page ${styles.narrow}`}>
       <div className={styles.titleRow}>
@@ -30,19 +30,19 @@ function AlertsPage() {
         </button>
         <h1 className="page-title">알림 설정</h1>
       </div>
-      <p className={styles.label}>이런 알림이 와요</p>
+      <p className={styles.label}>이런 알림이 옵니다</p>
       <div className={`panel ${styles.sample}`}>
         <span className={styles.sampleIcon} aria-hidden="true"><Icon name="logo" size={22} /></span>
         <div>
           <p className="small muted">EPLPLUS · 킥오프 1시간 전</p>
-          <strong>응원 팀 라인업이 나왔어요</strong>
+          <strong>응원 팀 라인업이 나왔습니다</strong>
           <p className="small">다음 경기 승리 확률 46% → [반영 후 확률]</p>
         </div>
       </div>
       <p className="note" role="status">
-        <span className="badge">준비 중</span> 알림 보내기는 아직 준비 중이에요. 지금은 받을 알림만 골라 저장해 둘 수 있어요
+        <span className="badge">준비 중</span> 알림 보내기는 아직 준비 중입니다. 지금은 받을 알림만 골라 저장해 둘 수 있습니다
       </p>
-      {user ? <AlertsForm /> : <LoginGate>프로필을 만들면 응원 팀 알림을 설정할 수 있어요</LoginGate>}
+      {user ? <AlertsForm /> : <LoginGate>프로필을 만들면 응원 팀 알림을 설정할 수 있습니다</LoginGate>}
     </div>
   )
 }
@@ -59,7 +59,7 @@ function AlertsForm() {
     if (data) setForm(data)
   }, [data])
 
-  if (loading || !form) return <StateMessage kind="loading">설정을 불러오는 중이에요</StateMessage>
+  if (loading || !form) return <StateMessage kind="loading">설정을 불러오는 중입니다</StateMessage>
   if (error) return <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>
 
   const toggleTeam = (id) =>
@@ -68,7 +68,7 @@ function AlertsForm() {
   const save = async () => {
     try {
       await api.saveAlerts(form)
-      setMsg({ ok: true, text: '알림 설정을 저장했어요' })
+      setMsg({ ok: true, text: '알림 설정을 저장했습니다' })
     } catch (e) {
       setMsg({ ok: false, text: errorMessage(e) })
     }
@@ -103,7 +103,7 @@ function AlertsForm() {
           </li>
         ))}
       </ul>
-      <p className="note">알림은 응원 팀 경기에만 와요. 언제든 끌 수 있어요.</p>
+      <p className="note">알림은 응원 팀 경기에만 옵니다. 언제든 끌 수 있습니다.</p>
       {msg && <p className={msg.ok ? styles.ok : styles.err} role="status">{msg.text}</p>}
       <button type="button" className="btn btn-primary" onClick={save}>
         저장하기

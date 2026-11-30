@@ -31,12 +31,12 @@ function TeamPage() {
   const ratings = useApi((signal) => api.ratings(signal), [])
   const { items: matches } = useSeason()
 
-  if (loading && !data) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중이에요</StateMessage></div>
+  if (loading && !data) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중입니다</StateMessage></div>
   if (error) {
     return (
       <div className="page">
         <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
-          {error.status === 404 ? '찾는 팀이 없어요.' : errorMessage(error)}
+          {error.status === 404 ? '찾는 팀이 없습니다.' : errorMessage(error)}
         </StateMessage>
       </div>
     )
@@ -106,7 +106,7 @@ function TeamPage() {
 
           <section className="panel" aria-labelledby="players-title">
             <h2 className="panel-title" id="players-title">주요 선수</h2>
-            <p className="panel-sub">공격 기여 = 팀 xG + xA 중 이 선수 몫 · 수비 기여 = 수비 쪽 출전 시간 몫 · 선수가 빠질 때 예측 보정에 쓰는 비중이에요 (정의 확정 전)</p>
+            <p className="panel-sub">공격 기여 = 팀 xG + xA 중 이 선수 몫 · 수비 기여 = 수비 쪽 출전 시간 몫 · 선수가 빠질 때 예측 보정에 쓰는 비중입니다 (정의 확정 전)</p>
             {out.length > 0 && rating && (
               <p className={styles.alert}>
                 결장 중: <strong>{out.map((p) => p.name).join(', ')}</strong> → 다음 경기 공격력 {rating.att.toFixed(2)} →{' '}
@@ -119,7 +119,7 @@ function TeamPage() {
               </p>
             )}
             {players.length === 0 ? (
-              <StateMessage>선수 기록이 아직 없어요</StateMessage>
+              <StateMessage>선수 기록이 아직 없습니다</StateMessage>
             ) : (
               <div className="table-wrap">
                 <table className="tbl">
@@ -170,7 +170,7 @@ function TeamPage() {
           {next && <NextMatch match={next} team={team} />}
           <section className="panel">
             <h2 className="panel-title">최근 경기</h2>
-            {recent.length === 0 && <p className="note">아직 끝난 경기가 없어요</p>}
+            {recent.length === 0 && <p className="note">아직 끝난 경기가 없습니다</p>}
             <ul className={`list-plain ${styles.recent}`}>
               {recent.map((m) => {
                 const home = m.home.id === team.id
@@ -214,14 +214,14 @@ function StartingXI({ xi, team, onPick }) {
       <h2 className="panel-title" id="xi-title">시즌 주요 선발</h2>
       <p className="panel-sub">
         {xi.basis === 'fpl-starts'
-          ? `이번 시즌 ${xi.matchCount}경기 선발 기록에서 가장 많이 나온 줄 구성(${xi.configMatches}경기)과 선발 수로 골랐어요`
-          : '아직 경기별 선발 기록이 없어 시즌 누적 출전으로 고른 기본 배치예요'}
+          ? `이번 시즌 ${xi.matchCount}경기 선발 기록에서 가장 많이 나온 줄 구성(${xi.configMatches}경기)과 선발 수로 골랐습니다`
+          : '아직 경기별 선발 기록이 없어 시즌 누적 출전으로 고른 기본 배치입니다'}
       </p>
       <div className={styles.xi}>
         <Pitch rows={rows} onPick={onPick} label={`${team.nameKo} 시즌 주요 선발`} />
       </div>
       <p className="note">
-        줄은 FPL 포지션 기준이라 실제 포메이션과 다를 수 있어요 · 선수를 누르면 선수 페이지로 가요
+        줄은 FPL 포지션 기준이라 실제 포메이션과 다를 수 있습니다 · 선수를 누르면 선수 페이지로 갑니다
         {out.length > 0 && ` · 지금 결장: ${out.map((p) => p.webName).join(', ')}`}
       </p>
     </section>
@@ -233,7 +233,7 @@ function Squad({ squad }) {
   return (
     <section className="panel" aria-labelledby="squad-title">
       <h2 className="panel-title" id="squad-title">1군 스쿼드</h2>
-      <p className="panel-sub">포지션별 출전 시간 순 · 이적·임대(FPL u)와 미등록(n) 선수는 빠져 있어요</p>
+      <p className="panel-sub">포지션별 출전 시간 순 · 이적·임대(FPL u)와 미등록(n) 선수는 빠져 있습니다</p>
       <div className={styles.squad}>
         {SQUAD_GROUPS.map(([key, label]) => (
           <div key={key}>
@@ -259,7 +259,7 @@ function Unavailable({ list }) {
     <section className="panel" aria-labelledby="out-title">
       <h2 className="panel-title" id="out-title">부상·결장</h2>
       {list.length === 0 ? (
-        <p className="note">알려진 부상·결장이 없어요</p>
+        <p className="note">알려진 부상·결장이 없습니다</p>
       ) : (
         <ul className={`list-plain ${styles.outList}`}>
           {list.map((p) => (
@@ -328,7 +328,7 @@ function NextMatch({ match: m, team }) {
           </span>
         </>
       ) : (
-        <span className="note">예측은 킥오프 14일 전에 공개돼요</span>
+        <span className="note">예측은 킥오프 14일 전에 공개됩니다</span>
       )}
     </Link>
   )

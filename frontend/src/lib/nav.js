@@ -40,8 +40,9 @@ export const MAIN_MENU = [
     paths: ['/game', '/shop'],
     hero: { title: '예측 게임', kicker: 'game' },
     tabs: [
-      { label: '이번 라운드 예측', to: '/game' },
+      { label: '예측 참여', to: '/game' },   // 이번 라운드 + 시즌 특별 예측 (11-30)
       { label: '랭킹', to: '/game/ranking' },
+      { label: '규칙', to: '/game/rules' },
       { label: '꾸미기 상점', to: '/shop' },
       { label: '내 기록', to: '/game/me' },
     ],

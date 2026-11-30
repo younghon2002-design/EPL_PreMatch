@@ -24,4 +24,4 @@ export const fmtP = (n) => `${Math.round(n).toLocaleString('ko-KR')}P`
 /** +1,234P · −80P · 0P */
 export const fmtProfit = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtP(Math.abs(n))
 
-export const POINTS_NOTICE = '포인트는 시작 보상·출석·예측 적중으로만 받아요. 돈으로 충전하거나 현금·상품으로 바꿀 수 없고, 다른 사람에게 보낼 수 없어요'
+export const POINTS_NOTICE = '포인트는 시작 보상·출석·예측 적중으로만 받습니다. 돈으로 충전하거나 현금·상품으로 바꿀 수 없고, 다른 사람에게 보낼 수 없습니다'

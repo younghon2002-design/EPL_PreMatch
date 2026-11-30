@@ -39,7 +39,7 @@ function ResultsPage() {
   const shown = q || all ? found : found.slice(0, 1)
   const count = found.reduce((n, r) => n + r.matches.length, 0)
 
-  if (loading) return <div className="page"><StateMessage kind="loading">결과를 불러오는 중이에요</StateMessage></div>
+  if (loading) return <div className="page"><StateMessage kind="loading">결과를 불러오는 중입니다</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   return (
@@ -47,18 +47,14 @@ function ResultsPage() {
       <div className={styles.head}>
         <div className={styles.headText}>
           <h1 className="page-title">경기 결과</h1>
-          <p className={styles.sub}>
-            {q
-              ? `‘${query.trim()}’ 검색 · ${count}경기${count ? ' · 최근 라운드부터' : ''}`
-              : '최근 라운드부터 · 경기를 누르면 상세를 볼 수 있어요'}
-          </p>
+          {q && <p className={styles.sub}>‘{query.trim()}’ 검색 · {count}경기</p>}
         </div>
         <TeamSearch value={query} onChange={setQuery} />
       </div>
 
-      {done.length === 0 && <StateMessage>아직 끝난 경기가 없어요</StateMessage>}
+      {done.length === 0 && <StateMessage>아직 끝난 경기가 없습니다</StateMessage>}
       {q && done.length > 0 && found.length === 0 && (
-        <StateMessage>‘{query.trim()}’에 맞는 팀이 없어요. 아스널, 맨시티처럼 팀 이름으로 찾아 주세요</StateMessage>
+        <StateMessage>‘{query.trim()}’에 맞는 팀이 없습니다. 아스널, 맨시티처럼 팀 이름으로 찾아 주세요</StateMessage>
       )}
 
       {shown.map((r) => (
@@ -82,7 +78,7 @@ function ResultsPage() {
           더보기 · 이전 라운드 전체
         </button>
       )}
-      {!q && all && found.length > 1 && <p className={styles.end}>{found.at(-1).matchday}라운드까지 모두 봤어요</p>}
+      {!q && all && found.length > 1 && <p className={styles.end}>{found.at(-1).matchday}라운드까지 모두 봤습니다</p>}
     </div>
   )
 }

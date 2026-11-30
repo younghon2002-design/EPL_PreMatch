@@ -30,7 +30,7 @@ function HomePage() {
 
   return (
     <div className="page">
-      {loading && <StateMessage kind="loading">경기 일정을 불러오는 중이에요</StateMessage>}
+      {loading && <StateMessage kind="loading">경기 일정을 불러오는 중입니다</StateMessage>}
       {error && (
         <StateMessage kind="error" onRetry={reload}>
           {errorMessage(error)}
@@ -40,7 +40,7 @@ function HomePage() {
 
       {/* id: 예전 /fixtures 주소는 여기로 온다 (App.jsx) */}
       <h1 id="schedule" className={`page-title ${styles.scheduleTitle}`}>시즌 일정</h1>
-      {!loading && !error && rounds.length === 0 && <StateMessage>아직 등록된 경기가 없어요</StateMessage>}
+      {!loading && !error && rounds.length === 0 && <StateMessage>아직 등록된 경기가 없습니다</StateMessage>}
 
       {visible.map((r) => (
         <section key={r.matchday} className={styles.round} aria-labelledby={`md-${r.matchday}`}>
@@ -61,9 +61,9 @@ function HomePage() {
         </button>
       )}
       {!loading && !error && rounds.length > 0 && !hasMore && (
-        <p className={styles.end}>이후 라운드 일정은 발표되는 대로 추가돼요</p>
+        <p className={styles.end}>이후 라운드 일정은 발표되는 대로 추가됩니다</p>
       )}
-      <p className={styles.note}>한국 시간 기준 · 경기를 누르면 승무패 예측을 볼 수 있어요 · 일정은 리그 사정에 따라 바뀔 수 있어요</p>
+      <p className={styles.note}>한국 시간 기준 · 경기를 누르면 승무패 예측을 볼 수 있습니다 · 일정은 리그 사정에 따라 변경될 수 있습니다</p>
     </div>
   )
 }
