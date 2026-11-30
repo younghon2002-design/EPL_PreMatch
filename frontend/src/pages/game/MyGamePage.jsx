@@ -68,7 +68,7 @@ function MyGame({ user }) {
         <h2 className="panel-title">내 예측</h2>
         {data.picks.length === 0 ? (
           <p className="note">
-            아직 예측이 없어요 · <Link to="/game">이번 라운드 예측하러 가기</Link>
+            아직 예측이 없어요 · <Link to="/game">예측 참여하러 가기</Link>
           </p>
         ) : (
           <div className="table-wrap">

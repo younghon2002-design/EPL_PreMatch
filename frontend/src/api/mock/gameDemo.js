@@ -7,22 +7,22 @@ import { CHECKIN_BONUS, SIGNUP_BONUS, multiplierOf, payout } from '../../lib/poi
 import { addHistory } from '../local/game.js'
 
 export const PARTICIPANTS = 1203
-const SAMPLE_NAMES = Array.from({ length: 40 }, (_, i) => `[닉네임 ${i + 1}]`)
+const SAMPLE_NAMES = Array.from({ length: 50 }, (_, i) => `[닉네임 ${i + 1}]`)
 
 const SAMPLES = (() => {
   const rnd = seeded(20261120)
   let profit = 2400
-  return SAMPLE_NAMES.map((name) => {
+  return SAMPLE_NAMES.map((name, i) => {
     const row = { name, profit }
-    profit -= Math.round(30 + rnd() * 120)
+    profit -= Math.round(i < 10 ? 30 + rnd() * 120 : 10 + rnd() * 30)
     return row
   })
 })()
 
-// 샘플 분포에서의 순위: 상위 10명은 표 그대로, 그 아래는 순이익 0 근처에 참여자 절반이 있다고 가정
+// 샘플 분포에서의 순위: 상위 50명은 표 그대로, 그 아래는 순이익 0 근처에 참여자 절반이 있다고 가정
 function rankOf(profit) {
-  if (profit >= SAMPLES[9].profit) return SAMPLES.filter((o) => o.profit > profit).length + 1
-  return Math.min(PARTICIPANTS, Math.max(11, Math.round(PARTICIPANTS * (0.5 - profit / 5000))))
+  if (profit >= SAMPLES[49].profit) return SAMPLES.filter((o) => o.profit > profit).length + 1
+  return Math.min(PARTICIPANTS, Math.max(51, Math.round(PARTICIPANTS * (0.5 - profit / 5000))))
 }
 
 function sampleBoard(model, me) {
@@ -30,7 +30,7 @@ function sampleBoard(model, me) {
   return {
     scope: 'sample',
     participants: PARTICIPANTS,
-    top: SAMPLES.slice(0, 10).map((r, i) => ({ rank: i + 1, ...r })),
+    top: SAMPLES.slice(0, 50).map((r, i) => ({ rank: i + 1, ...r })),
     model: { ...model, rank: modelRank },
     me: me && { ...me, rank: rankOf(me.profit) },
     aboveModel: modelRank - 1,

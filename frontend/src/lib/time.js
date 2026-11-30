@@ -74,3 +74,14 @@ export function daysLeft(iso, now = new Date()) {
 export function daysUntil(iso, now = new Date()) {
   return (new Date(iso).getTime() - now.getTime()) / 86400000
 }
+
+/** 킥오프·마감까지 남은 시간 "1일 17시간 남음" · "3시간 남음" · "25분 남음" · null(지남) */
+export function timeLeft(iso, now = Date.now()) {
+  const minutes = Math.floor((new Date(iso).getTime() - now) / 60000)
+  if (minutes < 0) return null
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  if (days > 0) return `${days}일 ${hours}시간 남음`
+  if (hours > 0) return `${hours}시간 남음`
+  return `${Math.max(minutes, 1)}분 남음`
+}

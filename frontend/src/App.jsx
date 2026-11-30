@@ -14,6 +14,7 @@ import PlayerPage from './pages/PlayerPage.jsx'
 import GamePage from './pages/game/GamePage.jsx'
 import SeasonPickPage from './pages/game/SeasonPickPage.jsx'
 import RankingPage from './pages/game/RankingPage.jsx'
+import RulesPage from './pages/game/RulesPage.jsx'
 import MyGamePage from './pages/game/MyGamePage.jsx'
 import ModelPage from './pages/ModelPage.jsx'
 import AboutPage from './pages/AboutPage.jsx'
@@ -49,6 +50,7 @@ function App() {
         <Route path="game" element={<GamePage />} />
         <Route path="game/season" element={<SeasonPickPage />} />
         <Route path="game/ranking" element={<RankingPage />} />
+        <Route path="game/rules" element={<RulesPage />} />
         <Route path="game/me" element={<MyGamePage />} />
         <Route path="shop" element={<ShopPage />} />
         {/* 모델 */}

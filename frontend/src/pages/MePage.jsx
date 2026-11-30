@@ -125,7 +125,7 @@ function MyPage({ user }) {
             <h2 className="panel-title" id="open-title">진행 중인 예측</h2>
             {pending.length === 0 && !seasonPick ? (
               <p className="note">
-                진행 중인 예측이 없어요 · <Link to="/game">이번 라운드 예측하러 가기</Link>
+                진행 중인 예측이 없어요 · <Link to="/game">예측 참여하러 가기</Link>
               </p>
             ) : (
               <ul className={`list-plain ${styles.open}`}>
