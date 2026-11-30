@@ -110,7 +110,7 @@ class GameWalletApiTests {
 	}
 
 	@Test
-	void weeklyRefillBelowTheSmallestStakeWithNothingPendingOncePerWeek() throws Exception {
+	void weeklyRefillBelow50WithNothingPendingOncePerWeek() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "빈지갑");
 		jdbc.update("UPDATE game_profiles SET balance = 49");
 		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.balance").value(349))

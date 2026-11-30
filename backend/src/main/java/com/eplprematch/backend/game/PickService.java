@@ -196,12 +196,17 @@ class PickService {
 				throw ProfileService.bad("choice must be HOME, DRAW or AWAY");
 			}
 			Integer stake = stake(e.getValue());
-			if (stake == null || !STAKES.contains(stake)) {
+			if (stake == null || !isMatchStake(stake)) {
 				throw ProfileService.bad("stake must be one of 50,100,300,500");
 			}
 			out.add(new Wanted(Integer.parseInt(e.getKey()), choice, stake));
 		}
 		return out;
+	}
+
+	/** 경기 예측 참여 포인트로 받는 값 */
+	static boolean isMatchStake(int stake) {
+		return STAKES.contains(stake);
 	}
 
 	/** C1 Number(b.stake): 숫자나 숫자 문자열 */

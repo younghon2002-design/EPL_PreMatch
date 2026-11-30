@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  * 그 쓰기 → 잔액 저장(save). '정산된 뒤 잔액'으로 판단하고, 정산만 하고 save를 빠뜨리는 길이 없다(GameTx에 두면 Upkeep·
  * SettlementService가 GameTx를 쓰므로 서로를 부르게 되어 여기에 둔다)</li>
  * <li>내 것을 읽는 요청(프로필·지갑·내 기록): beforeOwnRead. 할 일이 있을 때만 잠근다. 실패해도 읽기 응답은 그대로(로그만)</li>
- * <li>주간 기본 지급: 잔액이 최소 참여 포인트(50P)보다 적고 대기 중인 경기 예측이 없으면, 그 KST 주(월요일 시작)의 첫 요청 때
+ * <li>주간 기본 지급: 잔액이 REFILL_BELOW(50P)보다 적고 대기 중인 경기 예측이 없으면, 그 KST 주(월요일 시작)의 첫 요청 때
  * +300P(ref_key refill:월요일, 한 번만). 월요일 0시 예약이 아니라 요청 때 계산한다(서버 여러 대여도 예약 작업이 없다). 시즌 예측
  * 대기는 조건에서 뺀다(C1과 같다. 넣으면 시즌 내내 못 받는다)</li>
  * </ul>
@@ -27,7 +27,8 @@ class Upkeep {
 
 	static final int WEEKLY_REFILL = 300;
 
-	static final int MIN_STAKE = 50;
+	/** 주간 기본 지급 기준: 잔액이 이보다 적으면 (C1 규칙 50P, 11-27 승인. 최소 참여 포인트와는 따로 정한다) */
+	static final int REFILL_BELOW = 50;
 
 	private static final Logger log = LoggerFactory.getLogger(Upkeep.class);
 
@@ -95,7 +96,7 @@ class Upkeep {
 	}
 
 	private void refill(Account account) {
-		if (account.balance < MIN_STAKE && !hasPendingMatchPick(account.id)) {
+		if (account.balance < REFILL_BELOW && !hasPendingMatchPick(account.id)) {
 			account.add("refill", "주간 기본 지급 (0P 회복)", WEEKLY_REFILL, refillKey(account.now));
 		}
 	}
@@ -106,7 +107,7 @@ class Upkeep {
 				       AND NOT EXISTS (SELECT 1 FROM game_picks k WHERE k.profile_id = p.profile_id AND k.status = 'pending')
 				       AND NOT EXISTS (SELECT 1 FROM game_ledger l WHERE l.profile_id = p.profile_id AND l.ref_key = ?)
 				FROM game_profiles p WHERE p.profile_id = ?
-				""", Boolean.class, MIN_STAKE, refillKey(now), profileId));
+				""", Boolean.class, REFILL_BELOW, refillKey(now), profileId));
 	}
 
 	private boolean hasPendingMatchPick(long profileId) {
