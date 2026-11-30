@@ -2,6 +2,8 @@
 
 C2(닉네임 프로필·포인트·예측·정산·랭킹·꾸미기 상점)에서 새로 생긴 응답이다. 5·9-a와 같은 방법으로 만들었다(2026-11-27): 임시 PostgreSQL 컨테이너(로컬 개발 DB가 아님)에 backend `bootRun`으로 Flyway V1~V11을 적용하고 `backend/src/test/resources/dev-seed.sql`(개발용 가짜 데이터)을 넣은 뒤 `curl`로 실제로 호출했다. 시즌 선택지를 보이려고 시즌 시뮬레이션 한 행(아스널 0.40, 리버풀 0.30, 맨시티 0.15, 토트넘 0.06, 첼시 0.05)을 `model_results`에 넣었고, 990007은 킥오프가 지난 상태로 바꿨다. 같은 서버에서 앞서 다른 확인을 한 두 프로필(시연팬·두번째참가자)이 랭킹에 있다. 팀은 실제 20개 팀이고 경기·확률은 가짜다. 예정 경기의 킥오프는 시드를 넣은 시각 기준이라 실행할 때마다 다르다.
 
+**11-30 규칙 변경**(시즌 상위 7팀·그 외 팀 없음·배수 상한 ×50, 참여 포인트 10~500P 10P 단위, 랭킹 상위 50명)은 다시 호출하지 않고 바뀐 줄만 손으로 고쳤다(값은 같은 식으로 계산했고, 실제 응답은 `GamePicksApiTests`·`GameLeaderboardApiTests`가 확인한다). 고친 곳에는 '(11-30)'을 붙였다.
+
 응답 규칙은 [conventions.md](conventions.md)의 'C2 예측 게임'에 있다. 응답 모양은 프론트 C1(`frontend/src/api/local/game.js`, 브라우저 저장)과 같다(다른 점은 conventions의 'C1과 다른 점'). 쿠키 토큰은 `<토큰 43자>`로 가렸고, 복구 코드는 이 임시 DB와 함께 지워진 값이다. 긴 목록은 `…`로 줄였다.
 
 ## 1. 프로필 만들기
@@ -62,6 +64,12 @@ X-Served-By: 18535d18
 
 - `multiplier`는 저장한 순간의 표시용 예측(0.44)으로 서버가 계산해 고정한 값이다. `picks`는 지난 예측까지 내 예측 전부
 
+참여 포인트가 10~500의 10 단위가 아니면(예: 75) → 400 (11-30)
+
+```json
+{"title": "Bad Request", "status": 400, "detail": "stake must be 10-500 in steps of 10", "instance": "/api/game/picks"}
+```
+
 킥오프가 지난 경기(990007) → 409
 
 ```json
@@ -81,6 +89,9 @@ X-Served-By: 18535d18
 ```json
 {"balance": 850, "seasonPick": {"teamId": 57, "name": "아스널", "stake": 100, "multiplier": 2.38, "status": "pending", "at": "2026-11-27T07:57:28.124762Z"}}
 ```
+
+- (11-30) 선택지에 없는 팀(옛 '그 외 팀' `teamId` 0 포함)은 400 `teamId: invalid`. 단 저장된 것과 같은 팀·같은 포인트면 그 팀이 선택지 밖으로 밀려났어도 위처럼 200(그대로)
+- (11-30) V13 배포 때 대기 중이던 '그 외 팀' 예측은 돌려받았다. 지갑 `history`에 한 줄 `{"type": "refund", "text": "규칙 변경으로 환불 · 시즌 특별 예측(그 외 팀) 참여 포인트 반환", "delta": 300, …}`, `seasonPick`은 `null`
 
 ## 6. 지갑
 
@@ -130,11 +141,11 @@ X-Served-By: 18535d18
   "seasonOptions": [
     {"teamId": 57, "team": {"id": 57, "name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "nameKo": "아스널", "crestUrl": "https://crests.football-data.org/57.png"}, "p": 0.4, "multiplier": 2.38, "label": null},
     …,
-    {"teamId": 0, "team": null, "p": 0.09, "multiplier": 10.58, "label": "그 외 팀"}
+    {"teamId": 61, "team": {"id": 61, "name": "Chelsea FC", "shortName": "Chelsea", "tla": "CHE", "nameKo": "첼시", "crestUrl": "https://crests.football-data.org/61.png"}, "p": 0.05, "multiplier": 19.05, "label": null}
   ],
   "seasonDeadline": "2027-01-31T23:59:00Z",
   "balance": 850,
-  "rules": {"stakes": [50, 100, 300, 500], "maxStake": 500, "seasonStakes": [100, 300, 500, 1000]},
+  "rules": {"stakes": [50, 100, 300, 500], "minStake": 10, "maxStake": 500, "stakeStep": 10, "seasonStakes": [100, 300, 500, 1000]},
   "leaderboard": {"scope": "server", "participants": 3, "top": […], "model": {…}, "me": {…}, "aboveModel": 2, "meAboveModel": true},
   "stats": null
 }
@@ -143,6 +154,8 @@ X-Served-By: 18535d18
 - 990005·990006은 이 호출 전에 끝나(FINISHED) 주요 매치에서 빠졌다. 990007은 킥오프가 지나 화면에서 '마감'이다(상태는 아직 TIMED)
 - 경기 요약의 `prediction`에도 `multiplier`가 생겼다(모든 경기 API 공통). 경기 단위 `multiplier`는 C1 모양 그대로
 - 프로필 없이 부르면 `myPicks` `{}`, `seasonPick`·`balance` `null`
+- (11-30) `seasonOptions`는 상위 7팀까지(이 시뮬레이션은 5팀이라 5개: 아스널 ×2.38, 리버풀 ×3.17, 맨시티 ×6.35, 토트넘 ×15.87, 첼시 ×19.05), '그 외 팀'은 없다. 배수 상한은 ×50(확률 0.001인 팀이면 ×952.38이 아니라 ×50.00), `p`는 그대로. `label`은 늘 `null`
+- (11-30) `rules`: `stakes`는 화면의 빠른 선택, 고를 수 있는 값은 `minStake`~`maxStake`의 `stakeStep` 단위
 
 ## 8. 랭킹
 
@@ -161,6 +174,7 @@ X-Served-By: 18535d18
 ```
 
 - 모델 기준선 −43 = dev-seed 끝난 경기 +57에 이 서버에서 끝낸 990005(모델 원정 예측, 홈 승) −50, 990006(모델 홈 예측, 무승부) −50
+- (11-30) `top`은 상위 50명까지(전에는 10명). 공동 순위·같으면 먼저 시작한 사람은 그대로
 
 ## 9. 내 기록
 

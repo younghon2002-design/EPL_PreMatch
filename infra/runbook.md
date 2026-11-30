@@ -760,6 +760,46 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 11. 화면 확인 ☐ (뉴스 조회순·검색, 라운드 번호, AI 확률·모델 화면 시각 = 7의 at)
 12. `session-end.ps1` → '남은 과금 리소스 없음', 적재·예측 규칙 둘 다 `DISABLED` → 크레딧 기록(8절) → End Lab
 
+## 1-h. C2 규칙 변경 배포 (V12·V13, 11-30)
+
+**이 절을 하는 조건**: 리포가 11-30 C2 규칙 변경 커밋(V12·V13)을 담고 있다(`.\gradlew.bat test --rerun-tasks`, `lambdas\.venv\Scripts\python.exe -m pytest` 통과). 바뀌는 것은 웹(jar)과 DB뿐이다: V12는 경기 참여 포인트 CHECK를 10~500P(10P 단위)로 넓히고, V13은 대기 중인 '그 외 팀'(team_id 0) 시즌 예측을 '규칙 변경으로 환불'한 뒤 `team_id > 0` CHECK로 막는다. Lambda는 그대로라 `deploy-app.ps1`·적재 예약 끄기가 필요 없고, 새 `game_` 표가 없어 1-f 4(적재 사용자 권한 빼기)도 다시 하지 않는다. 규칙은 `docs/api/conventions.md` 'C2 예측 게임'.
+
+1. **배포 전** (SSM psql, 1-f 4의 CA 확인과 접속 줄 뒤): 환불될 그 외 팀 예측을 보고 적어 둔다
+
+```bash
+psql -At -c "SELECT status, count(*), coalesce(sum(stake), 0) FROM game_season_picks WHERE team_id = 0 GROUP BY status"
+```
+
+   - 기대: `pending|<수>|<합>` 한 줄, 또는 아무것도 없음(그 외 팀 예측이 없음)
+   - `won`·`lost`가 있으면 배포하지 않는다: V13이 그 행에서 일부러 실패하게 만들었다(시즌 정산이 없어 생길 수 없는 행이라 조용히 넘어가지 않는다)
+
+2. 웹 배포: 경기일·부하 시연과 겹치지 않게(10절)
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
+```
+
+   - 4단계 `new:`가 `V12__game_picks_stake_range.sql, V13__season_others_refund.sql` 둘이다. 롤링 그대로(`-Strategy recreate` 필요 없음: V12는 넓히기만, V13 뒤에도 옛 jar는 시작한다)
+   - V12·V13은 잠금을 10초 넘게 기다리면 실패한다(`lock_timeout`). 그러면 그 새 서버는 뜨지 않고(systemd가 다시 시도) 배포 스크립트는 옛 서버를 남긴다(10절 '실패했을 때'). V13은 시작할 때 프로필을 모두 잠가 게임 쓰기를 잠깐(수 ms) 멈춘다
+   - 교체하는 1~3분 동안 옛 서버로 간 요청: 시즌 예측 '그 외 팀' 저장은 500(DB CHECK, 저장되지 않음), 경기 예측은 50·100·300·500만 받는다. 옛 jar로 되돌려도(`-JarKey`) 시작은 되고 같은 제한이다
+
+3. **배포 뒤** (SSM psql): 버전 13, 그 외 팀 0행, 환불 줄 = 1의 수·합
+
+```bash
+psql -At <<'SQL'
+SELECT max(version::int) FROM flyway_schema_history WHERE success;
+SELECT count(*) FROM game_season_picks WHERE team_id = 0;
+SELECT count(*), coalesce(sum(delta), 0) FROM game_ledger WHERE ref_key = 'rule:season-others';
+SQL
+unset PGPASSWORD
+```
+
+   - 기대: `13`, `0`, `<1의 수>|<1의 합>`(그 외 팀 예측은 프로필마다 하나라 수가 같다)
+
+4. 화면: 지금 화면도 새 백엔드에서 깨지지 않는다(`rules.stakes` 빠른 선택 그대로, 시즌 선택지 최대 7개, 랭킹 최대 50행). 팀원 새 시안은 같은 jar에 넣어도, 나중에 따로 배포해도 된다(나중이면 마이그레이션이 없어 `-AllowMigration` 필요 없음)
+
+**되돌리기**: 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절). V12·V13은 남는다(옛 jar도 그 DB에서 뜬다). 환불은 되돌리지 않는다(거래 내역에 남은 한 번뿐인 정리)
+
 ## 2. 세션 시작
 
 ```powershell
