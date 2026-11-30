@@ -2,6 +2,7 @@ package com.eplprematch.backend.game;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
@@ -113,13 +114,23 @@ class GamePicksApiTests {
 		return jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class);
 	}
 
+	/**
+	 * 확률 0 초과 8팀 + 0인 팀: 상위 7팀이 선택지. 58(0.0191 → ×49.86)은 상한 밑, 66(0.019 → ×50.13)과 63(0.001 → ×952.38)은
+	 * ×50.00으로 깎인다. 8번째 61(0.0005)과 확률 0인 62는 빠진다
+	 */
 	private void simulation() {
+		simulation("""
+				{"items":[{"team":{"id":64},"title":0.30},{"team":{"id":57},"title":0.40},{"team":{"id":65},"title":0.15},
+				{"team":{"id":61},"title":0.0005},{"team":{"id":73},"title":0.06},{"team":{"id":62},"title":0},
+				{"team":{"id":58},"title":0.0191},{"team":{"id":66},"title":0.019},{"team":{"id":63},"title":0.001}]}""", 0);
+	}
+
+	/** 시즌 시뮬레이션 한 건. 나중 것이 이긴다(secondsLater만큼 늦게 적재) */
+	private void simulation(String payload, int secondsLater) {
 		jdbc.update("""
 				INSERT INTO model_results (kind, model_version, generated_at, payload, source_key) VALUES ('simulation',
-				'xg-poisson-v1', now(), '{"items":[{"team":{"id":64},"title":0.30},{"team":{"id":57},"title":0.40},
-				{"team":{"id":65},"title":0.15},{"team":{"id":61},"title":0.05},{"team":{"id":73},"title":0.06},
-				{"team":{"id":62},"title":0}]}', 'game-test')
-				""");
+				'xg-poisson-v1', now() + make_interval(secs => ?), ?::jsonb, 'game-test')
+				""", secondsLater, payload);
 	}
 
 	@Test
@@ -315,19 +326,20 @@ class GamePicksApiTests {
 	}
 
 	@Test
-	void seasonPickFromTheLatestSimulation() throws Exception {
+	void seasonPickFromTheTopSevenOfTheLatestSimulation() throws Exception {
 		simulation();
 		GameApi.Created a = GameApi.create(mvc, "시즌예측");
 		mvc.perform(GameApi.as(get("/api/game"), a.cookie()))
-			.andExpect(jsonPath("$.seasonOptions[*].teamId", contains(57, 64, 65, 73, 0)))
+			// 상위 7팀(확률 순), '그 외 팀'(teamId 0)은 없다 (11-30)
+			.andExpect(jsonPath("$.seasonOptions[*].teamId", contains(57, 64, 65, 73, 58, 66, 63)))
 			.andExpect(jsonPath("$.seasonOptions[0].team.nameKo").value("아스널"))
 			.andExpect(jsonPath("$.seasonOptions[0].p").value(0.40))
 			.andExpect(jsonPath("$.seasonOptions[0].multiplier").value(2.38))
 			.andExpect(jsonPath("$.seasonOptions[0].label").value(nullValue()))
-			.andExpect(jsonPath("$.seasonOptions[4].team").value(nullValue()))
-			.andExpect(jsonPath("$.seasonOptions[4].label").value("그 외 팀"))
-			.andExpect(jsonPath("$.seasonOptions[4].p").value(0.09))
-			.andExpect(jsonPath("$.seasonOptions[4].multiplier").value(10.58));
+			.andExpect(jsonPath("$.seasonOptions[*].multiplier", contains(2.38, 3.17, 6.35, 15.87, 49.86, 50.00, 50.00)))
+			// 배수만 깎이고 확률은 그대로
+			.andExpect(jsonPath("$.seasonOptions[6].p").value(0.001))
+			.andExpect(jsonPath("$.seasonOptions[*].label", everyItem(nullValue())));
 		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isOk())
 			.andExpect(jsonPath("$.balance").value(900))
 			.andExpect(jsonPath("$.seasonPick.teamId").value(57))
@@ -335,27 +347,49 @@ class GamePicksApiTests {
 			.andExpect(jsonPath("$.seasonPick.stake").value(100))
 			.andExpect(jsonPath("$.seasonPick.multiplier").value(2.38))
 			.andExpect(jsonPath("$.seasonPick.status").value("pending"));
-		// 같은 팀·같은 포인트면 그대로, 바꾸면 환불 후 새로
+		// 같은 팀·같은 포인트면 그대로, 바꾸면 환불 후 새로. 7번째 풀럼은 상한 ×50.00으로 저장된다
 		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(jsonPath("$.balance").value(900));
-		saveSeason(a, "{\"teamId\":\"0\",\"stake\":300}").andExpect(jsonPath("$.balance").value(700))
-			.andExpect(jsonPath("$.seasonPick.name").value("그 외 팀"))
-			.andExpect(jsonPath("$.seasonPick.teamId").value(0));
+		saveSeason(a, "{\"teamId\":\"63\",\"stake\":300}").andExpect(jsonPath("$.balance").value(700))
+			.andExpect(jsonPath("$.seasonPick.name").value("풀럼"))
+			.andExpect(jsonPath("$.seasonPick.teamId").value(63))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(50.00));
 		assertThat(jdbc.queryForList("SELECT type || ' ' || delta || ' ' || text FROM game_ledger ORDER BY entry_id",
 				String.class)).containsExactly("join 1000 시작 보상", "pick -100 시즌 특별 예측 · 아스널 우승",
-						"refund 100 시즌 특별 예측 변경 · 참여 포인트 반환", "pick -300 시즌 특별 예측 · 그 외 팀 우승");
-		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(300));
-		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(jsonPath("$.seasonPick.teamId").value(0))
+						"refund 100 시즌 특별 예측 변경 · 참여 포인트 반환", "pick -300 시즌 특별 예측 · 풀럼 우승");
+		// 맞히면 300 × 50.00 = 15,000
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(300))
+			.andExpect(jsonPath("$.potential").value(15000));
+		// 새 시뮬레이션에서 풀럼 확률이 올라도 저장된 배수는 그대로, 화면의 배수만 바뀐다
+		simulation("{\"items\":[{\"team\":{\"id\":63},\"title\":0.5},{\"team\":{\"id\":57},\"title\":0.3}]}", 1);
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(jsonPath("$.seasonPick.teamId").value(63))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(50.00))
+			.andExpect(jsonPath("$.seasonOptions[*].teamId", contains(63, 57)))
+			.andExpect(jsonPath("$.seasonOptions[0].multiplier").value(1.90))
 			.andExpect(jsonPath("$.participants").value(1));
-		saveSeason(a, "{\"teamId\":62,\"stake\":100}").andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.detail").value("teamId: invalid"));
+		// 옛 '그 외 팀'(0), 선택지에 없는 팀, 확률 0인 팀은 400
+		for (String teamId : new String[] { "0", "\"0\"", "64", "62", "61" }) {
+			saveSeason(a, "{\"teamId\":" + teamId + ",\"stake\":100}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("teamId: invalid"));
+		}
 		saveSeason(a, "{\"teamId\":57,\"stake\":50}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.detail").value("stake must be one of 100,300,500,1000"));
 		// 잔액 700 + 돌려받을 300 = 1,000까지는 된다. 경기 예측 500P를 하면 200 + 300 < 1,000
 		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500}}").andExpect(jsonPath("$.balance").value(200));
 		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("balance: insufficient"));
-		saveSeason(a, "{\"teamId\":57,\"stake\":500}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0));
+		saveSeason(a, "{\"teamId\":57,\"stake\":500}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(3.17));
 		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aSimulationWithNoUsableTeamHasNoOptions() throws Exception {
+		// 전에는 이때도 '그 외 팀'(p 1, ×0.95) 하나가 나왔다. 이제 시뮬레이션이 없을 때와 같다
+		simulation("{\"items\":[{\"team\":{\"id\":62},\"title\":0},{\"team\":{\"id\":99999},\"title\":0.5}]}", 0);
+		GameApi.Created a = GameApi.create(mvc, "쓸팀없음");
+		mvc.perform(GameApi.as(get("/api/game"), a.cookie())).andExpect(jsonPath("$.seasonOptions", hasSize(0)));
+		saveSeason(a, "{\"teamId\":62,\"stake\":100}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("teamId: invalid"));
 	}
 
 	@Test
