@@ -24,7 +24,8 @@ import com.eplprematch.backend.match.RewardMultiplier;
 @Service
 class LeaderboardService {
 
-	static final int TOP = 10;
+	/** 상위 몇 명 (11-30 새 게임 화면: 10 → 50) */
+	static final int TOP = 50;
 
 	static final int MODEL_STAKE = 50;
 
