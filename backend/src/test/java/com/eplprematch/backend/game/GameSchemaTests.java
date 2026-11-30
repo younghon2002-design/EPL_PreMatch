@@ -10,7 +10,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** V11 게임 테이블의 제약: 코드가 틀려도 DB가 마지막으로 막는 것들 */
+/** V11 게임 테이블의 제약(V12·V13에서 바뀐 것 포함): 코드가 틀려도 DB가 마지막으로 막는 것들 */
 @GameTest
 class GameSchemaTests {
 
@@ -72,8 +72,11 @@ class GameSchemaTests {
 				""";
 		jdbc.update(insert, p, 990005, "HOME", 100, 3.07);
 		assertThatThrownBy(() -> jdbc.update(insert, p, 990005, "AWAY", 50, 2.21)).isInstanceOf(DuplicateKeyException.class);
-		assertThatThrownBy(() -> jdbc.update(insert, p, 990006, "HOME", 70, 2.27))
-			.isInstanceOf(DataIntegrityViolationException.class);
+		// 참여 포인트는 10~500의 10 단위 (V12)
+		for (int stake : new int[] { 0, 5, 15, 75, 505, 510, -10 }) {
+			assertThatThrownBy(() -> jdbc.update(insert, p, 990006, "HOME", stake, 2.27)).as("stake " + stake)
+				.isInstanceOf(DataIntegrityViolationException.class);
+		}
 		assertThatThrownBy(() -> jdbc.update(insert, p, 990006, "home", 50, 2.27))
 			.isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> jdbc.update(insert, p, 990006, "HOME", 50, 0))
@@ -82,6 +85,9 @@ class GameSchemaTests {
 		assertThatThrownBy(() -> jdbc.update("UPDATE game_picks SET status = 'won' WHERE profile_id = ?", p))
 			.isInstanceOf(DataIntegrityViolationException.class);
 		jdbc.update("UPDATE game_picks SET status = 'won', payout = 307, settled_at = now() WHERE profile_id = ?", p);
+		jdbc.update(insert, p, 990006, "HOME", 10, 2.27);
+		jdbc.update(insert, p, 990007, "HOME", 250, 2.51);
+		jdbc.update(insert, p, 990008, "HOME", 500, 3.28);
 	}
 
 	@Test

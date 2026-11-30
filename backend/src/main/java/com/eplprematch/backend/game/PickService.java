@@ -26,7 +26,8 @@ import com.eplprematch.backend.match.Outcome;
  * 예측 저장 (C1 PUT /api/game/picks·/api/game/season-pick과 같은 규칙). 보상 배수는 서버가 저장하는 순간의 표시용 예측 확률로
  * 계산해 예측에 고정한다(브라우저 값은 믿지 않는다).
  * <ul>
- * <li>참여 포인트는 50·100·300·500(시즌 100·300·500·1000). 저장하는 순간 잔액에서 빠진다</li>
+ * <li>참여 포인트는 10~500P, 10P 단위(11-30 새 게임 화면, 전에는 50·100·300·500. 시즌은 100·300·500·1000 그대로). 저장하는 순간
+ * 잔액에서 빠진다. 화면의 빠른 선택은 STAKES(rules.stakes)</li>
  * <li>킥오프 전에 바꾸면 이전 참여 포인트를 돌려준 뒤(refund) 새로 참여한다(pick). 배수도 그때 값으로 다시 고정된다</li>
  * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed. 상태·킥오프와
  * 시각은 프로필을 잠근 뒤 트랜잭션 안에서 다시 읽은 값이다(잠금을 기다리는 동안 킥오프가 지나거나 연기된 경기는 마감)</li>
@@ -40,11 +41,19 @@ import com.eplprematch.backend.match.Outcome;
 @Service
 class PickService {
 
+	/** 경기 예측 참여 포인트: MIN_STAKE~MAX_STAKE, STAKE_STEP 단위 (DB CHECK V12와 같다) */
+	static final int MIN_STAKE = 10;
+
+	static final int MAX_STAKE = 500;
+
+	static final int STAKE_STEP = 10;
+
+	/** 화면의 빠른 선택(rules.stakes). 고를 수 있는 값은 위 범위 전부 */
 	static final List<Integer> STAKES = List.of(50, 100, 300, 500);
 
 	static final List<Integer> SEASON_STAKES = List.of(100, 300, 500, 1000);
 
-	static final int MAX_STAKE = 500;
+	static final String STAKE_RULE = "stake must be " + MIN_STAKE + "-" + MAX_STAKE + " in steps of " + STAKE_STEP;
 
 	static final int MAX_ENTRIES = 50;
 
@@ -197,16 +206,16 @@ class PickService {
 			}
 			Integer stake = stake(e.getValue());
 			if (stake == null || !isMatchStake(stake)) {
-				throw ProfileService.bad("stake must be one of 50,100,300,500");
+				throw ProfileService.bad(STAKE_RULE);
 			}
 			out.add(new Wanted(Integer.parseInt(e.getKey()), choice, stake));
 		}
 		return out;
 	}
 
-	/** 경기 예측 참여 포인트로 받는 값 */
+	/** 경기 예측 참여 포인트로 받는 값: 10~500, 10 단위 */
 	static boolean isMatchStake(int stake) {
-		return STAKES.contains(stake);
+		return stake >= MIN_STAKE && stake <= MAX_STAKE && stake % STAKE_STEP == 0;
 	}
 
 	/** C1 Number(b.stake): 숫자나 숫자 문자열 */

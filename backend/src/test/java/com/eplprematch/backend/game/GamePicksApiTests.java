@@ -140,8 +140,11 @@ class GamePicksApiTests {
 			.andExpect(jsonPath("$.seasonOptions", hasSize(0)))
 			.andExpect(jsonPath("$.seasonDeadline").value("2027-01-31T23:59:00Z"))
 			.andExpect(jsonPath("$.balance").value(nullValue()))
+			// 빠른 선택은 그대로, 고를 수 있는 값은 10~500의 10 단위 (11-30)
 			.andExpect(jsonPath("$.rules.stakes", contains(50, 100, 300, 500)))
+			.andExpect(jsonPath("$.rules.minStake").value(10))
 			.andExpect(jsonPath("$.rules.maxStake").value(500))
+			.andExpect(jsonPath("$.rules.stakeStep").value(10))
 			.andExpect(jsonPath("$.rules.seasonStakes", contains(100, 300, 500, 1000)))
 			.andExpect(jsonPath("$.leaderboard.scope").value("server"))
 			.andExpect(jsonPath("$.leaderboard.model.profit").value(57))
@@ -175,6 +178,31 @@ class GamePicksApiTests {
 	}
 
 	@Test
+	void anyStakeFrom10To500InTensIsSavedAndPaidAsAnExactInteger() throws Exception {
+		GameApi.Created a = GameApi.create(mvc, "십단위");
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":10}}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(990)).andExpect(jsonPath("$.picks['990005'].stake").value(10));
+		// 10 → 20: 10 돌려받고 20 참여. 문자열 숫자도 받는다
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":\"20\"}}").andExpect(jsonPath("$.balance").value(980));
+		save(a, "{\"990006\":{\"choice\":\"DRAW\",\"stake\":480},\"990008\":{\"choice\":\"AWAY\",\"stake\":500}}")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0));
+		// 맞히면 받는 포인트 = floor(참여 × 배수): 20 × 3.07 = 61, 480 × 3.53 = 1694.4 → 1694, 500 × 2.16 = 1080
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(1000))
+			.andExpect(jsonPath("$.potential").value(61 + 1694 + 1080));
+		mvc.perform(GameApi.as(get("/api/game/me"), a.cookie()))
+			.andExpect(jsonPath("$.picks[?(@.match.id == 990006)].payout", contains(1694)));
+		jdbc.update("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE match_id = 990005");
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.balance").value(61))
+			.andExpect(jsonPath("$.history[0].type").value("win"))
+			.andExpect(jsonPath("$.history[0].text").value("적중 · 브라이턴 vs 리버풀 (20P × 3.07)"))
+			.andExpect(jsonPath("$.history[0].delta").value(61))
+			.andExpect(jsonPath("$.profit").value(41));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "pick -10", "refund 10", "pick -20", "pick -480", "pick -500", "win 61");
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
 	void changingBeforeKickoffRefundsThenTakesTheNewStake() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "변경");
 		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(jsonPath("$.balance").value(900));
@@ -199,8 +227,10 @@ class GamePicksApiTests {
 		GameApi.Created a = GameApi.create(mvc, "오류들");
 		save(a, "{\"990005\":{\"choice\":\"home\",\"stake\":100}}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.detail").value("choice must be HOME, DRAW or AWAY"));
-		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":70}}").andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.detail").value("stake must be one of 50,100,300,500"));
+		for (String stake : new String[] { "75", "0", "5", "15", "505", "510", "-10", "\"15\"", "10.5", "null" }) {
+			save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":" + stake + "}}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("stake must be 10-500 in steps of 10"));
+		}
 		save(a, "{\"abc\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
 		save(a, "{\"0990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
 		save(a, "[1,2]").andExpect(status().isBadRequest());

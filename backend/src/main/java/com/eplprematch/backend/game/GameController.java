@@ -83,7 +83,8 @@ class GameController {
 	record Round(Integer matchday, List<GameMatch> matches) {
 	}
 
-	record Rules(List<Integer> stakes, int maxStake, List<Integer> seasonStakes) {
+	/** stakes는 빠른 선택, 고를 수 있는 값은 minStake~maxStake의 stakeStep 단위 (11-30에 minStake·stakeStep 추가) */
+	record Rules(List<Integer> stakes, int minStake, int maxStake, int stakeStep, List<Integer> seasonStakes) {
 	}
 
 	record Game(int participants, Round round, Map<String, PickService.Pick> myPicks, PickService.SeasonPick seasonPick,
@@ -91,7 +92,8 @@ class GameController {
 			LeaderboardService.Board leaderboard, Object stats) {
 	}
 
-	static final Rules RULES = new Rules(PickService.STAKES, PickService.MAX_STAKE, PickService.SEASON_STAKES);
+	static final Rules RULES = new Rules(PickService.STAKES, PickService.MIN_STAKE, PickService.MAX_STAKE,
+			PickService.STAKE_STEP, PickService.SEASON_STAKES);
 
 	record User(String nickname) {
 	}

@@ -52,6 +52,51 @@ class GameHelpersTests {
 		assertThat(RewardMultiplier.payout(stake, new BigDecimal(multiplier))).isEqualTo(expected);
 	}
 
+	/**
+	 * 정수 지급 전수 (11-30 참여 포인트 10~500P): 경기 참여 포인트 전부 × 배수 0.95~100.00 전부(+ 큰 값 표본), 시즌 참여 포인트 ×
+	 * 0.01~50.00(상한) 전부에서 payout = 정확한 floor(참여 × 배수). 같은 조합을 소수(double)로 계산하면 틀리는 경우가 실제로 있다
+	 */
+	@Test
+	void payoutIsTheExactFloorForEveryStakeAndMultiplier() {
+		int checked = 0;
+		int doubleWrong = 0;
+		String firstDoubleWrong = null;
+		List<String> wrong = new ArrayList<>();
+		List<long[]> cases = new ArrayList<>();
+		for (int stake = PickService.MIN_STAKE; stake <= PickService.MAX_STAKE; stake += PickService.STAKE_STEP) {
+			for (long cents = 95; cents <= 10_000; cents++) {
+				cases.add(new long[] { stake, cents });
+			}
+			for (long cents : new long[] { 52_381, 95_238, 952_381, 999_999 }) {
+				cases.add(new long[] { stake, cents });
+			}
+		}
+		for (int stake : PickService.SEASON_STAKES) {
+			for (long cents = 1; cents <= 5_000; cents++) {
+				cases.add(new long[] { stake, cents });
+			}
+		}
+		for (long[] c : cases) {
+			int stake = (int) c[0];
+			BigDecimal m = BigDecimal.valueOf(c[1], 2);
+			int expected = BigDecimal.valueOf(stake).multiply(m).setScale(0, java.math.RoundingMode.FLOOR).intValueExact();
+			if (RewardMultiplier.payout(stake, m) != expected && wrong.size() < 5) {
+				wrong.add(stake + " x " + m);
+			}
+			if ((int) Math.floor(stake * m.doubleValue()) != expected) {
+				doubleWrong++;
+				firstDoubleWrong = (firstDoubleWrong == null) ? stake + " x " + m : firstDoubleWrong;
+			}
+			checked++;
+		}
+		assertThat(wrong).as("payout != exact floor").isEmpty();
+		assertThat(checked).isEqualTo(50 * (9_906 + 4) + 4 * 5_000);
+		// 소수 계산(프론트 C1의 Math.floor(stake * m))이면 틀리는 조합이 있다: 정수 계산이 필요한 이유
+		assertThat(doubleWrong).as("double floor wrong, e.g. " + firstDoubleWrong).isPositive();
+		System.out.println("payout exhaustive: " + checked + " cases, double floor wrong " + doubleWrong + " (e.g. "
+				+ firstDoubleWrong + ")");
+	}
+
 	// ── 503 Busy: 잠시 뒤 다시 하면 되는 SQLState (spring-jdbc 7은 55P03을 잠금 실패로 분류하지 않는다) ──
 
 	@Test
