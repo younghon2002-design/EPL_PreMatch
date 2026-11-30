@@ -8,6 +8,7 @@ import { probOf, topOutcome } from '../../lib/prob.js'
 import {
   CHECKIN_BONUS, MATCH_STAKES, MAX_MATCH_STAKE, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout,
 } from '../../lib/points.js'
+import { MODEL_NAME } from '../../lib/model.js'
 
 const ok = (body) => ({ status: 200, body })
 const fail = (status, title, detail) => ({ status, body: { title, status, detail } })
@@ -119,7 +120,7 @@ function modelProfit(ctx) {
 }
 
 function leaderboard(ctx) {
-  const model = { name: '모델 (기준선)', profit: modelProfit(ctx), stake: MODEL_STAKE }
+  const model = { name: `${MODEL_NAME} (기준선)`, profit: modelProfit(ctx), stake: MODEL_STAKE }
   const u = currentProfile(ctx)
   const me = u ? { name: u.nickname, profit: profitOf(settle(ctx, u.nickname)) } : null
   if (!ctx.sampleBoard) {

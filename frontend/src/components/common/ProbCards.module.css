@@ -22,6 +22,12 @@
   white-space: nowrap;
 }
 
+.withIcon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .pct {
   font-size: 30px;
   font-weight: 800;

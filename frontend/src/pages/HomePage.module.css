@@ -1,8 +1,11 @@
+.scheduleTitle {
+  scroll-margin-top: calc(var(--header-h) + 16px);
+}
+
 .round {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 880px;
 }
 
 .roundTitle {
@@ -23,13 +26,12 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
-  gap: 16px 32px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));   /* 주요 매치와 같은 폭에 두 줄 (한 라운드 10경기 = 5줄) */
+  gap: 20px 24px;
 }
 
 .more {
-  align-self: flex-start;
-  margin-left: calc((min(100%, 880px) - 200px) / 2);
+  align-self: center;
   width: 200px;
   min-height: 48px;
   border-radius: 24px;
@@ -48,7 +50,6 @@
 .end,
 .note {
   margin: 0;
-  max-width: 880px;
   font-size: 13px;
   color: var(--text-muted);
 }
@@ -59,8 +60,6 @@
 
 @media (max-width: 600px) {
   .more {
-    margin-left: 0;
-    align-self: center;
     width: 160px;
   }
 }

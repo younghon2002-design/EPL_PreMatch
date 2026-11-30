@@ -19,8 +19,17 @@
 }
 
 .nextLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--text-2);
   text-decoration: none;
+  white-space: nowrap;
+}
+
+.vs {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .nextLink:hover {

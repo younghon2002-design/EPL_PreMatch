@@ -3,6 +3,7 @@ import { api } from '../api/endpoints.js'
 import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { useWidth } from '../hooks/useWidth.js'
+import { MODEL_NAME } from '../lib/model.js'
 import StateMessage from '../components/common/StateMessage.jsx'
 import ModelPending from '../components/common/ModelPending.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
@@ -36,7 +37,7 @@ function ModelPage() {
     <div className="page">
       <div className="head-row">
         <div>
-          <h1 className="page-title">모델 성적</h1>
+          <h1 className="page-title">{MODEL_NAME} 성적</h1>
           <p className="page-sub">모든 예측은 킥오프 전에 공개되고, 결과와 함께 그대로 남겨요 · 모델 버전 {data.modelVersion}</p>
         </div>
         <Link to="/results" className="btn">라운드별 결과 보기</Link>
@@ -84,7 +85,7 @@ function ModelPage() {
             label="라운드별 누적 log loss"
             height={260}
             series={[
-              { name: '우리 모델', color: 'var(--accent)', values: data.cumulative.map((c) => c.model) },
+              { name: MODEL_NAME, color: 'var(--accent)', values: data.cumulative.map((c) => c.model) },
               { name: 'Elo', color: 'var(--text-muted)', values: data.cumulative.map((c) => c.elo) },
             ]}
             xLabels={data.cumulative.map((c) => `${c.round}R`)}
@@ -107,7 +108,7 @@ function ModelPage() {
             <thead>
               <tr>
                 <th>채점 시즌</th>
-                <th className="num">우리 모델</th>
+                <th className="num">{MODEL_NAME}</th>
                 <th className="num">Elo 기준선</th>
                 <th className="num">배당사 확률 (마진 제거)</th>
                 <th className="num">리그 평균 비율</th>

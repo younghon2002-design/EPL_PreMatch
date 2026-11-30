@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { errorMessage } from '../api/client.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
@@ -12,11 +12,17 @@ import styles from './HomePage.module.css'
 
 const STEP = 3 // 한 번에 보여줄 라운드 수 (시안: 3라운드씩 + 더보기)
 
-// 리그 › 이번 라운드: 주요 매치(두 팀 Elo 합 상위 5경기) + 시즌 일정 (아직 안 끝난 첫 라운드부터 3라운드씩)
+// 리그 › 일정 (홈, 11-29 일정 탭을 합침): 주요 매치(두 팀 Elo 합 상위 5경기) + 시즌 일정 (아직 안 끝난 첫 라운드부터 3라운드씩)
 function HomePage() {
   const { rounds, current, error, loading, reload } = useSeason()
   const [shown, setShown] = useState(STEP)
   const featured = useMemo(() => pickFeatured(current), [current])
+  const { hash } = useLocation()
+
+  // 예전 /fixtures 주소(→ /#schedule): ScrollToTop은 0.3초 뒤 한 번만 찾으니, 경기 일정이 늦게 오면 다 불러온 뒤 한 번 더
+  useEffect(() => {
+    if (!loading && hash === '#schedule') document.getElementById('schedule')?.scrollIntoView({ block: 'start' })
+  }, [loading, hash])
 
   const start = current ? rounds.indexOf(current) : 0
   const visible = rounds.slice(start, start + shown)
@@ -32,7 +38,8 @@ function HomePage() {
       )}
       {featured.length > 0 && <Featured matches={featured} matchday={current.matchday} />}
 
-      <h1 className="page-title">시즌 일정</h1>
+      {/* id: 예전 /fixtures 주소는 여기로 온다 (App.jsx) */}
+      <h1 id="schedule" className={`page-title ${styles.scheduleTitle}`}>시즌 일정</h1>
       {!loading && !error && rounds.length === 0 && <StateMessage>아직 등록된 경기가 없어요</StateMessage>}
 
       {visible.map((r) => (

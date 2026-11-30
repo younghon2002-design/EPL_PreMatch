@@ -51,7 +51,7 @@ function TeamsPage() {
       <div className={styles.layout}>
         <section className="panel" aria-labelledby="map-title">
           <h2 className="panel-title" id="map-title">공격력 × 수비력 지도</h2>
-          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강해요 · 점을 누르면 팀 정보</p>
+          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강해요 · 엠블럼에 마우스를 올리면 팀 이름, 누르면 팀 정보</p>
           <RatingMap items={data.items} />
         </section>
 
@@ -108,9 +108,12 @@ function NextCell({ match: m, teamId }) {
   const opp = home ? m.away : m.home
   const pct = predictionPercents(m.prediction)
   const win = pct ? (home ? pct[0] : pct[2]) : null
+  const label = `vs ${opp.nameKo} (${home ? '홈' : '원정'})${win !== null ? ` · 승 ${win}%` : ''}`
   return (
-    <Link to={`/matches/${m.id}`} className={styles.nextLink}>
-      vs {shortName(opp)} ({home ? '홈' : '원정'}){win !== null ? ` · 승 ${win}%` : ''}
+    <Link to={`/matches/${m.id}`} className={styles.nextLink} title={label} aria-label={`다음 경기 ${label}`}>
+      <span className={styles.vs}>vs</span>
+      <TeamBadge team={opp} size={24} />
+      {win !== null && <span>· 승 {win}%</span>}
     </Link>
   )
 }

@@ -9,6 +9,7 @@ import { readFeatures, scoreSummary, xgText } from '../lib/features.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
 import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/players.js'
 import { josa } from '../lib/teams.js'
+import { MODEL_NAME } from '../lib/model.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import ProbBar from '../components/common/ProbBar.jsx'
 import ProbCards from '../components/common/ProbCards.jsx'
@@ -33,7 +34,7 @@ function MatchDetailPage() {
         <StateMessage kind="error" onRetry={error.status === 404 ? undefined : reload}>
           {error.status === 404 ? '찾는 경기가 없어요.' : errorMessage(error)}
         </StateMessage>
-        <Link to="/" className="link-btn">이번 라운드로 돌아가기</Link>
+        <Link to="/" className="link-btn">일정으로 돌아가기</Link>
       </div>
     )
   }
@@ -85,7 +86,7 @@ function MatchDetailPage() {
         <span>아직 확률에 넣지 않은 것: 결장·라인업, 컵 대회 일정, 날씨, 심판</span>
         <span>
           {MULTIPLIER_NOTICE}
-          {pred ? ` · 모델 버전 ${pred.modelVersion} · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
+          {pred ? ` · ${MODEL_NAME} (버전 ${pred.modelVersion}) · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
         </span>
       </div>
       {sharing && <ShareDialog match={m} onClose={() => setSharing(false)} />}
@@ -387,9 +388,9 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
     <section className="panel" id="fans" aria-labelledby="fans-title">
       <div className="panel-head">
         <div>
-          <h2 className="panel-title" id="fans-title">{model ? '모델 vs 사용자들' : '사용자 픽'}</h2>
+          <h2 className="panel-title" id="fans-title">{model ? `${MODEL_NAME} vs 사용자들` : '사용자 픽'}</h2>
           <p className="panel-sub">
-            팬 투표 {vote?.total?.toLocaleString() ?? 0}명의 픽 비율{model ? '과 모델 확률 비교' : ''}
+            팬 투표 {vote?.total?.toLocaleString() ?? 0}명의 픽 비율{model ? `과 ${MODEL_NAME} 확률 비교` : ''}
             {!reveal && ' · 픽하면 사용자 비율이 공개돼요'}
           </p>
         </div>
@@ -410,7 +411,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
       {err && <p className={styles.err} role="alert">{err}</p>}
 
       <div className={styles.compare}>
-        <CompareRow label="모델" pct={model} />
+        <CompareRow label={MODEL_NAME} pct={model} />
         {reveal && fans && <CompareRow label="사용자들" pct={fans} soft />}
       </div>
       {insight && <p className={styles.insight}>{insight}</p>}

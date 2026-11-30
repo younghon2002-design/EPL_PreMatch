@@ -51,6 +51,28 @@
   font-size: 13.5px;
 }
 
+.keyTeams {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vs {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.key .keyText {
+  line-height: 1.8;
+}
+
+.keyBadge {
+  display: inline-flex;
+  vertical-align: -4px;
+  margin-right: 6px;
+}
+
 .key:hover {
   color: var(--text);
   background: var(--surface-hover);

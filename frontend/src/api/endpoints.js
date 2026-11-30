@@ -25,7 +25,7 @@ export const api = {
    *  sort=views(조회순)와 기사 imageUrl·views는 영훈에게 요청한 것 (11-26). 생기기 전에는 프론트가 쓰지 않는다 */
   news: (params = {}, signal) =>
     request(`/api/news${qs({ ...params, size: params.size && Math.min(params.size, NEWS_MAX_SIZE) })}`, { signal }),
-  /** 기사 클릭 수 +1 (조회순용, 요청 중인 API). VITE_NEWS_VIEWS=on일 때만 부른다 */
+  /** 기사 클릭 수 +1 (조회순용, 요청 중인 API). VITE_NEWS_V2=on일 때만 부른다 (mock은 늘) */
   newsClick: (id) => request(`/api/news/${encodeURIComponent(id)}/click`, { method: 'POST' }),
   /** 라인업 {home, away}: 팀마다 {team, kind(predicted·official·actual), formation, method, hitCount, available, players} 또는 null */
   lineups: (id, signal) => request(`/api/matches/${id}/lineups`, { signal }),

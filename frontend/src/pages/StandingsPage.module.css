@@ -57,38 +57,40 @@
   border-color: var(--prob-away);
 }
 
-.title {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 16px 0;
+/* 표 칸 (.tbl 기본 칸보다 우선) */
+:global(.tbl) .formCol {
+  padding-left: 24px;
 }
 
-.titleRow {
-  display: flex;
-  justify-content: space-between;
-  font-size: 14px;
-  font-weight: 700;
-  margin-bottom: 4px;
+:global(.tbl) .nextCol {
+  width: 84px;
+  text-align: center;
 }
 
-.track {
-  display: block;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--surface-3);
-  overflow: hidden;
+.next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  vertical-align: middle;
 }
 
-.track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent-strong);
+.next:hover {
+  background: var(--surface-hover);
 }
 
-.rule {
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--text-2);
+/* 승점: 넓은 화면은 득실차 뒤, 좁은 화면(가로 스크롤)은 팀 이름 바로 뒤에 보이게 */
+:global(.tbl) .ptsEarly {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  :global(.tbl) .ptsEarly {
+    display: table-cell;
+  }
+  :global(.tbl) .ptsLate {
+    display: none;
+  }
 }

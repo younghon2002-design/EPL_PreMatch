@@ -9,6 +9,7 @@ import { fmtPct, probOf, topOutcome } from '../../lib/prob.js'
 import { fmtP, fmtX, payout } from '../../lib/points.js'
 import { formatShortDateTime } from '../../lib/time.js'
 import { shortName } from '../../lib/teams.js'
+import { MODEL_NAME } from '../../lib/model.js'
 import StateMessage from '../../components/common/StateMessage.jsx'
 import LoginGate from '../../components/common/LoginGate.jsx'
 import { Leaderboard, PayoutLine, Rules, SeasonOptions, SimLink, StakePicker } from './GameParts.jsx'
@@ -116,7 +117,7 @@ function GamePage() {
     <div className="page">
       <div className="head-row">
         <div>
-          <h1 className="page-title">모델을 이겨라</h1>
+          <h1 className="page-title">{MODEL_NAME}를 이겨라</h1>
           <p className="page-sub">결과를 고르고 참여 포인트를 정해 보세요. 맞히면 참여 포인트 × 보상 배수를 받아요</p>
         </div>
         {user && (

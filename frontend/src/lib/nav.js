@@ -8,12 +8,11 @@ export const MAIN_MENU = [
     icon: 'trophy',
     to: '/',
     // 이 주소들에 있으면 '리그'가 켜진다
-    paths: ['/', '/news', '/fixtures', '/results', '/standings', '/simulation', '/matches'],
+    paths: ['/', '/news', '/results', '/standings', '/simulation', '/matches'],
     hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true }, // 알림 받기 버튼은 발송이 생길 때까지 숨김
     tabs: [
-      { label: '이번 라운드', to: '/' },
+      { label: '일정', to: '/' },   // 홈 = 주요 매치 + 시즌 일정 (예전 일정 탭을 합침, 11-29)
       { label: '뉴스', to: '/news' },
-      { label: '일정', to: '/fixtures' },
       { label: '결과', to: '/results' },
       { label: '순위', to: '/standings' },
       { label: '시즌 예측', to: '/simulation' },
@@ -54,7 +53,7 @@ export const MAIN_MENU = [
     icon: 'chart',
     to: '/model',
     paths: ['/model', '/legal'],
-    hero: { title: '모델', kicker: 'xG + Elo 포아송 모델 · 2024/25 시즌 검증' },
+    hero: { title: 'PLUS xG', kicker: 'EPLPLUS 예측 모델 · xG + Elo 포아송 · 2024/25 시즌 검증' },   // 모델 이름 (lib/model.js)
     tabs: [
       { label: '성적', to: '/model' },
       { label: '작동 원리', to: '/model/about' },

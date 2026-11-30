@@ -116,7 +116,23 @@
 }
 
 .nextTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 18px;
+}
+
+.vs {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
 }
 
 .nextBar {
@@ -178,15 +194,15 @@
   height: 28px;
 }
 
+.recentOpp {
+  display: inline-flex;
+  flex: none;
+}
+
 .recentText {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-}
-
-.recentDate {
-  display: block;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
