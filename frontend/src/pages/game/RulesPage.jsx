@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom'
 import { MODEL_NAME } from '../../lib/model.js'
-import { CHECKIN_BONUS, MATCH_STAKES, MAX_MATCH_STAKE, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout } from '../../lib/points.js'
+import {
+  CHECKIN_BONUS, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout,
+} from '../../lib/points.js'
 import styles from './Game.module.css'
 
 const STEPS = [
   ['경기 고르기', '예측 참여에서 이번 라운드 주요 매치의 승·무·패 중 하나를 누릅니다. 새로 고른 걸 다시 누르면 빠집니다'],
-  ['포인트 정하기', `오른쪽 내 예측에서 경기당 참여 포인트를 정합니다 (${MATCH_STAKES.join(' · ')}P, 한 경기 최대 ${MAX_MATCH_STAKE}P)`],
+  ['포인트 정하기', `오른쪽 내 예측에서 경기당 참여 포인트를 정합니다 (${MATCH_STAKE_STEP}P 단위로 ${MIN_MATCH_STAKE}~${MAX_MATCH_STAKE}P)`],
   ['저장하기', '저장 버튼을 눌러야 예측이 확정됩니다. 킥오프 전까지는 결과를 바꿀 수 있습니다'],
   ['결과 확인', '경기가 끝나면 결과에 따라 포인트가 들어옵니다. 지난 예측은 내 기록에서 볼 수 있습니다'],
 ]
@@ -61,8 +63,9 @@ function RulesPage() {
         <section className={styles.rulesCard} aria-labelledby="rules-season">
           <h2 id="rules-season">시즌 특별 예측</h2>
           <ul className={styles.ruleList}>
-            <li>이번 시즌 우승팀을 한 팀 고릅니다. 목록 아래 '그 외 팀'에서 다른 선택지도 고를 수 있습니다</li>
-            <li>참여 포인트는 {fmt(SEASON_STAKES)} 중에 고릅니다</li>
+            <li>우승 확률 상위 7팀 중 한 팀을 고릅니다. 4팀 아래 '그 외 팀'을 펼치면 3팀이 더 나옵니다</li>
+            <li>보상 배수는 <strong>최대 ×{SEASON_MAX_MULTIPLIER}</strong>입니다. 확률이 아주 낮은 팀도 ×{SEASON_MAX_MULTIPLIER}을 넘지 않습니다</li>
+            <li>참여 포인트는 {fmt(SEASON_STAKES)} 중에 고르고, 오른쪽 내 예측에서 경기 예측과 함께 저장합니다</li>
             <li>마감 전까지 바꿀 수 있고, 시즌이 끝나면 참여 포인트 × 보상 배수로 정산됩니다</li>
           </ul>
         </section>
