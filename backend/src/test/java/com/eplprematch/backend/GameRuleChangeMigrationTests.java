@@ -82,6 +82,9 @@ class GameRuleChangeMigrationTests {
 		throw new AssertionError("no session started waiting for a lock in " + db);
 	}
 
+	/** 이 테스트의 '끝까지 적용'. V14부터(선수 정보 등)는 게임 규칙 변경과 상관없어 V13에서 멈춘다 */
+	private static final String V13 = "13";
+
 	private static Flyway flyway(String db, String target) {
 		var config = Flyway.configure()
 			.dataSource(url(db), pg.getUsername(), pg.getPassword())
@@ -153,7 +156,7 @@ class GameRuleChangeMigrationTests {
 			List<Future<MigrateResult>> runs = new ArrayList<>();
 			for (int i = 0; i < 2; i++) {
 				runs.add(pool.submit(() -> {
-					Flyway f = flyway("refund_once", null);
+					Flyway f = flyway("refund_once", V13);
 					together.await(30, TimeUnit.SECONDS);
 					return f.migrate();
 				}));
@@ -195,7 +198,7 @@ class GameRuleChangeMigrationTests {
 				Boolean.class, three)).isTrue();
 
 		// 다시 migrate해도 할 일이 없다
-		assertThat(flyway("refund_once", null).migrate().migrationsExecuted).isZero();
+		assertThat(flyway("refund_once", V13).migrate().migrationsExecuted).isZero();
 		assertThat(balance(jdbc, three)).isEqualTo(1000);
 		// 유일 키는 (프로필, ref_key): 같은 키가 세 프로필에 하나씩 있고, 한 프로필에 두 번은 못 들어간다
 		assertThatThrownBy(() -> jdbc.update("""
@@ -218,7 +221,7 @@ class GameRuleChangeMigrationTests {
 		long pending = profile(jdbc, "대기그외", false, 0, 300, "pending");
 		long won = profile(jdbc, "정산그외", false, 0, 100, "won");
 
-		assertThatThrownBy(() -> flyway("settled_other", null).migrate()).isInstanceOf(FlywayException.class)
+		assertThatThrownBy(() -> flyway("settled_other", V13).migrate()).isInstanceOf(FlywayException.class)
 			.hasMessageContaining("game_season_picks_team_check");
 		assertThat(schemaVersion(jdbc)).isEqualTo(12);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version = '13'", Integer.class))
@@ -249,7 +252,7 @@ class GameRuleChangeMigrationTests {
 				lock.executeQuery().close();
 			}
 			long started = System.nanoTime();
-			Future<MigrateResult> run = one.submit(() -> flyway("lock_timeout", null).migrate());
+			Future<MigrateResult> run = one.submit(() -> flyway("lock_timeout", V13).migrate());
 			try {
 				run.get(60, TimeUnit.SECONDS);
 			}
@@ -278,7 +281,7 @@ class GameRuleChangeMigrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_ledger WHERE ref_key = 'rule:season-others'",
 				Integer.class)).isZero();
 
-		assertThat(flyway("lock_timeout", null).migrate().migrationsExecuted).isOne();
+		assertThat(flyway("lock_timeout", V13).migrate().migrationsExecuted).isOne();
 		assertThat(balance(jdbc, other)).isEqualTo(1000);
 		assertLedgerMatchesBalance(jdbc);
 	}
@@ -302,7 +305,7 @@ class GameRuleChangeMigrationTests {
 				read.executeQuery().close();
 			}
 			long started = System.nanoTime();
-			Future<MigrateResult> run = one.submit(() -> flyway("v12_lock_timeout", null).migrate());
+			Future<MigrateResult> run = one.submit(() -> flyway("v12_lock_timeout", V13).migrate());
 			try {
 				run.get(60, TimeUnit.SECONDS);
 			}
@@ -326,7 +329,7 @@ class GameRuleChangeMigrationTests {
 		assertThat(schemaVersion(jdbc)).isEqualTo(11);
 		assertThat(stakeCheck(jdbc)).contains("ARRAY[50, 100, 300, 500]");
 
-		assertThat(flyway("v12_lock_timeout", null).migrate().migrationsExecuted).isEqualTo(2);
+		assertThat(flyway("v12_lock_timeout", V13).migrate().migrationsExecuted).isEqualTo(2);
 		assertThat(schemaVersion(jdbc)).isEqualTo(13);
 		assertThat(stakeCheck(jdbc)).contains("(stake % 10) = 0");
 	}
@@ -345,7 +348,7 @@ class GameRuleChangeMigrationTests {
 				lock.setLong(1, other);
 				lock.executeQuery().close();
 			}
-			Future<MigrateResult> run = one.submit(() -> flyway("in_flight", null).migrate());
+			Future<MigrateResult> run = one.submit(() -> flyway("in_flight", V13).migrate());
 			awaitLockWaiter(jdbc, "in_flight");
 			try (PreparedStatement checkin = holder.prepareStatement("""
 					INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after, ref_key)
