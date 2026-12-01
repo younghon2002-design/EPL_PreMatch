@@ -79,13 +79,16 @@ class CareerApiTests {
 	}
 
 	@Test
-	void playerWhoLeftGetsNoCurrentClubFromFpl() throws Exception {
-		// 리뷰 L8: status u(계약 해지)는 FPL 팀이 아직 아스널이지만 지금 소속 줄을 붙이지 않는다. 위키데이터 문장만
+	void playerWhoLeftHasNoCurrentClub() throws Exception {
+		// status u(계약 해지)는 FPL 팀이 아직 아스널이다. 위키데이터에 아스널 문장이 끝 없이 남아 있어도 current가 아니고
+		// (리뷰 L8 후속), 지금 소속 줄도 붙이지 않는다(리뷰 L8). 위키데이터 문장만
 		call("/api/players/99016").andExpect(status().isOk())
 			.andExpect(jsonPath("$.player.status").value("u"))
+			.andExpect(jsonPath("$.player.team.id").value(57))
 			.andExpect(jsonPath("$.career", hasSize(2)))
 			.andExpect(jsonPath("$.career[*].teamName", contains("Arsenal F.C.", "Example Abroad FC")))
-			.andExpect(jsonPath("$.career[0].toYear").value(2026))
+			.andExpect(jsonPath("$.career[0].team.id").value(57))
+			.andExpect(jsonPath("$.career[0].toYear").value(nullValue()))
 			.andExpect(jsonPath("$.career[*].current", contains(false, false)));
 	}
 

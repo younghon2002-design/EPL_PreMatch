@@ -18,7 +18,8 @@ import com.eplprematch.backend.team.TeamSummary;
  * <li>순서: 시작이 이른 순(없으면 뒤) → 끝 → 문장 id. 원본에서 사라진 문장(removed_at)은 뺀다</li>
  * <li>current: 지금 FPL 팀과 같은 구단의 끝 없는 1군 문장 중 가장 늦게 시작한 것 하나. 없으면(위키데이터에 이번 이적이 아직
  * 없음) 지금 소속 줄을 하나 붙인다: 시작 연도는 FPL 합류일, 없으면 그 팀으로 들어온 가장 최근 위키백과 이적 날짜, 임대 여부는 그
- * 이적의 종류. 단 status u(팀을 떠난 선수, FPL 팀이 옛 팀으로 남는다)에게는 붙이지 않는다(리뷰 L8)</li>
+ * 이적의 종류. status u(팀을 떠난 선수, FPL 팀이 옛 팀으로 남는다)는 어느 줄도 current가 아니고 지금 소속 줄도 붙이지 않는다
+ * (리뷰 L8과 후속: 위키데이터에 옛 팀 문장이 끝 없이 남아 있어도)</li>
  * <li>teamNameKo: 우리 팀이면 teams.name_ko, 다른 구단이면 위키데이터 한국어 라벨(없으면 null)</li>
  * </ul>
  */
@@ -78,8 +79,10 @@ public class CareerQuery {
 						rs.getString("team_name_ko"), rs.getObject("starts_on", LocalDate.class),
 						rs.getObject("ends_on", LocalDate.class), rs.getBoolean("is_loan"), rs.getBoolean("is_youth")),
 				playerId);
+		// current는 FPL 지금 팀이고 status가 u가 아닐 때만. 떠난 선수는 위키데이터에 옛 팀 문장이 끝 없이 남아 있어도
+		// current가 아니다 (리뷰 L8 후속)
 		int current = -1;
-		for (int i = 0; i < rows.size(); i++) {
+		for (int i = 0; i < rows.size() && !left; i++) {
 			Row r = rows.get(i);
 			if (teamId.equals(r.teamId()) && r.endsOn() == null && !r.youth()) {
 				current = i;
