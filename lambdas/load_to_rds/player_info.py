@@ -5,6 +5,8 @@ football-data-teams (collect-player-info fd-squads, 스냅숏)
     성만(생년월일 같음) → 생년월일 단독). 이미 저장된 footballdata_id가 있으면 그 짝을 먼저 쓴다(같은 원본을 다시 넣어도
     같은 결과). 짝마다 footballdata_id·fd_birth_date·nationality(영어 원문)를 쓴다. 바뀐 값만 고친다.
     FPL과 생년월일이 다른 짝은 birthDateConflicts 목록으로 남긴다(어느 값을 보일지는 backend PlayerInfo, 계획 ③).
+    이어서 한글 사전(common/names_ko.json)을 모든 선수에 적용한다: players.name_ko(fpl_code로)·nationality_ko(국적
+    원문으로). 사전에 없으면 NULL. 사전이 바뀐 배포 뒤 첫 football-data 적재(세션마다)에 반영된다.
 
 api-football-squads (collect-player-info af-squads, 증분)
     API-Football 팀 명단 선수 ↔ 그 팀 FPL 선수(status u·n 제외)를 공식 선발 매핑과 같은 규칙으로 짓는다
@@ -26,6 +28,7 @@ from datetime import date
 from load_to_rds.api_football import LINES, Starter, match_starters
 from load_to_rds.base import (LoadResult, ParseError, Rows, SkipCounter, as_int, as_optional_date, as_utc,
                               counters_of)
+from common import names_ko
 from load_to_rds.player_match import Named, match_one_to_one, same_birth_date
 
 COLLECTOR = "collect-player-info"
@@ -149,7 +152,48 @@ def upsert_fd_teams(con, rows):
     if conflicts:
         warnings.add("birthDateConflicts", len(conflicts))
     return LoadResult(upserted, skipped.counts, warnings.counts, {
-        "matchStages": stages, "unmatched": _capped(unmatched), "birthDateConflicts": _capped(conflicts)})
+        "matchStages": stages, "unmatched": _capped(unmatched), "birthDateConflicts": _capped(conflicts),
+        "namesKo": apply_names_ko(con, names_ko.load())})
+
+
+NAME_KO = """
+UPDATE players p SET name_ko = d.ko, updated_at = now()
+FROM (SELECT unnest(CAST(:codes AS integer[])) AS code, unnest(CAST(:kos AS text[])) AS ko) d
+WHERE p.fpl_code = d.code AND p.name_ko IS DISTINCT FROM d.ko
+RETURNING p.player_id
+"""
+NAME_KO_CLEAR = """
+UPDATE players SET name_ko = NULL, updated_at = now()
+WHERE name_ko IS NOT NULL AND (fpl_code IS NULL OR NOT fpl_code = ANY(CAST(:codes AS integer[])))
+RETURNING player_id
+"""
+NATIONALITY_KO = """
+UPDATE players p SET nationality_ko = d.ko, updated_at = now()
+FROM (SELECT unnest(CAST(:names AS text[])) AS name, unnest(CAST(:kos AS text[])) AS ko) d
+WHERE p.nationality = d.name AND p.nationality_ko IS DISTINCT FROM d.ko
+RETURNING p.player_id
+"""
+NATIONALITY_KO_CLEAR = """
+UPDATE players SET nationality_ko = NULL, updated_at = now()
+WHERE nationality_ko IS NOT NULL AND (nationality IS NULL OR NOT nationality = ANY(CAST(:names AS text[])))
+RETURNING player_id
+"""
+
+
+def apply_names_ko(con, names):
+    """사전을 players에 옮긴다. 바뀐 행 수와 사전에 없는 지금 선수 수(status u 제외)."""
+    codes, kos = list(names.players), list(names.players.values())
+    nat_names, nat_kos = list(names.nationalities), list(names.nationalities.values())
+    changed = {
+        "nameKo": len(con.run(NAME_KO, codes=codes, kos=kos)) + len(con.run(NAME_KO_CLEAR, codes=codes)),
+        "nationalityKo": (len(con.run(NATIONALITY_KO, names=nat_names, kos=nat_kos))
+                          + len(con.run(NATIONALITY_KO_CLEAR, names=nat_names))),
+    }
+    missing = con.run("SELECT count(*) FROM players WHERE status IS DISTINCT FROM 'u' AND name_ko IS NULL")[0][0]
+    unknown = con.run("SELECT DISTINCT nationality FROM players WHERE nationality IS NOT NULL "
+                      "AND nationality_ko IS NULL ORDER BY nationality")
+    return {"changed": changed, "dictionaryPlayers": len(codes), "playersWithoutNameKo": missing,
+            "nationalitiesNotInDictionary": [r[0] for r in unknown]}
 
 
 # api-football-squads

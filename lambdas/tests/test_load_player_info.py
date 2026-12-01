@@ -122,6 +122,43 @@ def test_fd_teams_bad_payload_fails_without_touching_players(players, store, con
     assert last_details(query)[0] == "failed"
 
 
+# 한글 사전 (common/names_ko.json → name_ko·nationality_ko)
+
+def names_of(query, *ids):
+    return {r[0]: r[1:] for r in query(
+        "SELECT player_id, name_ko, nationality_ko FROM players WHERE player_id = ANY(CAST(:ids AS integer[])) "
+        "ORDER BY player_id", ids=list(ids))}
+
+
+def test_fd_teams_applies_the_korean_dictionary_to_every_player(players, store, connect, query):
+    rodri = 402  # status u라 사전(566명)에 없다
+    result = load(store, connect, "football-data-teams", fd_payload((MCI, MCI_SQUAD), (EVE, EVE_SQUAD)), 1)
+    assert names_of(query, HAALAND, BARRY, FODEN, rodri) == {
+        HAALAND: ["엘링 홀란", "노르웨이"], BARRY: ["티에르노 바리", "프랑스"], FODEN: ["필 포든", None],
+        rodri: [None, None]}
+    applied = result["namesKo"]
+    assert applied["dictionaryPlayers"] == 566 and applied["changed"]["nationalityKo"] == 6
+    assert applied["nationalitiesNotInDictionary"] == []
+    # 다시 적재하면 바뀌는 것이 없다
+    again = load(store, connect, "football-data-teams", fd_payload((MCI, MCI_SQUAD), (EVE, EVE_SQUAD)), 2)
+    assert again["namesKo"]["changed"] == {"nameKo": 0, "nationalityKo": 0}
+
+
+def test_names_leave_the_db_when_they_leave_the_dictionary(players, store, connect, query, monkeypatch):
+    from common import names_ko
+    from load_to_rds import player_info
+
+    haaland_code = query("SELECT fpl_code FROM players WHERE player_id = :p", p=HAALAND)[0][0]
+    small = names_ko.NamesKo({haaland_code: "얼링 홀란드"}, frozenset(), {"Norway": "노르웨이"})
+    monkeypatch.setattr(player_info.names_ko, "load", lambda: small)
+    result = load(store, connect, "football-data-teams", fd_payload((MCI, MCI_SQUAD)), 1)
+    assert names_of(query, HAALAND, DIAS) == {HAALAND: ["얼링 홀란드", "노르웨이"], DIAS: [None, None]}
+    assert result["namesKo"]["nationalitiesNotInDictionary"] == ["Belgium", "Croatia", "Portugal", "Uzbekistan"]
+    query("UPDATE players SET name_ko = '옛 이름', nationality_ko = '옛 국적' WHERE player_id = :p", p=DIAS)
+    load(store, connect, "football-data-teams", fd_payload((MCI, MCI_SQUAD)), 2)
+    assert names_of(query, DIAS) == {DIAS: [None, None]}
+
+
 # api-football-squads
 
 def af_player(api_id, name, position, age, number):

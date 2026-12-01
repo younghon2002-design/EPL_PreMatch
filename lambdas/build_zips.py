@@ -61,7 +61,9 @@ LOADER = "load_to_rds"
 PREDICT = "predict_batch"
 FUNCTIONS = COLLECTORS + (LOADER, PREDICT)
 # 함수별로 zip에 함께 넣는 데이터 파일 (LAMBDAS_DIR 기준 경로 = zip 안 경로). 코드가 __file__ 옆에서 읽는다
-DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json",), "collect_news": ("collect_news/feeds.json",)}
+# common/names_ko.json(12-1 선수 한글 이름·국적 사전)은 적재가 players로 옮기고, 뉴스 요약이 쓸 수 있게 함께 넣는다
+DATA_FILES = {LOADER: ("load_to_rds/elo_baseline_v1.json", "common/names_ko.json"),
+              "collect_news": ("collect_news/feeds.json", "common/names_ko.json")}
 
 
 @dataclass(frozen=True)
