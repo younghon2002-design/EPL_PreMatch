@@ -297,6 +297,20 @@ def test_wiki_auto_inside_the_window_fetches_that_page_once_a_day(store):
     assert len(api.calls) == 2
 
 
+def test_wiki_auto_retries_later_the_same_day_after_a_failed_run(store):
+    # 리뷰 L6: 실패한 실행도 원본(run.status failed)을 남기지만 '오늘 받음'으로 세지 않는다
+    day = datetime(2027, 1, 10, 3, 0, tzinfo=timezone.utc)
+    title = "List of English football transfers winter 2026–27"
+    api = WikiApi({title: HttpError("u", 503, "busy")})
+    first, _ = run_wiki(store, api, now=day)
+    assert first["status"] == "failed" and storage.load_raw(store, first["key"])["run"]["status"] == "failed"
+    api.by_title = {}
+    second, _ = run_wiki(store, api, now=day.replace(hour=5))
+    assert second["status"] == "success" and second["saved"] == ["2027-01"] and len(api.calls) == 2
+    third, _ = run_wiki(store, api, now=day.replace(hour=7))
+    assert third["skipped"] == {"alreadyToday": ["2027-01-10"]} and len(api.calls) == 2
+
+
 def test_wiki_manual_windows_ignore_the_period_and_space_the_calls(store):
     api = WikiApi()
     result, sleeps = run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2025-06", "2026-01", "2026-06"]})

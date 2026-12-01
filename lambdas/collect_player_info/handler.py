@@ -24,8 +24,9 @@ event의 "mode"가 꼭 있어야 하고, 모드마다 받는 키가 정해져 �
     {"mode": "wiki-transfers"[, "windows": ["2025-06", "2026-01", "2026-06"]]}
         위키백과 'List of English football transfers <창>' 문서(action=parse, wikitext·revid) 창마다 1회, 1초 간격.
         windows가 없으면 자동 갱신(EventBridge 2시간마다·session-start): 오늘(UTC)이 이적 시장 기간(여는 날 ~ 마감 + 7일,
-        common/transfer_windows.py)이 아니거나 오늘 받은 원본이 이미 있으면 부르지 않고 success(skipped에 이유)로 끝난다.
-        그래서 세션이 열린 날 하루 1회다. windows를 주면(수동) 기간·오늘 원본과 관계없이 그 창들을 받는다.
+        common/transfer_windows.py)이 아니거나 오늘 받은 원본 중 run.status가 success인 것이 이미 있으면 부르지 않고
+        success(skipped에 이유)로 끝난다. 그래서 세션이 열린 날 하루 1회다. 실패한 실행의 원본은 세지 않아 다음 예약
+        (2시간 뒤)이 다시 받는다. windows를 주면(수동) 기간·오늘 원본과 관계없이 그 창들을 받는다.
         묶음 raw/wiki-transfers/{날짜}/{HHmm}.json:
             {"pages": [{"window", "title", "response": action=parse 응답 그대로}], "fetchedAt": ISO 시각,
              "run": {collector, status, calls, failed: [{window, error, at}], skipped, requested}}
@@ -292,6 +293,13 @@ def _check_page(body, window):
         raise ValueError(f"no wikitext for {window.title!r}")
 
 
+def _succeeded(store, key):
+    """오늘 원본이 '오늘 받음'인가: 수집 실행이 success로 끝난 것만 (리뷰 L6). 실패한 실행도 run을 담아 저장하므로
+    그것까지 세면 위키가 잠깐 막힌 날은 하루 종일 다시 받지 않는다."""
+    run = storage.load_raw(store, key).get("run")
+    return isinstance(run, dict) and run.get("status") == "success"
+
+
 def collect_wiki_transfers(windows, context, fetch, sleep, store, now):
     store = store or storage.from_env()
     at = now or datetime.now(timezone.utc)
@@ -299,7 +307,7 @@ def collect_wiki_transfers(windows, context, fetch, sleep, store, now):
         window = transfer_windows.refreshing_on(at.date())
         if window is None:
             return _wiki_skipped("notInWindow", at.date().isoformat())
-        if storage.keys_of(store, WIKI_SOURCE, [at.date()]):
+        if any(_succeeded(store, key) for key in storage.keys_of(store, WIKI_SOURCE, [at.date()])):
             return _wiki_skipped("alreadyToday", at.date().isoformat())
         windows = (window,)
     deadline = Deadline(context)
