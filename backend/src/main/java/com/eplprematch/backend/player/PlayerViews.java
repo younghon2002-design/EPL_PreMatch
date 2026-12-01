@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.eplprematch.backend.match.MatchSummary;
 import com.eplprematch.backend.team.TeamSummary;
+import com.eplprematch.backend.transfer.CareerQuery.CareerEntry;
 import com.eplprematch.backend.transfer.TransferViews.PlayerTransfer;
 
 /**
@@ -32,9 +33,12 @@ public final class PlayerViews {
 
 	}
 
-	/** GET /api/players/{id}. transfers는 12-1 위키백과 이적(최신순, 없으면 []) */
+	/**
+	 * GET /api/players/{id}. transfers는 12-1 위키백과 이적(최신순, 없으면 []), career는 위키데이터 경력(CareerQuery, 짝이 없으면
+	 * [])
+	 */
 	public record Page(PagePlayer player, SeasonStats seasonStats, List<MatchSummary> upcoming,
-			List<MatchLogEntry> matchLog, List<PlayerTransfer> transfers) {
+			List<MatchLogEntry> matchLog, List<PlayerTransfer> transfers, List<CareerEntry> career) {
 
 	}
 

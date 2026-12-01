@@ -264,6 +264,42 @@ VALUES
      'https://en.wikipedia.org/w/index.php?title=Example2&oldid=2', '2026-12-01T09:00:00Z', NULL)
 ON CONFLICT (window_code, row_key) DO NOTHING;
 
+-- 12-1 위키데이터 경력(V16). Q-id·구단·연도는 가짜다
+--   Adams: 다른 리그 두 곳(유스 하나, 한국어 라벨 하나) → 아스널(끝 없음, current). 지워진 문장은 나오지 않는다
+--   Carter: 위키데이터에 아스널 1군 문장이 아직 없다(끝 없는 유스 문장만) → FPL 합류일(2024-07-01)로 지금 소속 줄을 붙인다.
+--           위키백과 이적(2026-01-20)도 있지만 합류일이 먼저다
+--   Moss: 아스널·맨유 문장이 없고 합류일도 없다 → 맨유로 들어온 위키백과 임대(2026-08-20)로 지금 소속(임대)
+--   Holt: 위키데이터와 짝이 없다 → career []
+UPDATE players SET wikidata_id = v.qid, team_join_date = v.joined::date
+FROM (VALUES (99013, 'Q90013', NULL), (99008, 'Q90008', '2024-07-01'), (99211, 'Q90211', NULL)) AS v (player_id, qid, joined)
+WHERE players.player_id = v.player_id AND players.wikidata_id IS DISTINCT FROM v.qid;
+
+INSERT INTO player_careers (player_id, statement_id, team_qid, team_name, team_name_ko, team_id, starts_on,
+                            starts_precision, ends_on, ends_precision, is_loan, is_youth, fetched_at, removed_at)
+VALUES
+    (99013, 'Q90013-a', 'Q8001', 'Example Rovers U21', NULL, NULL, '2016-01-01', 9, '2018-01-01', 9, false, true,
+     '2026-12-01T09:00:00Z', NULL),
+    (99013, 'Q90013-b', 'Q8002', 'Example Town F.C.', '예시 타운', NULL, '2018-07-01', 11, '2026-06-30', 11, false, false,
+     '2026-12-01T09:00:00Z', NULL),
+    (99013, 'Q90013-c', 'Q8003', 'Example City F.C.', NULL, NULL, '2020-01-01', 10, '2020-06-01', 10, true, false,
+     '2026-12-01T09:00:00Z', NULL),
+    (99013, 'Q90013-d', 'Q9617', 'Arsenal F.C.', '아스널 FC', 57, '2026-07-01', 11, NULL, NULL, false, false,
+     '2026-12-01T09:00:00Z', NULL),
+    (99013, 'Q90013-x', 'Q8004', 'Removed Club', NULL, NULL, '2015-01-01', 9, NULL, NULL, false, false,
+     '2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z'),
+    (99008, 'Q90008-a', 'Q8005', 'Example United', NULL, NULL, '2019-01-01', 9, '2024-01-01', 9, false, false,
+     '2026-12-01T09:00:00Z', NULL),
+    (99008, 'Q90008-y', 'Q8009', 'Arsenal F.C. Under-21s', NULL, 57, '2018-01-01', 9, NULL, NULL, false, true,
+     '2026-12-01T09:00:00Z', NULL)
+ON CONFLICT (player_id, statement_id) DO NOTHING;
+
+INSERT INTO transfers (window_code, row_key, kind, transfer_date, loan_end_date, player_name, player_id, player_match,
+                       from_team_id, from_name, to_team_id, to_name, fee_text, fee_type, source_url, fetched_at)
+VALUES ('2026-01', 'transfer|2026-01-20|carter|example united|57', 'transfer', '2026-01-20', NULL, 'Sam Carter', 99008,
+        'exact', NULL, 'Example United', 57, 'Arsenal', 'Undisclosed', 'undisclosed',
+        'https://en.wikipedia.org/w/index.php?title=Example2&oldid=2', '2026-12-01T09:00:00Z')
+ON CONFLICT (window_code, row_key) DO NOTHING;
+
 -- 뉴스 6건: 두 팀 기사(990001 경기 리뷰) 1건, titleKo가 없는 기사 1건, 리그 전체 기사(team_ids 비어 있음) 1건
 -- article_id는 실제 규칙처럼 URL의 SHA-256 해시
 INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)
