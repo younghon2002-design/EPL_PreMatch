@@ -135,16 +135,16 @@ intent `docs/intent/stage-player-info.md`, 응답은 `docs/api/conventions.md` '
 | --- | --- | --- | --- |
 | `fd-squads` | football-data 대회 팀 명단 1회(이름·생년월일·국적) | `football-data-teams` (응답 그대로) | session-start마다 |
 | `af-squads` | API-Football 팀 명단 팀마다 1회(`teams`로 고름). 한 실행 최대 20회, 응답의 남은 하루 호출이 30 이하면 멈추고 `partial`(`skipped.keepRemaining`) | `api-football-squads` | 수동만 |
-| `wiki-transfers` | 위키백과 이적 문서(`action=parse`, wikitext·revid) 창마다 1회. `windows`가 없으면 이적 시장 기간(`common/transfer_windows.py`, 여는 날 ~ 마감 + 7일)에만, 그날 원본이 없을 때만 | `wiki-transfers` | 예약 2시간마다·session-start, 수동(`windows`) |
-| `wikidata` | 위키데이터 SPARQL 팀마다 1회(출생 1980 이후, 한국어 라벨, deprecated 뺌), 호출당 90초까지 | `wikidata-careers` (SPARQL JSON 글자 그대로) | 수동만 |
+| `wiki-transfers` | 위키백과 이적 문서(`action=parse`, wikitext·revid) 창마다 1회, 응답 5MB·30초까지. `windows`가 없으면 이적 시장 기간(`common/transfer_windows.py`, 여는 날 ~ 마감 + 7일)에만, 그날 `run.status` success 원본이 없을 때만(실패한 실행 뒤에는 다음 예약이 다시 받는다) | `wiki-transfers` | 예약 2시간마다·session-start, 수동(`windows`) |
+| `wikidata` | 위키데이터 SPARQL 팀마다 1회(출생 1980 이후, 한국어 라벨, deprecated 뺌), 호출당 90초·10MB까지 | `wikidata-careers` (SPARQL JSON 글자 그대로) | 수동만 |
 
 위키백과·위키데이터 User-Agent는 프로젝트 이름 + 저장소 주소(이메일 없음, `common/wiki.py`). 우리 팀 ↔ 위키 문서 제목은 `common/teams.WIKIPEDIA_TITLES`.
 
 **적재** (적재 순서: fpl-bootstrap → … → football-data-teams → api-football-squads → wikidata-careers → wiki-transfers):
 - `football-data-teams`(스냅숏, `load_to_rds/player_info.py`): 팀 안 1:1 이름 매칭(`load_to_rds/player_match.py`: 정확 → 악센트(순서 바뀐 이름 포함) → 성만(같은 생년월일, 1월 1일 아님) → 생년월일 단독(양쪽 모두 하나뿐)). 저장된 `footballdata_id`를 먼저 쓴다. `nationality`·`fd_birth_date`. 이어서 한글 사전(`common/names_ko.json`, 키 `fpl_code`)을 모든 선수에 옮긴다(`name_ko`·`nationality_ko`, 사전에 없으면 NULL)
-- `api-football-squads`(증분): 공식 선발 매핑(`match_starters`, squad=True). **strong은 저장, weak는 나이 ±1(API age ↔ FPL·football-data 생년월일)과 포지션이 같을 때만 저장**(`apifootball_match` = `squad-strong`·`squad-weak`). 빈 칸만 채운다. 등번호는 짝이 있고 지금 팀 명단일 때만
-- `wikidata-careers`(증분, `load_to_rds/wikidata_careers.py`): 이름(정확·악센트) + 위키데이터 생년월일(일)이 FPL 또는 football-data와 같을 때만 짝(그 구단 결과 안에서는 성만 + 생년월일도). `wikidata_id`·`wikidata_birth_date`·`wikidata_label_ko`(대조용). 경력은 국가대표·여자 팀을 빼고 유스·임대 표시. (선수, 문장 id) UPSERT, 사라진 문장은 `removed_at`
-- `wiki-transfers`(증분, `load_to_rds/wiki_transfers.py`): 표 머리글이 정해진 두 모양(이적·임대)이 아니면 파일 전체 실패, 날짜·이름 없는 행은 `badRow`(partial), 우리 팀이 안 낀 행은 `notOurTeams`(예상). 선수 짝은 받은 팀 안 정확 → 악센트 → 성만(FPL 합류일 = 이적 날짜), 못 찾으면 전체 정확·악센트. (창, row_key) UPSERT, 사라진 행은 `removed_at`, 오래된 원본은 창 단위로 건너뜀
+- `api-football-squads`(증분): 공식 선발 매핑(`match_starters`, squad=True). **strong은 저장, weak는 나이 ±1(API age ↔ FPL·football-data 생년월일)과 포지션이 같을 때만 저장**(`apifootball_match` = `squad-strong`·`squad-weak`). 빈 칸만 채운다. 등번호는 짝이 있고 지금 팀 명단일 때만(FPL 적재는 팀이 바뀐 선수의 등번호를 비운다)
+- `wikidata-careers`(증분, `load_to_rds/wikidata_careers.py`): 이름(정확·악센트) + 위키데이터 생년월일(일)이 FPL 또는 football-data와 같을 때만 짝(그 구단 결과 안에서는 성만 + 생년월일도). `wikidata_id`·`wikidata_birth_date`·`wikidata_label_ko`(대조용). 경력은 국가대표·여자 팀을 빼고 유스·임대 표시. 끝 날짜는 정밀도 기간의 마지막 날로 견주어, 시작보다 앞설 때만 버리고(`badEnd`) 같은 해·같은 달이면 `ends_on`을 시작 날짜로 올린다(`endRaised`). (선수, 문장 id) UPSERT, 사라진 문장은 `removed_at`
+- `wiki-transfers`(증분, `load_to_rds/wiki_transfers.py`): Player·Moving from·Moving to 열이 있는 표가 정해진 두 모양(이적·임대)이 아니면 파일 전체 실패, 날짜·이름 없는 행과 colspan이 20을 넘는 행은 `badRow`(partial), 우리 팀이 안 낀 행은 `notOurTeams`(예상), 칸의 모르는 틀은 `unknownTemplate`(partial). 선수 짝은 받은 팀 안 정확 → 악센트 → 성만(FPL 합류일 = 이적 날짜), 다음 보낸 팀 안 정확·악센트, 못 찾으면 전체 정확·악센트. (창, row_key) UPSERT, 사라진 행은 `removed_at`(그 창에서 우리 팀 행이 0개면 찍지 않고 `emptyPage`, partial), 오래된 원본은 창 단위로 건너뜀
 - 매칭 실패 목록 `unmatched`(최대 200)·단계별 수 `matchStages`·생년월일 충돌 `birthDateConflicts` 등은 결과와 `collection_runs.details`에 남는다. `unmatchedPlayers`·`weakRejected`·`birthDateConflicts`는 매핑 품질 경고라 status를 바꾸지 않는다
 
 **보일 생년월일**은 backend `PlayerInfo`가 출처별 값(FPL·football-data·위키데이터)에서 고른다(conventions '생년월일').

@@ -869,7 +869,7 @@ unset PGPASSWORD
 - Lambda: 새 수집 함수 `epl-collect-player-info`(VPC 밖, 600초, 512MB, 예약 동시성 1), 적재 원본 4종, FPL 적재가 V14 열을 쓴다
 - 예약 `epl-collect-player-info`(2시간마다 :35, `{"mode": "wiki-transfers"}`), 알람 `epl-lambda-errors-2`
 
-**왜 이 순서인가**: 새 적재는 V14 열(`fpl_birth_date` 등)을 쓴다. V14보다 먼저 돌면 FPL 적재가 `column fpl_birth_date does not exist`로 실패한다(1-d 뉴스 V10과 같은 경우). 그래서 웹(`deploy-asg.ps1 -AllowMigration`, 첫 새 인스턴스가 V14~V16 적용) **다음에** `deploy-app.ps1`. 그 사이 옛 적재는 새 열·표를 모르므로 그대로 돈다. 옛 jar도 V16 DB에서 뜬다(엔티티가 매핑한 열만 검사). 새 표는 Flyway 소유자가 만들어 `epl_loader`에 기본 권한(SELECT·INSERT·UPDATE, DELETE 없음)이 자동으로 붙는다(`infra/sql/loader-role.sql`). 적재 예약은 그대로 둬도 된다.
+**왜 이 순서인가**: 새 적재는 V14 열(`fpl_birth_date` 등)을 쓴다. V14보다 먼저 돌면 FPL 적재가 `column fpl_birth_date does not exist`로 실패한다(1-d 뉴스 V10과 같은 경우). 그래서 웹(`deploy-asg.ps1 -AllowMigration`, 첫 새 인스턴스가 V14~V16 적용) **다음에** `deploy-app.ps1`. 그 사이 옛 적재는 새 열·표를 모르므로 그대로 돈다. 옛 jar도 V16 DB에서 뜬다(엔티티가 매핑한 열만 검사). 새 표는 Flyway 소유자가 만들어 `epl_loader`에 기본 권한(SELECT·INSERT·UPDATE, DELETE 없음)이 자동으로 붙는다(`infra/sql/loader-role.sql`). 적재 예약은 2단계 마이그레이션 동안만 끈다(아래 2의 잠금 대기).
 
 1. **빌드** (PC): 1-h 1과 같다(팀원 새 화면도 같은 배포에 넣으면 머지·pull 먼저). 마이그레이션 확인 → 마지막 세 줄이 `V14__players_info.sql`, `V15__transfers.sql`, `V16__player_careers.sql`
 
@@ -877,14 +877,32 @@ unset PGPASSWORD
 . .\infra\aws\common.ps1; Get-JarMigrations backend\build\libs\app.jar | Select-Object -Last 3
 ```
 
-2. **웹 배포**: 1-h 3처럼 지금 jar 키를 적고, 미리 보기(`-AllowMigration` 없이) → `new: V14__players_info.sql, V15__transfers.sql, V16__player_careers.sql` 세 개면 배포
+2. **웹 배포**: 1-h 3처럼 지금 jar 키를 적고, 미리 보기(`-AllowMigration` 없이) → `new: V14__players_info.sql, V15__transfers.sql, V16__player_careers.sql` 세 개면 아래 a~c
+
+   **잠금 대기**: V14·V16은 `players`에 가장 강한 잠금(ACCESS EXCLUSIVE)을 잡는다. 열 추가라 작업 자체는 몇 ms지만, 잠금을 **기다리는 시간은 작업 길이가 아니라** 그때 `players`를 쓰는 다른 트랜잭션(적재 한 원본, 손으로 연 `BEGIN` 등)이 끝날 때까지다. 기다리는 동안 옛 서버의 `players` 읽기(선수·팀·경기 화면 대부분)도 그 뒤에 줄을 선다. V12·V13과 달리 `lock_timeout`이 없으므로(V14·V16은 로컬 DB에 이미 적용돼 고치지 않는다) 마이그레이션 전에 적재 예약을 끄고 열린 트랜잭션이 없는지 본다.
+
+   - a. **적재 예약 끄기** (PC). 도는 중인 적재 한 번은 끝까지 간다(최대 5분)
 
 ```powershell
 .\infra\aws\deploy-asg.ps1 -SkipBuild                 # 미리 보기: 새 마이그레이션 셋을 출력하고 멈춘다
-.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
+. .\infra\aws\common.ps1; Invoke-Aws events disable-rule --name epl-load-to-rds; Get-RuleState epl-load-to-rds   # DISABLED
 ```
 
-   - 열·표 추가뿐이라 잠금 대기가 짧고 롤링 그대로다(`lock_timeout` 설정 없음). 옛 서버와 함께 응답하는 1~3분 동안 옛 서버는 새 필드를 내보내지 않는다(필드 추가만이라 화면은 깨지지 않는다)
+   - b. **열린 트랜잭션 확인** (SSM psql, 1-g 4-a의 CA 확인 → 둘째 블록 뒤): 1-h '잠금 때문에 계속 재시작할 때'의 쿼리를 그대로 쓴다. **0행**이면 c. 행이 있으면: `application_name`이 `psql`이면 손으로 연 세션이니 그 창에서 `ROLLBACK`하거나 닫는다. 적재(`usename` `epl_loader`, `application_name` 빈칸)·앱(`PostgreSQL JDBC Driver`)이면 1~2분 뒤 다시 본다(적재는 a 뒤로 새로 시작하지 않는다). 앱 세션이 계속 남으면 끊지 말고 이번 배포를 미룬다
+
+```bash
+psql -x -c "SELECT pid, usename, application_name, client_addr, state, now() - xact_start AS xact_age, wait_event_type, left(query, 80) AS query FROM pg_stat_activity WHERE datname = current_database() AND xact_start < now() - interval '3 seconds' ORDER BY xact_start"
+unset PGPASSWORD
+```
+
+   - c. **배포한 뒤 적재 예약 다시 켜기** (PC). 옛 적재는 새 열·표를 모르므로 3(앱 배포) 전에 켜도 된다
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
+. .\infra\aws\common.ps1; Invoke-Aws events enable-rule --name epl-load-to-rds; Get-RuleState epl-load-to-rds   # ENABLED
+```
+
+   - 배포가 실패해도(새 서버가 healthy가 안 됨) 적재 예약은 다시 켠다. 옛 서버와 함께 응답하는 1~3분 동안 옛 서버는 새 필드를 내보내지 않는다(필드 추가만이라 화면은 깨지지 않는다)
 
 3. **앱 배포** (zip 9개, 예측 배치 zip이 있으면 10개)
 
@@ -917,13 +935,14 @@ unset PGPASSWORD
    - a. football-data 팀 명단 (1회): `(Invoke-Fn epl-collect-player-info '{"mode": "fd-squads"}').Body | Select-Object status, teams, players, key` → `success`, `teams` 20, `players` 550 안팎
    - b. **위키 접속 시험** (Lambda에서 위키백과·위키데이터에 붙는지 아직 확인하지 않았다): `{"mode": "wiki-transfers", "windows": ["2026-06"]}`(1회)와 `{"mode": "wikidata", "teams": [57]}`(아스널 1팀). 둘 다 `success`면 c. 403·429·연결 오류면 아래 '위키 접속이 막힐 때'
    - c. 나머지: `{"mode": "wiki-transfers", "windows": ["2025-06", "2026-01"]}`(2회), `{"mode": "wikidata"}`(20팀, 최대 10분. 아스널을 한 번 더 받아도 된다). 시간이 모자라면 `skipped.overTime`의 팀을 `{"mode": "wikidata", "teams": [...]}`로 이어 받는다
-   - d. **API-Football 팀 명단**: PL 경기가 없는 평일 세션에(4시간 세션 예약 수집 15~25회 + 20회). 먼저 남은 호출을 본다(Logs Insights `epl/api-football-quota`의 `dayRemaining`). `{"mode": "af-squads"}` → 20회. 응답의 남은 하루 호출이 **30 이하**가 되면 멈추고 `partial`이고, `skipped.keepRemaining`의 팀은 다음 날 `{"mode": "af-squads", "teams": [...]}`로 이어 받는다(코드에 고정한 상한: 한 실행 20회, 30회 보존). 같은 UTC 날에 로컬 수집을 돌리지 않는다(2절)
+   - d. **API-Football 팀 명단**: PL 경기가 없는 평일 세션에(4시간 세션 예약 수집 15~25회 + 20회). 먼저 남은 호출을 본다(Logs Insights `epl/api-football-quota`의 `dayRemaining`). **첫 실행은 아스널 1팀(1회)으로 시험한다**: `{"mode": "af-squads", "teams": [57]}` → `status` success, `calls` 1, `quota.dayRemaining`이 예상과 맞는지 본다. 그다음 나머지 19팀(아래 둘째 줄, 아스널을 다시 부르지 않는다). 응답의 남은 하루 호출이 **30 이하**가 되면 멈추고 `partial`이고, `skipped.keepRemaining`의 팀은 다음 날 `{"mode": "af-squads", "teams": [...]}`로 이어 받는다(코드에 고정한 상한: 한 실행 20회, 30회 보존). 같은 UTC 날에 로컬 수집을 돌리지 않는다(2절)
 
 ```powershell
 . .\infra\aws\common.ps1
 (Invoke-Fn epl-collect-player-info '{"mode": "wiki-transfers", "windows": ["2026-06"]}').Body | Select-Object status, saved, failed, key
 (Invoke-Fn epl-collect-player-info '{"mode": "wikidata", "teams": [57]}').Body | Select-Object status, saved, failed, characters, key
-(Invoke-Fn epl-collect-player-info '{"mode": "af-squads"}').Body | Select-Object status, saved, skipped, calls, quota
+(Invoke-Fn epl-collect-player-info '{"mode": "af-squads", "teams": [57]}').Body | Select-Object status, saved, failed, calls, quota
+(Invoke-Fn epl-collect-player-info '{"mode": "af-squads", "teams": [1044, 58, 402, 397, 61, 1076, 354, 62, 63, 322, 349, 341, 64, 65, 66, 67, 351, 71, 73]}').Body | Select-Object status, saved, skipped, calls, quota
 ```
 
    - 예약 동시성 1이라 다른 실행(예: :35 예약)이 도는 중이면 `TooManyRequestsException`이다. 1~2분 뒤 다시 부른다
