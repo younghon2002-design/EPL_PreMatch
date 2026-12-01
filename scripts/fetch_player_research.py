@@ -2,20 +2,25 @@
 
 리포 루트에서 실행한다. 파이썬 표준 라이브러리만 쓴다.
 
-    python scripts\\fetch_player_research.py                                   # 전체 (최대 6회)
-    python scripts\\fetch_player_research.py --sources wikipedia               # 일부만 (football-data, api-football, wikipedia)
+    python scripts\\fetch_player_research.py                                   # 전체 (최대 8회)
+    python scripts\\fetch_player_research.py --sources wikipedia               # 일부만 (football-data, api-football,
+                                                                               #         wikipedia, wikidata)
     python scripts\\fetch_player_research.py --sources wikipedia --wiki-title "다른 제목"
+    python scripts\\fetch_player_research.py --sources wikidata                # 위키데이터만 (최대 2회)
 
 호출 상한 (실행 한 번 기준, 코드에 고정. 넘기려 하면 호출하지 않고 멈춘다):
     football-data  1  GET /v4/competitions/PL/teams
     api-football   3  GET /transfers?team=42 (아스널), /transfers?team=50 (맨시티), /players/squads?team=42
     wikipedia      2  action=parse&prop=wikitext&redirects=1 1회. 페이지가 없을 때만 제목 검색(list=search) 1회 더
+    wikidata       2  query.wikidata.org/sparql 구단마다 1회: 지금 아스널·맨시티 소속(P54, 끝 날짜 P582 없음)인 사람(P31=Q5)의
+                      이름·생년월일(P569, 정밀도 포함)·소속 팀 전체(P54 + 시작 P580·끝 P582·영입 방식 P1642).
+                      구단은 Q-id 대신 영어 위키백과 문서 주소(schema:about)로 찾는다
 
 - 키(FOOTBALL_DATA_TOKEN, APIFOOTBALL_KEY)는 .env에서 읽어 헤더로만 보낸다. 화면·파일 어디에도 쓰지 않는다.
   요청 실패는 예외 종류 이름만 출력한다(메시지에 헤더가 섞이지 않게)
 - API-Football은 /status를 부르지 않는다. 남은 한도는 응답 헤더(x-ratelimit-requests-remaining)로 본다.
   키·한도 오류(errors의 token·requests·rateLimit·access)가 오면 남은 API-Football 호출은 하지 않는다. 호출 사이 7초(분당 10회)
-- 위키백과 User-Agent는 프로젝트 이름 + GitHub 저장소 주소(이메일 없음)
+- 위키백과·위키데이터 User-Agent는 프로젝트 이름 + GitHub 저장소 주소(이메일 없음)
 - 응답 본문을 받은 그대로 data/research/<출처>-<UTC시각>.json에 저장한다(오류 응답도 저장). 같은 실행은 같은 시각을 쓴다.
   실행 기록(요청 경로·HTTP 코드·바이트·남은 한도, 키 없음)은 data/research/_run-<UTC시각>.json. data/는 커밋하지 않는다
 - 분석은 scripts/analyze_player_research.py (외부 호출 없음)
@@ -39,11 +44,43 @@ AF_BASE = "https://v3.football.api-sports.io"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 WIKI_TITLE = "List of English football transfers summer 2026"
 WIKI_SEARCH = "English football transfers summer 2026"
+WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
+# (저장 이름, 구단의 영어 위키백과 문서 주소)
+WIKIDATA_CLUBS = [
+    ("wikidata-arsenal", "https://en.wikipedia.org/wiki/Arsenal_F.C."),
+    ("wikidata-mancity", "https://en.wikipedia.org/wiki/Manchester_City_F.C."),
+]
+# 한 줄 = (사람, 생년월일 값 하나, 소속 문장 하나, 영입 방식 하나). 사람·문장은 분석에서 묶는다
+WIKIDATA_QUERY = """
+SELECT ?club ?clubLabel ?player ?playerLabel ?dob ?dobPrecision ?st ?team ?teamLabel ?rank
+       ?start ?startPrecision ?end ?endPrecision ?how ?howLabel WHERE {
+  <ARTICLE> schema:about ?club .
+  ?cur ps:P54 ?club ;
+       wikibase:rank ?curRank .
+  ?player p:P54 ?cur .
+  FILTER(?curRank != wikibase:DeprecatedRank)
+  FILTER NOT EXISTS { ?cur pq:P582 ?curEnd . }
+  ?player wdt:P31 wd:Q5 .
+  OPTIONAL {
+    ?player p:P569/psv:P569 ?dobValue .
+    ?dobValue wikibase:timeValue ?dob ;
+              wikibase:timePrecision ?dobPrecision .
+  }
+  ?player p:P54 ?st .
+  ?st ps:P54 ?team ;
+      wikibase:rank ?rank .
+  OPTIONAL { ?st pqv:P580 ?startValue . ?startValue wikibase:timeValue ?start ; wikibase:timePrecision ?startPrecision . }
+  OPTIONAL { ?st pqv:P582 ?endValue . ?endValue wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision . }
+  OPTIONAL { ?st pq:P1642 ?how . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}
+"""
+WIKIDATA_TIMEOUT_SECONDS = 90  # 서버 쪽 제한(60초)보다 길게
 
 PROJECT_UA = "EPL-PreMatch/0.1 (https://github.com/younghon2002-design/EPL_PreMatch)"
 
 # 출처별 호출 상한. 바꾸려면 이 파일을 고친다(명령줄로는 늘릴 수 없다)
-LIMITS = {"football-data": 1, "api-football": 3, "wikipedia": 2}
+LIMITS = {"football-data": 1, "api-football": 3, "wikipedia": 2, "wikidata": 2}
 AF_PAUSE_SECONDS = 7
 WIKI_PAUSE_SECONDS = 1
 TIMEOUT_SECONDS = 60
@@ -77,14 +114,14 @@ def load_env(path):
     return env
 
 
-def fetch(source, url, label, headers):
+def fetch(source, url, label, headers, timeout=TIMEOUT_SECONDS):
     """GET 한 번. 상한을 넘기려 하면 LimitReached. (status, body, 응답 헤더) — 실패하면 status None."""
     if used[source] >= LIMITS[source]:
         raise LimitReached(f"{source} 호출 상한 {LIMITS[source]}회")
     used[source] += 1
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             status, body, resp_headers = r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
         status, body, resp_headers = e.code, e.read(), e.headers
@@ -202,6 +239,28 @@ def fetch_wikipedia(stamp, title):
         print('    맞는 제목이 있으면 --sources wikipedia --wiki-title "제목"으로 다시 받는다')
 
 
+def fetch_wikidata(stamp):
+    for i, (name, article) in enumerate(WIKIDATA_CLUBS):
+        if i:
+            time.sleep(WIKI_PAUSE_SECONDS)
+        query = WIKIDATA_QUERY.replace("ARTICLE", article)
+        url = f"{WIKIDATA_SPARQL}?{urllib.parse.urlencode({'query': query, 'format': 'json'})}"
+        status, body, _ = fetch("wikidata", url, f"sparql {article.rsplit('/', 1)[-1]}",
+                                {"User-Agent": PROJECT_UA, "Accept": "application/sparql-results+json"},
+                                timeout=WIKIDATA_TIMEOUT_SECONDS)
+        if status is None:
+            continue
+        save(name, stamp, body)
+        data = as_json(body)
+        rows = ((data.get("results") or {}).get("bindings")) if isinstance(data, dict) else None
+        if rows is None:
+            print(f"    SPARQL 결과가 아님 (앞 200자): {body[:200].decode('utf-8', 'replace')}")
+            continue
+        people = {r["player"]["value"] for r in rows if "player" in r}
+        club = next((r["clubLabel"]["value"] for r in rows if "clubLabel" in r), "?")
+        print(f"    구단 '{club}', 행 {len(rows):,}, 사람 {len(people)}명")
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")  # cp949 콘솔에서 악센트 글자로 멈추지 않게
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -221,6 +280,8 @@ def main():
                 fetch_api_football(env, stamp)
             elif source == "wikipedia":
                 fetch_wikipedia(stamp, a.wiki_title)
+            elif source == "wikidata":
+                fetch_wikidata(stamp)
     except LimitReached as e:
         print(f"  멈춤: {e}")
     finally:

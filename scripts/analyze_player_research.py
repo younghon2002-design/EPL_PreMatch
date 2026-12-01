@@ -21,7 +21,9 @@ API-Football 팀 명단은 공식 선발 적재와 같은 규칙(load_to_rds.api
 
 import argparse
 import datetime as dt
+import difflib
 import html
+import itertools
 import json
 import re
 import sys
@@ -39,7 +41,7 @@ from run_local import load_dotenv  # noqa: E402
 
 RESEARCH = ROOT / "data" / "research"
 BOOTSTRAP_DIR = ROOT / "data" / "raw" / "fpl-bootstrap"
-SECTIONS = ("football-data", "api-squads", "api-transfers", "wikipedia")
+SECTIONS = ("football-data", "api-squads", "api-transfers", "wikipedia", "api-careers", "wikidata")
 SINCE = "2026-06-01"
 STAMP_RE = re.compile(r"(\d{8}T\d{6}Z)")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -56,11 +58,12 @@ PLAYER_COLS = ["player_id", "team_id", "web_name", "first_name", "second_name", 
 class Report:
     """화면에 찍으면서 같은 줄을 모은다. data는 JSON으로 남길 목록."""
 
-    def __init__(self):
-        self.lines, self.data = [], {}
+    def __init__(self, silent=False):
+        self.lines, self.data, self.silent = [], {}, silent
 
     def __call__(self, text=""):
-        print(text)
+        if not self.silent:
+            print(text)
         self.lines.append(text)
 
 
@@ -302,6 +305,17 @@ def analyze_football_data(rep, path, teams, players):
 
 # 2. API-Football 팀 명단 (아스널)
 
+def match_squad(squad, team, players, db_players):
+    """아직 id가 없는 그 팀 FPL 선수 ↔ 아직 안 쓰인 API 명단 선수를 공식 선발 적재 규칙(squad=True)으로.
+    (안 쓰인 API 선수, 후보 FPL 선수, {api_id: (player_id, strong | weak)})"""
+    linked_ids = {p["apifootball_id"] for p in db_players.values() if p["apifootball_id"] is not None}
+    open_api = [p for p in squad if p["id"] not in linked_ids]
+    starters = [af.Starter(p["id"], p.get("name") or "", AF_POS[p["position"]], None, i)
+                for i, p in enumerate(open_api) if p.get("position") in AF_POS]
+    candidates = {pid for pid, p in players.items() if p["team_id"] == team["team_id"] and p["apifootball_id"] is None}
+    return open_api, candidates, af.match_starters(starters, candidates, players, squad=True)
+
+
 def analyze_squads(rep, path, teams, players, db_players, fd_links):
     rep(f"\n## 2. API-Football 팀 명단 ({path.name})")
     data = read_json(path)
@@ -338,11 +352,7 @@ def analyze_squads(rep, path, teams, players, db_players, fd_links):
     rep(f"  apifootball_id가 있는데 API 명단에 없는 우리 선수 {len(gone)}명: "
         + ", ".join(f"{label(players[pid])}({players[pid]['status']})" for pid in gone))
 
-    open_api = [p for p in squad if p["id"] not in api_to_player]
-    starters = [af.Starter(p["id"], p.get("name") or "", AF_POS[p["position"]], None, i)
-                for i, p in enumerate(open_api) if p.get("position") in AF_POS]
-    candidates = {pid for pid in team_pids if players[pid]["apifootball_id"] is None}
-    pairs = af.match_starters(starters, candidates, players, squad=True)
+    open_api, candidates, pairs = match_squad(squad, team, players, db_players)
     api_by_id = {p["id"]: p for p in squad}
     rep(f"아직 짝이 없는 FPL 선수 {len(candidates)}명 ↔ 아직 안 쓰인 API 선수 {len(open_api)}명, "
         f"적재 규칙(공식 선발, squad=True)으로 짝 {len(pairs)}: "
@@ -995,6 +1005,512 @@ def analyze_wikipedia(rep, path, search_path, teams, players, boot):
                              "unknownTemplates": dict(unknown)}
 
 
+# 5. API-Football 경력 재구성 (이미 받은 transfers 파일, 추가 호출 없음)
+
+CAREER_TEAMS = (42, 50)
+YOUTH_RE = re.compile(r"\b(u ?\d{2}|under ?\d{2}s?|ii|b|reserves?|academy|youth|juniors?|wfc|women|ladies)\b")
+ROUND_TRIP_DAYS = 400
+
+
+def _career_row(i, tr):
+    t = tr.get("teams") or {}
+    came, left = t.get("in") or {}, t.get("out") or {}
+    return {"i": i, "date": str(tr.get("date") or ""), "type": tr.get("type"), "in_id": came.get("id"),
+            "in_name": came.get("name") or "", "out_id": left.get("id"), "out_name": left.get("name") or "",
+            "flags": []}
+
+
+def _pseudo_team(team_name, player_name):
+    """'R. Nelson' → 'Nelson Reiss'처럼 선수 이름으로 된 팀 (API-Football Free agent 행에서 보임)."""
+    surname = _last(player_name)
+    tokens = norm(team_name).split()
+    return len(surname) > 2 and surname in tokens and len(tokens) <= 3
+
+
+def _club_stem(name):
+    """유스·2군 표시를 뗀 구단 이름 ('Arsenal U21' → 'arsenal')."""
+    return " ".join(YOUTH_RE.sub(" ", club_key(name)).split())
+
+
+def _links(prev_in, seq):
+    count, cur = 0, prev_in
+    for r in seq:
+        count += cur is not None and cur == r["out_id"]
+        cur = r["in_id"]
+    return count
+
+
+def _order(rows):
+    """날짜순. 같은 날 행이 여럿이면 앞 행과 가장 많이 이어지는 순서로."""
+    rows = sorted(rows, key=lambda r: (r["date"], r["out_name"], r["in_name"]))
+    out, i = [], 0
+    while i < len(rows):
+        j = i
+        while j < len(rows) and rows[j]["date"] == rows[i]["date"]:
+            j += 1
+        group = rows[i:j]
+        if 1 < len(group) <= 5:
+            prev = out[-1]["in_id"] if out else None
+            group = list(max(itertools.permutations(group), key=lambda g: _links(prev, g)))
+        out.extend(group)
+        i = j
+    return out
+
+
+def _break_kind(prev, cur):
+    if (cur["out_id"], cur["in_id"]) == (prev["out_id"], prev["in_id"]):
+        return f"같은 이적이 다시 나옴({NEAR_DAYS + 1}일 이상 차이)"
+    if cur["out_id"] == prev["out_id"]:
+        return "임대 복귀 행 빠짐" if prev["type"] == "Loan" else "앞 행의 나간 팀에서 다시 나감(임대 표시 없음?)"
+    if _club_stem(cur["out_name"]) == _club_stem(prev["in_name"]):
+        return "같은 구단 다른 팀(유스·2군)"
+    return "그 밖"
+
+
+def build_career(item, fetched):
+    """API 이적 묶음 하나 → 경력. 이상한 행은 빼고, 날짜만 1~3일 다른 같은 이적(팀 쌍이 같음)은 앞 날짜 하나로 합친 뒤
+    날짜순으로 이어 본다. raw의 flags에 뺀 이유·합침·끊김을 적는다."""
+    name = (item.get("player") or {}).get("name") or ""
+    raw = [_career_row(i, tr) for i, tr in enumerate(item.get("transfers") or [])]
+    weird, seen, kept = Counter(), set(), []
+    for r in raw:
+        reasons = []
+        if not DATE_RE.match(r["date"]) or r["date"] > fetched:
+            reasons.append("날짜 이상")
+        if r["in_id"] is None or r["out_id"] is None:
+            reasons.append("팀 id 없음")
+        elif r["in_id"] == r["out_id"]:
+            reasons.append("나간 팀 = 들어온 팀")
+        if _pseudo_team(r["in_name"], name) or _pseudo_team(r["out_name"], name):
+            reasons.append("선수 이름으로 된 팀")
+        key = (r["date"], r["in_id"], r["out_id"])
+        if key in seen:
+            reasons.append("완전 중복")
+        seen.add(key)
+        weird.update(reasons)
+        r["flags"] += [f"뺌: {x}" for x in reasons]
+        if not reasons:
+            kept.append(r)
+    merged, near, type_diff = [], 0, 0
+    for r in sorted(kept, key=lambda r: r["date"]):
+        twin = next((m for m in reversed(merged) if (m["in_id"], m["out_id"]) == (r["in_id"], r["out_id"])
+                     and 0 < days_between(m["date"], r["date"]) <= NEAR_DAYS), None)
+        if twin is not None:
+            near += 1
+            type_diff += str(twin["type"]) != str(r["type"])
+            r["flags"].append(f"합침: {twin['date']} 행과 {days_between(twin['date'], r['date'])}일 차이")
+            continue
+        merged.append(r)
+    rows = _order(merged)
+    breaks = []
+    for prev, cur in zip(rows, rows[1:]):
+        if prev["in_id"] != cur["out_id"]:
+            kind = _break_kind(prev, cur)
+            breaks.append(kind)
+            cur["flags"].append(f"끊김: {kind}")
+    loans = [k for k, r in enumerate(rows) if r["type"] == "Loan"]
+    returned = sum(1 for k in loans if any(r["type"] in LOAN_RETURNS and (r["out_id"], r["in_id"]) ==
+                                           (rows[k]["in_id"], rows[k]["out_id"]) for r in rows[k + 1:]))
+    round_trips = sum(1 for a, b in zip(rows, rows[1:]) if a["type"] != "Loan" and b["type"] not in LOAN_RETURNS
+                      and (b["out_id"], b["in_id"]) == (a["in_id"], a["out_id"])
+                      and days_between(a["date"], b["date"]) <= ROUND_TRIP_DAYS)
+    return {"name": name, "raw": raw, "rows": rows, "weird": weird, "near": near, "typeDiff": type_diff,
+            "breaks": breaks, "loans": len(loans), "loansReturned": returned,
+            "returns": sum(1 for r in rows if r["type"] in LOAN_RETURNS), "roundTrips": round_trips,
+            "noType": sum(1 for r in rows if str(r["type"] or "").strip() in ("", "-"))}
+
+
+def career_table(rep, title, p, career):
+    rep(f"\n{title}: {label(p)} ({p['position']}, {p['minutes']}분) — 원본 {len(career['raw'])}행 → "
+        f"경력 {len(career['rows'])}행")
+    rep("| 날짜 | 나간 팀 → 들어온 팀 | type | 표시 |")
+    rep("|---|---|---|---|")
+    final = {r["i"] for r in career["rows"]}
+    for r in sorted(career["raw"], key=lambda r: (r["date"], r["i"] not in final)):
+        marks = list(r["flags"])
+        if r["type"] == "Loan":
+            marks.append("임대")
+        elif r["type"] in LOAN_RETURNS:
+            marks.append("임대 복귀")
+        rep(f"| {r['date']} | {r['out_name']} → {r['in_name']} | {r['type']} | {', '.join(marks)} |")
+
+
+def analyze_careers(rep, files, squad_path, teams, players, db_players):
+    rep("\n## 5. API-Football 경력 재구성 (지금 아스널·맨시티 선수, 이미 받은 transfers 파일)")
+    our_by_api = {t["apifootball_id"]: t for t in teams if t["apifootball_id"] is not None}
+    api_to_player = {p["apifootball_id"]: pid for pid, p in db_players.items() if p["apifootball_id"] is not None}
+    items = defaultdict(dict)  # API 선수 id → {파일 팀: 묶음}
+    fetched = max(stamp_date(path) for _, path in files).isoformat()
+    for api_team, path in files:
+        resp = read_json(path).get("response") or []
+        rows = [tr for item in resp for tr in item.get("transfers") or []]
+        outside = sum(1 for tr in rows if api_team not in (((tr.get("teams") or {}).get("in") or {}).get("id"),
+                                                           ((tr.get("teams") or {}).get("out") or {}).get("id")))
+        rep(f"  team={api_team} 파일: 이 팀이 안 낀 이적 {outside}/{len(rows)}행 → 팀으로 받으면 그 팀을 거친 구간만 온다"
+            " (다른 구단끼리의 이적은 선수별 /transfers?player= 로만)")
+        for item in resp:
+            if (item.get("player") or {}).get("id") is not None:
+                items[item["player"]["id"]][api_team] = item
+    squad_link = {}
+    if squad_path:
+        data = read_json(squad_path)
+        resp = data.get("response") or []
+        if resp and not api_errors(data):
+            team = our_by_api.get(resp[0]["team"]["id"])
+            if team:
+                _, _, pairs = match_squad(resp[0].get("players") or [], team, players, db_players)
+                squad_link = {pid: api_id for api_id, (pid, _) in pairs.items()}
+    careers, totals, how_all = {}, Counter(), Counter()
+    for api_team in CAREER_TEAMS:
+        team = our_by_api.get(api_team)
+        if team is None or not any(t == api_team for t, _ in files):
+            continue
+        current = [pid for pid, p in players.items() if p["team_id"] == team["team_id"] and p["status"] != "u"]
+        left_u = sum(1 for p in players.values() if p["team_id"] == team["team_id"] and p["status"] == "u")
+        used = set(api_to_player) | set(squad_link.values())
+        open_pids = {pid for pid in current if players[pid]["apifootball_id"] is None and pid not in squad_link}
+        proposals = defaultdict(set)
+        for api_id, by_team in items.items():
+            if api_team in by_team and api_id not in used:
+                pid, _ = api_name_lookup(by_team[api_team]["player"].get("name") or "", open_pids, players)
+                if pid is not None:
+                    proposals[pid].add(api_id)
+        name_link = {pid: next(iter(ids)) for pid, ids in proposals.items() if len(ids) == 1}
+        how, missing = Counter(), []
+        for pid in current:
+            api_id, way = players[pid]["apifootball_id"], "id"
+            if api_id is None and pid in squad_link:
+                api_id, way = squad_link[pid], "명단 짝"
+            if api_id is None and pid in name_link:
+                api_id, way = name_link[pid], "이름"
+            by_team = items.get(api_id) or {}
+            item = by_team.get(api_team) or next(iter(by_team.values()), None)
+            if item is None:
+                way = "id는 있는데 이적 기록 없음" if api_id is not None else "못 찾음"
+                missing.append(f"{label(players[pid])}({players[pid]['minutes']}분, {way})")
+                how[way] += 1
+                continue
+            how[way] += 1
+            career = build_career(item, fetched)
+            career.update(team=team, api_team=api_team, pid=pid)
+            careers[pid] = career
+        how_all.update(how)
+        mine = [c for c in careers.values() if c["api_team"] == api_team]
+        stats = _career_stats(mine)
+        totals.update(stats)
+        rep(f"### {team['tla']}: FPL 지금 선수 {len(current)}명 (status u {left_u}명 뺌)")
+        rep("  경력 찾음 " + ", ".join(f"{k} {v}" for k, v in how.items() if k in ("id", "명단 짝", "이름"))
+            + f" = {len(mine)}, 나머지: " + (", ".join(missing) or "없음"))
+        _career_lines(rep, stats, mine, api_team)
+    if len({c["api_team"] for c in careers.values()}) > 1:
+        rep(f"### 두 구단 합계: 선수 {len(careers)}명")
+        _career_lines(rep, totals, list(careers.values()), None)
+
+    picks, taken = [], set()
+
+    def pick(title, ok):
+        cands = [c for c in careers.values() if c["pid"] not in taken and ok(c)]
+        if cands:
+            c = max(cands, key=lambda c: players[c["pid"]]["minutes"])
+            taken.add(c["pid"])
+            picks.append((title, c))
+
+    pick("예시 1 — 주전", lambda c: True)
+    pick("예시 2 — 임대 다녀온 선수", lambda c: any(
+        r["type"] == "Loan" and r["out_id"] == c["api_team"] for r in c["rows"])
+         and c["rows"] and c["rows"][-1]["in_id"] == c["api_team"])
+    pick("예시 3 — 이적생", lambda c: c["rows"] and c["rows"][-1]["in_id"] == c["api_team"]
+         and c["rows"][-1]["date"] >= SINCE and c["rows"][-1]["type"] not in LOAN_RETURNS | {"Loan"})
+    for title, c in picks:
+        career_table(rep, title, players[c["pid"]], c)
+    rep.data["apiCareers"] = {
+        str(pid): {"name": label(players[pid]), "rows": [{k: r[k] for k in ("date", "type", "out_name", "in_name")}
+                                                         for r in c["rows"]], "breaks": c["breaks"]}
+        for pid, c in careers.items()}
+    return careers
+
+
+def _career_stats(careers):
+    s = Counter()
+    for c in careers:
+        s["players"] += 1
+        s["raw"] += len(c["raw"])
+        s["weirdRows"] += sum(1 for r in c["raw"] if any(f.startswith("뺌") for f in r["flags"]))
+        s["near"] += c["near"]
+        s["typeDiff"] += c["typeDiff"]
+        s["rows"] += len(c["rows"])
+        s["joints"] += max(len(c["rows"]) - 1, 0)
+        s["breaks"] += len(c["breaks"])
+        s["playersWithBreak"] += bool(c["breaks"])
+        s["loans"] += c["loans"]
+        s["loansReturned"] += c["loansReturned"]
+        s["playersWithLoan"] += bool(c["loans"])
+        s["returns"] += c["returns"]
+        s["roundTrips"] += c["roundTrips"]
+        s["noType"] += c["noType"]
+        s["lastIsCurrent"] += bool(c["rows"]) and c["rows"][-1]["in_id"] == c["api_team"]
+        for k, v in c["weird"].items():
+            s[f"weird:{k}"] += v
+        for k in c["breaks"]:
+            s[f"break:{k}"] += 1
+    return s
+
+
+def _career_lines(rep, s, careers, api_team):
+    counts = [len(c["raw"]) for c in careers]
+    if not counts:
+        rep("  경력 없음")
+        return
+    counts.sort()
+    dist = Counter("1행" if n == 1 else "2~3행" if n <= 3 else "4~6행" if n <= 6 else "7행 이상" for n in counts)
+    rep(f"  선수당 원본 행: 평균 {s['raw'] / s['players']:.1f}, 중앙값 {counts[len(counts) // 2]}, "
+        f"범위 {counts[0]}~{counts[-1]} ({', '.join(f'{k} {dist[k]}' for k in ('1행', '2~3행', '4~6행', '7행 이상'))})")
+    weird_kinds = ", ".join(f"{k[6:]} {v}" for k, v in s.items() if k.startswith("weird:"))
+    rep(f"  이상한 행(경력에서 뺌): {pct(s['weirdRows'], s['raw'])}" + (f" — {weird_kinds}" if weird_kinds else ""))
+    rep(f"  날짜만 1~{NEAR_DAYS}일 다른 같은 이적 합침: {s['near']}행 (그중 type이 서로 다름 {s['typeDiff']}) → "
+        f"경력 {s['rows']}행, 선수당 평균 {s['rows'] / s['players']:.1f}행")
+    break_kinds = ", ".join(f"{k[6:]} {v}" for k, v in s.items() if k.startswith("break:"))
+    rep(f"  앞뒤 팀이 안 이어지는 곳 (A→B 다음이 C→D, C≠B): 이음매 {s['joints']}곳 중 {pct(s['breaks'], s['joints'])}, "
+        f"끊김 있는 선수 {pct(s['playersWithBreak'], s['players'])}" + (f" — {break_kinds}" if break_kinds else ""))
+    rep(f"  임대: 'Loan' 행 {s['loans']} (선수 {s['playersWithLoan']}명), 그중 나중에 복귀 행(Return from loan·Back from Loan)"
+        f"이 있는 임대 {pct(s['loansReturned'], s['loans'])}, 복귀 행 전체 {s['returns']}, "
+        f"임대 표시 없이 {ROUND_TRIP_DAYS}일 안에 돌아온 왕복(A→B→A) {s['roundTrips']}")
+    rep(f"  type이 '-'·빈칸인 행(경력에는 남김) {s['noType']}, 마지막 행의 들어온 팀 = 지금 구단 "
+        f"{pct(s['lastIsCurrent'], s['players'])}")
+
+
+# 6. 위키데이터 (P54 소속 팀, 끝 날짜 없는 소속 = 지금 소속)
+
+NATIONAL_RE = re.compile(r"\b(national|olympic)\b", re.I)
+TEAM_STOP = {"fc", "cf", "afc", "club", "football", "de", "the", "sc", "ac", "cd", "ud", "sd", "as", "ss", "calcio",
+             "and", "of", "futbol", "fk", "sk"}
+PRECISION = {11: "일", 10: "월", 9: "연도"}
+
+
+def _wd_id(uri):
+    return (uri or "").rsplit("/", 1)[-1]
+
+
+def load_wikidata(path):
+    """SPARQL JSON → (구단 이름, {Q-id: {name, dobs{날짜: 정밀도}, statements{문장: {...}}}})"""
+    data = read_json(path)
+    bindings = ((data.get("results") or {}).get("bindings")) or []
+    club, persons = None, {}
+    for b in bindings:
+        def v(key):
+            return (b.get(key) or {}).get("value")
+
+        club = club or v("clubLabel")
+        qid = _wd_id(v("player"))
+        person = persons.setdefault(qid, {"qid": qid, "name": v("playerLabel") or qid, "dobs": {}, "statements": {}})
+        if v("dob"):
+            person["dobs"][v("dob")[:10]] = int(v("dobPrecision") or 0)
+        if not v("st"):
+            continue
+        st = person["statements"].setdefault(v("st"), {
+            "team": _wd_id(v("team")), "label": v("teamLabel") or _wd_id(v("team")),
+            "rank": (v("rank") or "").rsplit("#", 1)[-1], "start": None, "end": None, "how": set()})
+        if v("start"):
+            st["start"] = (v("start")[:10], int(v("startPrecision") or 0))
+        if v("end"):
+            st["end"] = (v("end")[:10], int(v("endPrecision") or 0))
+        if v("howLabel"):
+            st["how"].add(v("howLabel"))
+    for person in persons.values():
+        person["statements"] = [s for s in person["statements"].values() if s["rank"] != "DeprecatedRank"]
+    return club, persons
+
+
+def dob_verdict(person, p):
+    fpl = (p.get("birth_date") or "")[:10]
+    if not person["dobs"] or not fpl:
+        return "없음"
+    if any(d == fpl and prec >= 11 for d, prec in person["dobs"].items()):
+        return "같음"
+    if any(prec < 11 and d[:4] == fpl[:4] for d, prec in person["dobs"].items()):
+        return "연도만 같음"
+    return "다름"
+
+
+def team_tokens(name):
+    return {t for t in club_key(name).split() if t not in TEAM_STOP}
+
+
+def team_same(a, b):
+    ta, tb = team_tokens(a), team_tokens(b)
+    if not ta or not tb:
+        return False
+    if ta <= tb or tb <= ta:
+        return True
+    return difflib.SequenceMatcher(None, " ".join(sorted(ta)), " ".join(sorted(tb))).ratio() >= 0.85
+
+
+def _senior(name):
+    return not NATIONAL_RE.search(name) and not YOUTH_RE.search(club_key(name))
+
+
+def _first_seen(names):
+    out = []
+    for n in names:
+        if n not in out:
+            out.append(n)
+    return out
+
+
+def _lis(seq):
+    """가장 긴 증가 부분 수열의 길이 (순서가 맞는 팀 수)."""
+    tails = []
+    for x in seq:
+        k = next((i for i, t in enumerate(tails) if t >= x), len(tails))
+        if k == len(tails):
+            tails.append(x)
+        else:
+            tails[k] = x
+    return len(tails)
+
+
+def analyze_wikidata(rep, paths, teams, players, boot, careers):
+    rep("\n## 6. 위키데이터 (P54 소속 팀, 끝 날짜(P582)가 없는 소속 = 지금 소속)")
+    index = team_index(teams, boot)
+    ours = {t["team_id"]: t for t in teams}
+    date_stats, order_stats, join_stats, how_labels = Counter(), Counter(), Counter(), Counter()
+    order_rows = []
+    for path in paths:
+        data = read_json(path)
+        if "results" not in data:
+            rep(f"{path.name}: SPARQL 결과가 아님")
+            continue
+        club, persons = load_wikidata(path)
+        team_id = index.get(club_key(club or ""))
+        rep(f"### {path.name}: 구단 '{club}' → 우리 {ours[team_id]['tla'] if team_id else '없음'}, 사람 {len(persons)}명")
+        if team_id is None:
+            continue
+        team_pids = [pid for pid, p in players.items() if p["team_id"] == team_id]
+        current = {pid for pid in team_pids if players[pid]["status"] != "u"}
+        with_dob = sum(1 for x in persons.values() if x["dobs"])
+        day_dob = sum(1 for x in persons.values() if any(prec >= 11 for prec in x["dobs"].values()))
+        multi = sum(1 for x in persons.values() if len(x["dobs"]) > 1)
+        rep(f"  생년월일 있음 {pct(with_dob, len(persons))} (일까지 {day_dob}, 값이 둘 이상 {multi})")
+        pairs = match_one_to_one([(q, x["name"]) for q, x in persons.items()], team_pids, players)
+        verdicts = Counter()
+        for qid, (pid, stage) in pairs.items():
+            verdicts[(stage, dob_verdict(persons[qid], players[pid]))] += 1
+        left_wd = [q for q in persons if q not in pairs]
+        left_fpl = [pid for pid in team_pids if pid not in {pid for pid, _ in pairs.values()}]
+        by_dob_wd, by_dob_fpl = defaultdict(list), defaultdict(list)
+        for q in left_wd:
+            for d, prec in persons[q]["dobs"].items():
+                if prec >= 11:
+                    by_dob_wd[d].append(q)
+        for pid in left_fpl:
+            if players[pid]["birth_date"]:
+                by_dob_fpl[players[pid]["birth_date"][:10]].append(pid)
+        dob_only = {by_dob_wd[d][0]: by_dob_fpl[d][0] for d in by_dob_wd
+                    if len(by_dob_wd[d]) == 1 and len(by_dob_fpl[d]) == 1}
+        both = sum(v for (s, verdict), v in verdicts.items() if verdict == "같음")
+        rep(f"  FPL 짝 (같은 팀 FPL 선수 {len(team_pids)}명, 이름 단계는 1절과 같음):")
+        rep(f"    이름+생년월일 둘 다 맞음 {pct(both, len(persons))} (위키데이터 기준) — "
+            + ", ".join(f"{STAGE_KO[s]} {verdicts[(s, '같음')]}" for s in NAME_STAGES))
+        for verdict in ("연도만 같음", "다름", "없음"):
+            n = sum(v for (s, vv), v in verdicts.items() if vv == verdict)
+            if n:
+                rep(f"    이름만 맞음, 생년월일 {verdict}: {n} — " + "; ".join(
+                    f"{persons[q]['name']}({','.join(persons[q]['dobs']) or '-'}) ↔ {label(players[pid])}"
+                    f"({players[pid]['birth_date']})" for q, (pid, s) in pairs.items()
+                    if dob_verdict(persons[q], players[pid]) == verdict))
+        if dob_only:
+            rep(f"    생년월일만 맞음(이름 다름, 같은 팀에서 서로 하나뿐) {len(dob_only)}: " + "; ".join(
+                f"{persons[q]['name']} ↔ {label(players[pid])}" for q, pid in dob_only.items()))
+        matched_current = {pid for pid, _ in pairs.values()} & current
+        rep(f"    FPL 지금 선수(status u 제외) 중 위키데이터에 이름으로 있는 선수 {pct(len(matched_current), len(current))}, "
+            f"이름+생년월일까지 {pct(sum(1 for q, (pid, _) in pairs.items() if pid in current and dob_verdict(persons[q], players[pid]) == '같음'), len(current))}")
+        rest_wd = [q for q in left_wd if q not in dob_only]
+        rep(f"    위키데이터에만 있는 사람 {len(rest_wd)}: " + ", ".join(
+            f"{persons[q]['name']}({min(persons[q]['dobs'], default='-')[:4]})" for q in rest_wd))
+        rest_fpl = [pid for pid in left_fpl if pid in current and pid not in dob_only.values()]
+        rep(f"    FPL 지금 선수 중 위키데이터에 없는 선수 {len(rest_fpl)}: " + ", ".join(
+            f"{label(players[pid])}({players[pid]['minutes']}분)" for pid in rest_fpl))
+
+        # 경력 날짜 (짝이 지어진 사람만)
+        linked = {q: pid for q, (pid, _) in pairs.items()} | dob_only
+        for q, pid in linked.items():
+            for st in persons[q]["statements"]:
+                national = bool(NATIONAL_RE.search(st["label"]))
+                date_stats["national" if national else "club"] += 1
+                if national:
+                    continue
+                how_labels.update(st["how"])
+                is_current = st["end"] is None and _senior(st["label"]) and team_same(st["label"], club)
+                start = PRECISION.get(st["start"][1], "그 밖") if st["start"] else "없음"
+                date_stats[f"start:{start}"] += 1
+                if not is_current:
+                    date_stats["closed"] += 1
+                    date_stats[f"end:{PRECISION.get(st['end'][1], '그 밖') if st['end'] else '없음'}"] += 1
+                    date_stats["closedBoth"] += bool(st["start"] and st["end"])
+            # 팀 순서: API 경력 ↔ 위키데이터 (각자 처음 나온 순서의 구단 목록, 국가대표·유스 뺌)
+            career = careers.get(pid)
+            if not career or not career["rows"]:
+                order_stats["noApi"] += 1
+                continue
+            rows = career["rows"]
+            api_clubs = _first_seen([n for n in [rows[0]["out_name"]] + [r["in_name"] for r in rows] if _senior(n)])
+            dated = sorted((st for st in persons[q]["statements"] if _senior(st["label"]) and st["start"]),
+                           key=lambda st: st["start"][0])
+            order_stats["wdUndated"] += sum(1 for st in persons[q]["statements"] if _senior(st["label"])
+                                            and not st["start"])
+            wd_clubs = _first_seen([st["label"] for st in dated])
+            mapped = []
+            for n in api_clubs:
+                k = next((k for k, w in enumerate(wd_clubs) if team_same(n, w)), None)
+                order_stats["apiClubs"] += 1
+                if k is not None:
+                    order_stats["apiClubsFound"] += 1
+                    mapped.append(k)
+            order_stats["compared"] += 1
+            if len(mapped) >= 2:
+                order_stats["comparable"] += 1
+                ok = _lis(mapped)
+                order_stats["inOrder"] += ok == len(mapped)
+                order_stats["lisSum"] += ok
+                order_stats["mappedSum"] += len(mapped)
+                if ok != len(mapped):
+                    order_rows.append(f"{label(players[pid])}: API {' → '.join(api_clubs)} / 위키데이터 {' → '.join(wd_clubs)}")
+            # 지금 구단에 들어온 날짜: 위키데이터 시작 ↔ API 마지막 들어온 행
+            cur_st = next((st for st in persons[q]["statements"]
+                           if st["end"] is None and _senior(st["label"]) and team_same(st["label"], club)), None)
+            last_in = next((r for r in reversed(rows) if r["in_id"] == career["api_team"]), None)
+            if cur_st is None or last_in is None or cur_st["start"] is None:
+                join_stats["비교 불가"] += 1
+            elif cur_st["start"][1] < 11:
+                join_stats["연도만" + (" 같음" if cur_st["start"][0][:4] == last_in["date"][:4] else " 다름")] += 1
+            else:
+                d = abs(days_between(cur_st["start"][0], last_in["date"]))
+                join_stats["같은 날" if d == 0 else f"1~7일" if d <= 7 else "8일 이상"] += 1
+
+    rep("### 경력에 날짜가 있는 비율 (FPL과 짝지어진 사람의 P54 문장, 국가대표 문장 "
+        f"{date_stats['national']}개는 뺌)")
+    club_n = date_stats["club"]
+    rep(f"  구단 문장 {club_n}개, 시작(P580): " + ", ".join(
+        f"{k} {pct(date_stats[f'start:{k}'], club_n)}" for k in ("일", "월", "연도", "없음") if date_stats[f"start:{k}"]))
+    closed = date_stats["closed"]
+    rep(f"  지난 소속 문장 {closed}개, 끝(P582): " + ", ".join(
+        f"{k} {pct(date_stats[f'end:{k}'], closed)}" for k in ("일", "월", "연도", "없음") if date_stats[f"end:{k}"])
+        + f", 시작·끝 둘 다 {pct(date_stats['closedBoth'], closed)}")
+    if how_labels:
+        rep("  영입 방식(P1642) 값: " + ", ".join(f"{k} {v}" for k, v in how_labels.most_common(10)))
+    rep("### 1번(API-Football) 경력과 팀 순서 비교 (각자 처음 나온 순서의 구단 목록, 국가대표·유스·2군 뺌)")
+    rep(f"  짝지어진 사람 중 API 경력 있음 {order_stats['compared']}명 (API 경력 없음 {order_stats['noApi']}), "
+        f"API 구단이 위키데이터에도 있음 {pct(order_stats['apiClubsFound'], order_stats['apiClubs'])}, "
+        f"시작 날짜가 없어 순서에서 뺀 위키데이터 구단 문장 {order_stats['wdUndated']}")
+    rep(f"  겹치는 구단이 2개 이상인 {order_stats['comparable']}명 중 순서가 모두 맞음 "
+        f"{pct(order_stats['inOrder'], order_stats['comparable'])}, 구단 기준 순서가 맞는 비율 "
+        f"{pct(order_stats['lisSum'], order_stats['mappedSum'])}")
+    if order_rows:
+        rep("  순서가 다른 선수: " + "; ".join(order_rows[:15]))
+    if join_stats:
+        rep("  지금 구단 시작 날짜(위키데이터) ↔ API 마지막 들어온 행: " + ", ".join(f"{k} {v}" for k, v in join_stats.items()))
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")  # cp949 콘솔에서 악센트 글자로 멈추지 않게
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1020,7 +1536,8 @@ def main():
 
     files = {name: latest_file(research, name) for name in (
         "football-data-pl-teams", "api-football-squads-team42", "api-football-transfers-team42",
-        "api-football-transfers-team50", "wikipedia-transfers-summer-2026", "wikipedia-search")}
+        "api-football-transfers-team50", "wikipedia-transfers-summer-2026", "wikipedia-search", "wikidata-arsenal",
+        "wikidata-mancity")}
     fd_links = {}
     if "football-data" in a.only:
         if files["football-data-pl-teams"]:
@@ -1032,8 +1549,8 @@ def main():
             analyze_squads(rep, files["api-football-squads-team42"], teams, players, db_players, fd_links)
         else:
             rep("\n## 2. API-Football 팀 명단: 파일 없음")
+    tf = [(t, files[f"api-football-transfers-team{t}"]) for t in (42, 50) if files[f"api-football-transfers-team{t}"]]
     if "api-transfers" in a.only:
-        tf = [(t, files[f"api-football-transfers-team{t}"]) for t in (42, 50) if files[f"api-football-transfers-team{t}"]]
         if tf:
             analyze_transfers(rep, tf, teams, players, db_players)
         else:
@@ -1044,6 +1561,20 @@ def main():
                               boot)
         else:
             rep("\n## 4. 위키백과: 파일 없음")
+
+    careers = {}
+    if tf and ("api-careers" in a.only or "wikidata" in a.only):
+        # 위키데이터만 볼 때도 팀 순서 비교에 5절 경력이 필요하다 (화면에는 찍지 않는다)
+        target = rep if "api-careers" in a.only else Report(silent=True)
+        careers = analyze_careers(target, tf, files["api-football-squads-team42"], teams, players, db_players)
+    elif "api-careers" in a.only:
+        rep("\n## 5. API-Football 경력: transfers 파일 없음")
+    if "wikidata" in a.only:
+        wd = [f for f in (files["wikidata-arsenal"], files["wikidata-mancity"]) if f]
+        if wd:
+            analyze_wikidata(rep, wd, teams, players, boot, careers)
+        else:
+            rep("\n## 6. 위키데이터: 파일 없음")
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     research.mkdir(parents=True, exist_ok=True)
