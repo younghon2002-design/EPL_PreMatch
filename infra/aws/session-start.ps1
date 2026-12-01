@@ -7,7 +7,8 @@
 #   4 RDS start
 #   4w -Web asg: wait for epl-alb, then epl-asg min/desired = -MinSize (only now: an instance that boots without the
 #      DB keeps failing), and the one-shot epl-asg-autostop action (0 instances after -AutoStopMinutes)
-#   5 catch-up collection (sync invokes, one at a time)  6 pending load until nothing is left
+#   5 catch-up collection (sync invokes, one at a time; 12-1 player info: football-data squads once and the
+#     Wikipedia transfers check, which calls only inside a transfer window)  6 pending load until nothing is left
 #   6b teammate model outputs: fetch branch model-outputs, upload new files, load the model sources
 #      (upload-model-outputs.ps1; after 6 so new matches are there for the team-pair lookup; a failure is only a warning)
 #   6c 9-b predict batch (if epl-predict-batch exists): one run on the RDS just loaded, then the model sources are
@@ -172,6 +173,22 @@ if ($appDeployed -and -not $SkipCollect) {
         }
     } else {
         Write-Host '   epl-collect-news             not deployed yet (deploy-app.ps1, runbook 1-d)'
+    }
+    # 12-1 player info (runbook 1-i): football-data squads (1 call) every session, then the Wikipedia transfers check
+    # (no call outside a transfer window or when today's page is already saved). API-Football squads and Wikidata are
+    # manual only.
+    # Reserved concurrency 1: if a manual run is still going, the call is throttled; skip it and go on
+    if (Test-LambdaExists 'epl-collect-player-info') {
+        foreach ($mode in @('fd-squads', 'wiki-transfers')) {
+            $info = Invoke-FnUnlessBusy 'epl-collect-player-info' ('{"mode": "' + $mode + '"}')
+            if ($info.Busy) {
+                Write-Host "   epl-collect-player-info $mode skipped: already running (a manual run)"
+            } else {
+                Show-Result "player-info $mode" $info
+            }
+        }
+    } else {
+        Write-Host '   epl-collect-player-info      not deployed yet (deploy-app.ps1, runbook 1-i)'
     }
 }
 

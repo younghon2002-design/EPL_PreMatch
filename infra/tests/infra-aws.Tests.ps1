@@ -105,6 +105,20 @@ Describe 'Test-LambdaThrottled (7-1 review M6: epl-collect-news has reserved con
     }
 }
 
+Describe 'session-start player info step (12-1)' {
+    $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
+    It 'runs fd-squads and the wiki-transfers check through Invoke-FnUnlessBusy only when the function exists' {
+        $start | Should Match "Test-LambdaExists 'epl-collect-player-info'"
+        $start | Should Match "@\('fd-squads', 'wiki-transfers'\)"
+        $start | Should Match "Invoke-FnUnlessBusy 'epl-collect-player-info'"
+        $start | Should Not Match "Invoke-Fn 'epl-collect-player-info'"
+    }
+    It 'never runs the API-Football squads or Wikidata at session start (manual only)' {
+        $start | Should Not Match 'af-squads'
+        $start | Should Not Match '"mode": "wikidata"'
+    }
+}
+
 Describe 'session-start news step' {
     $start = Get-Content -Raw -LiteralPath (Join-Path $awsDir 'session-start.ps1')
     It 'calls epl-collect-news through Invoke-FnUnlessBusy and goes on when it is busy' {

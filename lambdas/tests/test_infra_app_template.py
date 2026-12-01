@@ -15,6 +15,7 @@ import yaml
 
 import build_zips
 from collect_lineups import handler as lineups
+from collect_player_info import handler as player_info
 from collect_news import handler as news
 from collect_news import rss, summarize
 from predict_batch import handler as predict
@@ -222,6 +223,18 @@ def test_player_info_collector_runs_outside_the_vpc_with_both_keys(resources):
     # af-squads 두 실행이 겹쳐 API-Football 하루 예산을 넘지 않게 한 번에 하나 (12-1 영훈)
     assert fn["ReservedConcurrentExecutions"] == 1
     assert "collect_player_info" in build_zips.COLLECTORS
+
+
+def test_player_info_schedule_is_the_wikipedia_transfers_check(resources):
+    # 2시간마다, handler가 이적 시장 기간·오늘 원본을 보고 하루 1회만 부른다. 다른 모드는 수동
+    rule = resources["RuleCollectPlayerInfo"]["Properties"]
+    assert rule["Name"] == "epl-collect-player-info" and rule["ScheduleExpression"] == "cron(35 0/2 * * ? *)"
+    assert rule["State"] == {"!Ref": "CollectorScheduleState"}
+    event = json.loads(rule["Targets"][0]["Input"])
+    assert event == {"mode": "wiki-transfers"} and player_info.parse_event(event) == ("wiki-transfers",
+                                                                                     {"windows": None})
+    perm = resources["PermCollectPlayerInfo"]["Properties"]
+    assert perm["SourceArn"] == {"!GetAtt": "RuleCollectPlayerInfo.Arn"} and perm["Principal"] == "events.amazonaws.com"
 
 
 def test_every_predict_resource_exists_only_with_its_code_key(resources):

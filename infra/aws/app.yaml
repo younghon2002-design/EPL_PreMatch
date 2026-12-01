@@ -258,9 +258,11 @@ Resources:
           GEMINI_API_KEY: !If [UseSecrets, !Ref "AWS::NoValue", !Ref GeminiApiKey]
           GEMINI_MODEL: !Ref GeminiModel
 
-  # 12-1 선수 정보 (VPC 밖, docs/intent/stage-player-info.md): 모드마다 따로 부른다(event "mode"). 지금 fd-squads(football-data 1회)·
-  # af-squads(API-Football 팀 명단 최대 20회, 수동만). af-squads 최악: 20 × (간격 6.5 + 응답 30) + 저장 여유 45 ≈ 775초라
-  # 600초면 보통(응답 1~2초, 약 3분)은 넉넉하고, 느리면 handler가 남은 시간을 보고 멈춘 뒤 받은 것을 저장한다(teams로 이어 받기).
+  # 12-1 선수 정보 (VPC 밖, docs/intent/stage-player-info.md): 모드마다 따로 부른다(event "mode"). fd-squads(football-data 1회,
+  # session-start), af-squads(API-Football 팀 명단 최대 20회, 수동만), wiki-transfers(위키백과 창마다 1회, 예약·session-start·수동),
+  # wikidata(SPARQL 팀마다 1회·최대 90초, 수동만). af-squads 최악: 20 × (간격 6.5 + 응답 30) + 저장 여유 45 ≈ 775초,
+  # wikidata는 팀당 최대 90초라 600초면 보통(응답 몇 초)은 넉넉하고, 느리면 handler가 남은 시간을 보고 멈춘 뒤 받은 것을
+  # 저장한다(teams로 이어 받기). 메모리 512MB: wikidata 20팀 묶음(약 18MB 글자).
   # 예약 동시성 1 (12-1 영훈): af-squads 두 실행이 겹쳐 API-Football 하루 예산(남은 30회 보존)을 넘지 않게. 뉴스·적재와 같은 규칙.
   # 계정 동시성 1000(11-16 확인)이라 1을 예약해도 다른 함수에 영향이 없다. 겹친 호출은 throttle된다
   CollectPlayerInfo:
@@ -418,6 +420,15 @@ Resources:
       ScheduleExpression: cron(20 * * * ? *)
       State: !Ref CollectorScheduleState
       Targets: [{Id: fn, Arn: !GetAtt CollectNews.Arn, Input: "{}"}]
+  # 위키백과 이적 (12-1, 결정 ⑥): 2시간마다 :35. handler가 이적 시장 기간(여는 날 ~ 마감 + 7일)이 아니거나 오늘 받은 원본이
+  # 있으면 부르지 않으므로 세션이 열린 날 하루 1회다. 다른 모드(af-squads·wikidata)는 수동이라 규칙이 없다
+  RuleCollectPlayerInfo:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: epl-collect-player-info
+      ScheduleExpression: cron(35 0/2 * * ? *)
+      State: !Ref CollectorScheduleState
+      Targets: [{Id: fn, Arn: !GetAtt CollectPlayerInfo.Arn, Input: '{"mode": "wiki-transfers"}'}]
   # 적재: 라인업 수집과 같은 5분 간격, 3분 뒤 (수집 시각이 :00·:10 그대로 포함되고 3분 간격도 같아 화면 반영이 늦어지지 않는다)
   RuleLoadToRds:
     Type: AWS::Events::Rule
@@ -444,6 +455,7 @@ Resources:
   PermCollectMatchStats: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectMatchStats, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectMatchStats.Arn}}
   PermCollectLineups: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectLineups, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectLineups.Arn}}
   PermCollectNews: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectNews, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectNews.Arn}}
+  PermCollectPlayerInfo: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref CollectPlayerInfo, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleCollectPlayerInfo.Arn}}
   PermLoadToRds: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref LoadToRds, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RuleLoadToRds.Arn}}
   PermPredictBatch: {Type: AWS::Lambda::Permission, Condition: HasPredictBatch, Properties: {FunctionName: !Ref PredictBatch, Action: lambda:InvokeFunction, Principal: events.amazonaws.com, SourceArn: !GetAtt RulePredictBatch.Arn}}
 
