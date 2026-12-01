@@ -44,8 +44,8 @@ class BackendApplicationTests {
 				"news_articles", "fduk_results", "prediction_history", "model_results",
 				// V11 C2 예측 게임
 				"game_profiles", "game_sessions", "game_ledger", "game_picks", "game_season_picks", "game_owned_items",
-				// V15 선수 이적 (12-1)
-				"transfers");
+				// V15 선수 이적, V16 선수 경력 (12-1)
+				"transfers", "player_careers");
 	}
 
 	@Test
