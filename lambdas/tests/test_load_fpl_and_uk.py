@@ -111,6 +111,18 @@ def test_bootstrap_known_name_is_stored_and_empty_becomes_null(store, connect, q
                  a=NDIAYE, b=GREALISH) == [[NDIAYE, "Iliman Ndiaye"], [GREALISH, None]]
 
 
+def test_bootstrap_without_the_player_info_keys_still_loads(store, connect, query):
+    # 리뷰 L10: birth_date·team_join_date·known_name 키가 없는 원본(FPL이 필드를 바꾼 경우)도 적재는 성공, 그 열은 NULL
+    boot = bootstrap()
+    for e in boot["elements"]:
+        for key in ("birth_date", "team_join_date", "known_name"):
+            e.pop(key, None)
+    result = load(store, connect, "fpl-bootstrap", boot, 1)
+    assert result["status"] == "success" and result["upserted"] == len(boot["elements"])
+    assert query("SELECT count(*), count(fpl_birth_date), count(team_join_date), count(known_name) FROM players") == [
+        [len(boot["elements"]), 0, 0, 0]]
+
+
 def test_bootstrap_reload_keeps_columns_filled_by_other_sources(store, connect, query):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     query("UPDATE players SET nationality = 'Senegal', name_ko = '은디아예', fd_birth_date = '2004-10-29', "

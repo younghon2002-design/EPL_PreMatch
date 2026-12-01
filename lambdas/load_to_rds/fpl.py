@@ -96,9 +96,11 @@ def parse_bootstrap(payload):
                 saves=as_int(e["saves"], f"{what}.saves"),
                 xg=as_decimal(e["expected_goals"], f"{what}.expected_goals", 999),
                 xa=as_decimal(e["expected_assists"], f"{what}.expected_assists", 999),
-                fpl_birth_date=as_optional_date(e["birth_date"], f"{what}.birth_date"),
-                team_join_date=as_optional_date(e["team_join_date"], f"{what}.team_join_date"),
-                known_name=e["known_name"] or None,  # 없으면 빈 문자열로 온다
+                # 12-1 선수 정보의 세 키는 없어도 된다(리뷰 L10): 선수 정보 보조 값이 빠져 핵심 FPL 적재(상태·부상 등)가
+                # 통째로 실패하지 않게. 키가 없으면 NULL로 쓴다. 값이 있는데 모양이 틀리면 지금처럼 파일 전체 실패
+                fpl_birth_date=as_optional_date(e.get("birth_date"), f"{what}.birth_date"),
+                team_join_date=as_optional_date(e.get("team_join_date"), f"{what}.team_join_date"),
+                known_name=e.get("known_name") or None,  # 없으면 빈 문자열로 온다
             ))
         except (KeyError, TypeError) as err:
             raise ParseError(f"{what}: missing field {err}") from err
