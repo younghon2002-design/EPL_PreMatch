@@ -251,6 +251,17 @@ def test_without_limits_the_body_is_read_as_before(server):
     assert len(http.get_bytes(server + "/big")) == BIG
 
 
+def test_get_bytes_and_get_json_pass_the_limits_on(server):
+    # 12-1 선수 정보: 위키백과(get_json)·위키데이터(get_bytes)도 본문·시간 상한을 쓴다
+    with pytest.raises(http.TooLarge, match=r"^GET .*/big failed: response is larger than 1000 bytes"):
+        http.get_bytes(server + "/big", max_bytes=1000)
+    with pytest.raises(http.TooLarge, match=r"^GET .*/big failed"):
+        http.get_json(server + "/big", max_bytes=1000)
+    with pytest.raises(http.NetworkError, match="took longer than 1s in total"):
+        http.get_bytes(server + "/slow", timeout=5, total_seconds=1)
+    assert len(http.get_bytes(server + "/big", max_bytes=BIG)) == BIG
+
+
 def test_error_body_is_read_only_up_to_what_is_kept(server):
     with pytest.raises(http.HttpError) as e:
         http.get_response(server + "/big-error")

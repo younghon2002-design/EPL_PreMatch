@@ -121,8 +121,9 @@ def failure_text(error):
     return str(error)[:MAX_FAILURE_TEXT]
 
 
-def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
-    return get_response(url, headers, timeout)[0]
+def get_bytes(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS, max_bytes=None, total_seconds=None):
+    """본문 바이트. max_bytes·total_seconds는 이 모듈 맨 위(주지 않으면 한 번에 읽는다)."""
+    return get_response(url, headers, timeout, max_bytes, total_seconds)[0]
 
 
 def _json(url, body, method="GET"):
@@ -132,8 +133,9 @@ def _json(url, body, method="GET"):
         raise BadResponse(f"{method} {url} returned non-JSON: {e}") from None
 
 
-def get_json(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS):
-    body, _ = get_response(url, {"Accept": "application/json", **(headers or {})}, timeout)
+def get_json(url, headers=None, timeout=DEFAULT_TIMEOUT_SECONDS, max_bytes=None, total_seconds=None):
+    """JSON 본문. max_bytes·total_seconds는 이 모듈 맨 위(주지 않으면 한 번에 읽는다)."""
+    body, _ = get_response(url, {"Accept": "application/json", **(headers or {})}, timeout, max_bytes, total_seconds)
     return _json(url, body)
 
 
