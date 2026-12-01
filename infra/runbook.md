@@ -817,7 +817,7 @@ unset PGPASSWORD
    - **옛 서버와 새 서버가 함께 응답하는 시간**: 새 서버는 부팅하며 V12·V13을 적용하고(그때부터 DB는 새 규칙), 옛 서버는 새 서버가 healthy가 된 뒤 등록 해제 30초를 거쳐 빠진다(10절 6). 1대면 그 사이 1~3분이다. 2대면 교체가 2라운드라 남은 옛 서버 한 대가 라운드 하나만큼(6~7분) 더 응답한다. 그동안 옛 서버로 간 요청
      - 시즌 예측: '그 외 팀'이 화면에 보이지만 저장하면 500(DB CHECK, 저장되지 않음). 옛 jar의 선택지는 상위 4팀이라 5~7위 팀으로 저장한 예측을 같은 내용으로 다시 보내도 400 `teamId: invalid`
      - 경기 예측: 50·100·300·500만 받는다. 10~490P 같은 값이 하나라도 든 저장은 요청 전체가 400
-     - `rules`에 `minStake`·`stakeStep`·`seasonMaxMultiplier`가 없다. 화면이 이 값을 쓰기 시작하면 없을 때도 견뎌야 한다(12-1 main 화면은 `stakes`·`seasonStakes`만 읽는다)
+     - `rules`에 `minStake`·`stakeStep`·`seasonMaxMultiplier`가 없다. 12-1 main 화면은 `stakeStep`·`minStake`도 읽고, `stakeStep`이 없으면 입력칸 없이 `stakes` 빠른 선택만 보여 견딘다(`frontend/src/pages/game/GamePage.jsx`. 12-1 배포 전 리뷰에서 새 화면 + V11 jar로 확인). `seasonMaxMultiplier`는 읽지 않는다(화면 상수 ×50)
    - V12·V13은 잠금을 **3초** 넘게 기다리면 실패한다(`lock_timeout`). 그 새 서버는 뜨지 않고 systemd가 5초 뒤 다시 시작한다(`Restart=always`). 잠금을 쥔 것이 곧 끝나면 다음 시작에 적용되고 배포는 이어진다. 평소에는 V13이 프로필을 모두 잠그는 동안(수 ms)만 게임 쓰기가 멈춘다. 계속 재시작하면 아래 '잠금 때문에 계속 재시작할 때'
 
    **잠금 때문에 계속 재시작할 때** (스크립트의 `new:` 줄이 몇 분째 healthy가 되지 않는다)
