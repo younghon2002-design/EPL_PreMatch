@@ -27,7 +27,7 @@ flowchart LR
     gw --> s3[("S3 버킷<br/>raw/ · artifacts/")]
     web -->|"부팅: DB 접속 정보"| sm["Secrets Manager<br/>epl/web-db · epl/api-keys"]
 
-    eb["EventBridge 예약"] --> collect["수집 Lambda 7개 (VPC 밖)"]
+    eb["EventBridge 예약"] --> collect["수집 Lambda 8개 (VPC 밖)"]
     eb --> loader
     collect -->|"원본 저장"| s3
     collect -->|"API 키"| sm
@@ -40,7 +40,7 @@ flowchart LR
 | 스택 | 무엇 | 언제 |
 | --- | --- | --- |
 | `epl-base` (`aws/base.yaml`) | S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS | 상시 (RDS는 세션 사이 중지) |
-| `epl-app` (`aws/app.yaml`) | 수집·적재 Lambda 8개, 예약, 알람 | 상시 (실행할 때만 과금) |
+| `epl-app` (`aws/app.yaml`) | 수집·적재 Lambda 9개(12-1부터 collect-player-info), 예약, 알람 | 상시 (실행할 때만 과금) |
 | `epl-asg` (`aws/asg.yaml`) | 웹 보안 그룹, 대상 그룹, Launch Template, ASG | 상시 (0대일 때 무료) |
 | `epl-alb` (`aws/alb.yaml`) | ALB, 리스너, 확장 정책(대상당 요청 600/분), 대시보드 | 세션 동안만 (시간 과금) |
 

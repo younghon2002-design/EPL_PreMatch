@@ -12,13 +12,14 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET·POST), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID, backend seed와 같은 값) |
+| `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET·POST), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID·영어 위키백과 문서 제목, backend seed와 같은 값), 12-1부터 `names_ko`(선수 한글 이름·국적 사전 `names_ko.json`), `transfer_windows`(이적 시장 기간), `wiki`(위키백과·위키데이터 주소·User-Agent) |
 | `collect_football_data/` | football-data.org 시즌 전체 경기·순위 |
 | `collect_fpl/` | FPL bootstrap-static(선수·부상·팀·라운드), fixtures |
 | `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
 | `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 35분 안의 경기만, 5분마다, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
+| `collect_player_info/` | 12-1 선수 정보: football-data·API-Football 팀 명단, 위키백과 이적, 위키데이터 경력 (모드 4개). 아래 '선수 정보' |
 | `collect_news/` | 7-1 뉴스: BBC·Sky·Athletic RSS 62개(`feeds.json`) → 새 기사만 Gemini 한국어 제목·요약 → 원본 `news`. 아래 '뉴스 수집'. PLAN 7절·9절 collect-news |
 | `tools/import_api_football_manual.py` | 일회성: 수동 저장한 API-Football 원본(`data/apifootball/season2026`)을 표준 원본 묶음으로 바꿔 `data/raw/`에 넣는다 (외부 호출 없음) |
 | `tools/upload_model_outputs.py` | 9-a: 팀원 모델 결과(전용 브랜치 `model-outputs`)를 원본 저장소(S3 또는 `data/raw/`)에 올린다. 보통은 `infra/aws/upload-model-outputs.ps1`이 부른다(아래 '팀원 모델 결과') |
@@ -61,8 +62,8 @@
 
 8-a에서는 알람 두 개를 둔다(`infra/aws/app.yaml`).
 
-- `epl-lambda-errors`: **우리 함수 8개**의 Lambda `Errors`(예외·시간 초과) 합을 보는 수식 알람. 11-18까지는 계정 전체 지표라 같은 Learner Lab 계정의 다른 Lambda 오류에도 울렸다
-- `epl-failed-runs`: 8개 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외)
+- `epl-lambda-errors`: **우리 함수 8개**의 Lambda `Errors`(예외·시간 초과) 합을 보는 수식 알람. 11-18까지는 계정 전체 지표라 같은 Learner Lab 계정의 다른 Lambda 오류에도 울렸다. 수식은 지표 10개까지라 12-1에 더한 `collect_player_info`는 `epl-lambda-errors-2`가 본다
+- `epl-failed-runs`: 모든 함수 로그 그룹의 ERROR 줄을 세는 `EplPreMatch/FailedRuns`(수집 실행 `failed`, 적재 묶음의 적재 예외)
 
  대응은 `infra/runbook.md` 5절. 그 밖(아무것도 받지 못했지만 실패가 아닌 실행)은 `lastSuccessAt`이 오래되는 것으로 드러난다.
 
@@ -77,6 +78,10 @@
 | `football-data-uk-history` | collect-football-data-uk (`{"mode": "history"}`) | fduk_results(V8): 2011/12~2025/26 결과. 15시즌 CSV를 JSON 묶음 하나에 담는다(아래 'Elo 기준선') |
 | `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
+| `football-data-teams` | collect-player-info (`fd-squads`) | players.footballdata_id·fd_birth_date·nationality, 이어서 사전 → name_ko·nationality_ko (12-1, 아래 '선수 정보') |
+| `api-football-squads` | collect-player-info (`af-squads`) | players.apifootball_id·apifootball_match·shirt_number (12-1) |
+| `wikidata-careers` | collect-player-info (`wikidata`) | players.wikidata_id·wikidata_birth_date·wikidata_label_ko, player_careers (V16) |
+| `wiki-transfers` | collect-player-info (`wiki-transfers`) | transfers (V15) |
 | `news` | collect-news | news_articles (V1): 새 기사 insert, 같은 기사는 team_ids만 바꾸고 한국어 제목·요약은 비었을 때만 채운다. 사진 주소(V10 `thumbnail_url`)는 새 값이면 바꾸고 null이면 그대로, `click_count`는 건드리지 않는다. 지우지 않고 계속 보관한다(11-26, 아래 '뉴스 수집') |
 | `model-predictions` (.csv) | model-batch (팀원 모델 배치, 업로드 도구가 올림) | prediction_history(모든 계산), predictions(`xg-poisson-v1` 표시 행). 경기는 시즌 + 홈·원정 API-Football 팀 ID로 찾는다(아래 '팀원 모델 결과') |
 | `model-ratings` · `model-simulation` · `model-performance` | model-batch | model_results(종류·모델·계산 시각마다 JSON 한 행). 팀원 팀 객체 `{apifootballId, name}`을 `teams.apifootball_id`로 찾아 우리 팀 요약으로 바꾸고, `fixtureId` 옆에 우리 `matchId`를 붙인다 |
@@ -112,13 +117,39 @@ V4 마이그레이션 주석의 'xG 값은 3-2(football-data.co.uk)·3-3(API-Foo
 - 한 단어 이름이 web_name과 같고(`Gabriel`, `Rodri`) 포지션도 같음. COMPATIBLE(M↔DEF 등)로는 부족하다. 다른 단서가 없어서다.
 - 성 일치 + 포지션이 COMPATIBLE(풀백·윙백 DEF↔MID 등) + API 이름의 첫 글자가 FPL `first_name` 첫 글자와 같음. 이니셜(`D. Henderson`)이든 다 적힌 이름(`Dean Henderson`)이든 같다. 성 한 단어뿐인 API 이름은 첫 글자를 볼 수 없어 포지션만 본다.
 
-**weak** = 그 밖의 이름 일치(한 단어 이름인데 포지션이 다름, 성 일치인데 포지션·첫 글자가 다름, 마지막 단어, 겹치는 단어), **leftover** = 남은 한 쌍(actual만). `players.apifootball_id`에는 strong만 저장한다. weak·leftover는 그 라인업에만 쓰고 다음 적재에서 다시 찾는다. 성만 같고 이름 첫 글자와 포지션이 둘 다 다르면(D. Henderson GK ↔ Jordan Henderson MID) 어느 단계에서도 짝이 아니다. 같은 선수에 다른 API 선수가 strong으로 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률과 단계별 수 `byStage: {saved, strong, weak, leftover}`가 나온다(actual은 단계마다 FPL 선발과의 일치 수 `agreeWithFpl`도). saved는 적재 전 저장된 짝과 이번 적재 앞 경기에서 strong으로 저장한 짝이다.
+**weak** = 그 밖의 이름 일치(한 단어 이름인데 포지션이 다름, 성 일치인데 포지션·첫 글자가 다름, 마지막 단어, 겹치는 단어), **leftover** = 남은 한 쌍(actual만). `players.apifootball_id`에는 strong만 저장한다(라인업 적재). weak·leftover는 그 라인업에만 쓰고 다음 적재에서 다시 찾는다. 12-1부터 API-Football 팀 명단 적재(아래 '선수 정보')는 weak도 나이 ±1·포지션이 같을 때 저장한다(결정 ①). 성만 같고 이름 첫 글자와 포지션이 둘 다 다르면(D. Henderson GK ↔ Jordan Henderson MID) 어느 단계에서도 짝이 아니다. 같은 선수에 다른 API 선수가 strong으로 붙는 충돌은 저장하지 않고 `conflicts`로 돌려준다. 못 찾은 선발은 `player_id` null로 남기고 `unmapped`로 돌려준다(줄·순서·grid는 남는다). 적재 결과의 `lineupCheck`에 매핑률과 단계별 수 `byStage: {saved, strong, weak, leftover}`가 나온다(actual은 단계마다 FPL 선발과의 일치 수 `agreeWithFpl`도). saved는 적재 전 저장된 짝과 이번 적재 앞 경기에서 strong으로 저장한 짝이다.
 
 라인업 `players`는 backend `Lineup.Slot` 형식 `{player_id, line, order, badge, grid}`에 매핑 흔적 `{apifootball_id, apifootball_name, mapped_by}`를 더한 것이다. `grid`는 API-Football 경기장 위치 `"행:열"` 그대로다(행 1 = 골키퍼, 열 1 = 그 팀의 왼쪽). `mapped_by`는 그 적재에서 짝을 찾은 단계(`saved`·`strong`·`weak`·`leftover`, 못 찾았으면 null)라, 처음 strong으로 찾은 선수는 다시 적재하면 `saved`가 된다. 매핑에 실패한 자리도 API 선수 이름·ID가 남는다. backend는 모르는 키를 무시한다(3-3b). `badge`는 이 적재가 정하는 값(지금은 null)이고 이전 값을 이어받지 않는다. 다시 적재해도 `hit_count`는 지우지 않는다.
 
 오래된 원본이 새 데이터를 덮지 않게 match_stats·lineups는 기준 시각(묶음의 경기별 `fetchedAt`, 없으면 원본 키의 저장 시각)이 저장된 `fetched_at`보다 새롭거나 같을 때만 덮는다(`lineups.fetched_at`은 V7, NULL인 예전 행은 덮는다). 통계·라인업이 모두 막힌 경기는 `skippedBy.olderThanStored`(예상된 건너뛰기), 막힌 쓰기 수는 결과의 `stale: {stats, lineups}`에 나온다. `matches.apifootball_fixture_id`는 막지 않는다.
 
 **경기별 선수 기록 나누기**: FPL live는 라운드 합계라, 그 라운드에 경기가 둘이거나(더블 게임위크) 지금 소속 팀이 그 경기 팀이 아니면(이적. 합류일이 킥오프보다 늦은 경우 포함) 경기 하나에 붙일 수 없다. 이런 선수만 `collect_fpl_history`가 element-summary를 받아 두고, load-to-rds는 그 경기별 기록과 그때 소속(`was_home`)을 쓴다. 판단 규칙은 `common/fpl.py` 하나를 수집·적재가 같이 쓴다.
+
+## 선수 정보 (12-1)
+
+intent `docs/intent/stage-player-info.md`, 응답은 `docs/api/conventions.md` '선수 정보', 배포·첫 실행은 `infra/runbook.md` 1-i.
+
+**수집** `collect_player_info` (VPC 밖, 예약 동시성 1, event의 `mode` 필수):
+
+| 모드 | 받는 것 | 원본 | 언제 |
+| --- | --- | --- | --- |
+| `fd-squads` | football-data 대회 팀 명단 1회(이름·생년월일·국적) | `football-data-teams` (응답 그대로) | session-start마다 |
+| `af-squads` | API-Football 팀 명단 팀마다 1회(`teams`로 고름). 한 실행 최대 20회, 응답의 남은 하루 호출이 30 이하면 멈추고 `partial`(`skipped.keepRemaining`) | `api-football-squads` | 수동만 |
+| `wiki-transfers` | 위키백과 이적 문서(`action=parse`, wikitext·revid) 창마다 1회. `windows`가 없으면 이적 시장 기간(`common/transfer_windows.py`, 여는 날 ~ 마감 + 7일)에만, 그날 원본이 없을 때만 | `wiki-transfers` | 예약 2시간마다·session-start, 수동(`windows`) |
+| `wikidata` | 위키데이터 SPARQL 팀마다 1회(출생 1980 이후, 한국어 라벨, deprecated 뺌), 호출당 90초까지 | `wikidata-careers` (SPARQL JSON 글자 그대로) | 수동만 |
+
+위키백과·위키데이터 User-Agent는 프로젝트 이름 + 저장소 주소(이메일 없음, `common/wiki.py`). 우리 팀 ↔ 위키 문서 제목은 `common/teams.WIKIPEDIA_TITLES`.
+
+**적재** (적재 순서: fpl-bootstrap → … → football-data-teams → api-football-squads → wikidata-careers → wiki-transfers):
+- `football-data-teams`(스냅숏, `load_to_rds/player_info.py`): 팀 안 1:1 이름 매칭(`load_to_rds/player_match.py`: 정확 → 악센트(순서 바뀐 이름 포함) → 성만(같은 생년월일, 1월 1일 아님) → 생년월일 단독(양쪽 모두 하나뿐)). 저장된 `footballdata_id`를 먼저 쓴다. `nationality`·`fd_birth_date`. 이어서 한글 사전(`common/names_ko.json`, 키 `fpl_code`)을 모든 선수에 옮긴다(`name_ko`·`nationality_ko`, 사전에 없으면 NULL)
+- `api-football-squads`(증분): 공식 선발 매핑(`match_starters`, squad=True). **strong은 저장, weak는 나이 ±1(API age ↔ FPL·football-data 생년월일)과 포지션이 같을 때만 저장**(`apifootball_match` = `squad-strong`·`squad-weak`). 빈 칸만 채운다. 등번호는 짝이 있고 지금 팀 명단일 때만
+- `wikidata-careers`(증분, `load_to_rds/wikidata_careers.py`): 이름(정확·악센트) + 위키데이터 생년월일(일)이 FPL 또는 football-data와 같을 때만 짝(그 구단 결과 안에서는 성만 + 생년월일도). `wikidata_id`·`wikidata_birth_date`·`wikidata_label_ko`(대조용). 경력은 국가대표·여자 팀을 빼고 유스·임대 표시. (선수, 문장 id) UPSERT, 사라진 문장은 `removed_at`
+- `wiki-transfers`(증분, `load_to_rds/wiki_transfers.py`): 표 머리글이 정해진 두 모양(이적·임대)이 아니면 파일 전체 실패, 날짜·이름 없는 행은 `badRow`(partial), 우리 팀이 안 낀 행은 `notOurTeams`(예상). 선수 짝은 받은 팀 안 정확 → 악센트 → 성만(FPL 합류일 = 이적 날짜), 못 찾으면 전체 정확·악센트. (창, row_key) UPSERT, 사라진 행은 `removed_at`, 오래된 원본은 창 단위로 건너뜀
+- 매칭 실패 목록 `unmatched`(최대 200)·단계별 수 `matchStages`·생년월일 충돌 `birthDateConflicts` 등은 결과와 `collection_runs.details`에 남는다. `unmatchedPlayers`·`weakRejected`·`birthDateConflicts`는 매핑 품질 경고라 status를 바꾸지 않는다
+
+**보일 생년월일**은 backend `PlayerInfo`가 출처별 값(FPL·football-data·위키데이터)에서 고른다(conventions '생년월일').
+
+**로컬 확인** (외부 호출 없음): `scripts\research_to_raw.py`가 12-1 조사 원본(`data/research/`)을 수집 형식으로 `data/raw/`에 옮기고, `run_local.py load_to_rds --set source=<원본>`으로 로컬 DB에 적재한다. 검수 도구: `scripts\names_review_list.py`(주요 100명), `scripts\names_ko_vs_wikidata.py`(사전 ↔ 위키데이터 한국어 라벨).
 
 ## 환경변수
 
@@ -476,7 +507,7 @@ zip 내용 테스트는 `tests/test_build_zips.py`다(pip 대신 가짜 설치�
 
 로컬 테스트는 `requirements-dev.txt`의 boto3와 가짜 S3(moto)로 저장·덮어쓰기 금지(412·409)·응답을 잃은 재시도·자리 파일·목록 페이지를 확인한다(`tests/test_s3_storage.py`, 가짜 자격 증명만 쓰고 AWS에 닿지 않음). 실제 버킷 확인은 8단계.
 
-제한 시간: 수집 함수 7개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다. 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
+제한 시간: 수집 함수 8개는 같은 규칙(`common/deadline.py`)으로 남은 실행 시간을 본다(collect_player_info `wikidata`는 호출 한 번이 90초까지라 30초 대신 90초로 센다). 외부 호출마다 먼저 `남은 시간 >= 호출 간격(첫 호출은 0) + HTTP 대기 최대 30초 + 저장 여유`인지 확인하고, 모자라면 남은 호출을 하지 않고 받은 것을 저장한 뒤 결과의 `skipped`에 `overTime`으로 남긴다(`status`는 `failed`). 그래서 Lambda가 시간 초과로 끝나 받은 원본을 버리는 일은 없다. 로컬 실행(`run_local.py`, context 없음)에는 적용하지 않는다.
 
 - 이름: API-Football 수집 함수는 경기 `overTime`, 날짜 조회 `dateQueryOverTime`. collect_fpl·collect_football_data·collect_football_data_uk는 받지 못한 source를 `overTime`에, collect_fpl_history는 `roundsOverTime`·`summariesOverTime`에 남긴다(받지 못한 선수는 `summariesNotFetched`에도 들어간다).
 - Lambda 제한 시간은 첫 호출에 필요한 시간(자리 파일 1개면 75초, 2개인 collect_fpl·collect_football_data는 88초)보다 길게 둔다. 그보다 짧으면 한 번도 부르지 않고 `overTime`으로 끝난다.

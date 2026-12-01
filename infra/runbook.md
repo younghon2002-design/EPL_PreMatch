@@ -1,11 +1,11 @@
 # 8-a·8-b 운영 런북 (Learner Lab)
 
-수집 7개(7-1부터 collect-news) + 적재 1개 + 예측 배치 1개(9-b, 1-g) Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
+수집 8개(7-1부터 collect-news, 12-1부터 collect-player-info) + 적재 1개 + 예측 배치 1개(9-b, 1-g) Lambda, S3, RDS, 웹 서버(8-b부터 ALB + Auto Scaling, 예비 EC2 epl-web)를 Learner Lab에서 돌리는 절차다. Claude Code는 AWS를 부르지 않는다. 아래 명령은 영훈이 로컬 PowerShell(리포 루트)이나 EC2에서 실행한다. 비밀번호·API 키는 화면·로그·커밋에 남기지 않는다. 구성 그림은 `infra/README.md`.
 
 | 스크립트 | 하는 일 |
 | --- | --- |
 | `infra/aws/deploy-base.ps1` | `epl-base` 스택: S3 버킷, S3 게이트웨이 엔드포인트, 보안 그룹, RDS PostgreSQL 16.15 |
-| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 8개(예측 배치 zip이 있으면 9개, 1-g), 예약 실행, 알람 |
+| `infra/aws/deploy-app.ps1` | zip 빌드 → `artifacts/` 업로드 → `epl-app` 스택: Lambda 9개(예측 배치 zip이 있으면 10개, 1-g. 12-1부터 `epl-collect-player-info`, 1-i), 예약 실행, 알람 |
 | `infra/aws/deploy-asg.ps1` | (8-b) jar 빌드 → `artifacts/web/` 업로드 → `epl-asg` 스택: 보안 그룹, 대상 그룹, Launch Template, ASG. 스택은 시작 템플릿 버전만 바꾸고, 인스턴스 교체는 스크립트가 한다(새 것 먼저, 1-c, 10절) |
 | `infra/aws/session-start.ps1` | 세션 시작 (2절). `-Web asg`면 `epl-alb` 스택(ALB·확장 정책·대시보드)을 만들고 ASG를 1대로 |
 | `infra/aws/session-end.ps1` | 세션 종료 (3절). ASG 0대, `epl-alb` 삭제, 남은 과금 리소스 확인 |
@@ -719,6 +719,7 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 | 예약 공식 선발(5분마다) | 날짜 조회 6시간에 1번(경기가 없어도), 1~2 | 세션 안 킥오프 1경기당 +7 |
 | 4-e 다시 받기(필요할 때만) | 0 | 20 |
 | 합 | 약 15~25 | 약 80 |
+| 선수 정보 API-Football 팀 명단 (12-1, 수동, 1-i 6-d) | 평소 0, 그날 20 | 20 (응답의 남은 하루 호출이 30 이하면 멈춤) |
 
 - 13라운드 킥오프는 UTC 저녁(KST 새벽)이라 KST 낮·저녁 세션에는 공식 선발 호출이 거의 없다. 세션 안에 킥오프가 있으면 2절대로 그 몫(경기당 7)을 남긴다
 - 같은 UTC 날에 로컬 수집을 돌리지 않는다(2절). 남은 호출은 Logs Insights `epl/api-football-quota`의 `dayRemaining`
@@ -860,6 +861,145 @@ unset PGPASSWORD
 
 **되돌리기**: 웹은 `deploy-asg.ps1 -JarKey <3에서 적은 키>`(10절). V12·V13은 남는다(옛 jar도 그 DB에서 뜬다). 옛 jar는 3의 '함께 응답하는 시간'과 같은 제한(그 외 팀 저장 500, 10P 단위 저장 400, 5~7위 팀 예측 재전송 400)이 다음 배포까지 계속된다. 환불은 되돌리지 않는다(거래 내역에 남은 한 번뿐인 정리)
 
+## 1-i. 선수 정보 배포 (V14·V15·V16, `epl-collect-player-info`, 12-1)
+
+**이 절을 하는 조건**: 리포가 선수 정보 커밋을 담고 있다(`.\gradlew.bat test --rerun-tasks`, `lambdas\.venv\Scripts\python.exe -m pytest` 통과). 게임 규칙 배포(1-h)가 끝난 뒤의 두 번째 배포다(intent `stage-player-info.md`). 바뀌는 것:
+- DB: V14(`players` 열: 출처별 생년월일·합류일·known_name·국적·등번호·한글 이름·짝 ID), V15(`transfers`), V16(`player_careers`, `players.wikidata_label_ko`). 모두 추가만이다
+- 웹(jar): 선수가 나오는 9곳의 선수 정보 필드, 선수 페이지 `transfers`·`career`, 팀 상세 `transfers` (`docs/api/conventions.md` '선수 정보')
+- Lambda: 새 수집 함수 `epl-collect-player-info`(VPC 밖, 600초, 512MB, 예약 동시성 1), 적재 원본 4종, FPL 적재가 V14 열을 쓴다
+- 예약 `epl-collect-player-info`(2시간마다 :35, `{"mode": "wiki-transfers"}`), 알람 `epl-lambda-errors-2`
+
+**왜 이 순서인가**: 새 적재는 V14 열(`fpl_birth_date` 등)을 쓴다. V14보다 먼저 돌면 FPL 적재가 `column fpl_birth_date does not exist`로 실패한다(1-d 뉴스 V10과 같은 경우). 그래서 웹(`deploy-asg.ps1 -AllowMigration`, 첫 새 인스턴스가 V14~V16 적용) **다음에** `deploy-app.ps1`. 그 사이 옛 적재는 새 열·표를 모르므로 그대로 돈다. 옛 jar도 V16 DB에서 뜬다(엔티티가 매핑한 열만 검사). 새 표는 Flyway 소유자가 만들어 `epl_loader`에 기본 권한(SELECT·INSERT·UPDATE, DELETE 없음)이 자동으로 붙는다(`infra/sql/loader-role.sql`). 적재 예약은 그대로 둬도 된다.
+
+1. **빌드** (PC): 1-h 1과 같다(팀원 새 화면도 같은 배포에 넣으면 머지·pull 먼저). 마이그레이션 확인 → 마지막 세 줄이 `V14__players_info.sql`, `V15__transfers.sql`, `V16__player_careers.sql`
+
+```powershell
+. .\infra\aws\common.ps1; Get-JarMigrations backend\build\libs\app.jar | Select-Object -Last 3
+```
+
+2. **웹 배포**: 1-h 3처럼 지금 jar 키를 적고, 미리 보기(`-AllowMigration` 없이) → `new: V14__players_info.sql, V15__transfers.sql, V16__player_careers.sql` 세 개면 배포
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -SkipBuild                 # 미리 보기: 새 마이그레이션 셋을 출력하고 멈춘다
+.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
+```
+
+   - 열·표 추가뿐이라 잠금 대기가 짧고 롤링 그대로다(`lock_timeout` 설정 없음). 옛 서버와 함께 응답하는 1~3분 동안 옛 서버는 새 필드를 내보내지 않는다(필드 추가만이라 화면은 깨지지 않는다)
+
+3. **앱 배포** (zip 9개, 예측 배치 zip이 있으면 10개)
+
+```powershell
+.\infra\aws\deploy-app.ps1
+aws lambda get-function-configuration --function-name epl-collect-player-info --query "[Timeout, MemorySize]" --output text   # 600 512
+aws lambda get-function-concurrency --function-name epl-collect-player-info --output text                                       # 1
+aws events describe-rule --name epl-collect-player-info --query "[ScheduleExpression, State]" --output text                     # cron(35 0/2 * * ? *) ENABLED
+aws cloudwatch describe-alarms --alarm-names epl-lambda-errors-2 --query "MetricAlarms[].StateValue" --output text               # OK (처음엔 INSUFFICIENT_DATA)
+```
+
+4. **권한 확인** (SSM psql, 1-g 4-a의 CA 확인 → 둘째 블록 뒤)
+
+```bash
+psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success" \
+  -c "SELECT t, has_table_privilege('epl_loader', t, 'INSERT'), has_table_privilege('epl_loader', t, 'DELETE') FROM unnest(ARRAY['transfers', 'player_careers']) t"
+unset PGPASSWORD
+```
+
+   - 기대: `16`, `transfers|t|f`, `player_careers|t|f`
+
+5. **첫 적재 준비: FPL 다시 적재**. 마지막 FPL 원본은 옛 적재가 넣어 V14 열(생년월일·합류일·known_name)이 비어 있다. 이름 매칭의 '성만(생년월일 같음)'·'생년월일 단독'과 위키 이적의 '성만(합류일 = 이적 날짜)'이 이 열을 쓰므로, 명단보다 **먼저** 가장 최근 FPL 원본을 key 지정 없이 다시 적재한다(pending은 이미 적재한 스냅숏을 다시 넣지 않는다)
+
+```powershell
+. .\infra\aws\common.ps1
+(Invoke-Fn epl-load-to-rds '{"source": "fpl-bootstrap"}').Body | Select-Object key, status, upserted
+```
+
+6. **수집 (수동, 이 순서)**. 결과의 `status`·`skipped`·`failed`를 적는다
+   - a. football-data 팀 명단 (1회): `(Invoke-Fn epl-collect-player-info '{"mode": "fd-squads"}').Body | Select-Object status, teams, players, key` → `success`, `teams` 20, `players` 550 안팎
+   - b. **위키 접속 시험** (Lambda에서 위키백과·위키데이터에 붙는지 아직 확인하지 않았다): `{"mode": "wiki-transfers", "windows": ["2026-06"]}`(1회)와 `{"mode": "wikidata", "teams": [57]}`(아스널 1팀). 둘 다 `success`면 c. 403·429·연결 오류면 아래 '위키 접속이 막힐 때'
+   - c. 나머지: `{"mode": "wiki-transfers", "windows": ["2025-06", "2026-01"]}`(2회), `{"mode": "wikidata"}`(20팀, 최대 10분. 아스널을 한 번 더 받아도 된다). 시간이 모자라면 `skipped.overTime`의 팀을 `{"mode": "wikidata", "teams": [...]}`로 이어 받는다
+   - d. **API-Football 팀 명단**: PL 경기가 없는 평일 세션에(4시간 세션 예약 수집 15~25회 + 20회). 먼저 남은 호출을 본다(Logs Insights `epl/api-football-quota`의 `dayRemaining`). `{"mode": "af-squads"}` → 20회. 응답의 남은 하루 호출이 **30 이하**가 되면 멈추고 `partial`이고, `skipped.keepRemaining`의 팀은 다음 날 `{"mode": "af-squads", "teams": [...]}`로 이어 받는다(코드에 고정한 상한: 한 실행 20회, 30회 보존). 같은 UTC 날에 로컬 수집을 돌리지 않는다(2절)
+
+```powershell
+. .\infra\aws\common.ps1
+(Invoke-Fn epl-collect-player-info '{"mode": "wiki-transfers", "windows": ["2026-06"]}').Body | Select-Object status, saved, failed, key
+(Invoke-Fn epl-collect-player-info '{"mode": "wikidata", "teams": [57]}').Body | Select-Object status, saved, failed, characters, key
+(Invoke-Fn epl-collect-player-info '{"mode": "af-squads"}').Body | Select-Object status, saved, skipped, calls, quota
+```
+
+   - 예약 동시성 1이라 다른 실행(예: :35 예약)이 도는 중이면 `TooManyRequestsException`이다. 1~2분 뒤 다시 부른다
+
+7. **적재** (원본 4종, 적재 순서는 football-data-teams → api-football-squads → wikidata-careers → wiki-transfers)
+
+```powershell
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "sources": ["football-data-teams", "api-football-squads", "wikidata-careers", "wiki-transfers"], "days": 2, "entryPoint": "manual"}').Body
+```
+
+8. **확인 SQL** (SSM psql). 완성 기준(intent 6절)의 숫자다
+
+```sql
+-- 사진·국적·나이·한글 이름 (status u 제외)
+SELECT count(*) AS players,
+       count(apifootball_id) AS photo, count(nationality) AS nationality,
+       count(coalesce(fpl_birth_date, fd_birth_date, wikidata_birth_date)) AS birth, count(name_ko) AS name_ko,
+       count(shirt_number) AS shirt, count(wikidata_id) AS wikidata
+FROM players WHERE status <> 'u';
+SELECT apifootball_match, count(*) FROM players WHERE apifootball_id IS NOT NULL GROUP BY 1;
+-- 위키 이적: 창별 행·짝·이적료 종류
+SELECT window_code, kind, count(*), count(player_id) AS matched FROM transfers WHERE removed_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT window_code, fee_type, count(*) FROM transfers WHERE removed_at IS NULL AND kind = 'transfer' GROUP BY 1, 2 ORDER BY 1, 2;
+-- 경력: 짝지어진 선수, 사람당 구단 수, 시작 연도가 있는 비율
+SELECT count(DISTINCT player_id) AS players, round(count(*)::numeric / nullif(count(DISTINCT player_id), 0), 1) AS per_player,
+       round(100.0 * count(starts_on) / nullif(count(*), 0), 1) AS with_start_pct
+FROM player_careers WHERE removed_at IS NULL;
+-- 실패 목록(매칭 못 찾음·weak 거절·생년월일 충돌)과 단계별 수
+SELECT details->'matchStages', jsonb_array_length(coalesce(details->'unmatched', '[]')), left(details->>'key', 60)
+FROM collection_runs WHERE source = 'collect-player-info' ORDER BY run_id DESC LIMIT 6;
+SELECT jsonb_array_elements(details->'unmatched') FROM collection_runs WHERE source = 'collect-player-info'
+  AND details->>'key' LIKE 'raw/football-data-teams/%' ORDER BY run_id DESC LIMIT 30;
+```
+
+   그리고 ALB로 `/api/teams/57`(`squad.*.nameKo`·`photoUrl`, `transfers.window`), `/api/players/<사카 id>`(`birthDate`·`age`·`transfers`·`career`)
+
+9. **한글 이름 검수** (영훈, PC): `python scripts\names_review_list.py`(팀마다 출전 상위 5명 = 100명). 고친 값은 `lambdas/common/names_ko.json`의 `ko`와 `"reviewed": true`로(한 커밋). 위키데이터 한국어 라벨과 다른 선수는 로컬은 `lambdas\.venv\Scripts\python.exe scripts\names_ko_vs_wikidata.py`, RDS는 `SELECT p.fpl_code, t.tla, p.web_name, p.name_ko, p.wikidata_label_ko FROM players p JOIN teams t USING (team_id) WHERE p.wikidata_id IS NOT NULL AND p.name_ko IS DISTINCT FROM p.wikidata_label_ko ORDER BY t.tla`. 사전을 고친 뒤에는 `deploy-app.ps1`(적재 zip에 사전이 들어간다) → 다음 football-data 적재(세션마다)가 `name_ko`를 바꾼다
+
+**이후 세션**: session-start 5단계가 `fd-squads`(1회)와 `wiki-transfers`(이적 시장 기간에만 받음, 2절)를 부른다. API-Football 명단·위키데이터는 수동만이다. 이적 시장이 닫힌 뒤(예: 2027-02-01 + 7일) 위키데이터 `{"mode": "wikidata"}`를 한 번 더 돌리면 경력이 새 이적을 따라간다.
+
+**이적 시장 기간 날짜** (`lambdas/common/transfer_windows.py`): 2026-06은 위키 원본 첫 문단으로 확인했다. 2025-06·2026-01·2027-01은 확인하지 않은 값이다(지난 두 창은 수동 적재라 기간 판정에 안 쓰인다). 2027-01 페이지(`List of English football transfers winter 2026–27`)가 생기면 첫 문단의 기간을 보고 다르면 고친다(코드 + 테스트 `test_transfer_windows.py`, 배포).
+
+**위키 접속이 막힐 때** (6-b가 `failed`이고 HTTP 403·429나 연결 오류)
+1. **영훈 PC에서 같은 수집 코드를 돌려 S3에 바로 쓴다**. 키 규칙(`raw/<source>/<날짜>/<HHmm>.json`)·예약 잠금·같은 키 덮어쓰기 금지가 Lambda와 똑같다(`common/storage.py`의 s3 모드). Learner Lab 자격 증명(`set-credentials.ps1`)과 버킷 이름이 필요하다
+
+```powershell
+. .\infra\aws\common.ps1
+$env:STORAGE = 's3'; $env:S3_BUCKET = (Get-StackOutputs epl-base)['BucketName']; $env:AWS_DEFAULT_REGION = 'us-east-1'
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_player_info --set mode=wikidata --set "teams=[57]"
+'{"mode": "wiki-transfers", "windows": ["2025-06", "2026-01", "2026-06"]}' | Set-Content -Encoding ascii data\wiki-event.json
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py collect_player_info --event-file data\wiki-event.json
+Remove-Item Env:STORAGE, Env:S3_BUCKET
+```
+
+   - 따옴표가 든 event는 파일로 넘긴다(PowerShell 5.1이 실행 파일 인자의 `"`를 지운다, 0절). `teams=[57]`처럼 따옴표가 없는 값은 `--set`으로 된다. PC의 boto3는 `lambdas\requirements-dev.txt`에 있다. `data\`는 커밋하지 않는다
+2. **PC에서 S3에 쓸 수 없으면**: `STORAGE`를 빼고(기본 `local`) 받아 `data\raw\<source>\...`에 저장한 뒤, 같은 상대 경로를 키로 올린다. 같은 키가 있으면 올리지 않는다(덮어쓰기 금지)
+
+```powershell
+. .\infra\aws\common.ps1; $bucket = (Get-StackOutputs epl-base)['BucketName']
+$key = 'raw/wikidata-careers/2026-12-05/0310.json'   # data\ 아래 경로 그대로
+aws s3api put-object --bucket $bucket --key $key --body "data\$($key -replace '/', '\')" --if-none-match '*'
+# CLI가 --if-none-match를 모르면 먼저: aws s3api head-object --bucket $bucket --key $key  (404여야 올린다)
+```
+
+3. 올린 뒤 7의 적재(`pending`) 또는 `{"source": "wikidata-careers", "key": "<키>"}`
+4. **429는 하루 쉬고** 다시 시도한다. 같은 날 되풀이해 부르지 않는다
+5. 자동 갱신(:35 예약)이 Lambda에서 계속 막히면 `aws events disable-rule --name epl-collect-player-info`로 끄고, 이적 시장 기간에는 1처럼 PC에서 `wiki-transfers`를 하루 한 번 돌린다
+
+**알람**: `epl-lambda-errors-2`는 이 함수(`epl-collect-player-info`)의 예외·시간 초과다(`epl-lambda-errors`가 지표 10개 한도에 차서 나눴다). 수집 실패(`status` failed)는 다른 수집 함수처럼 `epl-failed-runs`(ERROR 한 줄). `partial`(API-Football 30회 보존으로 멈춤)은 알람이 아니다.
+
+**되돌리기**
+- 예약만: `aws events disable-rule --name epl-collect-player-info`. 넣은 데이터는 그대로다
+- 잘못 저장된 weak 사진 짝(SSM psql, 마스터 사용자): `UPDATE players SET apifootball_id = NULL, apifootball_match = NULL WHERE apifootball_match = 'squad-weak';` (strong·라인업 짝은 그대로, 다음 명단 적재가 다시 찾는다)
+- 웹: `deploy-asg.ps1 -JarKey <2에서 적은 키>`. V14~V16은 남는다(옛 jar도 그 DB에서 뜬다)
+- Lambda: 옛 커밋에서 `deploy-app.ps1`. 옛 적재는 새 열·표를 모르고 그대로 돈다. 새 함수·알람·예약은 스택에서 빠진다
+
 ## 2. 세션 시작
 
 ```powershell
@@ -896,6 +1036,7 @@ unset PGPASSWORD
 - 경기일에는 `-MatchStatsLimit`을 낮춰(`-Backfill`과 함께일 때만 쓰인다. 없으면 collect_match_stats 기본 15, 1-g '묶어서 할 때'의 세션 시작 옵션) collect_lineups 몫(경기당 최대 7회: 킥오프 35분 전부터 5분마다)을 남긴다. API-Football 하루 100회 ≈ 세션 시작 백필(`-MatchStatsLimit`) + 공식 선발(세션 안 경기 수 × 7 + 날짜 조회 2~4) + 예약 경기 통계(2시간마다 날짜 2 + 끝난 경기 1회씩). 4시간 세션에 드는 경기는 많아야 7경기 정도라 100 − 20 − 53 = 27이 남고 예약 경기 통계는 16회 안팎이다. 그래서 20을 쓴다. 실측대로(킥오프 20~25분 전 등장)면 공식 선발은 경기당 3~4회다
 - 보안 그룹에 0.0.0.0/0 규칙이 남아 있으면 경고가 나온다. `-RemoveOpenRules`로 지운다
 - 수동 적재는 예약 실행을 켜기 전에 끝낸다(예약 동시성 1이라 겹치면 `TooManyRequestsException`, 스크립트는 1분 뒤 다시 시도)
+- **5단계 선수 정보** (12-1, 1-i 뒤부터): `epl-collect-player-info`가 있으면 `fd-squads`(football-data 1회)와 `wiki-transfers`(이적 시장 기간이 아니거나 오늘 받은 원본이 있으면 부르지 않고 `skipped: notInWindow`·`alreadyToday`)를 부른다. API-Football 명단·위키데이터는 수동만(1-i 6). 예약 동시성 1이라 수동 실행 중이면 `skipped: already running`으로 넘어간다
 - 5단계는 함수마다 `status`와, 실패한 호출이 있으면 `failed <source> : <오류 앞 120자>`를 보여 준다. 수집 함수는 호출 실패에 예외를 내지 않고 결과에 남긴다(lambdas/README '실패 처리')
 - **app 스택이 없을 때**(1절 6번 전, 8-a2 날처럼): 적재 규칙이 없으면 5~7단계를 건너뛰고 EC2·RDS만 켠다. 규칙 조회가 다른 이유(자격 증명 만료 등)로 실패하면 멈춘다
 - **'없을 수 있는 것' 확인** (11-26 고침): `epl-collect-news`가 아직 없을 때 5단계에서 스크립트가 멈췄다(PowerShell 5.1이 `2>$null`로 돌린 aws 오류를 종료 오류로 바꿨다). 이제 함수·스택·규칙·비밀·S3 키가 있는지는 모두 `common.ps1`의 `Invoke-AwsLookup` 한 곳이 묻는다. '없음' 오류(ResourceNotFoundException, 404 등)만 '없음'으로 읽고, 자격 증명 만료·권한 없음 같은 다른 오류는 그 자리에서 멈춘다. 오류 문장은 첫 줄 200자이고 키처럼 보이는 값은 `***`로 가린다
@@ -949,7 +1090,7 @@ aws rds restore-db-instance-from-db-snapshot --db-instance-identifier epl-premat
 | 알람 | 뜻 | 먼저 볼 것 |
 | --- | --- | --- |
 | `epl-failed-runs` | 수집 실행이 실패했거나(`status` failed, 수집 함수가 ERROR 로그) 적재가 예외로 끝남(`load_batch` ERROR), 또는 Elo 기준선 계산이 실패함(`elo_baseline failed`, 같은 원인은 1시간에 한 번). collect-news는 성공한 피드 0개·공통 피드(BBC PL·Sky 11661) 둘 다 실패·시간 부족일 때와 키·모델 설정 오류일 때만 ERROR다(피드 일부 실패·429·503은 partial이라 울리지 않는다) | Logs Insights 저장 쿼리 `epl/errors`. Elo는 `collection_runs`의 `source = 'elo-baseline'` 행의 `error` |
-| `epl-lambda-errors` | 우리 함수 8개(예측 배치가 있으면 9개) 중 하나가 예외·시간 초과로 끝남(그 `Errors`의 합, 11-18까지는 계정 전체였다) | 같은 쿼리, 함수별 `Errors` 지표. 예측 배치는 `Predict batch failed (...)` 줄(1-g 6). 예약이 RDS가 꺼진 시간에 돌았으면 session-end를 건너뛴 것이다 |
+| `epl-lambda-errors` | 우리 함수 8개(예측 배치가 있으면 9개) 중 하나가 예외·시간 초과로 끝남(그 `Errors`의 합, 11-18까지는 계정 전체였다). 수식 지표 10개 한도에 차서 그 뒤에 더한 함수는 `epl-lambda-errors-2` | 같은 쿼리, 함수별 `Errors` 지표. 예측 배치는 `Predict batch failed (...)` 줄(1-g 6). 예약이 RDS가 꺼진 시간에 돌았으면 session-end를 건너뛴 것이다 |
 | 둘 다, 예측 배치에서 `ExportFailed` | `Predict batch failed (...): ExportFailed: export failed, saved the predictions only (...)` = export 단계만 실패(종료 코드·시간 초과·남은 시간 없음). 둘째 줄부터가 export의 원래 오류다. 마지막 줄이 `AssertionError: 2026: 새 구간 팀 [...] ≠ 직전 시즌에 없던 팀 [...]`(`in check_stints`, `in state`)이고 2026-12-11 이후면 팀원 수정(9f664e4) 전 `model/`로 만든 zip이다(1-g '해결된 위험'). session-start 6c 경고 끝에도 그 마지막 줄이 나온다 | 경기 예측은 저장·적재된다(`collection_runs`의 `model-batch` success). 레이팅·시뮬레이션·성적이 멈춘 날짜를 적는다. 그 `AssertionError`면 리포가 9f664e4를 담는지 보고 zip을 다시 만들어 올린다(1-g 1·5). 그 밖의 오류는 마지막 줄과 함께 팀원에게 알린다 |
 
 **먼저 볼 것 순서**
