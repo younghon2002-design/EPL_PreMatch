@@ -45,7 +45,9 @@ public record MatchDetail(MatchInfo match, List<PredictionHistoryService.Point> 
 	}
 
 	/**
-	 * 이 경기 킥오프 이전의 종료된 맞대결 최근 5개(시즌 무관, 최신순). homeWins·awayWins는 이 경기의 홈팀·원정팀 기준(과거 경기의 홈·원정과 무관).
+	 * 이 경기 킥오프 이전의 종료된 맞대결 최근 5개(시즌 무관, 최신순). 이 경기 시즌은 matches, 지난 시즌은 fduk_results에서 읽고, 지난
+	 * 시즌 행은 id·matchday·prediction이 null이고 kickoffAt은 날짜만 의미가 있다(HeadToHeadService). homeWins·awayWins는 이
+	 * 경기의 홈팀·원정팀 기준(과거 경기의 홈·원정과 무관).
 	 */
 	public record HeadToHead(List<MatchSummary> matches, int homeWins, int draws, int awayWins) {
 

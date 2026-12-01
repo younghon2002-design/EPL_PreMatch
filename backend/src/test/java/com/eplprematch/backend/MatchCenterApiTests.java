@@ -118,13 +118,23 @@ class MatchCenterApiTests {
 
 	@Test
 	void headToHeadIsLastFiveBeforeKickoffCountedForThisHomeTeam() throws Exception {
-		// 990101(무) 990102(아스널 홈승) 990103(브라이턴 홈승) 990104(아스널 홈승) 990105(아스널 원정승), 990106은 6번째라 빠짐
+		// 이번 시즌(2026) 맞대결이 없어 모두 지난 시즌 fduk_results 행이다. 23-12-17은 6번째라 빠짐.
+		// matches에 있는 같은 경기(990101~990106, 지난 시즌)는 쓰지 않으므로 id는 모두 null
 		call("/api/matches/990001").andExpect(status().isOk())
-			.andExpect(jsonPath("$.headToHead.matches[*].id", contains(990101, 990102, 990103, 990104, 990105)))
+			.andExpect(jsonPath("$.headToHead.matches[*].kickoffAt", contains("2026-01-10T00:00:00Z",
+					"2025-09-20T00:00:00Z", "2025-03-01T00:00:00Z", "2024-10-05T00:00:00Z", "2024-04-06T00:00:00Z")))
+			.andExpect(jsonPath("$.headToHead.matches[*].id", everyItem(nullValue())))
 			.andExpect(jsonPath("$.headToHead.matches[0].season").value(2025))
+			// 아스널(이 경기 홈) 3승: 25-09-20·24-10-05 홈승, 24-04-06 원정승. 브라이턴 1승(25-03-01), 무 1
 			.andExpect(jsonPath("$.headToHead.homeWins").value(3))
 			.andExpect(jsonPath("$.headToHead.draws").value(1))
-			.andExpect(jsonPath("$.headToHead.awayWins").value(1));
+			.andExpect(jsonPath("$.headToHead.awayWins").value(1))
+			// docs/api/2-2b-examples.md 3의 headToHead 첫 행
+			.andExpect(content().string(containsString("\"headToHead\":{\"matches\":[{\"id\":null,\"season\":2025,"
+					+ "\"matchday\":null,\"kickoffAt\":\"2026-01-10T00:00:00Z\",\"status\":\"FINISHED\",\"home\":{\"id\":397,")))
+			.andExpect(content().string(containsString("\"tla\":\"ARS\",\"nameKo\":\"아스널\","
+					+ "\"crestUrl\":\"https://crests.football-data.org/57.png\"},\"homeScore\":1,\"awayScore\":1,"
+					+ "\"prediction\":null},{\"id\":null,\"season\":2025")));
 	}
 
 	@Test

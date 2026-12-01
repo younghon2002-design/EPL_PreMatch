@@ -25,7 +25,8 @@ VALUES
     (990014, 2026, 12, date_trunc('hour', now()) + interval '5 days', 354, 402, 'TIMED', NULL, NULL),
     (990015, 2026, 11, date_trunc('hour', now()) + interval '1 day', 58, 67, 'POSTPONED', NULL, NULL),
     (990016, 2026, 11, date_trunc('hour', now()) - interval '1 hour', 63, 351, 'TIMED', NULL, NULL),
-    -- 2-2b 최근 맞대결용 지난 시즌 아스널-브라이턴 6경기 (최근 5개만 나와야 하므로 990106은 빠진다)
+    -- 2-2b 지난 시즌 아스널-브라이턴 6경기. 12-01부터 최근 맞대결은 지난 시즌을 아래 fduk_results에서 읽으므로 이 행들은
+    -- 맞대결에 나오지 않는다(운영 DB처럼 지난 시즌이 matches에도 있는 경우)
     (990101, 2025, 21, '2026-01-10T15:00:00Z', 397, 57, 'FINISHED', 1, 1),
     (990102, 2025, 5, '2025-09-20T14:00:00Z', 57, 397, 'FINISHED', 3, 1),
     (990103, 2024, 27, '2025-03-01T15:00:00Z', 397, 57, 'FINISHED', 2, 0),
@@ -33,6 +34,17 @@ VALUES
     (990105, 2023, 32, '2024-04-06T16:30:00Z', 397, 57, 'FINISHED', 0, 3),
     (990106, 2023, 17, '2023-12-17T14:00:00Z', 57, 397, 'FINISHED', 2, 0)
 ON CONFLICT (match_id) DO NOTHING;
+
+-- 최근 맞대결의 지난 시즌 기록(12-01): 위 990101~990106과 같은 6경기. 990001 기준 최근 5개만 나와야 하므로 2023-12-17은 빠진다
+INSERT INTO fduk_results (season, match_date, home_name, away_name, home_score, away_score)
+VALUES
+    (2025, '2026-01-10', 'Brighton', 'Arsenal', 1, 1),
+    (2025, '2025-09-20', 'Arsenal', 'Brighton', 3, 1),
+    (2024, '2025-03-01', 'Brighton', 'Arsenal', 2, 0),
+    (2024, '2024-10-05', 'Arsenal', 'Brighton', 1, 0),
+    (2023, '2024-04-06', 'Brighton', 'Arsenal', 0, 3),
+    (2023, '2023-12-17', 'Arsenal', 'Brighton', 2, 0)
+ON CONFLICT (season, home_name, away_name) DO NOTHING;
 
 -- 예측: 예정 경기에 elo-baseline-v1 (합 1). 990005에는 다른 모델 행도 하나 넣어 설정된 모델만 보이는지 확인한다
 INSERT INTO predictions (match_id, model_version, p_home, p_draw, p_away, predicted_at)

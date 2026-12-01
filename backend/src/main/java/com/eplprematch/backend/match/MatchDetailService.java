@@ -98,7 +98,7 @@ public class MatchDetailService {
 		VoteView vote = new VoteView(totals.home(), totals.draw(), totals.away(), totals.total(),
 				VoteService.isOpen(m, Instant.now()));
 		return new MatchDetail(info, history.forMatch(id, info.prediction()), scorers(id, home, away),
-				comparison(m, teamById), headToHead.forMatch(m),
+				comparison(m, teamById), headToHead.forMatch(m, teamById),
 				unavailable(home, away), stats(id), accuracy.seasonAccuracy(), vote, result(m, info.prediction(), totals));
 	}
 

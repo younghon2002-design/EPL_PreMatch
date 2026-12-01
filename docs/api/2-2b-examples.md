@@ -348,6 +348,8 @@
 
 확률은 `match.prediction`(표시용 예측) 하나뿐이고 `result.aiPick`도 이 값으로 판정한다. `headToHead`의 `homeWins`·`awayWins`는 이 경기의 홈팀(아스널)·원정팀 기준이다. `stats`는 `match_stats`의 jsonb 원본 그대로다.
 
+`headToHead`는 12-01 변경(이 경기 시즌은 `matches`, 지난 시즌은 `fduk_results`) 뒤의 값이다. 이 부분만 `bootRun` 재호출이 아니라 `MatchCenterApiTests`가 응답 원문으로 확인하는 값이다(dev-seed에 같은 6경기를 `fduk_results`로도 넣었다). 이번 시즌 맞대결이 없어 5개 모두 지난 시즌 행이다. 지난 시즌 행은 링크할 경기 상세가 없어 `id`·`matchday`·`prediction`이 `null`이고, `kickoffAt`은 그 날짜의 00:00Z라 날짜만 의미가 있다.
+
 ```json
 {
   "match": {
@@ -451,10 +453,10 @@
   "headToHead": {
     "matches": [
       {
-        "id": 990101,
+        "id": null,
         "season": 2025,
-        "matchday": 21,
-        "kickoffAt": "2026-01-10T15:00:00Z",
+        "matchday": null,
+        "kickoffAt": "2026-01-10T00:00:00Z",
         "status": "FINISHED",
         "home": {
           "id": 397,
