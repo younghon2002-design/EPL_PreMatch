@@ -65,3 +65,12 @@ def test_bad_entries_stop_the_load(tmp_path, players):
 def test_a_nationality_without_korean_stops_the_load(tmp_path):
     with pytest.raises(ValueError, match="nationalities"):
         names_ko.load(write(tmp_path, [entry(1)], {"England": "England"}))
+
+
+def test_values_longer_than_the_db_columns_stop_the_load(tmp_path):
+    # 리뷰 L11: players.name_ko varchar(50), nationality_ko varchar(30). 딱 그 길이까지는 된다
+    assert names_ko.load(write(tmp_path, [entry(1, "가" * 50)], {"X": "나" * 30})).players == {1: "가" * 50}
+    with pytest.raises(ValueError, match="longer than 50"):
+        names_ko.load(write(tmp_path, [entry(1, "가" * 51)]))
+    with pytest.raises(ValueError, match="longer than 30"):
+        names_ko.load(write(tmp_path, [entry(1)], {"X": "나" * 31}))

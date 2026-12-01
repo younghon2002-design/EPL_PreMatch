@@ -300,3 +300,12 @@ def test_korean_label_differences_are_counted_not_copied(players, store, connect
     run = query("SELECT details FROM collection_runs ORDER BY run_id DESC LIMIT 1")[0][0]
     run = run if isinstance(run, dict) else json.loads(run)
     assert run["koLabelDiffers"] == 1 and run["careers"]["paired"] == 4
+
+
+def test_long_korean_labels_are_cut_to_the_column(players, store, connect, query):
+    # 리뷰 L11: players.wikidata_label_ko varchar(100). 넘는 라벨이 적재 전체를 실패시키지 않게 자른다
+    long_label = "엘" * 150
+    people = [dict(b, playerLabelKo={"type": "literal", "value": long_label, "xml:lang": "ko"}) for b in haaland()]
+    result = load(store, connect, bundle({MCI: people}), 1)
+    assert result["status"] == "success"
+    assert query("SELECT wikidata_label_ko FROM players WHERE player_id = :p", p=HAALAND) == [["엘" * 100]]

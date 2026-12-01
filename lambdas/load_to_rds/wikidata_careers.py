@@ -39,6 +39,8 @@ from load_to_rds.player_match import is_jan_first, name_stage, normalize
 COLLECTOR = "collect-player-info"
 SOURCE = "wikidata-careers"
 MAX_LIST = 200
+# 라벨 열 길이 (V16: players.wikidata_label_ko, player_careers.team_name·team_name_ko 모두 varchar(100))
+LABEL_MAX = 100
 NATIONAL_RE = re.compile(r"\b(national|olympic)\b", re.I)
 WOMEN_RE = re.compile(r"\b(women|womens|ladies|wfc|w f c|femenino|feminin|feminine)\b")
 YOUTH_RE = re.compile(r"\b(u ?\d{2}|under ?\d{2}s?|ii|b|reserves?|academy|youth|juniors?|jong|castilla|atletic|"
@@ -267,7 +269,9 @@ def upsert(con, people):
             continue
         stages[stage] += 1
         days = sorted(_day_dobs(person))
-        con.run(PLAYER, qid=person.qid, birth=days[0] if len(days) == 1 else None, label_ko=person.name_ko,
+        # 한국어 라벨은 V16 varchar(100)까지 자른다(리뷰 L11, 구단 이름처럼)
+        con.run(PLAYER, qid=person.qid, birth=days[0] if len(days) == 1 else None,
+                label_ko=person.name_ko[:LABEL_MAX] if person.name_ko else None,
                 player_id=player_id)
         kept = []
         for st in person.statements.values():
@@ -279,7 +283,8 @@ def upsert(con, people):
             end, check = checked_end(start, st.end)
             ends[check] += 1
             con.run(UPSERT, player_id=player_id, statement_id=st.statement_id, team_qid=st.team_qid,
-                    team_name=st.team_name[:100], team_name_ko=(st.team_name_ko or None) and st.team_name_ko[:100],
+                    team_name=st.team_name[:LABEL_MAX],
+                    team_name_ko=(st.team_name_ko or None) and st.team_name_ko[:LABEL_MAX],
                     team_id=club_qids.get(st.team_qid), starts_on=start[0] if start else None,
                     starts_precision=start[1] if start else None, ends_on=end[0] if end else None,
                     ends_precision=end[1] if end else None, is_loan=any("loan" in h.lower() for h in st.how),
