@@ -97,6 +97,10 @@
   background: var(--surface-2);
 }
 
+.static:hover {
+  background: none;
+}
+
 .date {
   font-size: 13px;
   color: var(--text-muted);

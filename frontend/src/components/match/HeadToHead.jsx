@@ -39,24 +39,32 @@ function HeadToHead({ match: m, h2h }) {
           <ol className={styles.list}>
             {list.map((x) => {
               const winner = x.homeScore > x.awayScore ? 'home' : x.homeScore < x.awayScore ? 'away' : null
+              const body = (
+                <>
+                  <span className={styles.date}>
+                    {seasonLabel(x.season)} · {formatShortDate(x.kickoffAt)}
+                  </span>
+                  <span className={`${styles.team} ${winner === 'home' ? styles.win : ''}`}>
+                    <span className={styles.name}>{shortName(x.home)}</span>
+                    <TeamBadge team={x.home} size={20} />
+                  </span>
+                  <span className={styles.score}>
+                    {x.homeScore} : {x.awayScore}
+                  </span>
+                  <span className={`${styles.team} ${styles.teamAway} ${winner === 'away' ? styles.win : ''}`}>
+                    <TeamBadge team={x.away} size={20} />
+                    <span className={styles.name}>{shortName(x.away)}</span>
+                  </span>
+                </>
+              )
+              // 지난 시즌 기록(fduk_results)은 경기 상세가 없어서 id가 없다 → 링크 없이 보여 준다
               return (
-                <li key={x.id}>
-                  <Link to={`/matches/${x.id}`} className={styles.row}>
-                    <span className={styles.date}>
-                      {seasonLabel(x.season)} · {formatShortDate(x.kickoffAt)}
-                    </span>
-                    <span className={`${styles.team} ${winner === 'home' ? styles.win : ''}`}>
-                      <span className={styles.name}>{shortName(x.home)}</span>
-                      <TeamBadge team={x.home} size={20} />
-                    </span>
-                    <span className={styles.score}>
-                      {x.homeScore} : {x.awayScore}
-                    </span>
-                    <span className={`${styles.team} ${styles.teamAway} ${winner === 'away' ? styles.win : ''}`}>
-                      <TeamBadge team={x.away} size={20} />
-                      <span className={styles.name}>{shortName(x.away)}</span>
-                    </span>
-                  </Link>
+                <li key={x.id ?? `${x.season}-${x.kickoffAt}-${x.home?.id}`}>
+                  {x.id ? (
+                    <Link to={`/matches/${x.id}`} className={styles.row}>{body}</Link>
+                  ) : (
+                    <div className={`${styles.row} ${styles.static}`}>{body}</div>
+                  )}
                 </li>
               )
             })}
