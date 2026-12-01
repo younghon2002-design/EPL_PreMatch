@@ -430,3 +430,18 @@ def test_run_local_exits_1_when_the_result_failed(monkeypatch, capsys):
         monkeypatch.setattr(run_local.importlib, "import_module", lambda name, m=module: m)
         assert run_local.main(["collect_lineups", "--set", "limit=3"]) == code
         assert f'"status": "{status}"' in capsys.readouterr().out  # 실패여도 결과는 출력한다
+
+
+def test_run_local_prints_utf8_even_on_a_cp949_console(monkeypatch):
+    import io
+    import types
+
+    monkeypatch.setattr(run_local, "load_dotenv", lambda path: 0)
+    module = types.SimpleNamespace(handler=lambda event, context: {"status": "success", "name": "Benítez Ødegaard 홀란"})
+    monkeypatch.setattr(run_local.importlib, "import_module", lambda name: module)
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp949")  # Windows 콘솔 기본 인코딩: 'í'·'Ø'를 못 쓴다
+    monkeypatch.setattr(run_local.sys, "stdout", console)
+    assert run_local.main(["load_to_rds", "--set", "source=football-data-teams"]) == 0
+    console.flush()
+    assert "Benítez Ødegaard 홀란" in raw.getvalue().decode("utf-8")

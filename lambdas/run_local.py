@@ -10,6 +10,7 @@
 리포 루트 .env를 읽어 환경변수로 넣는다(이미 있는 환경변수는 덮어쓰지 않고, 값은 출력하지 않는다).
 STORAGE를 지정하지 않으면 local(리포 루트 data/raw/...)을 쓴다.
 결과의 status가 "failed"면(일부 받고 실패한 경우 포함) 결과를 출력한 뒤 종료 코드 1로 끝낸다.
+결과는 UTF-8로 출력한다(Windows 콘솔 기본 cp949는 'é'·'ø' 같은 선수 이름에서 출력 단계 오류가 났다. 적재는 그 전에 끝난다).
 """
 
 import argparse
@@ -61,6 +62,13 @@ def parse_set(items):
     return event
 
 
+def utf8_stdout():
+    """표준 출력을 UTF-8로 (파이프·리디렉션이어도). reconfigure가 없는 스트림은 그대로 둔다."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8")
+
+
 def available_functions():
     return sorted(p.parent.name for p in LAMBDAS_DIR.glob("*/handler.py"))
 
@@ -94,6 +102,7 @@ def main(argv=None):
     sys.path.insert(0, str(LAMBDAS_DIR))
     handler = importlib.import_module(f"{args.function}.handler").handler
     result = handler(event, None)
+    utf8_stdout()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     code = exit_code(result)
     if code:
