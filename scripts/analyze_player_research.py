@@ -1425,14 +1425,34 @@ def analyze_wikidata(rep, paths, teams, players, boot, careers):
         rep(f"    FPL 지금 선수(status u 제외) 중 위키데이터에 이름으로 있는 선수 {pct(len(matched_current), len(current))}, "
             f"이름+생년월일까지 {pct(sum(1 for q, (pid, _) in pairs.items() if pid in current and dob_verdict(persons[q], players[pid]) == '같음'), len(current))}")
         rest_wd = [q for q in left_wd if q not in dob_only]
-        rep(f"    위키데이터에만 있는 사람 {len(rest_wd)}: " + ", ".join(
-            f"{persons[q]['name']}({min(persons[q]['dobs'], default='-')[:4]})" for q in rest_wd))
+        elsewhere = {}
+        for q in rest_wd:
+            pid, _ = lookup(persons[q]["name"], list(players), players, ("exact", "accent"))
+            if pid is not None and dob_verdict(persons[q], players[pid]) == "같음":
+                elsewhere[q] = pid
+
+        def era(q):
+            year = min(persons[q]["dobs"], default="")[:4]
+            return "모름" if not year else "1979 이전" if year < "1980" else "1980~1999" if year < "2000" else "2000 이후"
+
+        rest = [q for q in rest_wd if q not in elsewhere]
+        eras = Counter(era(q) for q in rest)
+        rep(f"    위키데이터에만 있는 사람 {len(rest_wd)} (끝 날짜가 안 적힌 지난 소속이 섞임):")
+        rep(f"      FPL 다른 팀 선수로 있음(이름+생년월일) {len(elsewhere)}: " + "; ".join(
+            f"{persons[q]['name']} → {ours[players[pid]['team_id']]['tla'] if players[pid]['team_id'] in ours else '?'}"
+            f"({players[pid]['status']})" for q, pid in elsewhere.items()))
+        rep("      나머지 출생 연도: " + ", ".join(f"{k} {eras[k]}" for k in ("1979 이전", "1980~1999", "2000 이후", "모름")))
+        rep("      2000년 이후 출생: " + ", ".join(
+            f"{persons[q]['name']}({min(persons[q]['dobs'])[:4]})" for q in rest if era(q) == "2000 이후"))
+        rep.data.setdefault("wikidataOnly", {})[path.name] = [
+            f"{persons[q]['name']}({min(persons[q]['dobs'], default='-')[:4]})" for q in rest_wd]
         rest_fpl = [pid for pid in left_fpl if pid in current and pid not in dob_only.values()]
         rep(f"    FPL 지금 선수 중 위키데이터에 없는 선수 {len(rest_fpl)}: " + ", ".join(
             f"{label(players[pid])}({players[pid]['minutes']}분)" for pid in rest_fpl))
 
         # 경력 날짜 (짝이 지어진 사람만)
         linked = {q: pid for q, (pid, _) in pairs.items()} | dob_only
+        date_stats["people"] += len(linked)
         for q, pid in linked.items():
             for st in persons[q]["statements"]:
                 national = bool(NATIONAL_RE.search(st["label"]))
@@ -1490,6 +1510,7 @@ def analyze_wikidata(rep, paths, teams, players, boot, careers):
     rep("### 경력에 날짜가 있는 비율 (FPL과 짝지어진 사람의 P54 문장, 국가대표 문장 "
         f"{date_stats['national']}개는 뺌)")
     club_n = date_stats["club"]
+    rep(f"  짝지어진 사람 {date_stats['people']}명, 사람당 구단 문장 {club_n / max(date_stats['people'], 1):.1f}개")
     rep(f"  구단 문장 {club_n}개, 시작(P580): " + ", ".join(
         f"{k} {pct(date_stats[f'start:{k}'], club_n)}" for k in ("일", "월", "연도", "없음") if date_stats[f"start:{k}"]))
     closed = date_stats["closed"]
