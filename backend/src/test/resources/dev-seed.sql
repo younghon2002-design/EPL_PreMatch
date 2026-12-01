@@ -270,8 +270,11 @@ ON CONFLICT (window_code, row_key) DO NOTHING;
 --           위키백과 이적(2026-01-20)도 있지만 합류일이 먼저다
 --   Moss: 아스널·맨유 문장이 없고 합류일도 없다 → 맨유로 들어온 위키백과 임대(2026-08-20)로 지금 소속(임대)
 --   Holt: 위키데이터와 짝이 없다 → career []
+--   Fontaine(status u, 계약 해지): 아스널 문장이 끝났고 다른 리그 새 팀이 있다. FPL 팀은 아직 아스널이지만 떠난 선수라
+--           지금 소속 줄을 붙이지 않는다(리뷰 L8). 합류일이 있어도 마찬가지
 UPDATE players SET wikidata_id = v.qid, team_join_date = v.joined::date
-FROM (VALUES (99013, 'Q90013', NULL), (99008, 'Q90008', '2024-07-01'), (99211, 'Q90211', NULL)) AS v (player_id, qid, joined)
+FROM (VALUES (99013, 'Q90013', NULL), (99008, 'Q90008', '2024-07-01'), (99211, 'Q90211', NULL),
+             (99016, 'Q90016', '2022-07-01')) AS v (player_id, qid, joined)
 WHERE players.player_id = v.player_id AND players.wikidata_id IS DISTINCT FROM v.qid;
 
 INSERT INTO player_careers (player_id, statement_id, team_qid, team_name, team_name_ko, team_id, starts_on,
@@ -290,6 +293,10 @@ VALUES
     (99008, 'Q90008-a', 'Q8005', 'Example United', NULL, NULL, '2019-01-01', 9, '2024-01-01', 9, false, false,
      '2026-12-01T09:00:00Z', NULL),
     (99008, 'Q90008-y', 'Q8009', 'Arsenal F.C. Under-21s', NULL, 57, '2018-01-01', 9, NULL, NULL, false, true,
+     '2026-12-01T09:00:00Z', NULL),
+    (99016, 'Q90016-a', 'Q9617', 'Arsenal F.C.', '아스널 FC', 57, '2022-07-01', 11, '2026-11-03', 11, false, false,
+     '2026-12-01T09:00:00Z', NULL),
+    (99016, 'Q90016-b', 'Q8010', 'Example Abroad FC', NULL, NULL, '2026-11-10', 11, NULL, NULL, false, false,
      '2026-12-01T09:00:00Z', NULL)
 ON CONFLICT (player_id, statement_id) DO NOTHING;
 

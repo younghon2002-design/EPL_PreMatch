@@ -18,14 +18,18 @@ import com.eplprematch.backend.team.TeamSummary;
  * <li>순서: 시작이 이른 순(없으면 뒤) → 끝 → 문장 id. 원본에서 사라진 문장(removed_at)은 뺀다</li>
  * <li>current: 지금 FPL 팀과 같은 구단의 끝 없는 1군 문장 중 가장 늦게 시작한 것 하나. 없으면(위키데이터에 이번 이적이 아직
  * 없음) 지금 소속 줄을 하나 붙인다: 시작 연도는 FPL 합류일, 없으면 그 팀으로 들어온 가장 최근 위키백과 이적 날짜, 임대 여부는 그
- * 이적의 종류</li>
+ * 이적의 종류. 단 status u(팀을 떠난 선수, FPL 팀이 옛 팀으로 남는다)에게는 붙이지 않는다(리뷰 L8)</li>
  * <li>teamNameKo: 우리 팀이면 teams.name_ko, 다른 구단이면 위키데이터 한국어 라벨(없으면 null)</li>
  * </ul>
  */
 @Repository
 public class CareerQuery {
 
-	private static final String PLAYER = "SELECT team_id, wikidata_id, team_join_date FROM players WHERE player_id = ?";
+	/** FPL status u: 팀을 떠남(이적·임대·계약 해지). FPL team_id가 옛 팀으로 남는다 */
+	private static final String LEFT_STATUS = "u";
+
+	private static final String PLAYER = """
+			SELECT team_id, wikidata_id, team_join_date, status FROM players WHERE player_id = ?""";
 
 	private static final String ROWS = """
 			SELECT team_id, team_name, team_name_ko, starts_on, ends_on, is_loan, is_youth
@@ -68,6 +72,7 @@ public class CareerQuery {
 		}
 		Integer teamId = (Integer) found.get(0).get("team_id");
 		LocalDate joined = toDate(found.get(0).get("team_join_date"));
+		boolean left = LEFT_STATUS.equals(found.get(0).get("status"));
 		List<Row> rows = jdbc.query(ROWS,
 				(rs, i) -> new Row(rs.getObject("team_id", Integer.class), rs.getString("team_name"),
 						rs.getString("team_name_ko"), rs.getObject("starts_on", LocalDate.class),
@@ -87,7 +92,8 @@ public class CareerQuery {
 			career.add(new CareerEntry(year(r.startsOn()), year(r.endsOn()), team, r.teamName(),
 					(team != null) ? team.nameKo() : r.teamNameKo(), r.loan(), r.youth(), i == current));
 		}
-		if (current < 0) {
+		// status u(팀을 떠남)는 FPL 팀이 옛 팀이라 지금 소속 줄을 붙이지 않는다 (리뷰 L8)
+		if (current < 0 && !left) {
 			career.add(currentFromFpl(playerId, teamId, joined, teamById.get(teamId)));
 		}
 		return career;
