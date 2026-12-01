@@ -34,12 +34,15 @@ from common import storage
 
 log = logging.getLogger(__name__)
 
+# 선수 정보(12-1)는 FPL 선수(fpl-bootstrap: 생년월일·known_name) 뒤에 둔다. 팀 명단 두 종은 football-data(생년월일·국적)
+# 먼저: API-Football weak 짝의 나이 확인이 FPL 생년월일이 없을 때 football-data 값을 쓴다
 LOAD_ORDER = ("football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures", "fpl-history",
               "football-data-uk-e0", "football-data-uk-history", "api-football-fixtures", "api-football-lineups",
+              "football-data-teams", "api-football-squads",
               "news", "model-predictions", "model-ratings", "model-simulation", "model-performance")
 SNAPSHOT_SOURCES = frozenset({"football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures",
-                              "football-data-uk-e0", "football-data-uk-history", "model-ratings", "model-simulation",
-                              "model-performance"})
+                              "football-data-uk-e0", "football-data-uk-history", "football-data-teams", "model-ratings",
+                              "model-simulation", "model-performance"})
 HISTORY_SOURCE = "fpl-history"
 RELOAD_SOURCE = "api-football-fixtures"
 RELOAD_WARNING = "noFplStarters"

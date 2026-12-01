@@ -9,6 +9,8 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
                             players.apifootball_id                                (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
+    football-data-teams → players.footballdata_id·fd_birth_date·nationality              (collect-player-info fd-squads)
+    api-football-squads → players.apifootball_id·apifootball_match·shirt_number         (collect-player-info af-squads)
     model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
     model-ratings·model-simulation·model-performance → model_results                     (model-batch, 9-a 업로드 도구)
 
@@ -48,7 +50,7 @@ import pg8000.native
 from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         model_predictions, model_results, news, pending, predicted_lineups)
+                         model_predictions, model_results, news, pending, player_info, predicted_lineups)
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +77,12 @@ EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notSched
 
 # 매핑 품질 경고: 데이터는 넣었고 선수 이름이 맞지 않았거나(적재 순서 포함) 짝이 충돌했을 뿐이다.
 # 결과·details에는 남기지만 status를 partial로 만들지 않는다 (철자가 다른 선수 한 명이 그 팀의 모든 적재를 partial로 만들지 않게)
-MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad"})
+# 12-1 선수 정보: 팀 명단 선수를 못 찾음(unmatchedPlayers), 조건이 모자라 저장하지 않은 weak 짝(weakRejected),
+# FPL과 생년월일이 다른 짝(birthDateConflicts, 보일 값은 backend가 고른다)도 같다
+MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad", "unmatchedPlayers",
+                              "weakRejected", "birthDateConflicts"})
+# 적재 결과 details 중 collection_runs.details에도 남기는 것 (선수 정보 매칭의 단계별 수·실패 목록, 각 목록 최대 200)
+RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts")
 
 
 @dataclass(frozen=True)
@@ -113,6 +120,9 @@ LOADERS = {
     # 킥오프 뒤에 계산한 줄은 규칙대로 쓰지 않는다 (load_to_rds/model_predictions.py)
     "model-predictions": Loader(model_predictions.COLLECTOR, model_predictions.parse, model_predictions.upsert,
                                 model_predictions.read_csv, expected_skips=EXPECTED_SKIPS | {"afterKickoff"}),
+    # 12-1 선수 정보 (load_to_rds/player_info.py)
+    player_info.FD_SOURCE: Loader(player_info.COLLECTOR, player_info.parse_fd_teams, player_info.upsert_fd_teams),
+    player_info.AF_SOURCE: Loader(player_info.COLLECTOR, player_info.parse_af_squads, player_info.upsert_af_squads),
     # 팀원 모델 결과 JSON (load_to_rds/model_results.py)
     **{source: Loader(model_results.COLLECTOR, model_results.parse, model_results.upsert, model_results.read_json)
        for source in model_results.SOURCES},
@@ -278,7 +288,8 @@ def load_key(con, store, source, key):
     status, error = run_status(result, collector_run, loader.expected_skips, collector_backfill)
     runs.finish(con, run_id, status, result.upserted, error,
                 {"key": key, "skippedBy": result.skipped_by, "warnings": result.warnings,
-                 "collectorRun": _collector_summary(collector_run, collector_backfill)})
+                 "collectorRun": _collector_summary(collector_run, collector_backfill),
+                 **{k: result.details[k] for k in RUN_DETAIL_KEYS if k in result.details}})
     if status != "success":
         log.warning("Load of %s finished %s: %s", key, status, error)
     return {"source": source, "key": key, "collector": loader.collector, "runId": run_id, "status": status,
