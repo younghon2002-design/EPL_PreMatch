@@ -18,6 +18,7 @@ import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ShareDialog from '../components/match/ShareDialog.jsx'
 import Lineups from '../components/match/Lineups.jsx'
+import HeadToHead from '../components/match/HeadToHead.jsx'
 import styles from './MatchDetailPage.module.css'
 
 // 경기 상세 (시안 Detail · MobileDetail). 확률은 표시용 예측(match.prediction) 하나만 쓴다
@@ -45,11 +46,12 @@ function MatchDetailPage() {
   const rows = pred ? factorRows(f) : []
   const history = pred ? data.predictionHistory ?? [] : []
   const names = { home: m.home.nameKo, away: m.away.nameKo }
-  // 순서 (시안 11-26 확정): 결론(개요) → 이유(근거) → 선수(라인업·결장) → 참여(사용자 픽) → 세부 숫자(스코어표·변화 기록)
+  // 순서 (12-01): 라인업(예상 선발)을 맨 앞에 → 최근 맞대결 → 결론(개요) → 이유(근거) → 결장 → 참여(사용자 픽) → 세부 숫자(스코어표·변화 기록)
   const sections = [
+    ['lineups', '라인업', true],
+    ['h2h', '맞대결', true],
     ['overview', '개요', true],
     ['factors', '확률의 근거', rows.length > 0],
-    ['lineups', '라인업', true],
     ['absences', '결장·부상', !isFinished(m)],
     ['fans', '사용자 픽', true],
     ['scores', '스코어 확률표', f.hasXg],
@@ -74,9 +76,10 @@ function MatchDetailPage() {
           <a key={key} href={`#${key}`}>{label}</a>
         ))}
       </nav>
+      <Lineups match={m} />
+      <HeadToHead match={m} h2h={data.headToHead} />
       {pred ? <Overview match={m} features={f} unavailable={data.unavailable} /> : <NoPrediction match={m} />}
       {rows.length > 0 && <Factors rows={rows} names={names} />}
-      <Lineups match={m} />
       <Absences unavailable={data.unavailable} names={names} finished={isFinished(m)} />
       <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
       {f.hasXg && <ScoreTable features={f} names={names} />}

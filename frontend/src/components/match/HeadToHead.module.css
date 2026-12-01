@@ -1,0 +1,153 @@
+/* 경기 상세 · 최근 맞대결 (12-01) */
+.summary {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.side strong {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sideAway {
+  justify-content: flex-end;
+}
+
+.homeN,
+.awayN {
+  font-size: 20px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.homeN {
+  color: var(--prob-home-text);
+}
+
+.awayN {
+  color: var(--prob-away-text);
+}
+
+.draws {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.bar {
+  margin-top: 10px;
+  display: flex;
+  gap: 3px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar span {
+  flex-basis: 0;
+}
+
+.barHome {
+  background: var(--prob-home);
+}
+
+.barDraw {
+  background: var(--prob-draw);
+}
+
+.barAway {
+  background: var(--prob-away);
+}
+
+.list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 4px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+.date {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.team {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.teamAway {
+  justify-content: flex-start;
+}
+
+.name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.score {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 52px minmax(0, 1fr);
+    grid-template-areas: 'date date date' 'home score away';
+    row-gap: 2px;
+    padding: 8px 2px;
+  }
+  .date {
+    grid-area: date;
+    font-size: 12px;
+  }
+  .homeN,
+  .awayN {
+    font-size: 17px;
+  }
+}
