@@ -12,6 +12,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     football-data-teams → players.footballdata_id·fd_birth_date·nationality              (collect-player-info fd-squads)
     api-football-squads → players.apifootball_id·apifootball_match·shirt_number         (collect-player-info af-squads)
     wiki-transfers → transfers (위키백과 이적·임대 표, 우리 20팀이 낀 행)                 (collect-player-info wiki-transfers)
+    wikidata-careers → players.wikidata_*, player_careers (위키데이터 소속 이력)          (collect-player-info wikidata)
     model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
     model-ratings·model-simulation·model-performance → model_results                     (model-batch, 9-a 업로드 도구)
 
@@ -52,7 +53,7 @@ from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
                          model_predictions, model_results, news, pending, player_info, predicted_lineups,
-                         wiki_transfers)
+                         wiki_transfers, wikidata_careers)
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notSched
 MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad", "unmatchedPlayers",
                               "weakRejected", "birthDateConflicts"})
 # 적재 결과 details 중 collection_runs.details에도 남기는 것 (선수 정보 매칭의 단계별 수·실패 목록, 각 목록 최대 200)
-RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts", "windows")
+RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts", "windows", "careers", "koLabelDiffers")
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,7 @@ LOADERS = {
     # 위키 이적 표에는 우리 팀이 안 낀 행(하부 리그끼리)이 늘 있다
     wiki_transfers.SOURCE: Loader(wiki_transfers.COLLECTOR, wiki_transfers.parse, wiki_transfers.upsert,
                                   expected_skips=EXPECTED_SKIPS | {"notOurTeams"}),
+    wikidata_careers.SOURCE: Loader(wikidata_careers.COLLECTOR, wikidata_careers.parse, wikidata_careers.upsert),
     # 팀원 모델 결과 JSON (load_to_rds/model_results.py)
     **{source: Loader(model_results.COLLECTOR, model_results.parse, model_results.upsert, model_results.read_json)
        for source in model_results.SOURCES},

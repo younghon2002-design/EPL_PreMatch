@@ -9,11 +9,15 @@
     football-data-pl-teams-<시각>.json        → raw/football-data-teams/...   응답 그대로 (collect-player-info fd-squads와 같다)
     api-football-squads-team<API 팀>-<시각>    → raw/api-football-squads/...   af-squads 묶음 {teams, fetchedAt, run}으로 감싼다.
                                                  run.importedFrom에 조사 파일 이름. 같은 시각의 팀 파일은 한 묶음으로 모은다
+    wikipedia-transfers-summer-2026-<시각>     → raw/wiki-transfers/...        wiki-transfers 묶음(창 2026-06). 조사 때는
+                                                 revid를 받지 않아 출처 주소는 판 없이 문서 주소다
+    wikidata-arsenal·mancity-<시각>            → raw/wikidata-careers/...      wikidata 묶음(아스널 57·맨시티 65, 글자 그대로).
+                                                 조사 질의는 1980 조건·한국어 라벨이 없던 것이다(적재는 같은 모양으로 읽는다)
 이미 같은 키가 있으면 덮지 않고 건너뛴다(저장 규칙과 같다). 적재는 그다음 run_local.py로:
 
     lambdas\\.venv\\Scripts\\python.exe lambdas\\run_local.py load_to_rds --set mode=pending --set days=30
 
-위키백과·위키데이터(이적·경력 단계)는 그 적재를 만들 때 여기에 더한다. data/는 커밋하지 않는다.
+data/는 커밋하지 않는다.
 """
 
 import argparse
@@ -68,12 +72,44 @@ def api_football_squads():
     return [("api-football-squads", {"teams": teams, "fetchedAt": at.isoformat(), "run": run}, at, ", ".join(names))]
 
 
+def _run(names, requested):
+    return {"collector": "collect-player-info", "status": "success", "calls": len(names), "failed": [], "skipped": {},
+            "requested": requested, "importedFrom": names}
+
+
+def wiki_transfers():
+    path = latest("wikipedia-transfers-summer-2026-*.json")
+    if path is None:
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    at = stamp_of(path)
+    page = {"window": "2026-06", "title": data["parse"]["title"], "response": data}
+    return [("wiki-transfers", {"pages": [page], "fetchedAt": at.isoformat(), "run": _run([path.name], ["2026-06"])},
+             at, path.name)]
+
+
+WIKIDATA_FILES = {"wikidata-arsenal": 57, "wikidata-mancity": 65}
+
+
+def wikidata_careers():
+    found = {name: latest(f"{name}-*.json") for name in WIKIDATA_FILES}
+    found = {name: path for name, path in found.items() if path is not None}
+    if not found:
+        return []
+    at = max(stamp_of(p) for p in found.values())
+    clubs = {str(WIKIDATA_FILES[name]): path.read_text(encoding="utf-8") for name, path in found.items()}
+    names = [p.name for p in found.values()]
+    return [("wikidata-careers", {"clubs": clubs, "fetchedAt": at.isoformat(),
+                                  "run": _run(names, [int(t) for t in clubs])}, at, ", ".join(names))]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Copy research downloads into data/raw in the collector format")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     store = storage.LocalStorage(ROOT / "data")
-    for source, payload, at, origin in football_data_teams() + api_football_squads():
+    for source, payload, at, origin in football_data_teams() + api_football_squads() + wiki_transfers() + \
+            wikidata_careers():
         key = storage.raw_key(source, at)
         if (ROOT / "data" / key).exists():
             print(f"skip   {key} (already there)")

@@ -336,3 +336,90 @@ def test_wiki_short_on_time_saves_what_it_got(store):
     # 첫 호출 75초 필요(80 → 70), 둘째는 76초가 필요해 멈춘다
     assert result["saved"] == ["2025-06"] and result["skipped"] == {"overTime": ["2026-01", "2026-06"]}
     assert result["status"] == "failed"
+
+
+# wikidata
+
+SPARQL = json.dumps({"head": {"vars": ["player"]}, "results": {"bindings": [
+    {"player": {"type": "uri", "value": "http://www.wikidata.org/entity/Q1"}, "playerLabel": {"type": "literal",
+                                                                                             "value": "Ødegaard"}}]}},
+                    ensure_ascii=False).encode("utf-8")
+
+
+class SparqlApi:
+    """(url, headers, timeout) → 바이트. by_title[구단 문서 제목]에 예외나 다른 본문."""
+
+    def __init__(self, by_title=None):
+        self.calls, self.by_title = [], by_title or {}
+
+    def __call__(self, url, headers, timeout):
+        from urllib.parse import parse_qs, urlsplit
+        assert headers == {"User-Agent": wiki.USER_AGENT, "Accept": "application/sparql-results+json"}
+        assert timeout == info.WIKIDATA_TIMEOUT_SECONDS
+        query = parse_qs(urlsplit(url).query)
+        assert url.startswith(wiki.WIKIDATA_SPARQL + "?") and query["format"] == ["json"]
+        title = next(t for t in teams_mod.WIKIPEDIA_TITLES.values() if f'"{t}"@en' in query["query"][0])
+        self.calls.append(title)
+        body = self.by_title.get(title, SPARQL)
+        if isinstance(body, Exception):
+            raise body
+        return body
+
+
+from common import teams as teams_mod  # noqa: E402
+
+
+def run_wikidata(store, api, event=None, context=None, now=AT):
+    sleeps = []
+    result = info.handler(event or {"mode": "wikidata"}, context, fetch=api, sleep=sleeps.append, store=store,
+                          now=now)
+    return result, sleeps
+
+
+def test_wikidata_query_has_the_agreed_filters():
+    q = info.wikidata_query("Brighton & Hove Albion F.C.")
+    assert 'schema:name "Brighton & Hove Albion F.C."@en' in q
+    assert 'FILTER(?dob >= "1980-01-01T00:00:00Z"^^xsd:dateTime)' in q          # 2차 수정: 출생 1980 이후
+    assert 'FILTER(LANG(?playerLabelKo) = "ko")' in q and 'FILTER(LANG(?teamLabelKo) = "ko")' in q  # 한국어 라벨
+    assert "FILTER(?rank != wikibase:DeprecatedRank)" in q and "FILTER NOT EXISTS { ?cur pq:P582" in q
+    for bad in ('Bad "Title"', "Back\\slash"):
+        with pytest.raises(ValueError):
+            info.wikidata_query(bad)
+
+
+def test_wikidata_fetches_each_team_and_keeps_the_text_as_it_is(store):
+    api = SparqlApi()
+    result, sleeps = run_wikidata(store, api, {"mode": "wikidata", "teams": [57, 397]})
+    assert api.calls == ["Arsenal F.C.", "Brighton & Hove Albion F.C."] and sleeps == [info.WIKI_INTERVAL_SECONDS]
+    assert result["status"] == "success" and result["saved"] == [57, 397]
+    bundle = storage.load_raw(store, result["key"])
+    assert result["key"] == "raw/wikidata-careers/2026-12-02/0130.json"
+    assert bundle["clubs"]["57"] == SPARQL.decode("utf-8") and bundle["run"]["requested"] == [57, 397]
+
+
+def test_wikidata_defaults_to_all_twenty_teams(store):
+    api = SparqlApi()
+    run_wikidata(store, api)
+    assert len(api.calls) == 20
+
+
+def test_wikidata_bad_result_fails_that_team_only(store, caplog):
+    api = SparqlApi({"Arsenal F.C.": b"<html>Too Many Requests</html>",
+                     "Chelsea F.C.": HttpError("u", 429, "slow down")})
+    with caplog.at_level(logging.INFO):
+        result, _ = run_wikidata(store, api, {"mode": "wikidata", "teams": [57, 61, 65]})
+    assert result["status"] == "failed" and result["saved"] == [65]
+    assert [f["team"] for f in result["failed"]] == [57, 61]
+    assert [r.levelname for r in caplog.records].count("ERROR") == 1
+    assert list(storage.load_raw(store, result["key"])["clubs"]) == ["65"]
+
+
+def test_wikidata_waits_for_the_90_second_call_budget(store):
+    # 첫 호출: 0 + 90 + 45 = 135초가 남아야 한다
+    api = SparqlApi()
+    result, _ = run_wikidata(store, api, {"mode": "wikidata", "teams": [57, 65]}, context=LambdaContext(134))
+    assert api.calls == [] and result["skipped"] == {"overTime": [57, 65]} and result["status"] == "failed"
+    context = LambdaContext(140)
+    result, _ = run_wikidata(store, context.timed(api, 10), {"mode": "wikidata", "teams": [57, 65]}, context=context,
+                             now=AT.replace(minute=31))
+    assert result["saved"] == [57] and result["skipped"] == {"overTime": [65]}

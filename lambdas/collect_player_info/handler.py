@@ -32,23 +32,35 @@ event의 "mode"가 꼭 있어야 하고, 모드마다 받는 키가 정해져 �
         문서가 없거나(missingtitle 등 API error)·HTTP 오류면 그 창만 failed. 하나라도 실패하면 status failed와 ERROR 한 줄.
         User-Agent는 프로젝트 이름 + 저장소 주소(이메일 없음, common/wiki.py).
 
+    {"mode": "wikidata"[, "teams": [57, 65]]}
+        위키데이터 SPARQL(query.wikidata.org) 우리 팀마다 1회(teams가 없으면 20팀), 1초 간격. 수동만 부른다(경력은 거의 안 바뀐다).
+        질의(WIKIDATA_QUERY): 그 구단(영어 위키백과 문서 제목으로 찾는다)에 끝 날짜 없는 소속(P54) 문장이 있는 사람 중
+        생년월일이 1980-01-01 이후인 사람의 영어·한국어 이름, 생년월일(정밀도), 소속 문장 전부(구단 영어·한국어 이름,
+        시작 P580·끝 P582와 정밀도, 영입 방식 P1642). deprecated 문장은 뺀다.
+        묶음 raw/wikidata-careers/{날짜}/{HHmm}.json: {"clubs": {"<우리 team_id>": "<받은 SPARQL JSON 글자 그대로>"},
+            "fetchedAt", "run": {collector, status, calls, failed: [{team, error, at}], skipped, requested}}
+        원문을 글자로 두는 것은 적재가 팀별로 따로 풀어 메모리를 아끼려는 것이다(20팀 약 18MB).
+        팀별 호출이 실패하거나 SPARQL 결과가 아니면 그 팀만 failed. 서버 제한이 60초라 호출마다 90초까지 기다린다.
+
 잘못된 event·키 없음·같은 분의 두 번째 실행·저장 실패는 다른 수집 함수처럼 예외다.
 """
 
+import json
 import logging
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 from common import api_football as af
 from common import config, http, storage, transfer_windows, wiki
 from common.deadline import Deadline
-from common.teams import FOOTBALL_DATA_TO_API_FOOTBALL
+from common.teams import FOOTBALL_DATA_TO_API_FOOTBALL, WIKIPEDIA_TITLES
 
 COLLECTOR = "collect-player-info"
-FD_SQUADS, AF_SQUADS, WIKI_TRANSFERS = "fd-squads", "af-squads", "wiki-transfers"
+FD_SQUADS, AF_SQUADS, WIKI_TRANSFERS, WIKIDATA = "fd-squads", "af-squads", "wiki-transfers", "wikidata"
 # 모드 → event에 올 수 있는 키
 MODES = {FD_SQUADS: frozenset({"mode"}), AF_SQUADS: frozenset({"mode", "teams"}),
-         WIKI_TRANSFERS: frozenset({"mode", "windows"})}
+         WIKI_TRANSFERS: frozenset({"mode", "windows"}), WIKIDATA: frozenset({"mode", "teams"})}
 
 FD_SOURCE = "football-data-teams"
 FD_URL = "https://api.football-data.org/v4/competitions/PL/teams"
@@ -56,6 +68,39 @@ AF_SOURCE = "api-football-squads"
 AF_SQUADS_MAX_CALLS = 20
 AF_KEEP_REMAINING = 30
 WIKI_SOURCE = "wiki-transfers"
+WIKIDATA_SOURCE = "wikidata-careers"
+WIKIDATA_TIMEOUT_SECONDS = 90  # 서버 쪽 제한(60초)보다 길게
+# 한 줄 = (사람, 생년월일 값 하나, 소속 문장 하나, 영입 방식 하나). 사람·문장은 적재가 묶는다. TITLE은 영어 위키백과 문서 제목.
+# 12-1 조사 질의에 더한 것(2차 수정): 생년월일 1980-01-01 이후, 사람·구단 한국어 라벨, 소속 문장의 deprecated 거르기.
+# 구단은 문서 주소 대신 문서 이름(schema:name)으로 찾는다(주소의 '&' 같은 글자 인코딩을 신경 쓰지 않게)
+WIKIDATA_QUERY = """
+SELECT ?club ?player ?playerLabel ?playerLabelKo ?dob ?dobPrecision ?st ?team ?teamLabel ?teamLabelKo ?rank
+       ?start ?startPrecision ?end ?endPrecision ?how ?howLabel WHERE {
+  ?article schema:about ?club ;
+           schema:isPartOf <https://en.wikipedia.org/> ;
+           schema:name "TITLE"@en .
+  ?cur ps:P54 ?club ;
+       wikibase:rank ?curRank .
+  ?player p:P54 ?cur .
+  FILTER(?curRank != wikibase:DeprecatedRank)
+  FILTER NOT EXISTS { ?cur pq:P582 ?curEnd . }
+  ?player wdt:P31 wd:Q5 .
+  ?player p:P569/psv:P569 ?dobValue .
+  ?dobValue wikibase:timeValue ?dob ;
+            wikibase:timePrecision ?dobPrecision .
+  FILTER(?dob >= "1980-01-01T00:00:00Z"^^xsd:dateTime)
+  ?player p:P54 ?st .
+  ?st ps:P54 ?team ;
+      wikibase:rank ?rank .
+  FILTER(?rank != wikibase:DeprecatedRank)
+  OPTIONAL { ?st pqv:P580 ?startValue . ?startValue wikibase:timeValue ?start ; wikibase:timePrecision ?startPrecision . }
+  OPTIONAL { ?st pqv:P582 ?endValue . ?endValue wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision . }
+  OPTIONAL { ?st pq:P1642 ?how . }
+  OPTIONAL { ?player rdfs:label ?playerLabelKo . FILTER(LANG(?playerLabelKo) = "ko") }
+  OPTIONAL { ?team rdfs:label ?teamLabelKo . FILTER(LANG(?teamLabelKo) = "ko") }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}
+"""
 # Wikimedia API는 요청을 이어서 보내도 되지만 예의상 사이를 둔다
 WIKI_INTERVAL_SECONDS = 1
 
@@ -73,7 +118,7 @@ def parse_event(event):
     if unknown:
         raise ValueError(f"mode {mode} does not take {', '.join(sorted(unknown))}")
     settings = {}
-    if mode == AF_SQUADS:
+    if mode in (AF_SQUADS, WIKIDATA):
         settings["teams"] = _teams(event.get("teams"))
     if mode == WIKI_TRANSFERS:
         settings["windows"] = _windows(event.get("windows"))
@@ -114,6 +159,8 @@ def handler(event, context, *, fetch=None, sleep=time.sleep, store=None, now=Non
         return collect_fd_squads(context, fetch or http.get_json, store, now)
     if mode == WIKI_TRANSFERS:
         return collect_wiki_transfers(settings["windows"], context, fetch or http.get_json, sleep, store, now)
+    if mode == WIKIDATA:
+        return collect_wikidata(settings["teams"], context, fetch or http.get_bytes, sleep, store, now)
     return collect_af_squads(settings["teams"], context, fetch or http.get_json_with_headers, sleep, store, now)
 
 
@@ -277,3 +324,69 @@ def collect_wiki_transfers(windows, context, fetch, sleep, store, now):
         log.info("Saved %s (%s) to %s", WIKI_SOURCE, ", ".join(saved), key)
     return {"collector": COLLECTOR, "mode": WIKI_TRANSFERS, "status": status, "key": key, "saved": saved,
             "failed": failed, "skipped": skipped, "calls": calls}
+
+
+# wikidata
+
+def wikidata_query(title):
+    """그 구단(영어 위키백과 문서 제목) 질의. 문서 제목은 SPARQL 문자열 안에 들어가므로 따옴표·역슬래시를 막는다."""
+    if '"' in title or "\\" in title:
+        raise ValueError(f"title cannot go into the query: {title!r}")
+    return WIKIDATA_QUERY.replace("TITLE", title)
+
+
+def wikidata_url(title):
+    return wiki.WIKIDATA_SPARQL + "?" + urlencode({"query": wikidata_query(title), "format": "json"})
+
+
+def _check_sparql(body, team_id):
+    """SPARQL JSON 결과여야 한다. 글자(UTF-8)로 돌려준다."""
+    try:
+        text = body.decode("utf-8")
+        data = json.loads(text)
+        bindings = data["results"]["bindings"]
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"team {team_id}: not a SPARQL JSON result ({type(e).__name__})") from None
+    if not isinstance(bindings, list):
+        raise ValueError(f"team {team_id}: bindings is not a list")
+    return text
+
+
+def collect_wikidata(teams, context, fetch, sleep, store, now):
+    store = store or storage.from_env()
+    at = now or datetime.now(timezone.utc)
+    deadline = Deadline(context)
+    clubs, failed, over_time = {}, [], []
+    headers = {"User-Agent": wiki.USER_AGENT, "Accept": "application/sparql-results+json"}
+    with storage.reserve(store, [storage.raw_key(WIKIDATA_SOURCE, at)]):
+        calls = 0
+        for team_id in teams:
+            interval = WIKI_INTERVAL_SECONDS if calls else 0
+            remaining = deadline.remaining_seconds()
+            # 이 호출은 90초까지 기다리므로 Deadline.allows(30초 기준) 대신 직접 센다
+            if over_time or (remaining is not None
+                             and remaining < interval + WIKIDATA_TIMEOUT_SECONDS + deadline.margin):
+                over_time.append(team_id)
+                continue
+            if calls:
+                sleep(interval)
+            calls += 1
+            try:
+                body = fetch(wikidata_url(WIKIPEDIA_TITLES[team_id]), headers, WIKIDATA_TIMEOUT_SECONDS)
+                clubs[str(team_id)] = _check_sparql(body, team_id)
+            except (http.FetchError, ValueError) as e:
+                failed.append({"team": team_id, "error": str(e)[:http.MAX_FAILURE_TEXT],
+                               "at": datetime.now(timezone.utc).isoformat()})
+        skipped = {"overTime": over_time} if over_time else {}
+        status = "failed" if failed or over_time else "success"
+        run = {"collector": COLLECTOR, "status": status, "calls": calls, "failed": failed, "skipped": skipped,
+               "requested": list(teams)}
+        key = storage.save_raw(store, WIKIDATA_SOURCE, {"clubs": clubs, "fetchedAt": at.isoformat(), "run": run}, at)
+    saved = [int(t) for t in clubs]
+    size = sum(len(text) for text in clubs.values())
+    if status == "failed":
+        log.error("collect-player-info wikidata failed: %s; skipped %s; saved %s", failed, skipped, saved)
+    else:
+        log.info("Saved %s (%d teams, %d characters) to %s", WIKIDATA_SOURCE, len(saved), size, key)
+    return {"collector": COLLECTOR, "mode": WIKIDATA, "status": status, "key": key, "saved": saved,
+            "failed": failed, "skipped": skipped, "calls": calls, "characters": size}
