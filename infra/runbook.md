@@ -771,41 +771,94 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 
 **이 절을 하는 조건**: 리포가 11-30 C2 규칙 변경 커밋(V12·V13)을 담고 있다(`.\gradlew.bat test --rerun-tasks`, `lambdas\.venv\Scripts\python.exe -m pytest` 통과). 바뀌는 것은 웹(jar)과 DB뿐이다: V12는 경기 참여 포인트 CHECK를 10~500P(10P 단위)로 넓히고, V13은 대기 중인 '그 외 팀'(team_id 0) 시즌 예측을 '규칙 변경으로 환불'한 뒤 `team_id > 0` CHECK로 막는다. Lambda는 그대로라 `deploy-app.ps1`·적재 예약 끄기가 필요 없고, 새 `game_` 표가 없어 1-f 4(적재 사용자 권한 빼기)도 다시 하지 않는다. 규칙은 `docs/api/conventions.md` 'C2 예측 게임'.
 
-1. **배포 전** (SSM psql, 1-f 4의 CA 확인과 접속 줄 뒤): 환불될 그 외 팀 예측을 보고 적어 둔다
+**서버 1대일 때 배포한다**(`session-start.ps1 -Web asg`의 기본 `-MinSize 1`). 2대면 교체가 2라운드라 옛 서버가 V13 뒤의 DB로 라운드 하나만큼 더 응답한다(아래 3). 확장돼 2대면 축소된 뒤에 하거나 1-f 5의 되돌리기 명령(`--min-size 1 --desired-capacity 1`)으로 1대로 줄이고 한다.
+
+1. **빌드** (PC. 세션 전에 해도 된다). 1-g '묶어서 할 때' P2와 같다
+   - **팀원 새 화면을 같은 배포에 넣을 때는 그 머지·pull을 먼저 하고 이 빌드를 한다**(빌드는 작업 트리 파일을 쓴다. 빌드 뒤에 받은 화면은 jar에 들어가지 않는다). `git status`가 비어 있어야 한다
+   - `--rerun-tasks`를 꼭 붙인다(`npmBuild`의 입력에 `VITE_*`가 없어, 없으면 플래그 없이 만든 옛 화면이 UP-TO-DATE로 들어갈 수 있다)
+
+```powershell
+$env:VITE_NEWS_V2 = 'on'; $env:VITE_GAME_SERVER = 'on'; .\backend\gradlew.bat -p backend bootJar --rerun-tasks; Remove-Item Env:VITE_NEWS_V2, Env:VITE_GAME_SERVER
+```
+
+   - 플래그: P2 아래의 확인 한 줄(jar 안 화면 코드)을 그대로 → **`True` 두 개, jar 시각이 방금**. 하나라도 아니면 다시 빌드한다
+   - 마이그레이션(바뀌는 것 없음) → 마지막 두 줄이 `V12__game_picks_stake_range.sql`, `V13__season_others_refund.sql`. 아니면 옛 jar다(빌드가 안 됐거나 다른 브랜치). 배포하지 않는다
+
+```powershell
+. .\infra\aws\common.ps1; Get-JarMigrations backend\build\libs\app.jar | Select-Object -Last 2
+```
+
+2. **배포 전** (SSM psql): 환불될 그 외 팀 예측을 보고 적어 둔다. `epl-asg` 인스턴스에 SSM으로 들어가(1-c) 1-g 4-a의 CA 확인 → 둘째 블록(접속 줄)을 한 뒤
 
 ```bash
 psql -At -c "SELECT status, count(*), coalesce(sum(stake), 0) FROM game_season_picks WHERE team_id = 0 GROUP BY status"
+unset PGPASSWORD
 ```
 
    - 기대: `pending|<수>|<합>` 한 줄, 또는 아무것도 없음(그 외 팀 예측이 없음)
    - `won`·`lost`가 있으면 배포하지 않는다: V13이 그 행에서 일부러 실패하게 만들었다(시즌 정산이 없어 생길 수 없는 행이라 조용히 넘어가지 않는다)
+   - 이 SSM 세션은 옛 인스턴스에 붙어 있어 3의 교체로 끊긴다(4에서 새 인스턴스로 다시 들어간다)
 
-2. 웹 배포: 경기일·부하 시연과 겹치지 않게(10절)
+3. **웹 배포**: 경기일·부하 시연과 겹치지 않게(10절). 먼저 지금 웹 jar 키를 적는다(되돌리기용. 배포가 실패하면 스크립트가 `Roll back with` 줄을 출력하지 않는다): `aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Parameters[?ParameterKey=='JarKey'].ParameterValue" --output text`
+   - **미리 보기**: `-AllowMigration` 없이 돌리면 4단계에서 새 마이그레이션을 출력하고 멈춘다(스택·인스턴스는 바뀌지 않는다. 2단계의 S3 업로드만 된다. 같은 바이트라 다음 실행은 `unchanged`)
+
+```powershell
+.\infra\aws\deploy-asg.ps1 -SkipBuild
+```
+
+   - 기대: `new: V12__game_picks_stake_range.sql, V13__season_others_refund.sql` 다음 `New migrations: ...` 오류로 멈춘다. **둘이 아니면 배포하지 않는다**: 하나뿐이거나 다른 이름이면 지금 스택 jar(위에서 적은 키)와 DB 버전(4의 접속 뒤 `SELECT max(version::int) FROM flyway_schema_history WHERE success`)을 보고 이미 무엇이 적용됐는지부터 맞춘다. 처음 배포라면 1을 통과한 jar가 `new:` 없이 지나가는 일은 없다. `new:`가 없으면 미리 보기도 멈추지 않고 그대로 배포가 돈다: 아래 '실패했을 때'의 다시 하기가 그렇다(스택이 이미 새 jar를 가리킨다)
+   - 기대대로면 배포
 
 ```powershell
 .\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration
 ```
 
-   - 4단계 `new:`가 `V12__game_picks_stake_range.sql, V13__season_others_refund.sql` 둘이다. 롤링 그대로(`-Strategy recreate` 필요 없음: V12는 넓히기만, V13 뒤에도 옛 jar는 시작한다)
-   - V12·V13은 잠금을 10초 넘게 기다리면 실패한다(`lock_timeout`). 그러면 그 새 서버는 뜨지 않고(systemd가 다시 시도) 배포 스크립트는 옛 서버를 남긴다(10절 '실패했을 때'). V13은 시작할 때 프로필을 모두 잠가 게임 쓰기를 잠깐(수 ms) 멈춘다
-   - 교체하는 1~3분 동안 옛 서버로 간 요청: 시즌 예측 '그 외 팀' 저장은 500(DB CHECK, 저장되지 않음), 경기 예측은 50·100·300·500만 받는다. 옛 jar로 되돌려도(`-JarKey`) 시작은 되고 같은 제한이다
+   - 롤링 그대로(`-Strategy recreate` 필요 없음: V12는 넓히기만, V13 뒤에도 옛 jar는 시작한다)
+   - **옛 서버와 새 서버가 함께 응답하는 시간**: 새 서버는 부팅하며 V12·V13을 적용하고(그때부터 DB는 새 규칙), 옛 서버는 새 서버가 healthy가 된 뒤 등록 해제 30초를 거쳐 빠진다(10절 6). 1대면 그 사이 1~3분이다. 2대면 교체가 2라운드라 남은 옛 서버 한 대가 라운드 하나만큼(6~7분) 더 응답한다. 그동안 옛 서버로 간 요청
+     - 시즌 예측: '그 외 팀'이 화면에 보이지만 저장하면 500(DB CHECK, 저장되지 않음). 옛 jar의 선택지는 상위 4팀이라 5~7위 팀으로 저장한 예측을 같은 내용으로 다시 보내도 400 `teamId: invalid`
+     - 경기 예측: 50·100·300·500만 받는다. 10~490P 같은 값이 하나라도 든 저장은 요청 전체가 400
+     - `rules`에 `minStake`·`stakeStep`·`seasonMaxMultiplier`가 없다. 화면이 이 값을 쓰기 시작하면 없을 때도 견뎌야 한다(12-1 main 화면은 `stakes`·`seasonStakes`만 읽는다)
+   - V12·V13은 잠금을 **3초** 넘게 기다리면 실패한다(`lock_timeout`). 그 새 서버는 뜨지 않고 systemd가 5초 뒤 다시 시작한다(`Restart=always`). 잠금을 쥔 것이 곧 끝나면 다음 시작에 적용되고 배포는 이어진다. 평소에는 V13이 프로필을 모두 잠그는 동안(수 ms)만 게임 쓰기가 멈춘다. 계속 재시작하면 아래 '잠금 때문에 계속 재시작할 때'
 
-3. **배포 뒤** (SSM psql): 버전 13, 그 외 팀 0행, 환불 줄 = 1의 수·합
+   **잠금 때문에 계속 재시작할 때** (스크립트의 `new:` 줄이 몇 분째 healthy가 되지 않는다)
+   - 시도할 때마다 최대 3초씩 그 잠금 뒤에 게임 요청이 줄을 선다(V13: 이미 잡은 프로필의 쓰기는 503, V12: `game_picks`를 읽는 GET도 기다린다). 9분 안에 healthy가 안 되면 스크립트가 새 서버를 지우고 옛 서버를 남긴다(10절 표 '새 인스턴스가 healthy가 안 됨') → 아래 '실패했을 때'
+   - 원인이 잠금인지: 새 인스턴스에 SSM으로 들어가 `sudo journalctl -u epl-app --no-pager | grep -E "55P03|lock timeout" | tail -3`
+   - 잠금을 쥔 세션: SSM psql(1-g 4-a의 CA 확인 → 둘째 블록 뒤)로 3초 넘게 열린 트랜잭션을 본다
+
+```bash
+psql -x -c "SELECT pid, usename, application_name, client_addr, state, now() - xact_start AS xact_age, wait_event_type, left(query, 80) AS query FROM pg_stat_activity WHERE datname = current_database() AND xact_start < now() - interval '3 seconds' ORDER BY xact_start"
+unset PGPASSWORD
+```
+
+   - `application_name`이 `psql`이면 손으로 연 세션이다(예: `BEGIN` 뒤에 둔 SSM 창). 그 창에서 `ROLLBACK`하거나 창을 닫으면 다음 재시작에 적용된다. 앱(`PostgreSQL JDBC Driver`)이 오래 쥐고 있거나 누구인지 모르면 끊지 않는다. 교체가 실패하길 기다렸다가(최대 9분) '실패했을 때'로 간다
+
+4. **교체 뒤 SSM 다시 접속**: 2의 세션은 교체로 끊겼다(그 인스턴스가 지워진다). EC2 콘솔에서 **새** `epl-asg` 인스턴스(시작 시각이 방금)에 SSM으로 들어가(1-c) 1-g 4-a의 CA 확인 → 둘째 블록(접속 줄)
+
+5. **배포 뒤** (4의 SSM psql): 버전 13, 그 외 팀 0행, 환불 줄, 잔액 = 거래 내역 합
 
 ```bash
 psql -At <<'SQL'
 SELECT max(version::int) FROM flyway_schema_history WHERE success;
 SELECT count(*) FROM game_season_picks WHERE team_id = 0;
 SELECT count(*), coalesce(sum(delta), 0) FROM game_ledger WHERE ref_key = 'rule:season-others';
+SELECT count(*) FROM game_profiles p WHERE p.balance <> (SELECT coalesce(sum(delta), 0) FROM game_ledger l WHERE l.profile_id = p.profile_id);
 SQL
 unset PGPASSWORD
 ```
 
-   - 기대: `13`, `0`, `<1의 수>|<1의 합>`(그 외 팀 예측은 프로필마다 하나라 수가 같다)
+   - 기대: `13`, `0`, `<환불 줄 수>|<합>`, `0`
+   - 환불 줄 수·합은 보통 2에서 적은 수·합과 같다. 달라도 이상이 아닌 경우: 2와 V13 사이에 옛 서버에서 그 외 팀을 새로 고른 사람이 있으면 더 많고, 다른 팀으로 바꾼 사람이 있으면 더 적다. 환불 줄은 프로필마다 한 줄이라, 한 프로필이 시즌 여러 개에 그 외 팀 예측을 가졌으면 줄 수가 예측 수보다 적다(합은 같다). 판단 기준은 둘째 줄 `0`(그 외 팀이 남지 않음)과 넷째 줄 `0`(잔액 = 거래 내역 합)
 
-4. 화면: 지금 화면도 새 백엔드에서 깨지지 않는다(`rules.stakes` 빠른 선택 그대로, 시즌 선택지 최대 7개, 랭킹 최대 50행). 팀원 새 시안은 같은 jar에 넣어도, 나중에 따로 배포해도 된다(나중이면 마이그레이션이 없어 `-AllowMigration` 필요 없음)
+6. 화면: 새 백엔드에서 깨지지 않는지 본다(`rules.stakes` 빠른 선택, 시즌 선택지 최대 7개, 랭킹 최대 50행). 팀원 다음 화면은 같은 배포에 넣어도(1의 빌드 전에 머지·pull), 나중에 따로 배포해도 된다(나중이면 마이그레이션이 없어 `-AllowMigration` 필요 없음)
 
-**되돌리기**: 웹은 `deploy-asg.ps1 -JarKey artifacts/web/app-<sha12>.jar`(10절). V12·V13은 남는다(옛 jar도 그 DB에서 뜬다). 환불은 되돌리지 않는다(거래 내역에 남은 한 번뿐인 정리)
+**실패했을 때** (교체가 실패해 옛 서버가 남았다. 스크립트 마지막 줄이 `Replacement stopped ...`)
+- 옛 인스턴스에 SSM으로 들어가(2의 세션이 살아 있으면 그대로, 아니면 1-g 4-a의 CA 확인 → 둘째 블록) DB 버전을 본다: `psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success"; unset PGPASSWORD`
+- `11`: 아무것도 적용되지 않았다. 원인(잠금이면 위 '잠금 때문에 계속 재시작할 때', 아니면 부팅 로그 `aws ec2 get-console-output --instance-id <id> --latest --output text`)을 고친 뒤 다시 배포한다
+- `12`: V12만 적용됐다(V13은 통째로 되돌려졌다). 옛 서버에는 문제가 없다(CHECK가 넓어지기만 했다). 그 외 팀 예측은 아직 환불되지 않았고 옛 서버에서 새로 생길 수도 있다. 원인을 고친 뒤 다시 배포하고, 2의 수는 다시 본다
+- `13`: DB는 끝났고 웹만 옛 jar다. 5의 확인 SQL을 지금 한다. 옛 서버는 '그 외 팀'을 계속 보여 주고 저장하면 500이다(3의 '함께 응답하는 시간'과 같은 제한). 웹 마감 전에 다시 배포한다. 이 세션에서 포기하면 다음 배포까지 이 상태라 팀원에게 알린다
+- 다시 배포: `.\infra\aws\deploy-asg.ps1 -SkipBuild -AllowMigration`. 스택은 이미 새 jar를 가리켜 `new:`가 없고 교체만 돈다(미리 보기는 멈추지 않으니 하지 않는다)
+
+**되돌리기**: 웹은 `deploy-asg.ps1 -JarKey <3에서 적은 키>`(10절). V12·V13은 남는다(옛 jar도 그 DB에서 뜬다). 옛 jar는 3의 '함께 응답하는 시간'과 같은 제한(그 외 팀 저장 500, 10P 단위 저장 400, 5~7위 팀 예측 재전송 400)이 다음 배포까지 계속된다. 환불은 되돌리지 않는다(거래 내역에 남은 한 번뿐인 정리)
 
 ## 2. 세션 시작
 
