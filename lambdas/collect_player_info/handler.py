@@ -30,6 +30,7 @@ event의 "mode"가 꼭 있어야 하고, 모드마다 받는 키가 정해져 �
             {"pages": [{"window", "title", "response": action=parse 응답 그대로}], "fetchedAt": ISO 시각,
              "run": {collector, status, calls, failed: [{window, error, at}], skipped, requested}}
         문서가 없거나(missingtitle 등 API error)·HTTP 오류면 그 창만 failed. 하나라도 실패하면 status failed와 ERROR 한 줄.
+        응답이 WIKI_MAX_BYTES(5MB)를 넘거나 WIKI_TOTAL_SECONDS(30초)보다 오래 걸리면 그 창만 failed.
         User-Agent는 프로젝트 이름 + 저장소 주소(이메일 없음, common/wiki.py).
 
     {"mode": "wikidata"[, "teams": [57, 65]]}
@@ -41,6 +42,7 @@ event의 "mode"가 꼭 있어야 하고, 모드마다 받는 키가 정해져 �
             "fetchedAt", "run": {collector, status, calls, failed: [{team, error, at}], skipped, requested}}
         원문을 글자로 두는 것은 적재가 팀별로 따로 풀어 메모리를 아끼려는 것이다(20팀 약 18MB).
         팀별 호출이 실패하거나 SPARQL 결과가 아니면 그 팀만 failed. 서버 제한이 60초라 호출마다 90초까지 기다린다.
+        팀당 응답이 WIKIDATA_MAX_BYTES(10MB)를 넘거나 전체 90초를 넘으면 그 팀만 failed.
 
 잘못된 event·키 없음·같은 분의 두 번째 실행·저장 실패는 다른 수집 함수처럼 예외다.
 """
@@ -70,6 +72,14 @@ AF_KEEP_REMAINING = 30
 WIKI_SOURCE = "wiki-transfers"
 WIKIDATA_SOURCE = "wikidata-careers"
 WIKIDATA_TIMEOUT_SECONDS = 90  # 서버 쪽 제한(60초)보다 길게
+# 응답 상한 (12-1 리뷰 L3, 누구나 고치는 출처): 넘으면 그 창·그 팀만 실패(http.TooLarge, 다 받기 전에 멈춘다).
+# 위키백과 이적 문서는 action=parse JSON 약 0.4MB(2026-06), 위키데이터는 팀당 약 0.9MB(20팀 약 18MB)라 넉넉하다.
+# 전체 시간은 Deadline이 호출 1회에 잡아 두는 최악 시간과 같게 둔다(위키백과 30초, 위키데이터 90초): 조금씩 흘려 보내는
+# 응답이 그보다 오래 걸려 저장할 시간을 먹지 않게
+WIKI_MAX_BYTES = 5 * 1024 * 1024
+WIKI_TOTAL_SECONDS = http.DEFAULT_TIMEOUT_SECONDS
+WIKIDATA_MAX_BYTES = 10 * 1024 * 1024
+WIKIDATA_TOTAL_SECONDS = WIKIDATA_TIMEOUT_SECONDS
 # 한 줄 = (사람, 생년월일 값 하나, 소속 문장 하나, 영입 방식 하나). 사람·문장은 적재가 묶는다. TITLE은 영어 위키백과 문서 제목.
 # 12-1 조사 질의에 더한 것(2차 수정): 생년월일 1980-01-01 이후, 사람·구단 한국어 라벨, 소속 문장의 deprecated 거르기.
 # 구단은 문서 주소 대신 문서 이름(schema:name)으로 찾는다(주소의 '&' 같은 글자 인코딩을 신경 쓰지 않게)
@@ -305,7 +315,8 @@ def collect_wiki_transfers(windows, context, fetch, sleep, store, now):
                 sleep(interval)
             calls += 1
             try:
-                body = fetch(wiki.parse_url(window.title), {"User-Agent": wiki.USER_AGENT})
+                body = fetch(wiki.parse_url(window.title), {"User-Agent": wiki.USER_AGENT}, max_bytes=WIKI_MAX_BYTES,
+                             total_seconds=WIKI_TOTAL_SECONDS)
                 _check_page(body, window)
             except (http.FetchError, ValueError) as e:
                 failed.append({"window": window.code, "error": str(e)[:http.MAX_FAILURE_TEXT],
@@ -372,7 +383,8 @@ def collect_wikidata(teams, context, fetch, sleep, store, now):
                 sleep(interval)
             calls += 1
             try:
-                body = fetch(wikidata_url(WIKIPEDIA_TITLES[team_id]), headers, WIKIDATA_TIMEOUT_SECONDS)
+                body = fetch(wikidata_url(WIKIPEDIA_TITLES[team_id]), headers, WIKIDATA_TIMEOUT_SECONDS,
+                             max_bytes=WIKIDATA_MAX_BYTES, total_seconds=WIKIDATA_TOTAL_SECONDS)
                 clubs[str(team_id)] = _check_sparql(body, team_id)
             except (http.FetchError, ValueError) as e:
                 failed.append({"team": team_id, "error": str(e)[:http.MAX_FAILURE_TEXT],

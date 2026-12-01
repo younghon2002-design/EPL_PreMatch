@@ -10,7 +10,7 @@ from collect_player_info import handler as info
 from common import api_football as af
 from common import storage, wiki
 from common.config import ConfigError
-from common.http import HttpError, NetworkError
+from common.http import HttpError, NetworkError, TooLarge
 from common.teams import FOOTBALL_DATA_TO_API_FOOTBALL
 from conftest import LambdaContext
 
@@ -240,9 +240,11 @@ class WikiApi:
     def __init__(self, by_title=None):
         self.calls, self.by_title = [], by_title or {}
 
-    def __call__(self, url, headers):
+    def __call__(self, url, headers, max_bytes=None, total_seconds=None):
         from urllib.parse import parse_qs, urlsplit
         assert headers == {"User-Agent": wiki.USER_AGENT} and "@" not in headers["User-Agent"]
+        # 12-1 리뷰 L3: 크기·전체 시간 상한
+        assert (max_bytes, total_seconds) == (5 * 1024 * 1024, 30)
         title = parse_qs(urlsplit(url).query)["page"][0]
         self.calls.append(title)
         body = self.by_title.get(title, wiki_page(title))
@@ -321,6 +323,16 @@ def test_wiki_missing_page_fails_that_window_only(store, caplog):
     assert [p["window"] for p in bundle["pages"]] == ["2026-06"] and bundle["run"]["status"] == "failed"
 
 
+def test_wiki_too_large_or_too_slow_fails_that_window_only(store):
+    # 12-1 리뷰 L3: 상한을 넘은 응답(http가 TooLarge·NetworkError로 멈춤)은 그 창만 실패
+    api = WikiApi({"List of English football transfers summer 2025": TooLarge("GET u failed: response is larger"),
+                   "List of English football transfers winter 2025–26": NetworkError("GET u failed: took longer")})
+    result, _ = run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2025-06", "2026-01", "2026-06"]})
+    assert result["status"] == "failed" and result["saved"] == ["2026-06"]
+    assert [f["window"] for f in result["failed"]] == ["2025-06", "2026-01"]
+    assert "larger" in result["failed"][0]["error"]
+
+
 @pytest.mark.parametrize("body", [{"parse": {"title": "x"}}, {"parse": {"wikitext": ""}}, ["no"], {"batchcomplete": True}])
 def test_wiki_page_without_wikitext_is_a_failure(store, body):
     api = WikiApi({"List of English football transfers summer 2026": body})
@@ -352,10 +364,11 @@ class SparqlApi:
     def __init__(self, by_title=None):
         self.calls, self.by_title = [], by_title or {}
 
-    def __call__(self, url, headers, timeout):
+    def __call__(self, url, headers, timeout, max_bytes=None, total_seconds=None):
         from urllib.parse import parse_qs, urlsplit
         assert headers == {"User-Agent": wiki.USER_AGENT, "Accept": "application/sparql-results+json"}
         assert timeout == info.WIKIDATA_TIMEOUT_SECONDS
+        assert (max_bytes, total_seconds) == (10 * 1024 * 1024, 90)  # 12-1 리뷰 L3: 팀당 크기·전체 시간 상한
         query = parse_qs(urlsplit(url).query)
         assert url.startswith(wiki.WIKIDATA_SPARQL + "?") and query["format"] == ["json"]
         title = next(t for t in teams_mod.WIKIPEDIA_TITLES.values() if f'"{t}"@en' in query["query"][0])
@@ -412,6 +425,14 @@ def test_wikidata_bad_result_fails_that_team_only(store, caplog):
     assert [f["team"] for f in result["failed"]] == [57, 61]
     assert [r.levelname for r in caplog.records].count("ERROR") == 1
     assert list(storage.load_raw(store, result["key"])["clubs"]) == ["65"]
+
+
+def test_wikidata_too_large_fails_that_team_only(store):
+    # 12-1 리뷰 L3: 팀당 10MB를 넘은 응답은 그 팀만 실패
+    api = SparqlApi({"Arsenal F.C.": TooLarge("GET u failed: response is larger than 10485760 bytes")})
+    result, _ = run_wikidata(store, api, {"mode": "wikidata", "teams": [57, 65]})
+    assert result["status"] == "failed" and result["saved"] == [65]
+    assert result["failed"][0]["team"] == 57 and "larger" in result["failed"][0]["error"]
 
 
 def test_wikidata_waits_for_the_90_second_call_budget(store):
