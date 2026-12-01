@@ -28,6 +28,32 @@ FOOTBALL_DATA_TO_API_FOOTBALL = {
 }
 
 
+# 우리 팀(teams.team_id) → 영어 위키백과 문서 제목 (12-1 선수 정보). 위키백과 이적 표의 구단 링크([[제목|글자]])를 우리 팀으로
+# 잇고, 위키데이터 질의가 구단을 찾는 데 쓴다. 12-1 조사 원본(summer 2026 이적 페이지)의 링크에서 20팀 모두 하나씩 확인했다
+WIKIPEDIA_TITLES = {
+    1044: "AFC Bournemouth",
+    57: "Arsenal F.C.",
+    58: "Aston Villa F.C.",
+    402: "Brentford F.C.",
+    397: "Brighton & Hove Albion F.C.",
+    61: "Chelsea F.C.",
+    1076: "Coventry City F.C.",
+    354: "Crystal Palace F.C.",
+    62: "Everton F.C.",
+    63: "Fulham F.C.",
+    322: "Hull City A.F.C.",
+    349: "Ipswich Town F.C.",
+    341: "Leeds United F.C.",
+    64: "Liverpool F.C.",
+    65: "Manchester City F.C.",
+    66: "Manchester United F.C.",
+    67: "Newcastle United F.C.",
+    351: "Nottingham Forest F.C.",
+    71: "Sunderland A.F.C.",
+    73: "Tottenham Hotspur F.C.",
+}
+
+
 def api_football_id(football_data_id):
     """없으면 None (seed에 없는 팀)."""
     return FOOTBALL_DATA_TO_API_FOOTBALL.get(football_data_id)

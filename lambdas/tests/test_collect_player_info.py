@@ -8,7 +8,7 @@ import pytest
 
 from collect_player_info import handler as info
 from common import api_football as af
-from common import storage
+from common import storage, wiki
 from common.config import ConfigError
 from common.http import HttpError, NetworkError
 from common.teams import FOOTBALL_DATA_TO_API_FOOTBALL
@@ -226,3 +226,113 @@ def test_af_squads_short_on_time_saves_what_it_got(store):
     assert len(api.calls) == 4 and result["status"] == "failed"
     assert result["skipped"] == {"overTime": list(FOOTBALL_DATA_TO_API_FOOTBALL)[4:]}
     assert storage.load_raw(store, result["key"])["run"]["skipped"] == result["skipped"]
+
+
+# wiki-transfers
+
+def wiki_page(title, revid=1300000001, text="{| class=\"wikitable\"\n|}"):
+    return {"parse": {"title": title, "pageid": 1, "revid": revid, "redirects": [], "wikitext": text}}
+
+
+class WikiApi:
+    """action=parse 주소의 page로 응답을 고른다. by_title[제목]에 예외나 다른 응답을 넣는다."""
+
+    def __init__(self, by_title=None):
+        self.calls, self.by_title = [], by_title or {}
+
+    def __call__(self, url, headers):
+        from urllib.parse import parse_qs, urlsplit
+        assert headers == {"User-Agent": wiki.USER_AGENT} and "@" not in headers["User-Agent"]
+        title = parse_qs(urlsplit(url).query)["page"][0]
+        self.calls.append(title)
+        body = self.by_title.get(title, wiki_page(title))
+        if isinstance(body, Exception):
+            raise body
+        return body
+
+
+def run_wiki(store, api, event=None, now=AT, context=None):
+    sleeps = []
+    result = info.handler(event or {"mode": "wiki-transfers"}, context, fetch=api, sleep=sleeps.append, store=store,
+                          now=now)
+    return result, sleeps
+
+
+def test_wiki_windows_event():
+    assert info.parse_event({"mode": "wiki-transfers"}) == ("wiki-transfers", {"windows": None})
+    mode, settings = info.parse_event({"mode": "wiki-transfers", "windows": ["2026-06", "2025-06"]})
+    assert [w.code for w in settings["windows"]] == ["2026-06", "2025-06"]
+    for bad in ([], ["2026-06", "2026-06"], ["2026-07"], "2026-06", [2026]):
+        with pytest.raises(ValueError):
+            info.parse_event({"mode": "wiki-transfers", "windows": bad})
+    with pytest.raises(ValueError, match="does not take teams"):
+        info.parse_event({"mode": "wiki-transfers", "teams": [57]})
+
+
+def test_wiki_auto_outside_the_transfer_window_does_not_call(store):
+    api = WikiApi()
+    result, _ = run_wiki(store, api)  # 12-02: 여름 창 마감 + 7일이 지났고 겨울 창 전
+    assert api.calls == [] and result["status"] == "success" and result["key"] is None
+    assert result["skipped"] == {"notInWindow": ["2026-12-02"]}
+    assert storage.keys_of(store, "wiki-transfers") == []
+
+
+def test_wiki_auto_inside_the_window_fetches_that_page_once_a_day(store):
+    day = datetime(2027, 1, 10, 3, 0, tzinfo=timezone.utc)
+    api = WikiApi()
+    result, _ = run_wiki(store, api, now=day)
+    assert api.calls == ["List of English football transfers winter 2026–27"]
+    assert result["status"] == "success" and result["saved"] == ["2027-01"]
+    bundle = storage.load_raw(store, result["key"])
+    assert result["key"] == "raw/wiki-transfers/2027-01-10/0300.json"
+    assert bundle["pages"][0]["window"] == "2027-01" and bundle["pages"][0]["response"]["parse"]["revid"] == 1300000001
+    assert bundle["fetchedAt"] == day.isoformat() and bundle["run"]["requested"] == ["2027-01"]
+    # 같은 날 다음 실행(2시간 뒤)은 부르지 않는다
+    again, _ = run_wiki(store, api, now=day.replace(hour=5))
+    assert again["skipped"] == {"alreadyToday": ["2027-01-10"]} and len(api.calls) == 1
+    # 다음 날은 다시 받는다
+    run_wiki(store, api, now=day.replace(day=11))
+    assert len(api.calls) == 2
+
+
+def test_wiki_manual_windows_ignore_the_period_and_space_the_calls(store):
+    api = WikiApi()
+    result, sleeps = run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2025-06", "2026-01", "2026-06"]})
+    assert api.calls == ["List of English football transfers summer 2025",
+                         "List of English football transfers winter 2025–26",
+                         "List of English football transfers summer 2026"]
+    assert sleeps == [info.WIKI_INTERVAL_SECONDS] * 2 and result["saved"] == ["2025-06", "2026-01", "2026-06"]
+    # 수동은 같은 날 원본이 있어도 받는다
+    run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2026-06"]}, now=AT.replace(minute=31))
+    assert len(api.calls) == 4
+
+
+def test_wiki_missing_page_fails_that_window_only(store, caplog):
+    missing = {"error": {"code": "missingtitle", "info": "The page you specified doesn't exist."}}
+    api = WikiApi({"List of English football transfers winter 2025–26": missing,
+                   "List of English football transfers summer 2025": HttpError("u", 503, "busy")})
+    with caplog.at_level(logging.INFO):
+        result, _ = run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2025-06", "2026-01", "2026-06"]})
+    assert result["status"] == "failed" and result["saved"] == ["2026-06"]
+    assert [f["window"] for f in result["failed"]] == ["2025-06", "2026-01"]
+    assert "missingtitle" in result["failed"][1]["error"]
+    assert [r.levelname for r in caplog.records].count("ERROR") == 1
+    bundle = storage.load_raw(store, result["key"])
+    assert [p["window"] for p in bundle["pages"]] == ["2026-06"] and bundle["run"]["status"] == "failed"
+
+
+@pytest.mark.parametrize("body", [{"parse": {"title": "x"}}, {"parse": {"wikitext": ""}}, ["no"], {"batchcomplete": True}])
+def test_wiki_page_without_wikitext_is_a_failure(store, body):
+    api = WikiApi({"List of English football transfers summer 2026": body})
+    result, _ = run_wiki(store, api, {"mode": "wiki-transfers", "windows": ["2026-06"]})
+    assert result["status"] == "failed" and result["saved"] == []
+
+
+def test_wiki_short_on_time_saves_what_it_got(store):
+    context = LambdaContext(80)
+    api = WikiApi()
+    result, _ = run_wiki(store, context.timed(api, 10), {"mode": "wiki-transfers",
+                                                        "windows": ["2025-06", "2026-01", "2026-06"]}, context=context)
+    # 첫 호출 75초 필요(80 → 70), 둘째는 76초가 필요해 멈춘다
+    assert result["saved"] == ["2025-06"] and result["skipped"] == {"overTime": ["2026-01", "2026-06"]}
+    assert result["status"] == "failed"
