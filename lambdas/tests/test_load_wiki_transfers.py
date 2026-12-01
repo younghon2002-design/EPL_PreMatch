@@ -95,6 +95,23 @@ def test_same_row_twice_gets_its_own_key():
     assert len(keys) == 2 and keys[1] == keys[0] + "#2"
 
 
+@pytest.mark.parametrize("colspan", ["21", "99999", "9" * 5000])
+def test_too_wide_colspan_drops_only_that_row(colspan):
+    # 리뷰 L4: 큰 colspan 하나가 칸을 그만큼 만들지 않게 상한 20. 그 행만 badRow이고, 그 행의 rowspan 칸 배치와 아래 행은 그대로
+    wide = PAGE.replace("|{{ntsh|1}}Undisclosed<ref name=\"b\"/>", f'| colspan="{colspan}" |Undisclosed', 1)
+    skipped = SkipCounter()
+    rows = wt.parse_page("2026-06", TITLE, wide, skipped)
+    assert skipped.counts == {"notOurTeams": 1, "badRow": 2}
+    names = [r.player_name for r in rows]
+    assert "Jack Grealish" not in names and names[:2] == ["Erling Haaland", "M. Rohl"]
+    assert next(r for r in rows if r.player_name == "M. Rohl").fee_text == "£8.6m"  # 다음 행 칸이 밀리지 않았다
+
+
+def test_colspan_up_to_the_limit_is_spread():
+    rows = wt._expand([[("d", 'colspan="20"', "x"), ("d", "", "y")], [("d", 'rowspan="200"', "z")]])
+    assert rows == [["x"] * 20 + ["y"], ["z"]]
+
+
 @pytest.mark.parametrize("change", [
     ("!Fee\n", "!Fee\n!Ref\n"),                     # 이적 표에 열이 늘었다
     ("!Moving to\n!Fee", "!To\n!Fee"),              # 열 이름이 바뀌었다

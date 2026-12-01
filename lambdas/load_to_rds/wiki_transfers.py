@@ -8,7 +8,8 @@ ref·주석을 지우고, 틀({{ }}) 안 줄바꿈을 풀고, 표를 줄 단위�
     이적 표  Date | Player | Moving from | Moving to | Fee
     임대 표  Start date | End date | Player | Moving from | Moving to
     'Player' 칸이 있는데 위 둘이 아닌 표가 있거나, 이적 표가 하나도 없으면 ParseError(파일 전체 실패).
-행: 날짜를 못 읽거나 선수 이름이 없으면 그 행만 skippedBy.badRow(예상 밖 → partial). 보낸·받은 팀은 링크 문서 제목이나
+행: 날짜를 못 읽거나 선수 이름이 없거나 colspan이 MAX_COLSPAN(20)을 넘는 칸이 있으면 그 행만 skippedBy.badRow
+    (예상 밖 → partial). 보낸·받은 팀은 링크 문서 제목이나
     글자를 common/teams.WIKIPEDIA_TITLES와 맞춰 우리 팀을 찾고, 둘 다 우리 팀이 아니면 넣지 않는다(notOurTeams, 예상된 건너뛰기).
 이적료: 각주를 뺀 원문과 종류 amount(£·€·$ 금액) · undisclosed · free(Free·Released·End of contract) · unknown(그 밖·빈칸,
     warnings unknownFee → partial). 임대 표는 이적료가 없어 NULL, 끝 날짜는 읽을 수 있을 때만.
@@ -39,6 +40,9 @@ COLLECTOR = "collect-player-info"
 SOURCE = "wiki-transfers"
 MAX_LIST = 200
 TRANSFER_HEADER = ("date", "player", "moving from", "moving to", "fee")
+# 한 칸의 colspan 상한 (리뷰 L4): 누구나 고치는 문서라 큰 수 하나가 칸을 그만큼 만들어 메모리를 채울 수 있다.
+# 실제 이적·임대 표에는 colspan이 없다(2026-06 원본). 넘으면 그 행만 badRow
+MAX_COLSPAN = 20
 LOAN_HEADER = ("start date", "end date", "player", "moving from", "moving to")
 
 REF_SELF_RE = re.compile(r"<ref[^>]*?/>", re.I)
@@ -208,10 +212,23 @@ def parse_tables(wikitext):
     return tables
 
 
+def _colspan(attrs):
+    """칸의 colspan과 상한을 넘었는지. 넘으면 칸 배치는 1로 두고(아래 행이 밀리지 않게) 행을 버린다(리뷰 L4)."""
+    m = re.search(r"colspan\s*=\s*\"?(\d+)", attrs)
+    if m is None:
+        return 1, False
+    digits = m.group(1)
+    if len(digits) > 3 or int(digits) > MAX_COLSPAN:  # 아주 긴 숫자는 int로 바꾸지 않는다
+        return 1, True
+    return int(digits), False
+
+
 def _expand(rows):
+    """rowspan·colspan을 펼친 행들. colspan이 MAX_COLSPAN을 넘는 칸이 있는 행은 None(badRow).
+    rowspan은 상한이 없다: 그 표의 남은 행까지만 채우므로 메모리가 늘지 않는다(실제 2026-06 원본의 최대 138)."""
     pending, out = {}, []
     for row in rows:
-        queue, result, col = list(row), [], 0
+        queue, result, col, bad = list(row), [], 0, False
         while queue or (pending and col <= max(pending)):
             if col in pending:
                 left, content = pending[col]
@@ -228,13 +245,14 @@ def _expand(rows):
                 continue
             _, attrs, content = queue.pop(0)
             rs = re.search(r"rowspan\s*=\s*\"?(\d+)", attrs)
-            cs = re.search(r"colspan\s*=\s*\"?(\d+)", attrs)
-            for _ in range(int(cs.group(1)) if cs else 1):
+            span, too_wide = _colspan(attrs)
+            bad = bad or too_wide
+            for _ in range(span):
                 result.append(content)
                 if rs and int(rs.group(1)) > 1:
                     pending[col] = (int(rs.group(1)) - 1, content)
                 col += 1
-        out.append(result)
+        out.append(None if bad else result)
     return out
 
 
@@ -337,6 +355,10 @@ def parse_page(window, title, wikitext, skipped):
         kinds.add(kind)
         cols = {name: i for i, name in enumerate(header)}
         for raw in table["rows"]:
+            if raw is None:  # colspan 상한을 넘은 행 (_expand)
+                skipped.add("badRow")
+                continue
+
             def cell(name):
                 i = cols[name]
                 return raw[i] if i < len(raw) else ""
