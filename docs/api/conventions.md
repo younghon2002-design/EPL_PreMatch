@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을 더했다. 이적·경력은 같은 절에 이어서 더한다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md)에 있다.
 
 ## 형식
 
@@ -91,7 +91,7 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | API | 응답 | 세부 |
 | --- | --- | --- |
 | `GET /api/teams` | `{items: [팀 요약]}` | 영문 `name` 순 |
-| `GET /api/teams/{id}` | `{team, startingXI, squad: {gkp, def, mid, fwd}, unavailable, upcomingMatches, keyPlayers}` | `squad`는 status가 `u`·`n`이 아닌 선수, 각 포지션 목록은 출전 시간 많은 순 → 이름순. `unavailable`은 status가 `i`·`s`·`d`인 선수만(같은 순서, 2-2b 변경), 5단계부터 원소마다 `attShare`·`dfnShare`. `startingXI`는 아래 '시즌 주요 선발'. `upcomingMatches`는 지금 이후 킥오프하는 현재 시즌 경기, 킥오프 순 최대 5개. `keyPlayers`는 아래 '핵심 선수와 기여 비중'(5단계). 선수 정보(12-01): `squad` 원소에 7개 모두, `startingXI` 선수에 `nameKo`·`photoUrl`·`shirtNumber`, `unavailable`·`keyPlayers` 원소에 `nameKo`·`photoUrl`(아래 '선수 정보') |
+| `GET /api/teams/{id}` | `{team, startingXI, squad: {gkp, def, mid, fwd}, unavailable, upcomingMatches, keyPlayers, transfers}` | `squad`는 status가 `u`·`n`이 아닌 선수, 각 포지션 목록은 출전 시간 많은 순 → 이름순. `unavailable`은 status가 `i`·`s`·`d`인 선수만(같은 순서, 2-2b 변경), 5단계부터 원소마다 `attShare`·`dfnShare`. `startingXI`는 아래 '시즌 주요 선발'. `upcomingMatches`는 지금 이후 킥오프하는 현재 시즌 경기, 킥오프 순 최대 5개. `keyPlayers`는 아래 '핵심 선수와 기여 비중'(5단계). 선수 정보(12-01): `squad` 원소에 7개 모두, `startingXI` 선수에 `nameKo`·`photoUrl`·`shirtNumber`, `unavailable`·`keyPlayers` 원소에 `nameKo`·`photoUrl`, 맨 끝 `transfers`(가장 최근 이적 시장 창에 들어온·나간 선수, 아래 '선수 정보') |
 | `GET /api/matches` | `{items: [경기 요약]}` | 경기 요약은 `{id, season, matchday, kickoffAt, status, home, away, homeScore, awayScore, prediction}`, `prediction`은 표시용 예측(2-2b 보완). 킥오프 오름차순 |
 | `GET /api/standings` | `{items: [순위 행]}` | `position` 순. 행마다 `updatedAt` |
 | `GET /api/players?sort=goals\|assists\|points&limit=` | `{items: [순위 행]}` | 기본 `sort=goals`. `points`는 공격포인트(goals + assists)이며 FPL 포인트가 아니다. 표시 순서는 기준값 → 출전 시간 적은 순 → `webName` 순. `rank`는 공동 순위: 기준값이 같으면 같은 `rank`, 다음 `rank`는 그 인원만큼 건너뛴다(1, 1, 3). 2-2b 변경. 12-01부터 행마다 `nameKo`·`photoUrl` |
@@ -108,7 +108,7 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | `POST /api/news/{id}/click` | 204 (본문 없음) | 11-27. 기사를 열기 직전에 프론트가 보낸다(`navigator.sendBeacon`). 조회 수를 `UPDATE … SET click_count = click_count + 1` 한 문장으로 1 올린다(동시에 눌러도 빠지지 않는다). 누가 눌렀는지·IP는 DB·로그에 남기지 않는다. `Origin` 헤더가 있으면 이 사이트와 같아야 한다(다르면 403). 제한은 두 겹이다(메모리, 넘으면 429, 11-27 리뷰 C2): IP·기사당 분당 10번(한 사람이 한 기사를 되풀이해 올리지 못하게), IP당 분당 300번(모든 기사 합. 발표장처럼 여럿이 공인 IP 하나를 써도 막히지 않게). IP는 ALB가 붙인 `X-Forwarded-For`의 마지막 값이다(헤더가 여러 줄이면 마지막 줄의 마지막 값). 이 제한은 **서버마다** 세므로 서버가 N대면 N배까지 느슨해진다(감수). '같은 브라우저 하루 1회'는 프론트가 localStorage로 맡는다(발표장은 같은 와이파이라 IP·기사당 1회는 쓰지 않는다). id가 64자 소문자 16진수가 아니면 400, 없는 기사면 404. 확인 순서는 403 → 429(IP) → 400 → 429(IP·기사) → 404(기사 id는 형식을 본 뒤에만 제한 키로 쓴다) |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
 | `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, basis, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적'. `basis`는 9-a에서 추가, 항상 `"live"` |
-| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog}` | `player`는 서랍 필드 + `newsAddedAt`, 5단계부터 `photoUrl`·`attShare`·`dfnShare`·`shareRank`(아래 '핵심 선수와 기여 비중'), 12-01부터 선수 정보 7개(아래 '선수 정보'). `seasonStats`는 `players` 시즌 누적 `{appearances, minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`이고, `appearances`(5단계)만 이번 시즌 `player_match_stats` 행 수(= `matchLog` 길이. 0분 기록은 저장하지 않으므로 출전 경기 수)다. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
+| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog, transfers, career}` | `player`는 서랍 필드 + `newsAddedAt`, 5단계부터 `photoUrl`·`attShare`·`dfnShare`·`shareRank`(아래 '핵심 선수와 기여 비중'), 12-01부터 선수 정보 7개와 위키백과 이적 `transfers`·위키데이터 경력 `career`(아래 '선수 정보'). `seasonStats`는 `players` 시즌 누적 `{appearances, minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`이고, `appearances`(5단계)만 이번 시즌 `player_match_stats` 행 수(= `matchLog` 길이. 0분 기록은 저장하지 않으므로 출전 경기 수)다. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
 
 `recent`·`matchLog` 한 줄은 `{matchId, matchday, kickoffAt, status, opponent, homeAway, homeScore, awayScore, stats}`이다. `homeAway`·`opponent`는 그 경기 당시 소속(`player_match_stats.team_id`) 기준이라 이적한 선수도 맞게 나온다. `stats`는 `thisMatch`와 같은 모양이다.
 
@@ -204,9 +204,9 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | `matchCount` | 줄 구성 계산에 쓴 유효 경기 수 (`default`면 0) |
 | 선수 `starts`·`minutes` | 후보 정렬에 쓴 값 (`fpl-starts`면 경기 기록 합, `default`면 `players` 누적) |
 
-## 선수 정보 (12-01, 한글 이름·사진·등번호·생년월일·나이·국적)
+## 선수 정보 (12-01, 한글 이름·사진·등번호·생년월일·나이·국적·이적·경력)
 
-intent [stage-player-info.md](../intent/stage-player-info.md). 선수가 나오는 응답에 필드를 **더하기만** 했다(기존 필드는 그대로). 값이 없으면 필드를 빼지 않고 `null`이다. 이적·경력(선수 페이지 `transfers`·`career`, 팀 상세 `transfers`)은 다음 단계에서 이 절에 더한다.
+intent [stage-player-info.md](../intent/stage-player-info.md), 예시 [player-info-examples.md](player-info-examples.md). 선수가 나오는 응답에 필드를 **더하기만** 했다(기존 필드는 그대로). 값이 없으면 필드를 빼지 않고 `null`, 빈 목록은 `[]`이다.
 
 | 필드 | 타입 | 값 | `null`일 때 |
 | --- | --- | --- | --- |
@@ -225,11 +225,52 @@ intent [stage-player-info.md](../intent/stage-player-info.md). 선수가 나오�
 | 결장 `unavailable[]`(팀 상세·경기 상세), 득점자 `scorers.*[]`, 선수 순위 `items[]` (`GET /api/players`) | `nameKo`, `photoUrl` |
 | 핵심 선수 `keyPlayers[]` | `nameKo` (`photoUrl`은 5단계부터) |
 
-**생년월일**: 출처 세 곳(FPL·football-data·위키데이터)의 값을 따로 저장하고 서버(`PlayerInfo`)가 하나를 고른다. 기본은 FPL 값이다. FPL 값이 1월 1일(임시값일 수 있다)이고 위키데이터·football-data가 같은 해의 다른 날이면 그 값(위키데이터 먼저), FPL과 football-data가 다른데 위키데이터가 football-data와 같으면 football-data 값, FPL 값이 없으면 football-data → 위키데이터 순이다. 위키데이터 값은 경력 단계에서 채운다(그 전에는 FPL·football-data 둘만 본다).
+**생년월일**: 출처 세 곳(FPL·football-data·위키데이터)의 값을 따로 저장하고 서버(`PlayerInfo`)가 하나를 고른다. 기본은 FPL 값이다. FPL 값이 1월 1일(임시값일 수 있다)이고 위키데이터·football-data가 같은 해의 다른 날이면 그 값(위키데이터 먼저), FPL과 football-data가 다른데 위키데이터가 football-data와 같으면 football-data 값, FPL 값이 없으면 football-data → 위키데이터 순이다. 위키데이터 값은 위키데이터와 짝지어진 선수만 있다(일 정밀도이고 값이 하나일 때).
 
 **한글 이름 검수**: 사전의 첫 판은 Claude Code가 썼고, 주요 선수(팀마다 출전 상위 5명)는 영훈이 검수한다(사전의 `reviewed`, 응답에는 없다). 검수 전 표기가 바뀔 수 있다.
 
-**출처 표시**: 국적·생년월일은 football-data.org와 FPL, 등번호·사진은 API-Football이다. 데이터 출처 화면(`LegalPage`)의 기존 항목에 들어 있다. 이적(위키백과, CC BY-SA 4.0)·경력(위키데이터, CC0)의 출처 표시는 그 필드를 더할 때 이 절에 적는다.
+### 이적 (위키백과, 선수 페이지 `transfers`, 팀 상세 `transfers`)
+
+출처는 영어 위키백과 'List of English football transfers <창>' 문서의 이적 표·임대 표다(결정 ④). 범위는 2025 여름·2025–26 겨울·2026 여름 세 창이고, 이적 시장 기간에는 하루 1회 새로 받는다. 우리 20팀이 낀 행만 있다. 위키에서 지워진 행은 응답에서 빠진다.
+
+| 필드 | 값 |
+| --- | --- |
+| `date` | 이적·임대 시작 날짜 `YYYY-MM-DD` (위키 표의 날짜) |
+| `window` | 이적 시장 창. 창이 열리는 연-월 `YYYY-MM`: `2025-06`(2025 여름), `2026-01`(2025–26 겨울), `2026-06`(2026 여름), 다음은 `2027-01`. 글자 순서가 시간 순서다 |
+| `type` | `transfer` 또는 `loan` |
+| `from`·`to` (선수 페이지) | `{team, name}`. `team`은 우리 팀이면 팀 요약, 아니면 `null`. `name`은 위키 표기 원문(예: `"Example Town"`, `"Unattached"`) |
+| `fee` | 이적료 원문(각주 뺌, 예: `"£52m"`, `"Undisclosed"`, `"Free"`). 임대는 `null` |
+| `feeType` | `amount`(금액), `undisclosed`(비공개), `free`(자유 이적·계약 만료), `unknown`(그 밖·빈칸). 임대는 `null` |
+| `loanEndDate` | 임대 끝 날짜(위키에 날짜로 적혀 있을 때만, 아니면 `null`). 이적은 `null` |
+| `sourceUrl` | 그 행을 읽은 위키 문서의 원문 주소(가능하면 그 판 `oldid`) |
+
+- **선수 페이지 `transfers`**: 그 선수와 짝지어진 행 전부(모든 창), 날짜 최신순. 없으면 `[]`. 이름으로 짝을 짓기 때문에(정확 → 악센트 → 성만: 성만은 FPL 합류일 = 이적 날짜일 때만) 못 찾은 행은 선수 페이지에 나오지 않는다.
+- **팀 상세 `transfers`**: `{window, in, out}`. `window`는 적재된 창 중 가장 최근 창이고, `in`은 그 창에 이 팀으로 들어온 행, `out`은 나간 행(각각 날짜 최신순)이다. 적재된 이적이 하나도 없으면 `transfers`가 `null`이다. 원소는 `{date, type, player, playerName, team, fee, feeType, loanEndDate, sourceUrl}`이다.
+  - `player`는 FPL 선수와 짝지어졌으면 `{id, webName, nameKo, photoUrl}`, 아니면 `null`이다(유스·다른 리그 선수). `playerName`은 위키 원문 이름이라 늘 있다.
+  - `team`은 **상대 팀**이다(들어온 선수면 보낸 팀, 나간 선수면 받은 팀, 모양은 `{team, name}`).
+
+### 경력 (위키데이터, 선수 페이지 `career`)
+
+출처는 위키데이터 소속 팀 문장(P54, 시작 P580·끝 P582·영입 방식 P1642)이다(결정 ⑩). 위키데이터 사람과 **이름과 생년월일이 둘 다 맞는** 선수만 경력이 있고, 짝이 없으면 `career`는 `[]`이다(지금 소속은 `player.team`으로 보인다). 국가대표·연령별 대표팀과 여자 팀 문장은 뺀다.
+
+| 필드 | 값 |
+| --- | --- |
+| `fromYear`·`toYear` | 연도(정수). 위키데이터 날짜의 연도만 쓴다. `toYear`가 `null`이면 끝을 모르거나 지금 소속이다. `fromYear`가 `null`인 문장(시작 날짜 없음)은 맨 뒤에 온다 |
+| `team` | 우리 20팀이면 팀 요약, 다른 구단이면 `null`(엠블럼 없음) |
+| `teamName` | 위키데이터 영어 이름(예: `"Borussia Dortmund"`). 아래 '지금 소속 줄'은 우리 팀 이름(`teams.name`) |
+| `teamNameKo` | 우리 팀이면 `teams.name_ko`, 다른 구단이면 위키데이터 한국어 라벨(없으면 `null` → `teamName`을 보인다) |
+| `loan` | 임대(영입 방식이 loan) |
+| `youth` | 2군·유스(U-21·Under-23s·B·II·Reserves·Academy·Jong·Castilla 등, 이름으로 판정) |
+| `current` | 지금 FPL 소속 줄 하나만 `true` |
+
+- 순서: 시작이 이른 순 → 끝 → 위키데이터 문장 순. 화면은 "2019–2024 브렌트퍼드"처럼 연도 범위로 보인다(결정 ⑩).
+- **지금 소속은 FPL 기준이다.** 지금 FPL 팀과 같은 구단의 끝 없는 1군 문장 중 가장 늦게 시작한 것이 `current`다. 그런 문장이 없으면(위키데이터에 이번 이적이 아직 없음) 지금 소속 줄을 하나 붙인다: `fromYear`는 FPL 합류일의 연도, 없으면 그 팀으로 들어온 가장 최근 위키백과 이적 날짜의 연도, `loan`은 그 이적이 임대인지다.
+
+### 출처 표시
+
+- 국적·생년월일은 football-data.org와 FPL, 등번호·사진은 API-Football이다(데이터 출처 화면 `LegalPage`의 기존 항목).
+- **이적(위키백과, CC BY-SA 4.0)**: 이적을 보이는 화면에 "출처: 위키백과 (CC BY-SA 4.0)"와 원문 링크(`sourceUrl`)를 함께 보인다(결정 ④, 라이선스 조건). `LegalPage` 데이터 출처에도 위키백과를 더한다.
+- **경력(위키데이터, CC0)**: 출처 표시 의무는 없지만 `LegalPage` 데이터 출처 목록에는 적는다(결정 ⑩).
 
 ## C2 예측 게임 (닉네임 프로필·포인트·예측·정산·랭킹, 2026-11-27)
 
