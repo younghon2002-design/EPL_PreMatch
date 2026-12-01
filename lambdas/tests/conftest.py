@@ -107,7 +107,7 @@ def connect(pg):
     con = factory()
     try:
         con.run("TRUNCATE matches, standings, collection_runs, players, fduk_results, team_elo, model_results, "
-                "news_articles RESTART IDENTITY CASCADE")
+                "news_articles, transfers RESTART IDENTITY CASCADE")
     finally:
         con.close()
 
