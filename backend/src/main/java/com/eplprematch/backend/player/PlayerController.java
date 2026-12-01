@@ -60,7 +60,8 @@ class PlayerController {
 			int rank = (!items.isEmpty() && value == previousValue) ? items.get(items.size() - 1).rank()
 					: items.size() + 1;
 			items.add(new PlayerRanking(rank, p.getPlayerId(), p.getWebName(), p.getPosition(),
-					teamById.get(p.getTeamId()), goals, assists, points, p.getMinutes()));
+					teamById.get(p.getTeamId()), goals, assists, points, p.getMinutes(), p.getNameKo(),
+					PlayerPhoto.url(p)));
 			previousValue = value;
 		}
 		return new ItemsResponse<>(items);

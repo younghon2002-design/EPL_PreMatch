@@ -11,6 +11,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.eplprematch.backend.common.ItemsResponse;
 import com.eplprematch.backend.match.MatchService;
 import com.eplprematch.backend.player.Player;
+import com.eplprematch.backend.player.PlayerInfo;
+import com.eplprematch.backend.player.PlayerPhoto;
 import com.eplprematch.backend.player.PlayerRepository;
 import com.eplprematch.backend.player.PlayerShareService;
 import com.eplprematch.backend.player.PlayerShareService.TeamShares;
@@ -38,8 +40,11 @@ class TeamController {
 
 	private final KeyPlayerCalculator keyPlayers;
 
+	private final PlayerInfo info;
+
 	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches,
-			StartingXiCalculator startingXi, PlayerShareService shares, KeyPlayerCalculator keyPlayers) {
+			StartingXiCalculator startingXi, PlayerShareService shares, KeyPlayerCalculator keyPlayers,
+			PlayerInfo info) {
 		this.teams = teams;
 		this.directory = directory;
 		this.players = players;
@@ -47,6 +52,7 @@ class TeamController {
 		this.startingXi = startingXi;
 		this.shares = shares;
 		this.keyPlayers = keyPlayers;
+		this.info = info;
 	}
 
 	@GetMapping("/api/teams")
@@ -71,11 +77,12 @@ class TeamController {
 				unavailable, matches.upcoming(id, UPCOMING_LIMIT), keyPlayers.select(roster, teamShares));
 	}
 
-	private static List<SquadPlayer> byPosition(List<Player> squad, String position) {
+	private List<SquadPlayer> byPosition(List<Player> squad, String position) {
 		return squad.stream()
 			.filter((p) -> position.equals(p.getPosition()))
 			.map((p) -> new SquadPlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(),
-					p.getChanceOfPlayingNext(), p.getStarts(), p.getMinutes()))
+					p.getChanceOfPlayingNext(), p.getStarts(), p.getMinutes(), p.getNameKo(), PlayerPhoto.url(p),
+					p.getShirtNumber(), PlayerInfo.birthDate(p), info.age(p), p.getNationality(), p.getNationalityKo()))
 			.toList();
 	}
 

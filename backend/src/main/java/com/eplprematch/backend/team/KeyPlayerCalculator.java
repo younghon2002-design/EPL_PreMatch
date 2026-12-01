@@ -36,7 +36,8 @@ public class KeyPlayerCalculator {
 
 	private static KeyPlayer view(Player p, Share s) {
 		return new KeyPlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(),
-				p.getChanceOfPlayingNext(), s.xg(), s.xa(), s.attShare(), s.dfnShare(), PlayerPhoto.url(p));
+				p.getChanceOfPlayingNext(), s.xg(), s.xa(), s.attShare(), s.dfnShare(), PlayerPhoto.url(p),
+				p.getNameKo());
 	}
 
 }

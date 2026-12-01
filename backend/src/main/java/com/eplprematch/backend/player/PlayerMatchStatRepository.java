@@ -52,7 +52,8 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 
 	/** 경기의 득점 선수 (goals > 0), 득점 많은 순 → 이름순. 선수 행이 없으면 webName은 null */
 	@Query("""
-			select new com.eplprematch.backend.player.PlayerMatchStatRepository$ScorerRow(s.playerId, p.webName, s.teamId, s.goals)
+			select new com.eplprematch.backend.player.PlayerMatchStatRepository$ScorerRow(s.playerId, p.webName, s.teamId,
+				s.goals, p.nameKo, p.apifootballId)
 			from PlayerMatchStat s left join Player p on p.playerId = s.playerId
 			where s.matchId = :matchId and s.goals > 0
 			order by s.goals desc, p.webName asc
@@ -77,7 +78,8 @@ public interface PlayerMatchStatRepository extends JpaRepository<PlayerMatchStat
 			""")
 	List<StatWithMatch> findSeasonLog(Integer playerId, Short season);
 
-	record ScorerRow(Integer playerId, String webName, Integer teamId, Short goals) {
+	record ScorerRow(Integer playerId, String webName, Integer teamId, Short goals, String nameKo,
+			Integer apifootballId) {
 
 	}
 

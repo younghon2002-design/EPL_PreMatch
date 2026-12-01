@@ -1,6 +1,7 @@
 package com.eplprematch.backend.team;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.eplprematch.backend.match.MatchSummary;
@@ -17,8 +18,10 @@ public record TeamDetail(TeamSummary team, StartingXi startingXI, Squad squad, L
 
 	}
 
+	/** nameKo 이하는 12-1 선수 정보 (선수 페이지 player와 같은 규칙) */
 	public record SquadPlayer(Integer id, String webName, String position, String status, Short chanceOfPlayingNext,
-			Short starts, Integer minutes) {
+			Short starts, Integer minutes, String nameKo, String photoUrl, Short shirtNumber, LocalDate birthDate,
+			Integer age, String nationality, String nationalityKo) {
 
 	}
 
@@ -27,7 +30,7 @@ public record TeamDetail(TeamSummary team, StartingXi startingXI, Squad squad, L
 	 * null), attShare·dfnShare는 PlayerShareService(🔸 잠정 정의), photoUrl은 API-Football 사진(짝이 없으면 null)
 	 */
 	public record KeyPlayer(Integer id, String webName, String position, String status, Short chanceOfPlayingNext,
-			BigDecimal xg, BigDecimal xa, Double attShare, Double dfnShare, String photoUrl) {
+			BigDecimal xg, BigDecimal xa, Double attShare, Double dfnShare, String photoUrl, String nameKo) {
 
 	}
 

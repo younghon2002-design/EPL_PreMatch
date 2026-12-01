@@ -16,6 +16,7 @@ import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerMatchStatRepository;
 import com.eplprematch.backend.player.PlayerMatchStatRepository.SeasonTotal;
 import com.eplprematch.backend.player.PlayerMatchStatRepository.StartedRow;
+import com.eplprematch.backend.player.PlayerPhoto;
 import com.eplprematch.backend.player.PlayerStatus;
 import com.eplprematch.backend.team.StartingXi.Lines;
 import com.eplprematch.backend.team.StartingXi.Slot;
@@ -93,7 +94,8 @@ public class StartingXiCalculator {
 	private static List<Slot> candidates(List<Player> roster, Function<Player, int[]> startsAndMinutes) {
 		return roster.stream().filter(PlayerStatus::inSquad).map((p) -> {
 			int[] sm = startsAndMinutes.apply(p);
-			return new Slot(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(), sm[0], sm[1]);
+			return new Slot(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(), sm[0], sm[1], p.getNameKo(),
+					PlayerPhoto.url(p), p.getShirtNumber());
 		}).sorted(CANDIDATE_ORDER).toList();
 	}
 

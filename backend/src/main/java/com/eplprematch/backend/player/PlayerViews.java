@@ -2,6 +2,7 @@ package com.eplprematch.backend.player;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.eplprematch.backend.match.MatchSummary;
@@ -20,8 +21,13 @@ public final class PlayerViews {
 
 	}
 
+	/**
+	 * 12-1 선수 정보: nameKo(한글 사전, 없으면 null), photoUrl(PlayerPhoto), shirtNumber(API-Football 팀 명단), birthDate·age
+	 * (PlayerInfo, KST 오늘 만 나이), nationality(football-data 영어 원문)·nationalityKo(국적 사전)
+	 */
 	public record DrawerPlayer(Integer id, String webName, String position, TeamSummary team, String status,
-			String news, Short chanceOfPlayingNext) {
+			String news, Short chanceOfPlayingNext, String nameKo, String photoUrl, Short shirtNumber,
+			LocalDate birthDate, Integer age, String nationality, String nationalityKo) {
 
 	}
 
@@ -34,11 +40,12 @@ public final class PlayerViews {
 	/**
 	 * photoUrl은 API-Football 사진 주소(짝이 없으면 null, PlayerPhoto). attShare·dfnShare는 지금 소속 팀의 비중
 	 * (PlayerShareService, 🔸 잠정 정의), shareRank는 그 팀 스쿼드(status u·n 제외) 안 attShare 공동 순위(1, 1, 3). 비중이
-	 * null이거나 선수가 스쿼드 밖(u·n)이면 null
+	 * null이거나 선수가 스쿼드 밖(u·n)이면 null. nameKo 이하는 12-1 선수 정보(DrawerPlayer와 같다)
 	 */
 	public record PagePlayer(Integer id, String webName, String position, TeamSummary team, String status,
 			String news, Instant newsAddedAt, Short chanceOfPlayingNext, String photoUrl, Double attShare,
-			Double dfnShare, Integer shareRank) {
+			Double dfnShare, Integer shareRank, String nameKo, Short shirtNumber, LocalDate birthDate, Integer age,
+			String nationality, String nationalityKo) {
 
 	}
 

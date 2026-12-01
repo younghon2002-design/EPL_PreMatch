@@ -46,8 +46,11 @@ class PlayerDetailController {
 
 	private final PlayerShareService shares;
 
+	private final PlayerInfo info;
+
 	PlayerDetailController(PlayerRepository players, PlayerMatchStatRepository stats, MatchRepository matches,
-			MatchService matchService, TeamDirectory teams, AppProperties app, PlayerShareService shares) {
+			MatchService matchService, TeamDirectory teams, AppProperties app, PlayerShareService shares,
+			PlayerInfo info) {
 		this.players = players;
 		this.stats = stats;
 		this.matches = matches;
@@ -55,6 +58,7 @@ class PlayerDetailController {
 		this.teams = teams;
 		this.app = app;
 		this.shares = shares;
+		this.info = info;
 	}
 
 	/**
@@ -82,7 +86,9 @@ class PlayerDetailController {
 		return new Drawer(
 				new DrawerPlayer(player.getPlayerId(), player.getWebName(), player.getPosition(),
 						teamById.get(player.getTeamId()), player.getStatus(), player.getNews(),
-						player.getChanceOfPlayingNext()),
+						player.getChanceOfPlayingNext(), player.getNameKo(), PlayerPhoto.url(player),
+						player.getShirtNumber(), PlayerInfo.birthDate(player), info.age(player), player.getNationality(),
+						player.getNationalityKo()),
 				thisMatch.map(MatchStatLine::from).orElse(null), recent);
 	}
 
@@ -99,7 +105,8 @@ class PlayerDetailController {
 		return new Page(
 				new PagePlayer(p.getPlayerId(), p.getWebName(), p.getPosition(), teamById.get(p.getTeamId()),
 						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p),
-						share.attShare(), share.dfnShare(), shareRank(p, teamShares)),
+						share.attShare(), share.dfnShare(), shareRank(p, teamShares), p.getNameKo(), p.getShirtNumber(),
+						PlayerInfo.birthDate(p), info.age(p), p.getNationality(), p.getNationalityKo()),
 				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
 	}
 

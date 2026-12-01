@@ -35,7 +35,8 @@ public record MatchDetail(MatchInfo match, List<PredictionHistoryService.Point> 
 
 	}
 
-	public record Scorer(Integer id, String webName, int goals) {
+	/** nameKo·photoUrl은 12-1 선수 정보 (선수 행이 없으면 null) */
+	public record Scorer(Integer id, String webName, int goals, String nameKo, String photoUrl) {
 
 	}
 

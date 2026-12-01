@@ -18,8 +18,12 @@ public record StartingXi(String basis, String formation, String lineConfig, int 
 
 	}
 
-	/** starts·minutes는 후보 정렬에 쓴 값: fpl-starts면 이 팀 소속 경기 기록의 합, default면 players 시즌 누적 */
-	public record Slot(Integer id, String webName, String position, String status, int starts, int minutes) {
+	/**
+	 * starts·minutes는 후보 정렬에 쓴 값: fpl-starts면 이 팀 소속 경기 기록의 합, default면 players 시즌 누적.
+	 * nameKo·photoUrl·shirtNumber는 12-1 선수 정보
+	 */
+	public record Slot(Integer id, String webName, String position, String status, int starts, int minutes,
+			String nameKo, String photoUrl, Short shirtNumber) {
 
 	}
 

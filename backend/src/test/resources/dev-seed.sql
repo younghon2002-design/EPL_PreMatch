@@ -222,6 +222,23 @@ UPDATE players SET apifootball_id = v.af
 FROM (VALUES (99013, 910013), (99008, 910008)) AS v (player_id, af)
 WHERE players.player_id = v.player_id AND players.apifootball_id IS DISTINCT FROM v.af;
 
+-- 12-1 선수 정보(V14): 한글 이름·국적·등번호·출처별 생년월일. 이름·값은 가짜다. 보일 생년월일은 backend PlayerInfo(규칙 ③)
+--   Adams  모두 있음, FPL = football-data
+--   Carter FPL이 1월 1일, football-data가 같은 해 다른 날 → football-data 값
+--   Holt   FPL과 football-data가 다르고 위키데이터가 football-data와 같다 → football-data 값(2 대 1)
+--   Moreau 결장(i) 선수: 한글 이름만 / Baker FPL 생년월일만 / 나머지는 모두 null
+UPDATE players p SET name_ko = v.name_ko, nationality = v.nationality, nationality_ko = v.nationality_ko,
+    shirt_number = v.shirt, fpl_birth_date = v.fpl::date, fd_birth_date = v.fd::date,
+    wikidata_birth_date = v.wd::date
+FROM (VALUES
+    (99013, '애덤스', 'England', '잉글랜드', 9, '2001-09-05', '2001-09-05', NULL),
+    (99008, '카터', 'Wales', '웨일스', 8, '2002-01-01', '2002-06-10', NULL),
+    (99001, '홀트', 'Norway', '노르웨이', 1, '1995-03-19', '1995-01-19', '1995-01-19'),
+    (99005, '모로', NULL, NULL, NULL, NULL, NULL, NULL),
+    (99108, NULL, NULL, NULL, NULL, '1999-12-31', NULL, NULL)
+) AS v (player_id, name_ko, nationality, nationality_ko, shirt, fpl, fd, wd)
+WHERE p.player_id = v.player_id;
+
 -- 뉴스 6건: 두 팀 기사(990001 경기 리뷰) 1건, titleKo가 없는 기사 1건, 리그 전체 기사(team_ids 비어 있음) 1건
 -- article_id는 실제 규칙처럼 URL의 SHA-256 해시
 INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)

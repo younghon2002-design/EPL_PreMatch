@@ -20,6 +20,7 @@ import com.eplprematch.backend.lineup.MatchLineups.TeamLineup;
 import com.eplprematch.backend.match.Match;
 import com.eplprematch.backend.match.MatchRepository;
 import com.eplprematch.backend.player.Player;
+import com.eplprematch.backend.player.PlayerPhoto;
 import com.eplprematch.backend.player.PlayerRepository;
 import com.eplprematch.backend.team.TeamDirectory;
 import com.eplprematch.backend.team.TeamSummary;
@@ -102,7 +103,8 @@ class LineupController {
 						? predictedIds.contains(s.playerId()) : null;
 				return new LineupPlayer(s.playerId(), (p != null) ? p.getWebName() : null,
 						(p != null) ? p.getPosition() : null, s.line(), s.order(), fromApiFootball ? s.grid() : null,
-						s.badge(), inPredicted);
+						s.badge(), inPredicted, (p != null) ? p.getNameKo() : null,
+						(p != null) ? PlayerPhoto.url(p) : null, (p != null) ? p.getShirtNumber() : null);
 			})
 			.toList();
 		String formation = fromApiFootball ? shown.getFormation() : null;

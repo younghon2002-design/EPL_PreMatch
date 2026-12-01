@@ -21,6 +21,7 @@ import com.eplprematch.backend.match.MatchDetail.VoteView;
 import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerMatchStatRepository;
 import com.eplprematch.backend.player.PlayerMatchStatRepository.ScorerRow;
+import com.eplprematch.backend.player.PlayerPhoto;
 import com.eplprematch.backend.player.PlayerRepository;
 import com.eplprematch.backend.player.PlayerShareService;
 import com.eplprematch.backend.player.PlayerShareService.TeamShares;
@@ -106,7 +107,8 @@ public class MatchDetailService {
 		List<Scorer> homeScorers = new ArrayList<>();
 		List<Scorer> awayScorers = new ArrayList<>();
 		for (ScorerRow row : playerStats.findScorers(matchId)) {
-			Scorer scorer = new Scorer(row.playerId(), row.webName(), row.goals());
+			Scorer scorer = new Scorer(row.playerId(), row.webName(), row.goals(), row.nameKo(),
+					PlayerPhoto.url(row.apifootballId()));
 			if (home.equals(row.teamId())) {
 				homeScorers.add(scorer);
 			}
