@@ -49,6 +49,7 @@ class PlayerRow:
     xa: object
     fpl_birth_date: date | None
     team_join_date: date | None
+    known_name: str | None
 
 
 def parse_bootstrap(payload):
@@ -97,6 +98,7 @@ def parse_bootstrap(payload):
                 xa=as_decimal(e["expected_assists"], f"{what}.expected_assists", 999),
                 fpl_birth_date=as_optional_date(e["birth_date"], f"{what}.birth_date"),
                 team_join_date=as_optional_date(e["team_join_date"], f"{what}.team_join_date"),
+                known_name=e["known_name"] or None,  # 없으면 빈 문자열로 온다
             ))
         except (KeyError, TypeError) as err:
             raise ParseError(f"{what}: missing field {err}") from err
@@ -105,14 +107,14 @@ def parse_bootstrap(payload):
 
 
 # aliases(검색 별칭)와 다른 출처가 채우는 열(apifootball_id, V14의 football-data·사전·위키데이터 열)은 덮어쓰지 않는다.
-# fpl_birth_date·team_join_date(V14)는 FPL 원문 그대로다. 보일 생년월일은 backend PlayerInfo가 출처별 값에서 고른다
+# fpl_birth_date·team_join_date·known_name(V14)은 FPL 원문 그대로다(known_name 빈 문자열은 NULL). 보일 생년월일은 backend PlayerInfo가 출처별 값에서 고른다
 UPSERT_PLAYER = """
 INSERT INTO players (player_id, fpl_code, team_id, web_name, first_name, second_name, position, status, news,
                      news_added_at, chance_of_playing_next, minutes, starts, goals, assists, clean_sheets,
-                     yellow_cards, red_cards, saves, xg, xa, fpl_birth_date, team_join_date, updated_at)
+                     yellow_cards, red_cards, saves, xg, xa, fpl_birth_date, team_join_date, known_name, updated_at)
 VALUES (:player_id, :fpl_code, :team_id, :web_name, :first_name, :second_name, :position, :status, :news,
         :news_added_at, :chance_of_playing_next, :minutes, :starts, :goals, :assists, :clean_sheets,
-        :yellow_cards, :red_cards, :saves, :xg, :xa, :fpl_birth_date, :team_join_date, now())
+        :yellow_cards, :red_cards, :saves, :xg, :xa, :fpl_birth_date, :team_join_date, :known_name, now())
 ON CONFLICT (player_id) DO UPDATE SET
     fpl_code = EXCLUDED.fpl_code, team_id = EXCLUDED.team_id, web_name = EXCLUDED.web_name,
     first_name = EXCLUDED.first_name, second_name = EXCLUDED.second_name, position = EXCLUDED.position,
@@ -121,7 +123,7 @@ ON CONFLICT (player_id) DO UPDATE SET
     starts = EXCLUDED.starts, goals = EXCLUDED.goals, assists = EXCLUDED.assists,
     clean_sheets = EXCLUDED.clean_sheets, yellow_cards = EXCLUDED.yellow_cards, red_cards = EXCLUDED.red_cards,
     saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa, fpl_birth_date = EXCLUDED.fpl_birth_date,
-    team_join_date = EXCLUDED.team_join_date, updated_at = now()
+    team_join_date = EXCLUDED.team_join_date, known_name = EXCLUDED.known_name, updated_at = now()
 """
 
 

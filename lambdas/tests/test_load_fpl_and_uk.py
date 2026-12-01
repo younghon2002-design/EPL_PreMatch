@@ -101,6 +101,16 @@ def test_bootstrap_birth_and_join_dates_are_stored_as_dates(store, connect, quer
     assert query("SELECT fpl_birth_date::text FROM players WHERE player_id = :id", id=GREALISH) == [["1995-09-10"]]
 
 
+def test_bootstrap_known_name_is_stored_and_empty_becomes_null(store, connect, query):
+    boot = bootstrap()
+    named = next(e for e in boot["elements"] if e["id"] == NDIAYE)
+    assert named["known_name"] == "Iliman Ndiaye" and next(
+        e for e in boot["elements"] if e["id"] == GREALISH)["known_name"] == ""
+    load(store, connect, "fpl-bootstrap", boot, 1)
+    assert query("SELECT player_id, known_name FROM players WHERE player_id IN (:a, :b) ORDER BY player_id",
+                 a=NDIAYE, b=GREALISH) == [[NDIAYE, "Iliman Ndiaye"], [GREALISH, None]]
+
+
 def test_bootstrap_reload_keeps_columns_filled_by_other_sources(store, connect, query):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     query("UPDATE players SET nationality = 'Senegal', name_ko = '은디아예', fd_birth_date = '2004-10-29', "
