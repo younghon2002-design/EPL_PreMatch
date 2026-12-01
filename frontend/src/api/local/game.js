@@ -6,7 +6,8 @@ import { ITEM_BY_ID, SHOP_ITEMS } from './shopItems.js'
 import { isFinished, isOpen, outcome } from '../../lib/rounds.js'
 import { probOf, topOutcome } from '../../lib/prob.js'
 import {
-  CHECKIN_BONUS, MATCH_STAKES, MAX_MATCH_STAKE, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout,
+  CHECKIN_BONUS, MATCH_STAKES, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL,
+  isMatchStake, multiplierOf, payout, seasonMultiplierOf,
 } from '../../lib/points.js'
 import { MODEL_NAME } from '../../lib/model.js'
 
@@ -55,6 +56,12 @@ function settle(ctx, nick) {
     else addHistory(d, 'miss', `빗나감 · ${label(m)} (참여 ${b.stake}P)`, 0)
     changed = true
   }
+  // 11-30 규칙 변경: 시즌 특별 예측의 '그 외 팀'(teamId 0)을 없앴다 → 남아 있는 예측은 참여 포인트를 돌려준다
+  if (d.seasonPick?.status === 'pending' && d.seasonPick.teamId === 0) {
+    addHistory(d, 'refund', '규칙 변경으로 환불 · 시즌 특별 예측 (그 외 팀)', d.seasonPick.stake)
+    d.seasonPick = null
+    changed = true
+  }
   const pending = Object.values(d.picks).some((b) => b.status === 'pending')
   const week = mondayKey(new Date())
   if (d.balance < MATCH_STAKES[0] && !pending && d.refillWeek !== week && d.history.length) {
@@ -100,12 +107,14 @@ function withMultiplier(m) {
   return { ...m, multiplier: p ? { home: multiplierOf(p.pHome), draw: multiplierOf(p.pDraw), away: multiplierOf(p.pAway) } : null }
 }
 
+// 시즌 특별 예측 선택지: 우승 확률 상위 7팀 (11-30 규칙 변경: '그 외 팀' 없음, 배수 최대 ×50 → 선택지가 7개로 고정)
+const SEASON_TEAMS = 7
 function seasonOptions(ctx) {
   if (!ctx.simulation?.items?.length) return []
-  const sorted = [...ctx.simulation.items].sort((a, b) => b.title - a.title)
-  const top = sorted.slice(0, 4).map((r) => ({ teamId: r.team.id, team: r.team, p: r.title }))
-  const rest = Math.max(1 - top.reduce((s, r) => s + r.p, 0), 0.001)
-  return [...top, { teamId: 0, team: null, label: '그 외 팀', p: rest }].map((o) => ({ ...o, multiplier: multiplierOf(o.p) }))
+  return [...ctx.simulation.items]
+    .sort((a, b) => b.title - a.title)
+    .slice(0, SEASON_TEAMS)
+    .map((r) => ({ teamId: r.team.id, team: r.team, p: r.title, multiplier: seasonMultiplierOf(r.title) }))
 }
 
 // 모델 기준선: 26/27 끝난 경기마다 자기 예측(가장 높은 확률)에 MODEL_STAKE를 썼다고 계산한 순이익
@@ -262,7 +271,7 @@ export function gameRoutes(p, q, method, body, ctx) {
       seasonOptions: seasonOptions(ctx),
       seasonDeadline: '2027-01-31T23:59:00Z',
       balance: d?.balance ?? null,
-      rules: { stakes: MATCH_STAKES, maxStake: MAX_MATCH_STAKE, seasonStakes: SEASON_STAKES },
+      rules: { stakes: MATCH_STAKES, minStake: MIN_MATCH_STAKE, stakeStep: MATCH_STAKE_STEP, maxStake: MAX_MATCH_STAKE, seasonStakes: SEASON_STAKES, seasonMaxMultiplier: SEASON_MAX_MULTIPLIER },
       leaderboard: leaderboard(ctx),
     })
   }
@@ -274,7 +283,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     for (const [id, b] of wanted) {
       if (!open.has(id)) return fail(409, 'Conflict', `match ${id}: closed`)
       if (!['HOME', 'DRAW', 'AWAY'].includes(b?.choice)) return fail(400, 'Bad Request', 'choice must be HOME, DRAW or AWAY')
-      if (!MATCH_STAKES.includes(Number(b?.stake))) return fail(400, 'Bad Request', `stake must be one of ${MATCH_STAKES.join(',')}`)
+      if (!isMatchStake(Number(b?.stake))) return fail(400, 'Bad Request', `stake must be a multiple of ${MATCH_STAKE_STEP} between ${MIN_MATCH_STAKE} and ${MAX_MATCH_STAKE}`)
       if (!open.get(id).prediction) return fail(409, 'Conflict', `match ${id}: no prediction`)
     }
     // 바뀐 예측만: 예전 참여 포인트를 돌려주고 새로 참여한다 (보상 배수는 이 시점 값으로 고정)

@@ -8,6 +8,8 @@ import { LeaderboardNote, modelAndMe } from './GameParts.jsx'
 import styles from './Game.module.css'
 
 const MEDALS = ['#f2c46d', '#c4cbd5', '#d49a6a']
+const TINTS = ['rgba(242, 196, 109, 0.18)', 'rgba(196, 203, 213, 0.12)', 'rgba(212, 154, 106, 0.12)']
+const PODIUM_ORDER = [1, 0, 2]
 const sign = (n) => (n > 0 ? styles.plus : n < 0 ? styles.minus : '')
 
 // 예측 게임 › 랭킹 (시안 GameRanking, 11-30): 1~3위 카드 + 4위부터 표 (서버가 주는 만큼, 상위 50명).
@@ -43,13 +45,22 @@ function RankingPage() {
 
         {podium.length > 0 && (
           <section className={styles.podium} aria-label="1~3위">
-            {podium.map((r, i) => (
-              <div key={r.name} className={styles.podiumCard} style={{ '--medal': MEDALS[i] }}>
-                <span className={styles.medal}>{r.rank}</span>
-                <strong className={styles.podiumName}>{r.name}</strong>
-                <span className={`${styles.podiumProfit} ${sign(r.profit)}`}>{fmtProfit(r.profit)}</span>
-              </div>
-            ))}
+            {/* 시상대 배치: 2위 · 1위(가운데, 가장 높음) · 3위. 화면 읽기 순서도 같아서 aria-label에 순위를 넣는다 */}
+            {PODIUM_ORDER.filter((i) => podium[i]).map((i) => {
+              const r = podium[i]
+              return (
+                <div key={r.name} role="group" className={styles.podiumCol} data-place={i + 1} style={{ '--medal': MEDALS[i], '--tint': TINTS[i] }} aria-label={`${r.rank}위 ${r.name} ${fmtProfit(r.profit)}`}>
+                  <div className={styles.podiumWho}>
+                    {i === 0 && <span className={styles.crown} aria-hidden="true">♛</span>}
+                    <strong className={styles.podiumName}>{r.name}</strong>
+                    <span className={`${styles.podiumProfit} ${sign(r.profit)}`}>{fmtProfit(r.profit)}</span>
+                  </div>
+                  <div className={styles.pedestal} aria-hidden="true">
+                    <span>{r.rank}</span>
+                  </div>
+                </div>
+              )
+            })}
           </section>
         )}
 

@@ -216,42 +216,6 @@
   cursor: default;
 }
 
-.stakeBox {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px dashed var(--border-strong);
-}
-
-.stakeHint {
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.seasonResult,
-.seasonResultMuted {
-  margin-left: auto;
-  font-size: 13px;
-}
-
-.seasonResult {
-  color: var(--gold);
-}
-
-.seasonResultMuted {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.footnote {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -460,6 +424,21 @@
 }
 
 /* ── 내 예측 패널 ── */
+.seasonItem {
+  background: #171c26;
+}
+
+.seasonItem .chips {
+  margin-top: 6px;
+  gap: 4px;
+}
+
+.seasonItem .chip {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
 .aside {
   min-width: 0;
 }
@@ -577,13 +556,54 @@
 
 .slipLine {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   font-size: 14px;
 }
 
-.slipLine > span:first-child {
+.slipLine > span:first-child,
+.slipLine > label {
   color: var(--text-3);
+}
+
+.amountBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+}
+
+.amount {
+  width: 88px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  text-align: right;
+}
+
+.amount[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.amountHint,
+.amountBad {
+  font-size: 12px;
+}
+
+.amountHint {
+  color: var(--text-muted);
+}
+
+.amountBad {
+  color: var(--danger);
 }
 
 .slipBalance {
@@ -653,11 +673,6 @@
   }
   .teamBar {
     display: none;
-  }
-  .seasonResult,
-  .seasonResultMuted {
-    margin-left: 0;
-    flex-basis: 100%;
   }
 }
 
@@ -737,48 +752,85 @@
 .podium {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
   gap: 10px;
+  padding-top: 8px;
 }
 
-.podiumCard {
+.podiumCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.podiumWho {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 18px 12px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--medal);
-  background: var(--surface);
+  gap: 6px;
+  padding: 0 6px;
   text-align: center;
 }
 
-.medal {
-  width: 36px;
-  height: 36px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  border: 2px solid var(--medal);
+.crown {
+  font-size: 26px;
+  line-height: 1;
   color: var(--medal);
-  font-size: 16px;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .podiumName {
   max-width: 100%;
-  font-size: 16px;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .podiumProfit {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
+}
+
+.podiumCol[data-place='1'] .podiumName {
+  font-size: 18px;
+}
+
+.podiumCol[data-place='1'] .podiumProfit {
+  font-size: 20px;
+}
+
+.pedestal {
+  height: 72px;
+  box-sizing: border-box;
+  padding-top: 14px;
+  border-radius: 14px 14px 6px 6px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--medal);
+  background: linear-gradient(180deg, var(--tint) 0%, var(--surface) 100%);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.pedestal span {
+  font-family: var(--font-logo);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--medal);
+}
+
+.podiumCol[data-place='1'] .pedestal {
+  height: 132px;
+}
+
+.podiumCol[data-place='1'] .pedestal span {
+  font-size: 40px;
+}
+
+.podiumCol[data-place='2'] .pedestal {
+  height: 96px;
 }
 
 .board {
@@ -846,11 +898,22 @@
   .podium {
     gap: 6px;
   }
-  .podiumName {
+  .podiumName,
+  .podiumCol[data-place='1'] .podiumName {
+    font-size: 13px;
+  }
+  .podiumProfit,
+  .podiumCol[data-place='1'] .podiumProfit {
     font-size: 14px;
   }
-  .podiumProfit {
-    font-size: 15px;
+  .pedestal {
+    height: 56px;
+  }
+  .podiumCol[data-place='1'] .pedestal {
+    height: 104px;
+  }
+  .podiumCol[data-place='2'] .pedestal {
+    height: 76px;
   }
   .boardHead,
   .boardRow {

@@ -100,7 +100,11 @@ function LegalPage() {
             <h2 className={styles.h2}>쿠키 정책</h2>
             <dl className={styles.cookies}>
               <dt>필수</dt>
-              <dd>프로필 유지, 보안 · 끌 수 없습니다</dd>
+              <dd>
+                {GAME_SERVER
+                  ? '프로필 유지·보안 쿠키 epl_game (마지막 사용 뒤 90일 보관, 스크립트가 읽을 수 없음) · 끌 수 없습니다'
+                  : '프로필 유지, 보안 · 끌 수 없습니다'}
+              </dd>
               <dt>기능</dt>
               <dd>
                 {GAME_SERVER

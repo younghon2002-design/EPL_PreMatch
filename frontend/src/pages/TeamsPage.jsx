@@ -51,7 +51,7 @@ function TeamsPage() {
       <div className={styles.layout}>
         <section className="panel" aria-labelledby="map-title">
           <h2 className="panel-title" id="map-title">공격력 × 수비력 지도</h2>
-          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강합니다 · 엠블럼에 마우스를 올리면 팀 이름, 누르면 팀 정보</p>
+          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강합니다 · 엠블럼에 마우스를 올리거나 한 번 누르면 아래에 팀이 나오고, 클릭하거나 한 번 더 누르면 팀 정보로 갑니다</p>
           <RatingMap items={data.items} />
         </section>
 

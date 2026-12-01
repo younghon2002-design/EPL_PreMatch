@@ -92,6 +92,14 @@ function RatingMap({ items }) {
             <a key={t.team.id} href={href} className={on ? `${styles.dot} ${styles.dotOn}` : styles.dot} aria-label={`${label}, 팀 정보 보기`}
               onPointerDown={(e) => {
                 pointer.current = e.pointerType
+                // 손을 떼거나(끌어서 다른 곳에서 떼도) 취소되면 비운다. click이 먼저 읽도록 한 박자 늦게 (PR #5 재리뷰: 끌어 놓은 뒤 키보드 포커스)
+                const clear = () => {
+                  window.removeEventListener('pointerup', clear)
+                  window.removeEventListener('pointercancel', clear)
+                  setTimeout(() => { pointer.current = null }, 0)
+                }
+                window.addEventListener('pointerup', clear)
+                window.addEventListener('pointercancel', clear)
               }}
               onPointerEnter={(e) => e.pointerType === 'mouse' && setSelId(t.team.id)}
               onFocus={() => pointer.current === null && setSelId(t.team.id)}

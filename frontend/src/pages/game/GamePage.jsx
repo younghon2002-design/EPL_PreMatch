@@ -8,7 +8,6 @@ import { isOpen } from '../../lib/rounds.js'
 import { fmtP, fmtX, payout } from '../../lib/points.js'
 import { formatKstTime, formatShortDate, formatShortDateTime, timeLeft } from '../../lib/time.js'
 import { shortName } from '../../lib/teams.js'
-import { MODEL_NAME } from '../../lib/model.js'
 import StateMessage from '../../components/common/StateMessage.jsx'
 import LoginGate from '../../components/common/LoginGate.jsx'
 import TeamBadge from '../../components/common/TeamBadge.jsx'
@@ -19,15 +18,16 @@ const KEY = { HOME: 'home', DRAW: 'draw', AWAY: 'away' }
 const CHOICES = [['HOME', '승'], ['DRAW', '무'], ['AWAY', '패']]
 
 // 예측 게임 › 예측 참여 (시안 Game, 11-30): 위는 시즌 우승팀, 아래는 이번 라운드 주요 매치 카드.
-// 경기 카드에서는 승·무·패만 고르고, 참여 포인트는 오른쪽 '내 예측' 패널에서 한 번에 정한다 (고른 경기마다 같은 포인트, 경기마다 따로 정산)
+// 경기 카드에서는 승·무·패만 고르고, 참여 포인트는 오른쪽 '내 예측' 패널에서 한 번에 정한다 (고른 경기마다 같은 포인트, 경기마다 따로 정산).
+// 시즌 우승팀도 고르면 패널에 담기고, 포인트(시즌 칩)와 저장은 패널에서 한다 (11-30)
 function GamePage() {
   const { user, walletVersion, refresh } = useAuth()
   const { data, error, loading, reload } = useApi((signal) => api.game(signal), [user?.nickname, walletVersion])
   const [picks, setPicks] = useState({}) // matchId → choice (화면에서 고른 것. 저장된 예측은 data.myPicks)
   const [amount, setAmount] = useState(null) // 경기당 참여 포인트 (null = 아직 안 건드림)
+  const [draft, setDraft] = useState(null) // 입력칸에 치는 중인 글자 (null = 입력 중 아님)
   const [season, setSeason] = useState({ teamId: null, stake: 100 })
   const [msg, setMsg] = useState(null)
-  const [seasonMsg, setSeasonMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   // 마감 판단에 쓰는 지금 시각: 게임 데이터를 받을 때마다 새로 정한다 (lint react/purity)
   const [now, setNow] = useState(() => Date.now())
@@ -67,16 +67,43 @@ function GamePage() {
 
   const asideRef = useRef(null)
   const slipRef = useRef(null)
-  const slipY = useFollowSlip(asideRef, slipRef, [slip.length, msg, Boolean(data)])
+  const slipY = useFollowSlip(asideRef, slipRef, [slip.length, msg, Boolean(data), season.teamId])
 
   if (loading && !data) return <div className="page"><StateMessage kind="loading">예측 게임을 불러오는 중입니다</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
 
   const balance = data.balance ?? 0
+  // 경기당 참여 포인트: 서버 규칙에 단위(stakeStep)가 있으면 입력칸(10P 단위 10~500P), 없으면 칩만 (11-30 규칙 변경 전 서버)
+  const range = data.rules.stakeStep ? { min: data.rules.minStake ?? data.rules.stakeStep, max: data.rules.maxStake, step: data.rules.stakeStep } : null
+  const stakeOk = range ? Number.isInteger(stake) && stake >= range.min && stake <= range.max && stake % range.step === 0 : data.rules.stakes.includes(stake)
+  const snap = (n) => Math.min(range.max, Math.max(range.min, Math.round(n / range.step) * range.step))
+  const typeAmount = (e) => {
+    const t = e.target.value.replace(/[^0-9]/g, '').slice(0, 4)
+    setMsg(null)
+    setDraft(t)
+    if (t) setAmount(Number(t))
+  }
+  // 칸을 벗어나면 가까운 10P 단위로 맞춘다 (예: 125 → 130, 5 → 10, 900 → 500)
+  const fixAmount = () => {
+    if (draft === null) return
+    setAmount(snap(Number(draft) || range.min))
+    setDraft(null)
+  }
   const dirtyRows = slip.filter((r) => r.dirty)
-  const total = slip.reduce((s, r) => s + r.stake, 0)
-  const win = slip.reduce((s, r) => s + r.win, 0)
-  const spend = dirtyRows.reduce((s, r) => s + r.stake - r.refund, 0)
+
+  // 시즌 우승팀 (패널 맨 위 한 줄). 마감 뒤에는 담지 않는다
+  const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline).getTime() <= now : false
+  const seasonOpt = !seasonClosed ? data.seasonOptions.find((o) => o.teamId === season.teamId) : null
+  const seasonSaved = data.seasonPick
+  const seasonDirty = Boolean(seasonOpt) && !(seasonSaved && seasonSaved.teamId === season.teamId && seasonSaved.stake === season.stake)
+  const seasonMult = seasonOpt ? (seasonDirty ? seasonOpt.multiplier : seasonSaved.multiplier) : 0
+  const seasonName = seasonOpt ? (seasonOpt.team ? shortName(seasonOpt.team) : seasonOpt.label) : null
+
+  const count = slip.length + (seasonOpt ? 1 : 0)
+  const changes = dirtyRows.length + (seasonDirty ? 1 : 0)
+  const total = slip.reduce((s, r) => s + r.stake, 0) + (seasonOpt ? season.stake : 0)
+  const win = slip.reduce((s, r) => s + r.win, 0) + (seasonOpt ? payout(season.stake, seasonMult) : 0)
+  const spend = dirtyRows.reduce((s, r) => s + r.stake - r.refund, 0) + (seasonDirty ? season.stake - (seasonSaved?.stake ?? 0) : 0)
   const over = user && spend > balance
 
   const choose = (m, c) => {
@@ -94,18 +121,23 @@ function GamePage() {
     setPicks((all) => ({ ...all, [r.m.id]: r.saved ? r.saved.choice : undefined }))
   }
 
-  // 바뀐 예측만 보낸다 (서버 권장, 11-29). 킥오프가 지난 예측까지 다시 보내지 않으니 마감 검사에 걸리지 않는다
+  // 바뀐 예측만 보낸다 (서버 권장, 11-29). 킥오프가 지난 예측까지 다시 보내지 않으니 마감 검사에 걸리지 않는다.
+  // 시즌 우승팀이 바뀌었으면 이어서 따로 저장한다 (API가 다름)
   const save = async () => {
     setBusy(true)
     setMsg(null)
     try {
-      await api.savePicks(Object.fromEntries(dirtyRows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }])))
-      setMsg({ ok: true, text: '예측을 저장했습니다. 킥오프 전까지 바꿀 수 있습니다' })
+      if (dirtyRows.length) await api.savePicks(Object.fromEntries(dirtyRows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }])))
+      if (seasonDirty) await api.saveSeasonPick(season.teamId, season.stake)
+      setMsg({ ok: true, text: '예측을 저장했습니다. 경기는 킥오프 전까지 바꿀 수 있습니다' })
       await refresh()
     } catch (e) {
       if (e.status === 409 && /^match \S+: closed$/.test(e.detail ?? '')) {
         // 서버는 경기 상태·배수를 최대 10초 늦게 보여 줄 수 있다 → 다시 읽어서 마감된 경기를 보여 준다
         setMsg({ ok: false, text: '그사이 마감된 경기가 있습니다. 화면을 새로 불러왔으니 다시 확인해 주세요' })
+        reload()
+      } else if (e.detail === 'season pick: closed') {
+        setMsg({ ok: false, text: '시즌 특별 예측이 마감됐습니다' })
         reload()
       } else {
         setMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족합니다' : errorMessage(e) })
@@ -114,28 +146,6 @@ function GamePage() {
       setBusy(false)
     }
   }
-
-  const saveSeason = async () => {
-    setSeasonMsg(null)
-    try {
-      await api.saveSeasonPick(season.teamId, season.stake)
-      setSeasonMsg({ ok: true, text: '시즌 특별 예측을 저장했습니다' })
-      await refresh()
-    } catch (e) {
-      if (e.detail === 'season pick: closed') {
-        setSeasonMsg({ ok: false, text: '시즌 특별 예측이 마감됐습니다' })
-        reload()
-      } else {
-        setSeasonMsg({ ok: false, text: e.detail?.startsWith('balance') ? '보유 포인트가 부족합니다' : errorMessage(e) })
-      }
-    }
-  }
-
-  // 시즌 예측 마감 (서버가 주는 seasonDeadline, 지나면 저장이 409)
-  const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline).getTime() <= now : false
-  const seasonOpt = data.seasonOptions.find((o) => o.teamId === season.teamId)
-  const seasonSame = data.seasonPick && data.seasonPick.teamId === season.teamId && data.seasonPick.stake === season.stake
-  const seasonName = seasonOpt ? (seasonOpt.team ? shortName(seasonOpt.team) : seasonOpt.label) : null
 
   return (
     <div className="page">
@@ -164,20 +174,8 @@ function GamePage() {
             {data.seasonOptions.length === 0 ? (
               <p className="note">시즌 시뮬레이션이 준비되면 열립니다</p>
             ) : (
-              <SeasonOptions options={data.seasonOptions} value={season.teamId} onPick={(teamId) => { setSeasonMsg(null); setSeason((s) => ({ ...s, teamId: s.teamId === teamId && !data.seasonPick ? null : teamId })) }} disabled={!user || seasonClosed} />
+              <SeasonOptions options={data.seasonOptions} value={season.teamId} onPick={(teamId) => { setMsg(null); setSeason((s) => ({ ...s, teamId: s.teamId === teamId && !data.seasonPick ? null : teamId })) }} disabled={!user || seasonClosed} />
             )}
-            <div className={styles.stakeBox}>
-              <span className={styles.stakeHint}>팀을 눌러 고르고 참여 포인트를 정하세요</span>
-              <StakeChips stakes={data.rules.seasonStakes} value={season.stake} onPick={(s) => { setSeasonMsg(null); setSeason((x) => ({ ...x, stake: s })) }} disabled={!user || seasonClosed} />
-              <strong className={seasonOpt ? styles.seasonResult : styles.seasonResultMuted}>
-                {seasonOpt ? `${seasonName}에 ${fmtP(season.stake)} → 맞히면 ${fmtP(payout(season.stake, seasonOpt.multiplier))}` : '아직 고르지 않았습니다'}
-              </strong>
-              <button type="button" className="btn btn-sm" disabled={!user || !seasonOpt || seasonClosed || seasonSame} onClick={saveSeason}>
-                {seasonClosed ? '마감' : '시즌 예측 저장'}
-              </button>
-            </div>
-            {seasonMsg && <p className={seasonMsg.ok ? styles.ok : styles.err} role="status">{seasonMsg.text}</p>}
-            <p className={styles.footnote}>확률은 {MODEL_NAME}가 남은 경기를 시뮬레이션한 우승 확률입니다 · 라운드마다 갱신 · 보상 배수는 고른 시점 값으로 고정</p>
           </section>
 
           <div className={styles.roundBand}>
@@ -245,11 +243,33 @@ function GamePage() {
           <section className={styles.slip} ref={slipRef} style={{ transform: `translateY(${slipY}px)` }} aria-labelledby="slip-title">
             <div className={styles.slipHead}>
               <h2 id="slip-title">내 예측</h2>
-              <span className="small muted">{slip.length ? `${slip.length}경기 담음` : '비어 있습니다'}</span>
+              <span className="small muted">{count ? `${count}개 담음` : '비어 있습니다'}</span>
             </div>
-            {slip.length === 0 && <p className={styles.slipEmpty}>경기에서 승·무·패를 고르면 여기에 담깁니다</p>}
-            {slip.length > 0 && (
+            {count === 0 && <p className={styles.slipEmpty}>시즌 우승팀이나 경기의 승·무·패를 고르면 여기에 담깁니다</p>}
+            {count > 0 && (
               <ul className={styles.slipList}>
+                {seasonOpt && (
+                  <li className={styles.seasonItem}>
+                    <span className={styles.slipText}>
+                      <span className={styles.slipMatch}>시즌 우승 예측</span>
+                      <span>
+                        <strong>{seasonName} 우승</strong> <b>{fmtX(seasonMult)}</b>
+                        {!seasonDirty && <em> · 저장됨 {fmtP(season.stake)}</em>}
+                      </span>
+                      <StakeChips stakes={data.rules.seasonStakes} value={season.stake} onPick={(a) => { setMsg(null); setSeason((x) => ({ ...x, stake: a })) }} disabled={!user} label="시즌 예측 참여 포인트" />
+                    </span>
+                    {seasonDirty && (
+                      <button
+                        type="button"
+                        className={styles.remove}
+                        aria-label={seasonSaved ? '저장된 시즌 예측으로 되돌리기' : '시즌 예측 빼기'}
+                        onClick={() => { setMsg(null); setSeason(seasonSaved ? { teamId: seasonSaved.teamId, stake: seasonSaved.stake } : (x) => ({ ...x, teamId: null })) }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                )}
                 {slip.map((r) => {
                   const pick = r.choice === 'HOME' ? `${shortName(r.m.home)} 승` : r.choice === 'AWAY' ? `${shortName(r.m.away)} 승` : '무승부'
                   return (
@@ -273,10 +293,35 @@ function GamePage() {
             )}
             <div className={styles.slipBody}>
               <div className={styles.slipLine}>
-                <span>경기당 참여 포인트</span>
-                <strong>{fmtP(stake)}</strong>
+                {range ? <label htmlFor="slip-amount">경기당 참여 포인트</label> : <span>경기당 참여 포인트</span>}
+                {range ? (
+                  <span className={styles.amountBox}>
+                    <input
+                      id="slip-amount"
+                      className={styles.amount}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={draft ?? String(stake)}
+                      onChange={typeAmount}
+                      onBlur={fixAmount}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                      disabled={!user}
+                      aria-describedby="slip-amount-hint"
+                      aria-invalid={!stakeOk}
+                    />
+                    P
+                  </span>
+                ) : (
+                  <strong>{fmtP(stake)}</strong>
+                )}
               </div>
-              <StakeChips stakes={data.rules.stakes} value={stake} onPick={(a) => { setMsg(null); setAmount(a) }} disabled={!user} label="경기당 참여 포인트" />
+              <StakeChips stakes={data.rules.stakes} value={stake} onPick={(a) => { setMsg(null); setDraft(null); setAmount(a) }} disabled={!user} label="경기당 참여 포인트 빠른 선택" />
+              {range && (
+                <span id="slip-amount-hint" className={stakeOk ? styles.amountHint : styles.amountBad}>
+                  {range.step}P 단위로 {range.min}~{range.max}P
+                </span>
+              )}
               <div className={styles.slipLine}><span>총 참여 포인트</span><strong>{fmtP(total)}</strong></div>
               <div className={styles.slipLine}><span>모두 맞히면</span><strong className={styles.accent}>{fmtP(win)}</strong></div>
               {user && <div className={`${styles.slipLine} ${styles.slipBalance}`}><span>보유 포인트</span><span>{fmtP(balance)}</span></div>}
@@ -284,8 +329,8 @@ function GamePage() {
               {msg && <p className={msg.ok ? styles.ok : styles.err} role="status">{msg.text}</p>}
               <p className={styles.slipNote}>고른 경기마다 같은 포인트를 걸고, 경기마다 따로 계산합니다. 한 경기만 맞혀도 그 경기 보상은 받습니다</p>
             </div>
-            <button type="button" className={styles.saveBtn} disabled={!user || busy || dirtyRows.length === 0 || over} onClick={save}>
-              {dirtyRows.length ? `${dirtyRows.length}경기 예측 저장하기` : '예측 저장하기'}
+            <button type="button" className={styles.saveBtn} disabled={!user || busy || changes === 0 || over || (dirtyRows.length > 0 && !stakeOk)} onClick={save}>
+              {changes ? `${changes}개 예측 저장하기` : '예측 저장하기'}
             </button>
           </section>
         </aside>
