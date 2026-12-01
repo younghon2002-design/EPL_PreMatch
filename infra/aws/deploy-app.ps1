@@ -5,7 +5,7 @@
 # -NewsThumbnails off: news loads write no picture and clear the stored ones (load_to_rds NEWS_THUMBNAILS, runbook 1-d);
 # on turns them back on. Left out, the stack keeps its current value (cloudformation deploy reuses parameters not given).
 # 9-b predict batch (runbook 1-g): build_zips.py skips predict_batch.zip until the fixed model inputs (sha256 pinned)
-# are in data/model, and builds the other 8 zips. Without that zip this script still deploys: CodeKeyPredictBatch and
+# are in data/model, and builds the other 9 zips. Without that zip this script still deploys: CodeKeyPredictBatch and
 # DbPredictPassword are left out, so the stack keeps them (a deployed predict function keeps its code; a stack without
 # one stays without it, since the template makes the predict resources only when CodeKeyPredictBatch is set).
 # With the zip it reads RDS_PREDICT_PASSWORD from .env.aws. A rehearsal zip (inputs not pinned) is refused.
@@ -44,6 +44,7 @@ $paramNames = [ordered]@{
     collect_match_stats      = 'CodeKeyCollectMatchStats'
     collect_lineups          = 'CodeKeyCollectLineups'
     collect_news             = 'CodeKeyCollectNews'
+    collect_player_info      = 'CodeKeyCollectPlayerInfo'
     load_to_rds              = 'CodeKeyLoadToRds'
 }
 $overrides = @()

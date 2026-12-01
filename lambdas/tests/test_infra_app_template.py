@@ -2,6 +2,7 @@
 
 epl-lambda-errors 알람은 우리 함수 8개(예측 배치가 있으면 9개)의 AWS/Lambda Errors 합만 본다: 계정 전체 지표(차원 없음)는 같은 Learner Lab
 계정의 다른 Lambda 오류까지 세어 11-18에 4시간 ALARM이었다. 수식 알람은 ReturnData true가 정확히 하나여야 배포된다.
+수식은 지표 10개까지라 그 뒤에 더한 함수(12-1 collect_player_info)는 epl-lambda-errors-2가 본다. 두 알람을 합치면 우리 함수 전부다.
 """
 
 import json
@@ -64,31 +65,39 @@ PREDICT_RESOURCES = ("PredictBatch", "LogPredictBatch", "AsyncPredictBatch", "Ru
                      "FailPredictBatch")
 
 
-def test_the_errors_alarm_sums_exactly_our_functions(resources):
-    alarm = resources["LambdaErrorsAlarm"]["Properties"]
-    assert "MetricName" not in alarm and "Namespace" not in alarm  # 계정 전체 지표로 되돌리지 않는다
-    metrics = alarm["Metrics"]
+ERRORS_ALARMS = {"LambdaErrorsAlarm": "epl-lambda-errors", "LambdaErrorsAlarm2": "epl-lambda-errors-2"}
+
+
+def test_the_errors_alarms_together_sum_exactly_our_functions(resources):
+    assert {n for n, r in resources.items() if r["Type"] == "AWS::CloudWatch::Alarm"} == {*ERRORS_ALARMS,
+                                                                                          "FailedRunsAlarm"}
+    refs, conditional = [], []
+    for name, alarm_name in ERRORS_ALARMS.items():
+        alarm = resources[name]["Properties"]
+        assert alarm["AlarmName"] == alarm_name
+        assert "MetricName" not in alarm and "Namespace" not in alarm  # 계정 전체 지표로 되돌리지 않는다
+        metrics = alarm["Metrics"]
+        conditional += [m for m in metrics if "!If" in m]
+        metrics = [when_predict(m)[0] for m in metrics]
+        returned = [m for m in metrics if m.get("ReturnData") is True]
+        assert len(returned) == 1 and returned[0]["Expression"] == "SUM(METRICS())"
+        stats = [m for m in metrics if "MetricStat" in m]
+        # ReturnData를 빼면 기본값이 true라 배포가 거절된다: 명시한다
+        assert all(m.get("ReturnData") is False for m in stats)
+        for m in stats:
+            metric = m["MetricStat"]["Metric"]
+            assert (metric["Namespace"], metric["MetricName"]) == ("AWS/Lambda", "Errors")
+            assert m["MetricStat"]["Stat"] == "Sum" and m["MetricStat"]["Period"] == 300
+            dims = metric["Dimensions"]
+            assert len(dims) == 1 and dims[0]["Name"] == "FunctionName"
+            refs.append(dims[0]["Value"]["!Ref"])
+        assert len(metrics) <= 10  # 수식 알람의 지표 상한
+        assert alarm["TreatMissingData"] == "notBreaching" and alarm["EvaluationPeriods"] == 1
+        assert alarm["Threshold"] == 1 and alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
+        assert alarm["AlarmActions"] == resources["FailedRunsAlarm"]["Properties"]["AlarmActions"]
     # 예측 배치 m9는 그 함수가 있을 때만 (없으면 AWS::NoValue로 빠진다)
-    conditional = [m for m in metrics if "!If" in m]
     assert len(conditional) == 1 and when_predict(conditional[0])[1] == {"!Ref": "AWS::NoValue"}
-    metrics = [when_predict(m)[0] for m in metrics]
-    returned = [m for m in metrics if m.get("ReturnData") is True]
-    assert len(returned) == 1 and returned[0]["Expression"] == "SUM(METRICS())"
-    stats = [m for m in metrics if "MetricStat" in m]
-    # ReturnData를 빼면 기본값이 true라 배포가 거절된다: 명시한다
-    assert all(m.get("ReturnData") is False for m in stats)
-    refs = []
-    for m in stats:
-        metric = m["MetricStat"]["Metric"]
-        assert (metric["Namespace"], metric["MetricName"]) == ("AWS/Lambda", "Errors")
-        assert m["MetricStat"]["Stat"] == "Sum" and m["MetricStat"]["Period"] == 300
-        dims = metric["Dimensions"]
-        assert len(dims) == 1 and dims[0]["Name"] == "FunctionName"
-        refs.append(dims[0]["Value"]["!Ref"])
-    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 9
-    assert len(metrics) <= 10  # 수식 알람의 지표 상한
-    assert alarm["TreatMissingData"] == "notBreaching"
-    assert alarm["Threshold"] == 1 and alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
+    assert sorted(refs) == sorted(lambda_functions(resources)) and len(refs) == len(set(refs)) == 10
 
 
 def test_the_failed_runs_alarm_still_counts_error_lines_of_every_function(resources):
@@ -170,7 +179,7 @@ def test_news_runs_one_at_a_time_and_drops_a_throttled_schedule_event(resources)
     assert resources["CollectNews"]["Properties"]["ReservedConcurrentExecutions"] == 1
     news_async = resources["AsyncCollectNews"]["Properties"]
     assert news_async["MaximumRetryAttempts"] == 0 and news_async["MaximumEventAgeInSeconds"] == 60
-    # 다른 함수는 그대로 (적재만 예약 동시성 1, 나이 600초)
+    # 다른 함수는 그대로 (적재만 예약 동시성 1, 나이 600초. 12-1 collect_player_info도 예약 동시성 없음)
     for name, r in resources.items():
         if r["Type"] == "AWS::Lambda::Function" and name not in ("CollectNews", "LoadToRds"):
             assert "ReservedConcurrentExecutions" not in r["Properties"], name
@@ -194,6 +203,24 @@ def test_news_has_the_same_companions_as_every_function(resources):
 
 
 # 9-b 예측 배치 (영훈 11-29: 동봉 zip, 06:00 UTC, 예약은 적재처럼 session-start가 켜고 session-end가 끈다)
+
+# 12-1 선수 정보: VPC 밖 수집 함수, 키는 football-data·API-Football 둘 다(다른 수집 함수와 같은 방식)
+
+def test_player_info_collector_runs_outside_the_vpc_with_both_keys(resources):
+    fn = resources["CollectPlayerInfo"]["Properties"]
+    assert fn["FunctionName"] == "epl-collect-player-info"
+    assert fn["Handler"] == "collect_player_info.handler.handler" and "VpcConfig" not in fn
+    assert fn["Code"] == {"S3Bucket": {"!Ref": "BucketName"}, "S3Key": {"!Ref": "CodeKeyCollectPlayerInfo"}}
+    env = fn["Environment"]["Variables"]
+    assert env["SECRET_ID"] == resources["CollectMatchStats"]["Properties"]["Environment"]["Variables"]["SECRET_ID"]
+    assert env["FOOTBALL_DATA_TOKEN"] == {"!If": ["UseSecrets", {"!Ref": "AWS::NoValue"}, {"!Ref": "FootballDataToken"}]}
+    assert env["APIFOOTBALL_KEY"] == {"!If": ["UseSecrets", {"!Ref": "AWS::NoValue"}, {"!Ref": "ApiFootballKey"}]}
+    # 팀 명단 20회: 간격 6.5초 + 응답 2초 + 저장 여유 45초가 들어가야 한다 (느리면 handler가 멈추고 저장)
+    assert 20 * (6.5 + 2) + 45 < fn["Timeout"] <= 900
+    assert {"!Ref": "LogCollectPlayerInfo"} in resources["QueryQuota"]["Properties"]["LogGroupNames"]
+    assert resources["AsyncCollectPlayerInfo"]["Properties"]["MaximumRetryAttempts"] == 0
+    assert "collect_player_info" in build_zips.COLLECTORS
+
 
 def test_every_predict_resource_exists_only_with_its_code_key(resources):
     t = template()
@@ -221,7 +248,7 @@ def test_the_predict_function_runs_inside_the_vpc_as_the_read_only_user(resource
     assert fn["LoggingConfig"]["SystemLogLevel"] == "INFO"
     others = {n: resources[n]["Properties"]["LoggingConfig"]["SystemLogLevel"] for n in lambda_functions(resources)
               if n != "PredictBatch"}
-    assert len(others) == 8 and set(others.values()) == {"WARN"}
+    assert len(others) == 9 and set(others.values()) == {"WARN"}
     env = fn["Environment"]["Variables"]
     assert env["DB_USER"] == {"!Ref": "DbPredictUser"} and env["DB_PASSWORD"] == {"!Ref": "DbPredictPassword"}
     assert {k: env[k] for k in ("STORAGE", "DB_URL", "DB_SSLMODE", "DB_SSLROOTCERT")} == \

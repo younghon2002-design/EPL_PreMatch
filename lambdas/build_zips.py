@@ -56,7 +56,7 @@ LAMBDA_UNZIPPED_LIMIT = 262_144_000          # 함수 + 레이어를 풀었을 �
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 
 COLLECTORS = ("collect_football_data", "collect_fpl", "collect_football_data_uk", "collect_fpl_history",
-              "collect_match_stats", "collect_lineups", "collect_news")
+              "collect_match_stats", "collect_lineups", "collect_news", "collect_player_info")
 LOADER = "load_to_rds"
 PREDICT = "predict_batch"
 FUNCTIONS = COLLECTORS + (LOADER, PREDICT)

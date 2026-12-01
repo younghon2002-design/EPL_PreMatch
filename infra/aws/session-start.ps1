@@ -272,5 +272,5 @@ try {
 } catch {
     Write-Warning "freshness not reachable yet: $($_.Exception.Message)"
 }
-Invoke-Aws cloudwatch describe-alarms --alarm-names epl-failed-runs epl-lambda-errors --query 'MetricAlarms[].[AlarmName,StateValue]' --output text | Write-Host
+Invoke-Aws cloudwatch describe-alarms --alarm-names epl-failed-runs epl-lambda-errors epl-lambda-errors-2 --query 'MetricAlarms[].[AlarmName,StateValue]' --output text | Write-Host
 Write-Host 'Stale running rows (on EC2, psql): see infra/runbook.md section 5'
