@@ -17,12 +17,16 @@ wikidata_label_ko(한국어 라벨, 사전 검수 대조용)를 바뀐 값만 �
     is_youth: 라벨이 U-21·Under-23s·B·II·Reserves·Academy·Youth·Jong·Castilla·Atlètic·Primavera 등
     is_loan: 영입 방식 라벨에 loan
     team_id: 구단 Q-id가 우리 팀 Q-id면(이 묶음의 ?club, 없으면 전에 적재한 행에서 배운 값)
-    날짜는 정밀도 9(연)·10(월)·11(일)만 남긴다(더 거칠면 NULL). 끝이 시작보다 앞서면 끝을 버린다(badEnd)
+    날짜는 정밀도 9(연)·10(월)·11(일)만 남긴다(더 거칠면 NULL). 연·월 정밀도 날짜는 그 기간의 첫날이다.
+    끝은 그 정밀도의 기간이 끝나는 날(연 → 12-31, 월 → 그달 마지막 날)도 시작보다 앞설 때만 버린다(badEnd).
+    끝 기간이 시작을 품으면(예: 시작 2019-01-29 일, 끝 2019 연) 끝을 버리지 않고 ends_on을 시작 날짜로 올려 저장한다
+    (정밀도는 그대로, 응답은 연도만 쓴다. V16 CHECK ends_on >= starts_on 때문, endRaised) (리뷰 L7)
     (선수, 문장 id)로 UPSERT하고, 이번에 받은 그 선수의 문장에 없는 행은 removed_at = now()(DELETE 없음).
     저장된 그 선수 행의 가장 새 fetched_at보다 오래된 원본이면 그 선수는 건너뛴다(olderThanStored).
 짝을 못 찾은 FPL 선수(이번 묶음 구단의 status u 제외 선수)는 unmatched 목록(매칭 품질 경고, status는 그대로).
 """
 
+import calendar
 import json
 import re
 from collections import Counter, defaultdict
@@ -84,6 +88,25 @@ def _time(value, precision):
         return date(y, mon if p >= 10 else 1, d if p == 11 else 1), p
     except ValueError:
         return None
+
+
+def period_end(day, precision):
+    """정밀도 기간이 끝나는 날: 연(9) → 그해 12-31, 월(10) → 그달 마지막 날, 일(11) → 그날."""
+    if precision == 9:
+        return date(day.year, 12, 31)
+    if precision == 10:
+        return date(day.year, day.month, calendar.monthrange(day.year, day.month)[1])
+    return day
+
+
+def checked_end(start, end):
+    """(저장할 끝, 결과). 결과: 'ok' | 'bad'(끝 기간이 시작보다 앞섬, 끝을 버림) | 'raised'(끝 기간이 시작을 품어
+    ends_on을 시작 날짜로 올림, 정밀도는 그대로) (리뷰 L7)."""
+    if not start or not end or end[0] >= start[0]:
+        return end, "ok"
+    if period_end(*end) < start[0]:
+        return None, "bad"
+    return (start[0], end[1]), "raised"
 
 
 def _people(text, team_id, people, club_qids):
@@ -236,7 +259,7 @@ def upsert(con, people):
         club_qids.setdefault(qid, team_id)
     pairs = pair(people, players)
     stages, kinds = Counter(), Counter()
-    upserted, bad_end = 0, 0
+    upserted, ends = 0, Counter()
     for player_id, (person, stage) in sorted(pairs.items()):
         stored = con.run("SELECT max(fetched_at) FROM player_careers WHERE player_id = :p", p=player_id)[0][0]
         if stored is not None and stored > people.fetched_at:
@@ -252,9 +275,9 @@ def upsert(con, people):
             kinds[kind] += 1
             if kind in ("national", "women"):
                 continue
-            start, end = st.start, st.end
-            if start and end and end[0] < start[0]:
-                end, bad_end = None, bad_end + 1
+            start = st.start
+            end, check = checked_end(start, st.end)
+            ends[check] += 1
             con.run(UPSERT, player_id=player_id, statement_id=st.statement_id, team_qid=st.team_qid,
                     team_name=st.team_name[:100], team_name_ko=(st.team_name_ko or None) and st.team_name_ko[:100],
                     team_id=club_qids.get(st.team_qid), starts_on=start[0] if start else None,
@@ -279,5 +302,5 @@ def upsert(con, people):
         "careers": {"clubs": sorted(clubs), "people": len(people), "paired": len(pairs),
                     "playersInClubs": len(in_clubs),
                     "pairedInClubs": sum(1 for pid in in_clubs if pid in linked),
-                    "statements": dict(kinds), "badEnd": bad_end},
+                    "statements": dict(kinds), "badEnd": ends["bad"], "endRaised": ends["raised"]},
         "koLabelDiffers": differs})

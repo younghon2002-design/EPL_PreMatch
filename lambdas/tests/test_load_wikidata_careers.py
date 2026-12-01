@@ -90,7 +90,10 @@ def mci_bindings():
                 ("2019-01-01", 9)),
         binding(MCI, "Q1003", "Jeremy Doku", "2002-05-27", "Q1003-b", "Q908", "Example W.F.C.", ("2017-01-01", 9)),
         binding(MCI, "Q1003", "Jeremy Doku", "2002-05-27", "Q1003-c", "Q909", "Stade Rennais F.C.",
-                ("2020-10-05", 11), ("2019-01-01", 9)),  # 끝이 시작보다 앞섬 → 끝을 버린다
+                ("2020-10-05", 11), ("2019-01-01", 9)),  # 끝(2019년)이 시작보다 앞섬 → 끝을 버린다
+        # 리뷰 L7: 시작은 일, 끝은 같은 해(연 정밀도) → 끝을 버리지 않고 ends_on을 시작 날짜로 올린다
+        binding(MCI, "Q1003", "Jeremy Doku", "2002-05-27", "Q1003-d", "Q910", "Example Loan Club",
+                ("2019-01-29", 11), ("2019-01-01", 9), how="loan"),
         # 성만 + 같은 생년월일(같은 팀) → surname
         binding(MCI, "Q1004", "Matheus Luiz Nunes", "1998-08-27", "Q1004-a", CLUB[MCI], "Manchester City F.C.",
                 ("2023-09-01", 11)),
@@ -174,6 +177,23 @@ def test_times_keep_only_year_month_day_precision():
     assert wc._time(None, None) is None
 
 
+def test_end_before_start_counts_the_end_precision():
+    # 리뷰 L7: 끝은 그 정밀도 기간의 마지막 날로 견준다. 기간이 시작을 품으면 ends_on을 시작 날짜로 올린다
+    from datetime import date
+    start = (date(2019, 6, 20), 11)
+    assert wc.checked_end(start, (date(2019, 6, 1), 10)) == ((date(2019, 6, 20), 10), "raised")   # 같은 달
+    assert wc.checked_end(start, (date(2019, 1, 1), 9)) == ((date(2019, 6, 20), 9), "raised")     # 같은 해
+    assert wc.checked_end(start, (date(2019, 5, 1), 10)) == (None, "bad")                         # 5월에 끝남
+    assert wc.checked_end(start, (date(2018, 1, 1), 9)) == (None, "bad")
+    assert wc.checked_end(start, (date(2019, 6, 19), 11)) == (None, "bad")
+    assert wc.checked_end(start, (date(2019, 6, 20), 11)) == ((date(2019, 6, 20), 11), "ok")
+    assert wc.checked_end((date(2019, 1, 1), 9), (date(2019, 3, 1), 11)) == ((date(2019, 3, 1), 11), "ok")
+    assert wc.checked_end(None, (date(2019, 3, 1), 11)) == ((date(2019, 3, 1), 11), "ok")
+    assert wc.checked_end(start, None) == (None, "ok")
+    assert wc.period_end(date(2024, 2, 1), 10) == date(2024, 2, 29) and wc.period_end(date(2023, 2, 1), 10) == date(
+        2023, 2, 28)
+
+
 def test_bad_club_text_fails():
     broken = bundle()
     broken["clubs"][str(MCI)] = "<html>rate limited</html>"
@@ -203,11 +223,12 @@ def test_pairs_by_name_and_birth_date_and_writes_careers(players, store, connect
     assert careers(query, GREALISH, "statement_id", "team_id", "is_loan") == [
         ["Q1002-a", None, False], ["Q1002-b", None, True], ["Q1002-c", MCI, False], ["Q1002-d", EVE, True]]
     # Doku: 2군은 youth, 여자 팀은 빼고, 시작보다 앞선 끝은 버린다
-    doku = {r[0]: r[1:] for r in careers(query, DOKU, "statement_id", "is_youth", "ends_on::text")}
-    assert doku == {"Q1003-a": [True, "2019-01-01"], "Q1003-c": [False, None]}
+    doku = {r[0]: r[1:] for r in careers(query, DOKU, "statement_id", "is_youth", "ends_on::text", "ends_precision")}
+    assert doku == {"Q1003-a": [True, "2019-01-01", 9], "Q1003-c": [False, None, None],
+                    "Q1003-d": [False, "2019-01-29", 9]}
     details = result["careers"]
-    assert details["statements"] == {"senior": 9, "national": 2, "youth": 1, "women": 1}
-    assert details["badEnd"] == 1 and details["paired"] == 4 and details["people"] == 6
+    assert details["statements"] == {"senior": 10, "national": 2, "youth": 1, "women": 1}
+    assert details["badEnd"] == 1 and details["endRaised"] == 1 and details["paired"] == 4 and details["people"] == 6
     assert FODEN in {u["playerId"] for u in result["unmatched"]}
 
 
