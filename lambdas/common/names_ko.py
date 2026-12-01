@@ -1,6 +1,6 @@
-"""선수 한글 이름·국적 한글 사전 (common/names_ko.json, 12-1 결정 ⑨). 적재와 뉴스 요약이 같은 파일을 읽는다.
+"""선수 한글 이름·국적 한글 사전 (common/names_ko.json, 12-1 결정 ⑨). 뉴스 요약도 쓸 수 있게 한 파일로 둔다.
 
-zip에는 build_zips.DATA_FILES에 적은 함수만 이 JSON이 들어간다(load_to_rds, collect_news).
+zip에는 build_zips.DATA_FILES에 적은 함수만 이 JSON이 들어간다(지금은 load_to_rds만. 뉴스 요약이 쓰게 되면 collect_news에도).
 """
 
 import json

@@ -181,6 +181,15 @@ def test_only_the_loader_gets_the_elo_coefficients(built):
         assert [n for n in names(out / f"{fn}.zip") if n.endswith(".json")] == list(build_zips.DATA_FILES.get(fn, ()))
 
 
+def test_the_korean_names_dictionary_goes_only_to_the_loader(built):
+    # 리뷰 L14: 사전(common/names_ko.json)은 적재만 읽는다. 뉴스 zip에는 넣지 않는다
+    out, _, _ = built
+    with zipfile.ZipFile(out / "load_to_rds.zip") as zf:
+        assert zf.read("common/names_ko.json") == (build_zips.LAMBDAS_DIR / "common" / "names_ko.json").read_bytes()
+    for fn in build_zips.COLLECTORS:
+        assert "common/names_ko.json" not in names(out / f"{fn}.zip")
+
+
 def test_a_missing_data_file_stops_the_build(tmp_path, ca_file, monkeypatch):
     monkeypatch.setitem(build_zips.DATA_FILES, build_zips.LOADER, ("load_to_rds/no_such_file.json",))
     with pytest.raises(build_zips.BuildError, match="data file load_to_rds/no_such_file.json not found"):
