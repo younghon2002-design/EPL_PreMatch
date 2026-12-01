@@ -7,13 +7,11 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.eplprematch.backend.match.MatchDetail.Comparison;
-import com.eplprematch.backend.match.MatchDetail.HeadToHead;
 import com.eplprematch.backend.match.MatchDetail.MatchInfo;
 import com.eplprematch.backend.match.MatchDetail.Result;
 import com.eplprematch.backend.match.MatchDetail.Scorer;
@@ -45,8 +43,6 @@ import com.eplprematch.backend.vote.VoteTotals;
 @Service
 public class MatchDetailService {
 
-	static final int HEAD_TO_HEAD_LIMIT = 5;
-
 	private final MatchRepository matches;
 
 	private final MatchService matchService;
@@ -69,9 +65,12 @@ public class MatchDetailService {
 
 	private final PlayerShareService shares;
 
+	private final HeadToHeadService headToHead;
+
 	MatchDetailService(MatchRepository matches, MatchService matchService, MatchStatRepository matchStats, PlayerMatchStatRepository playerStats, PlayerRepository players,
 			StandingRepository standings, VoteCountRepository votes, AccuracyService accuracy,
-			TeamDirectory teams, PredictionHistoryService history, PlayerShareService shares) {
+			TeamDirectory teams, PredictionHistoryService history, PlayerShareService shares,
+			HeadToHeadService headToHead) {
 		this.matches = matches;
 		this.matchService = matchService;
 		this.matchStats = matchStats;
@@ -83,6 +82,7 @@ public class MatchDetailService {
 		this.teams = teams;
 		this.history = history;
 		this.shares = shares;
+		this.headToHead = headToHead;
 	}
 
 	public MatchDetail detail(int id) {
@@ -98,7 +98,7 @@ public class MatchDetailService {
 		VoteView vote = new VoteView(totals.home(), totals.draw(), totals.away(), totals.total(),
 				VoteService.isOpen(m, Instant.now()));
 		return new MatchDetail(info, history.forMatch(id, info.prediction()), scorers(id, home, away),
-				comparison(m, teamById), headToHead(m),
+				comparison(m, teamById), headToHead.forMatch(m),
 				unavailable(home, away), stats(id), accuracy.seasonAccuracy(), vote, result(m, info.prediction(), totals));
 	}
 
@@ -131,32 +131,6 @@ public class MatchDetailService {
 
 	private static StandingRow row(Standing s, Map<Integer, TeamSummary> teamById) {
 		return (s != null) ? StandingRow.from(s, teamById.get(s.getTeamId())) : null;
-	}
-
-	private HeadToHead headToHead(Match m) {
-		List<Match> past = matches.findHeadToHead(m.getHomeTeamId(), m.getAwayTeamId(), m.getKickoffAt(),
-				PageRequest.of(0, HEAD_TO_HEAD_LIMIT));
-		int homeWins = 0;
-		int draws = 0;
-		int awayWins = 0;
-		for (Match p : past) {
-			Outcome o = Outcome.of(p.getHomeScore(), p.getAwayScore());
-			if (o == null) {
-				continue;
-			}
-			if (o == Outcome.DRAW) {
-				draws++;
-				continue;
-			}
-			Integer winner = (o == Outcome.HOME) ? p.getHomeTeamId() : p.getAwayTeamId();
-			if (winner.equals(m.getHomeTeamId())) {
-				homeWins++;
-			}
-			else {
-				awayWins++;
-			}
-		}
-		return new HeadToHead(matchService.summarize(past), homeWins, draws, awayWins);
 	}
 
 	private Sides<List<UnavailablePlayer>> unavailable(Integer home, Integer away) {
