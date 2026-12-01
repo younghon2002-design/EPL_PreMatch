@@ -32,7 +32,8 @@ function Pitch({ rows, onPick, label }) {
   )
 }
 
-function Token({ slot: s, onPick }) {
+/** 피치 위 선수 한 명 (PitchFull도 같이 쓴다) */
+export function Token({ slot: s, onPick }) {
   const name = s.unknown ? '미확인' : s.name
   const marks = [s.badge === 'doubtful' && '출전 불투명', s.changed && '예상과 다른 선수', s.unknown && '선수 정보를 찾지 못한 자리']
     .filter(Boolean)

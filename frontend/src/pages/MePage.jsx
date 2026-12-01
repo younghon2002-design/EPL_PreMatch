@@ -117,7 +117,7 @@ function MyPage({ user }) {
               </div>
             )}
             <p className={styles.depositNote}>
-              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받습니다. 50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다. {POINTS_NOTICE}.
+              시작 {fmtP(SIGNUP_BONUS)} · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받습니다. 50P보다 적고 결과를 기다리는 경기 예측이 없으면(시즌 특별 예측은 상관없습니다) 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다. {POINTS_NOTICE}.
             </p>
           </section>
 

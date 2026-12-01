@@ -1,0 +1,165 @@
+/* 두 팀 피치 (가로). 760px 이하에서는 세로로 */
+.pitch {
+  --line: rgb(255 255 255 / 0.13);
+  position: relative;
+  display: flex;
+  min-height: 440px;
+  padding: 10px 4px;
+  border-radius: var(--radius);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.025) 0 56px, transparent 56px 112px),
+    #13291f;
+  border: 1px solid #23402f;
+  overflow: hidden;
+}
+
+/* 하프라인 · 센터서클 · 양쪽 골 에어리어 */
+.mid,
+.circle,
+.box {
+  position: absolute;
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.mid {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-width: 0 0 0 1px;
+}
+
+.circle {
+  top: 50%;
+  left: 50%;
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: 50%;
+}
+
+.box {
+  top: 27%;
+  width: 52px;
+  height: 46%;
+}
+
+.boxHome {
+  left: -1px;
+  border-left: 0;
+}
+
+.boxAway {
+  right: -1px;
+  border-right: 0;
+}
+
+/* 한 팀 반쪽: 골키퍼 줄이 자기 골문 쪽 */
+.half {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+.home {
+  flex-direction: row;
+}
+
+.away {
+  flex-direction: row-reverse;
+}
+
+.empty {
+  align-items: center;
+  justify-content: center;
+}
+
+/* 한 줄(수비·미드·공격): 가로 피치에서는 세로로 선다.
+   홈은 오른쪽으로 공격하니 그 팀의 왼쪽이 위, 원정은 반대라 왼쪽이 아래 */
+.line {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+}
+
+.away .line {
+  flex-direction: column-reverse;
+}
+
+.half .line > * {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 84px;
+}
+
+@media (max-width: 760px) {
+  .pitch {
+    flex-direction: column-reverse; /* 홈이 아래 */
+    min-height: 640px;
+    padding: 6px 2px;
+    background:
+      repeating-linear-gradient(180deg, rgb(255 255 255 / 0.025) 0 40px, transparent 40px 80px),
+      #13291f;
+  }
+
+  .mid {
+    top: 50%;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    border-width: 1px 0 0;
+  }
+
+  .circle {
+    width: 96px;
+    height: 96px;
+    margin: -48px 0 0 -48px;
+  }
+
+  .box {
+    top: auto;
+    left: 27%;
+    width: 46%;
+    height: 48px;
+  }
+
+  .boxHome {
+    bottom: -1px;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .boxAway {
+    top: -1px;
+    right: auto;
+    border: 1px solid var(--line);
+    border-top: 0;
+  }
+
+  .home {
+    flex-direction: column-reverse; /* 골키퍼가 아래 */
+  }
+
+  .away {
+    flex-direction: column; /* 골키퍼가 위 */
+  }
+
+  /* 세로 피치에서는 줄이 가로로 눕는다. 원정은 아래로 공격하니 그 팀의 왼쪽이 화면 오른쪽 */
+  .line {
+    flex-direction: row;
+  }
+
+  .away .line {
+    flex-direction: row-reverse;
+  }
+
+  .half .line > * {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 64px;
+  }
+}

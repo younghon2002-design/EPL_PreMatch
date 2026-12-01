@@ -18,7 +18,8 @@ const KEY = { HOME: 'home', DRAW: 'draw', AWAY: 'away' }
 const CHOICES = [['HOME', '승'], ['DRAW', '무'], ['AWAY', '패']]
 
 // 예측 게임 › 예측 참여 (시안 Game, 11-30): 위는 시즌 우승팀, 아래는 이번 라운드 주요 매치 카드.
-// 경기 카드에서는 승·무·패만 고르고, 참여 포인트는 오른쪽 '내 예측' 패널에서 한 번에 정한다 (고른 경기마다 같은 포인트, 경기마다 따로 정산).
+// 경기 카드에서는 승·무·패만 고르고, 참여 포인트는 오른쪽 '내 예측' 패널에서 한 번에 정한다 (새로 고르거나 결과를 바꾼 경기마다 같은 포인트, 경기마다 따로 정산.
+// 이미 저장한 예측은 포인트를 바꿔도 그대로 둔다: 다시 저장하면 지금 배수로 바뀌기 때문, 12-01 리뷰 M1).
 // 시즌 우승팀도 고르면 패널에 담기고, 포인트(시즌 칩)와 저장은 패널에서 한다 (11-30)
 function GamePage() {
   const { user, walletVersion, refresh } = useAuth()
@@ -50,24 +51,26 @@ function GamePage() {
   }, [data])
   const stake = amount ?? baseAmount
 
-  // 내 예측 패널: 열린 경기 중 고른 것. 저장된 그대로면 saved, 결과를 바꿨거나(또는 포인트를 바꿨으면) dirty
+  // 내 예측 패널: 열린 경기 중 고른 것. 저장된 그대로면 saved, 새로 골랐거나 결과를 바꿨으면 dirty.
+  // 경기당 포인트를 바꿔도 저장된 예측은 dirty가 되지 않는다 (저장 때 고정한 배수를 지킨다, 12-01 리뷰 M1)
   const slip = useMemo(() => {
     const rows = []
     for (const m of matches) {
       const choice = picks[m.id]
       if (!choice || !(isOpen(m) && new Date(m.kickoffAt).getTime() > now)) continue
       const saved = data?.myPicks?.[m.id]
-      const dirty = !saved || saved.choice !== choice || (amount !== null && saved.stake !== amount)
+      const dirty = !saved || saved.choice !== choice
       const st = dirty ? stake : saved.stake
       const mult = dirty ? m.multiplier[KEY[choice]] : saved.multiplier
       rows.push({ m, choice, saved, dirty, stake: st, mult, win: payout(st, mult), refund: dirty && saved ? saved.stake : 0 })
     }
     return rows
-  }, [matches, picks, data, amount, stake, now])
+  }, [matches, picks, data, stake, now])
 
   const asideRef = useRef(null)
   const slipRef = useRef(null)
   const slipY = useFollowSlip(asideRef, slipRef, [slip.length, msg, Boolean(data), season.teamId])
+  const slipSeen = useInView(slipRef, Boolean(data))
 
   if (loading && !data) return <div className="page"><StateMessage kind="loading">예측 게임을 불러오는 중입니다</StateMessage></div>
   if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
@@ -126,13 +129,22 @@ function GamePage() {
   const save = async () => {
     setBusy(true)
     setMsg(null)
+    let picksSaved = false
     try {
-      if (dirtyRows.length) await api.savePicks(Object.fromEntries(dirtyRows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }])))
+      if (dirtyRows.length) {
+        await api.savePicks(Object.fromEntries(dirtyRows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }])))
+        picksSaved = true
+      }
       if (seasonDirty) await api.saveSeasonPick(season.teamId, season.stake)
       setMsg({ ok: true, text: '예측을 저장했습니다. 경기는 킥오프 전까지 바꿀 수 있습니다' })
       await refresh()
     } catch (e) {
-      if (e.status === 409 && /^match \S+: closed$/.test(e.detail ?? '')) {
+      if (picksSaved) {
+        // 경기 예측은 저장됐고 시즌 예측만 실패 (API가 따로라서): 저장된 상태·보유 포인트를 다시 읽는다 (12-01 리뷰 M2)
+        const why = e.detail === 'season pick: closed' ? '시즌 특별 예측이 마감됐습니다' : e.detail?.startsWith('balance') ? '보유 포인트가 부족합니다' : errorMessage(e)
+        setMsg({ ok: false, text: `경기 예측은 저장했지만 시즌 특별 예측은 저장하지 못했습니다 (${why}). 시즌 예측을 다시 확인해 주세요` })
+        await refresh()
+      } else if (e.status === 409 && /^match \S+: closed$/.test(e.detail ?? '')) {
         // 서버는 경기 상태·배수를 최대 10초 늦게 보여 줄 수 있다 → 다시 읽어서 마감된 경기를 보여 준다
         setMsg({ ok: false, text: '그사이 마감된 경기가 있습니다. 화면을 새로 불러왔으니 다시 확인해 주세요' })
         reload()
@@ -327,7 +339,7 @@ function GamePage() {
               {user && <div className={`${styles.slipLine} ${styles.slipBalance}`}><span>보유 포인트</span><span>{fmtP(balance)}</span></div>}
               {over && <p className={styles.errBox} role="alert">보유 포인트보다 많이 쓸 수 없습니다. 참여 포인트를 줄여 주세요</p>}
               {msg && <p className={msg.ok ? styles.ok : styles.err} role="status">{msg.text}</p>}
-              <p className={styles.slipNote}>고른 경기마다 같은 포인트를 걸고, 경기마다 따로 계산합니다. 한 경기만 맞혀도 그 경기 보상은 받습니다</p>
+              <p className={styles.slipNote}>새로 고르거나 결과를 바꾼 경기마다 이 포인트를 걸고, 경기마다 따로 계산합니다. 이미 저장한 예측의 포인트는 그대로입니다</p>
             </div>
             <button type="button" className={styles.saveBtn} disabled={!user || busy || changes === 0 || over || (dirtyRows.length > 0 && !stakeOk)} onClick={save}>
               {changes ? `${changes}개 예측 저장하기` : '예측 저장하기'}
@@ -335,8 +347,45 @@ function GamePage() {
           </section>
         </aside>
       </div>
+
+      {/* 좁은 화면에서는 내 예측 패널이 맨 아래라 저장 없이 떠나기 쉽다 → 저장 안 한 게 있으면 아래에 띄운다 (12-01 리뷰 M4) */}
+      {user && changes > 0 && !slipSeen && (
+        <div className={styles.saveBar} role="region" aria-label="저장하지 않은 예측">
+          <button type="button" className={styles.saveBarText} onClick={() => slipRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })}>
+            저장하지 않은 예측 <strong>{changes}개</strong> ›
+          </button>
+          <button
+            type="button"
+            className={styles.saveBarBtn}
+            disabled={busy || over || (dirtyRows.length > 0 && !stakeOk)}
+            onClick={() => { slipRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); save() }}
+          >
+            저장하기
+          </button>
+        </div>
+      )}
     </div>
   )
+}
+
+/** 요소가 화면에 보이는지 (저장 바를 숨길 때). 넓은 화면(961px 이상)에서는 패널이 늘 따라오니 '보임'으로 친다 */
+function useInView(ref, ready) {
+  const [seen, setSeen] = useState(true)
+  useEffect(() => {
+    const el = ref.current
+    if (!ready || !el || typeof IntersectionObserver === 'undefined') return undefined
+    const wide = window.matchMedia('(min-width: 961px)')
+    let visible = true
+    const apply = () => setSeen(wide.matches || visible)
+    const io = new IntersectionObserver(([en]) => { visible = en.isIntersecting; apply() }, { threshold: 0.15 })
+    io.observe(el)
+    wide.addEventListener('change', apply)
+    return () => {
+      io.disconnect()
+      wide.removeEventListener('change', apply)
+    }
+  }, [ref, ready])
+  return seen
 }
 
 /**

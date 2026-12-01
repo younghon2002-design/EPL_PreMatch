@@ -1,3 +1,15 @@
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.top :global(.seg) button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
 .cols {
   margin-top: 14px;
   display: grid;
@@ -53,3 +65,57 @@
   color: var(--text);
 }
 
+
+/* 한눈에 보기 */
+.wide {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'home away'
+    'pitch pitch';
+  gap: 10px 20px;
+}
+
+.wideHome {
+  grid-area: home;
+}
+
+.wideAway {
+  grid-area: away;
+}
+
+.widePitch {
+  grid-area: pitch;
+  min-width: 0;
+}
+
+.hitInline {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.hitInline strong {
+  color: var(--text);
+}
+
+/* 넓은 화면: 두 팀 이름을 양 끝에서 안쪽으로 (배지가 '홈'·'원정' 바로 옆) */
+@media (min-width: 761px) {
+  .wide .headRight {
+    margin-left: 0;
+  }
+
+  .headFlip {
+    flex-direction: row-reverse;
+  }
+}
+
+@media (max-width: 760px) {
+  .wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'away'
+      'pitch'
+      'home';
+  }
+}

@@ -1,4 +1,5 @@
 import { GAME_SERVER } from '../api/local/index.js'
+import { MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES } from '../lib/points.js'
 import styles from './LegalPage.module.css'
 
 const NAV = [
@@ -60,8 +61,9 @@ function LegalPage() {
             <p>[이용약관 본문 · 서비스 목적, 프로필 만들기·삭제, 금지 행위, 책임의 한계 등]</p>
             <h3 className={styles.h3}>예측 게임 포인트 규칙</h3>
             <ul className={styles.rules}>
-              <li>포인트는 시작 보상 1,000P, 매일 출석 50P, 예측 적중으로만 받습니다. 50P보다 적고 진행 중인 예측이 없으면 그 주(월요일 시작)에 처음 들어올 때 300P를 드립니다</li>
-              <li>경기마다 50·100·300·500P 중 하나로 참여합니다. 맞히면 참여 포인트 × 보상 배수(소수점 버림)를 받고, 틀리면 참여 포인트는 사라집니다</li>
+              <li>포인트는 시작 보상 1,000P, 매일 출석 50P, 예측 적중으로만 받습니다. 50P보다 적고 결과를 기다리는 경기 예측이 없으면(시즌 특별 예측은 상관없습니다) 그 주(월요일 시작)에 처음 들어올 때 300P를 드립니다</li>
+              <li>경기마다 {MATCH_STAKE_STEP}P 단위로 {MIN_MATCH_STAKE}~{MAX_MATCH_STAKE}P를 정해 참여합니다. 맞히면 참여 포인트 × 보상 배수(소수점 버림)를 받고, 틀리면 참여 포인트는 사라집니다</li>
+              <li>시즌 특별 예측은 우승 확률 상위 7팀 중 한 팀을 {SEASON_STAKES.map((n) => `${n.toLocaleString()}P`).join('·')} 중 하나로 고릅니다. 보상 배수는 최대 ×{SEASON_MAX_MULTIPLIER}입니다</li>
               <li>보상 배수 = 1 ÷ (모델 확률 × 1.05)이고, 예측한 시점 값으로 고정됩니다. 킥오프 전까지 바꿀 수 있습니다</li>
               <li>랭킹은 예측 순이익(받은 포인트 − 참여 포인트) 순입니다. 출석·시작 보상은 랭킹에 들어가지 않습니다</li>
               <li>포인트는 꾸미기 상점에서만 씁니다. 충전·환불·현금화·선물은 없습니다</li>
