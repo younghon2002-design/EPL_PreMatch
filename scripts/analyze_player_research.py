@@ -420,6 +420,35 @@ def analyze_squads(rep, path, teams, players, db_players, fd_links):
 
 # 3. API-Football 이적
 
+NEAR_DAYS = 3
+LOAN_RETURNS = {"Return from loan", "Back from Loan"}
+
+
+def days_between(a, b):
+    return (dt.date.fromisoformat(b[:10]) - dt.date.fromisoformat(a[:10])).days
+
+
+def api_name_lookup(name, candidates, players):
+    """API-Football 이름('L. Martin'·'Rodri')으로 FPL 선수를 찾는다. 이적에는 포지션이 없어서 적재 코드의 이름 키 중
+    전체 이름(tier 0)이거나, 성·마지막 단어(tier 1·2)이면서 API 이름 첫 글자 = FPL first_name 첫 글자일 때만 짝.
+    한 단어 이름은 첫 글자를 볼 수 없어 전체 이름으로만. (player_id | None, full | initial | ambiguous | None)"""
+    keys, first = af._api_keys(name), af._first_letter(name)
+    hits = defaultdict(list)
+    for pid in candidates:
+        p = players[pid]
+        tier = af._name_tier(keys, af._fpl_keys(p))
+        if tier == 0:
+            hits["full"].append(pid)
+        elif tier in (1, 2) and first is not None and first == af._fpl_first_letter(p):
+            hits["initial"].append(pid)
+    for stage in ("full", "initial"):
+        if len(hits[stage]) == 1:
+            return hits[stage][0], stage
+        if hits[stage]:
+            return None, "ambiguous"
+    return None, None
+
+
 def af_type_kind(value):
     s = str(value or "").strip()
     if not s:
@@ -483,6 +512,16 @@ def analyze_transfers(rep, files, teams, players, db_players):
         for pl, tr in since:
             same_day[(pl.get("id"), tr.get("date"))].add((side(tr, "in").get("id"), side(tr, "out").get("id")))
         rep(f"  같은 선수·같은 날 팀 쌍이 다른 이적 ({SINCE} 이후): {sum(1 for v in same_day.values() if len(v) > 1)}묶음")
+        names = {pl.get("id"): pl.get("name") or "" for pl, _ in entries}
+        moves = defaultdict(set)
+        for pl, tr in since:
+            moves[(pl.get("id"), side(tr, "in").get("id"), side(tr, "out").get("id"))].add(tr["date"])
+        near = [(k[0], d1, d2) for k, dates in moves.items() for d1, d2 in zip(sorted(dates), sorted(dates)[1:])
+                if days_between(d1, d2) <= NEAR_DAYS]
+        rep(f"  날짜만 1~{NEAR_DAYS}일 다른 같은 이적(같은 선수·들어온 팀·나간 팀, {SINCE} 이후): {len(near)}쌍 → 합치면 "
+            f"{len(since)}건이 {len(since) - len(near)}건. 차이 " + ", ".join(
+                f"{k}일 {v}" for k, v in sorted(Counter(days_between(a, b) for _, a, b in near).items()))
+            + ". 예: " + ", ".join(f"{names[p]} {a}/{b}" for p, a, b in near[:6]))
 
         direction = {}
         for pl, tr in since:
@@ -498,6 +537,25 @@ def analyze_transfers(rep, files, teams, players, db_players):
             + ", ".join(f"{label_d} {pct(joined[(d, True)], joined[(d, True)] + joined[(d, False)])}"
                         for d, label_d in (("in", "이 팀으로 들어옴"), ("out", "이 팀에서 나감"),
                                            ("other", "이 팀이 안 낀 이적"))))
+        team_pids = ([pid for pid, p in players.items() if p["team_id"] == our_by_api[api_team]["team_id"]]
+                     if api_team in our_by_api else [])
+        how, by_initial = Counter(), []
+        for api_pid, ds in direction.items():
+            for d in ds - {"other"}:
+                if api_pid in api_to_player:
+                    how[(d, "id")] += 1
+                    continue
+                pid, stage = api_name_lookup(names[api_pid], team_pids if d == "in" else list(players), players)
+                how[(d, stage)] += 1
+                if stage == "initial":
+                    by_initial.append(f"{names[api_pid]} → {label(players[pid])}")
+        how_ko = {"id": "id", "full": "이름 전체", "initial": "성+첫 글자", "ambiguous": "후보 여럿", None: "못 찾음"}
+        for d, label_d, where in (("in", "이 팀으로 들어옴", "이 팀 FPL 선수"), ("out", "이 팀에서 나감", "FPL 전체")):
+            total_d = sum(v for k, v in how.items() if k[0] == d)
+            rep(f"  {label_d} 선수 {total_d}명을 id, 없으면 이름({where})으로: " + ", ".join(
+                f"{how_ko[s]} {how[(d, s)]}" for s in ("id", "full", "initial", "ambiguous", None) if how[(d, s)]))
+        if by_initial:
+            rep("    성+첫 글자로 붙은 것: " + "; ".join(by_initial))
         others = []
         for pl, tr in involving:
             other = side(tr, "out") if side(tr, "in").get("id") == api_team else side(tr, "in")
@@ -508,18 +566,19 @@ def analyze_transfers(rep, files, teams, players, db_players):
             + ", ".join(f"{k} {v}" for k, v in unknown.most_common(15)))
         join_check = Counter()
         for pl, tr in involving:
-            if side(tr, "in").get("id") != api_team or pl.get("id") not in api_to_player:
+            if side(tr, "in").get("id") != api_team or tr.get("type") in LOAN_RETURNS:
                 continue
-            p = players.get(api_to_player[pl["id"]])
+            pid = api_to_player.get(pl.get("id")) or api_name_lookup(pl.get("name"), team_pids, players)[0]
+            p = players.get(pid)
             if p is None:
-                join_check["FPL 원본에 없음"] += 1
-            elif p["team_id"] != our_by_api[api_team]["team_id"]:
+                join_check["못 붙음"] += 1
+            elif p["team_id"] != our_by_api[api_team]["team_id"] or not p["team_join_date"]:
                 join_check["지금 FPL 팀이 다름"] += 1
             else:
-                join_check["team_join_date 같음" if p["team_join_date"] == tr["date"] else "team_join_date 다름"] += 1
+                join_check[f"{days_between(tr['date'], p['team_join_date']):+d}일"] += 1
         if join_check:
-            rep("  참고: 들어온 이적 날짜 ↔ FPL team_join_date (선수 id가 붙은 것): "
-                + ", ".join(f"{k} {v}" for k, v in join_check.items()))
+            rep("  참고: 들어온 이적(임대 복귀 제외) 날짜 → FPL team_join_date 차이 (id 또는 이름으로 붙은 행): "
+                + ", ".join(f"{k} {v}" for k, v in sorted(join_check.items())))
         for pl, tr in since:
             seen_in[key(pl, tr)].add(api_team)
         out[str(api_team)] = {"players": len(resp), "entries": len(entries), "since": len(since),
@@ -540,7 +599,7 @@ EXT_LINK_RE = re.compile(r"\[https?://[^\s\]]+\s*([^\]]*)\]")
 ATTR_RE = re.compile(r"""^\s*([\w-]+\s*=\s*("[^"]*"|'[^']*'|[^\s"'|]+)\s*)+$""")
 HEADING_RE = re.compile(r"^(={2,6})\s*(.*?)\s*\1\s*$")
 DROP_TPL = {"efn", "refn", "efn-ua", "efn-lr", "cn", "citation needed", "sfn", "note", "ref label", "hs", "hidden sort",
-            "clear", "#tag:ref", "r", "anchor", "nbsp"}
+            "clear", "#tag:ref", "r", "anchor", "nbsp", "ntsh"}  # ntsh = 숨은 정렬 숫자 ({{ntsh|0}}Free)
 JOIN_TPL = {"nowrap", "small", "nobold", "center", "ubl", "unbulleted list", "plainlist", "nobr", "big", "bold",
             "nowrap begin", "flatlist", "hlist"}
 DATE_TPL = {"dts", "dtsort", "date", "start date", "date table sorting", "sort date"}
@@ -610,7 +669,7 @@ def _template(body, unknown):
         if len(pos) >= 3 and all(x.isdigit() for x in pos[:3]):
             return f"{int(pos[0]):04d}-{int(pos[1]):02d}-{int(pos[2]):02d}"
         return " ".join(pos)
-    if name in ("sort", "sortkey", "nts", "ntsh", "sort number"):
+    if name in ("sort", "sortkey", "nts", "sort number"):
         return pos[-1] if pos else ""
     if name in ("abbr", "tooltip", "abbrlink", "abbr link"):  # 줄임말보다 풀어 쓴 쪽(둘째 값)이 분류에 낫다
         return pos[1] if len(pos) > 1 else (pos[0] if pos else "")
@@ -878,7 +937,8 @@ def analyze_wikipedia(rep, path, search_path, teams, players, boot):
         with_fee = [r for r in subset if r["fee"] is not None]
         kinds = Counter(fee_kind(r["fee"]) for r in with_fee)
         rep(f"  이적료 값 종류 ({title}, 이적료 열이 있는 표 {len(with_fee)}행): "
-            + ", ".join(f"{k} {v}" for k, v in kinds.most_common()))
+            + ", ".join(f"{k} {v}" for k, v in kinds.most_common())
+            + f" / 이적료 열이 없는 표(임대) {len(subset) - len(with_fee)}행")
     raw_by_kind = defaultdict(Counter)
     for r in pl:
         if r["fee"] is not None:
@@ -893,7 +953,7 @@ def analyze_wikipedia(rep, path, search_path, teams, players, boot):
         by_team[p["team_id"]].append(pid)
     to_rows = [r for r in pl if r["toTeam"]]
     from_only = [r for r in pl if not r["toTeam"]]
-    result, fails, join_dates = Counter(), [], Counter()
+    result, fails, join_dates, by_surname = Counter(), [], Counter(), []
     for r in to_rows:
         pid, stage = lookup(r["name"], by_team[r["toTeam"]], players)
         if pid is None and stage is None:
@@ -902,16 +962,26 @@ def analyze_wikipedia(rep, path, search_path, teams, players, boot):
         result[stage] += 1
         if pid is None:
             fails.append(f"{r['name']} → {r['to']}" + (" (후보 여럿)" if stage == "ambiguous" else ""))
-        elif r["date"] and players[pid]["team_join_date"]:
-            join_dates["같음" if players[pid]["team_join_date"] == r["date"] else "다름"] += 1
+            continue
+        join = players[pid]["team_join_date"]
+        diff = days_between(r["date"], join) if r["date"] and join else None
+        in_loans = r["fee"] is None
+        join_dates[("임대 표" if in_loans else "이적 표", "같음" if diff == 0 else
+                    ("모름" if diff is None else ("1~3일" if 0 < abs(diff) <= NEAR_DAYS else "그 밖")))] += 1
+        if stage == "surname":
+            by_surname.append(f"{r['name']} → {label(players[pid])} [{r['to']}, 날짜 차이 {diff}일]")
     ko = {**STAGE_KO, "elsewhere": "다른 팀에서 찾음(전체 이름)"}
     rep(f"선수 이름 매칭 — PL로 들어간 {len(to_rows)}행 (들어간 팀 선수 안에서, 없으면 전체 선수에서 전체 이름으로):")
     rep("  " + ", ".join(f"{ko[s]} {pct(result[s], len(to_rows))}"
                          for s in ("exact", "accent", "surname", "elsewhere", "ambiguous", None) if result[s]))
     rep(f"  ※ '성만'은 같은 팀 안에서 성이 하나뿐이라는 것만 본 추정. 붙은 비율(추정 포함) "
         f"{pct(sum(result[s] for s in ('exact', 'accent', 'surname', 'elsewhere')), len(to_rows))}")
+    if by_surname:
+        rep("  성만으로 붙은 것 (확인용): " + "; ".join(by_surname))
     if join_dates:
-        rep(f"  참고: 붙은 행의 위키 날짜 ↔ FPL team_join_date: " + ", ".join(f"{k} {v}" for k, v in join_dates.items()))
+        rep("  참고: 붙은 행의 위키 날짜 → FPL team_join_date: " + ", ".join(
+            f"{table} {verdict} {join_dates[(table, verdict)]}" for table in ("이적 표", "임대 표")
+            for verdict in ("같음", "1~3일", "그 밖", "모름") if join_dates[(table, verdict)]))
     rep(f"  실패 {len(fails)}: " + "; ".join(fails[:60]) + (" ..." if len(fails) > 60 else ""))
     gone = Counter()
     for r in from_only:
