@@ -18,6 +18,7 @@ import com.eplprematch.backend.player.PlayerShareService;
 import com.eplprematch.backend.player.PlayerShareService.TeamShares;
 import com.eplprematch.backend.player.PlayerStatus;
 import com.eplprematch.backend.player.UnavailablePlayer;
+import com.eplprematch.backend.transfer.TransferQuery;
 import com.eplprematch.backend.team.TeamDetail.Squad;
 import com.eplprematch.backend.team.TeamDetail.SquadPlayer;
 
@@ -42,9 +43,11 @@ class TeamController {
 
 	private final PlayerInfo info;
 
+	private final TransferQuery transfers;
+
 	TeamController(TeamRepository teams, TeamDirectory directory, PlayerRepository players, MatchService matches,
 			StartingXiCalculator startingXi, PlayerShareService shares, KeyPlayerCalculator keyPlayers,
-			PlayerInfo info) {
+			PlayerInfo info, TransferQuery transfers) {
 		this.teams = teams;
 		this.directory = directory;
 		this.players = players;
@@ -53,6 +56,7 @@ class TeamController {
 		this.shares = shares;
 		this.keyPlayers = keyPlayers;
 		this.info = info;
+		this.transfers = transfers;
 	}
 
 	@GetMapping("/api/teams")
@@ -74,7 +78,8 @@ class TeamController {
 		return new TeamDetail(TeamSummary.from(team), startingXi.calculate(id, roster),
 				new Squad(byPosition(squad, "GKP"), byPosition(squad, "DEF"), byPosition(squad, "MID"),
 						byPosition(squad, "FWD")),
-				unavailable, matches.upcoming(id, UPCOMING_LIMIT), keyPlayers.select(roster, teamShares));
+				unavailable, matches.upcoming(id, UPCOMING_LIMIT), keyPlayers.select(roster, teamShares),
+				transfers.forTeam(id, directory.byId()));
 	}
 
 	private List<SquadPlayer> byPosition(List<Player> squad, String position) {

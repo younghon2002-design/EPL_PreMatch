@@ -239,6 +239,31 @@ FROM (VALUES
 ) AS v (player_id, name_ko, nationality, nationality_ko, shirt, fpl, fd, wd)
 WHERE p.player_id = v.player_id;
 
+-- 12-1 위키백과 이적(V15). 행·이적료·주소는 가짜다. 가장 최근 창은 2026-06
+--   Adams: 2026-06 다른 리그 → 아스널(£20m), 2026-01 임대 복귀처럼 보이는 아스널 행 → 선수 페이지 두 줄(최신순)
+--   Moss: 리버풀 → 맨유 임대(끝 날짜 있음). 짝 없는 아스널 유스 선수가 아스널에서 나감(이적료 Free)
+--   지워진 행(removed_at)은 응답에 나오지 않는다
+INSERT INTO transfers (window_code, row_key, kind, transfer_date, loan_end_date, player_name, player_id, player_match,
+                       from_team_id, from_name, to_team_id, to_name, fee_text, fee_type, source_url, fetched_at,
+                       removed_at)
+VALUES
+    ('2026-06', 'transfer|2026-07-01|adams|example town|57', 'transfer', '2026-07-01', NULL, 'Tom Adams', 99013,
+     'exact', NULL, 'Example Town', 57, 'Arsenal', '£20m', 'amount',
+     'https://en.wikipedia.org/w/index.php?title=Example&oldid=1', '2026-12-01T09:00:00Z', NULL),
+    ('2026-06', 'loan|2026-08-20|moss|64|66', 'loan', '2026-08-20', '2027-06-30', 'Ben Moss', 99211, 'exact',
+     64, 'Liverpool', 66, 'Manchester United', NULL, NULL,
+     'https://en.wikipedia.org/w/index.php?title=Example&oldid=1', '2026-12-01T09:00:00Z', NULL),
+    ('2026-06', 'transfer|2026-08-01|youth player|57|example rovers', 'transfer', '2026-08-01', NULL,
+     'Youth Player', NULL, NULL, 57, 'Arsenal', NULL, 'Example Rovers', 'Free', 'free',
+     'https://en.wikipedia.org/w/index.php?title=Example&oldid=1', '2026-12-01T09:00:00Z', NULL),
+    ('2026-06', 'transfer|2026-08-02|gone player|57|example city', 'transfer', '2026-08-02', NULL, 'Gone Player',
+     NULL, NULL, 57, 'Arsenal', NULL, 'Example City', 'Undisclosed', 'undisclosed',
+     'https://en.wikipedia.org/w/index.php?title=Example&oldid=1', '2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z'),
+    ('2026-01', 'transfer|2026-01-15|adams|example rovers|57', 'transfer', '2026-01-15', NULL, 'Tom Adams', 99013,
+     'exact', NULL, 'Example Rovers', 57, 'Arsenal', 'Undisclosed', 'undisclosed',
+     'https://en.wikipedia.org/w/index.php?title=Example2&oldid=2', '2026-12-01T09:00:00Z', NULL)
+ON CONFLICT (window_code, row_key) DO NOTHING;
+
 -- 뉴스 6건: 두 팀 기사(990001 경기 리뷰) 1건, titleKo가 없는 기사 1건, 리그 전체 기사(team_ids 비어 있음) 1건
 -- article_id는 실제 규칙처럼 URL의 SHA-256 해시
 INSERT INTO news_articles (article_id, source, team_ids, title, title_ko, summary_src, summary_ko, url, published_at)

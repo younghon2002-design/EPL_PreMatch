@@ -24,6 +24,7 @@ import com.eplprematch.backend.player.PlayerViews.PagePlayer;
 import com.eplprematch.backend.player.PlayerViews.SeasonStats;
 import com.eplprematch.backend.team.TeamDirectory;
 import com.eplprematch.backend.team.TeamSummary;
+import com.eplprematch.backend.transfer.TransferQuery;
 
 @RestController
 class PlayerDetailController {
@@ -48,9 +49,11 @@ class PlayerDetailController {
 
 	private final PlayerInfo info;
 
+	private final TransferQuery transfers;
+
 	PlayerDetailController(PlayerRepository players, PlayerMatchStatRepository stats, MatchRepository matches,
 			MatchService matchService, TeamDirectory teams, AppProperties app, PlayerShareService shares,
-			PlayerInfo info) {
+			PlayerInfo info, TransferQuery transfers) {
 		this.players = players;
 		this.stats = stats;
 		this.matches = matches;
@@ -59,6 +62,7 @@ class PlayerDetailController {
 		this.app = app;
 		this.shares = shares;
 		this.info = info;
+		this.transfers = transfers;
 	}
 
 	/**
@@ -107,7 +111,8 @@ class PlayerDetailController {
 						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p),
 						share.attShare(), share.dfnShare(), shareRank(p, teamShares), p.getNameKo(), p.getShirtNumber(),
 						PlayerInfo.birthDate(p), info.age(p), p.getNationality(), p.getNationalityKo()),
-				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log);
+				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log,
+				transfers.forPlayer(p.getPlayerId(), teamById));
 	}
 
 	/**

@@ -6,12 +6,13 @@ import java.util.List;
 
 import com.eplprematch.backend.match.MatchSummary;
 import com.eplprematch.backend.player.UnavailablePlayer;
+import com.eplprematch.backend.transfer.TransferViews.TeamTransfers;
 
 /**
- * 팀 상세. startingXI 규칙은 StartingXiCalculator.
+ * 팀 상세. startingXI 규칙은 StartingXiCalculator. transfers는 12-1 위키백과 이적(가장 최근 창, 적재된 이적이 없으면 null)
  */
 public record TeamDetail(TeamSummary team, StartingXi startingXI, Squad squad, List<UnavailablePlayer> unavailable,
-		List<MatchSummary> upcomingMatches, List<KeyPlayer> keyPlayers) {
+		List<MatchSummary> upcomingMatches, List<KeyPlayer> keyPlayers, TeamTransfers transfers) {
 
 	/** 포지션별 스쿼드(status u·n 제외). 각 목록은 출전 시간 많은 순, 같으면 이름순 */
 	public record Squad(List<SquadPlayer> gkp, List<SquadPlayer> def, List<SquadPlayer> mid, List<SquadPlayer> fwd) {

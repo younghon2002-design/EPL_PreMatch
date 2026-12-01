@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.eplprematch.backend.match.MatchSummary;
 import com.eplprematch.backend.team.TeamSummary;
+import com.eplprematch.backend.transfer.TransferViews.PlayerTransfer;
 
 /**
  * 라인업 선수 서랍과 선수 페이지 응답.
@@ -31,9 +32,9 @@ public final class PlayerViews {
 
 	}
 
-	/** GET /api/players/{id} */
+	/** GET /api/players/{id}. transfers는 12-1 위키백과 이적(최신순, 없으면 []) */
 	public record Page(PagePlayer player, SeasonStats seasonStats, List<MatchSummary> upcoming,
-			List<MatchLogEntry> matchLog) {
+			List<MatchLogEntry> matchLog, List<PlayerTransfer> transfers) {
 
 	}
 
