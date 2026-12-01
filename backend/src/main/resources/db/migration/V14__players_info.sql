@@ -6,6 +6,7 @@
 -- 일반 SQL과 -- 주석만 쓴다(lambdas/tests/conftest.py의 분할기).
 --
 -- fpl_birth_date·team_join_date: FPL bootstrap 원문 (load_to_rds fpl). team_join_date는 위키백과 이적 '성만' 짝의 근거
+-- known_name: FPL이 화면에 쓰는 이름(예: 'Gabriel Magalhães', 'António Silva'). 다른 출처 이름 매칭에서 정확 일치 후보로 쓴다
 -- footballdata_id·fd_birth_date·nationality: football-data 팀 명단(/competitions/PL/teams)과 짝지은 값. nationality는 영어 원문
 -- nationality_ko·name_ko: lambdas/common/names_ko.json 사전 (키 players.fpl_code). 사전에 없으면 NULL
 -- shirt_number: API-Football 팀 명단(/players/squads)의 등번호. 지금 소속 팀 명단에 있을 때만
@@ -15,6 +16,7 @@
 ALTER TABLE players
     ADD COLUMN fpl_birth_date date,
     ADD COLUMN team_join_date date,
+    ADD COLUMN known_name varchar(100),
     ADD COLUMN footballdata_id integer UNIQUE,
     ADD COLUMN fd_birth_date date,
     ADD COLUMN nationality varchar(50),
