@@ -120,6 +120,20 @@ def test_bootstrap_reload_keeps_columns_filled_by_other_sources(store, connect, 
                  "WHERE player_id = :id", id=NDIAYE) == [["Senegal", "은디아예", "2004-10-29", 1, 7]]
 
 
+def test_a_team_change_clears_the_shirt_number(store, connect, query):
+    # 리뷰 L1: 등번호는 지금 소속 팀 명단의 번호라, FPL 팀이 바뀌면 옛 팀 번호를 비운다. 팀이 같으면 그대로
+    load(store, connect, "fpl-bootstrap", bootstrap(), 1)
+    query("UPDATE players SET shirt_number = 7 WHERE player_id IN (:a, :b)", a=NDIAYE, b=GREALISH)
+    moved = bootstrap()
+    ndiaye = next(e for e in moved["elements"] if e["id"] == NDIAYE)
+    ndiaye["team"] = 15 if ndiaye["team"] == 9 else 9
+    load(store, connect, "fpl-bootstrap", moved, 2)
+    assert query("SELECT player_id, team_id, shirt_number FROM players WHERE player_id IN (:a, :b) "
+                 "ORDER BY player_id", a=NDIAYE, b=GREALISH) == [
+        [NDIAYE, FPL_TO_TEAM[ndiaye["team"]], None], [GREALISH, query(
+            "SELECT team_id FROM players WHERE player_id = :id", id=GREALISH)[0][0], 7]]
+
+
 def test_players_reload_keeps_aliases_and_skips_unknown_team(store, connect, query):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     query("UPDATE players SET aliases = '{은디아예}' WHERE player_id = :id", id=NDIAYE)

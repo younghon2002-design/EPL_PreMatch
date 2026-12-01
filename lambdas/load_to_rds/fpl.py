@@ -108,6 +108,9 @@ def parse_bootstrap(payload):
 
 # aliases(검색 별칭)와 다른 출처가 채우는 열(apifootball_id, V14의 football-data·사전·위키데이터 열)은 덮어쓰지 않는다.
 # fpl_birth_date·team_join_date·known_name(V14)은 FPL 원문 그대로다(known_name 빈 문자열은 NULL). 보일 생년월일은 backend PlayerInfo가 출처별 값에서 고른다
+# 예외 하나: shirt_number(API-Football 팀 명단)는 FPL 팀이 바뀌면 NULL로 비운다(리뷰 L1). 옛 팀 번호가 새 팀 스쿼드·라인업에
+# 나오지 않게(conventions: 지금 소속 팀 명단에 있을 때만). 새 팀 명단을 다시 받으면 af-squads 적재가 채운다.
+# SET 안의 players.team_id는 고치기 전 값이다
 UPSERT_PLAYER = """
 INSERT INTO players (player_id, fpl_code, team_id, web_name, first_name, second_name, position, status, news,
                      news_added_at, chance_of_playing_next, minutes, starts, goals, assists, clean_sheets,
@@ -123,7 +126,8 @@ ON CONFLICT (player_id) DO UPDATE SET
     starts = EXCLUDED.starts, goals = EXCLUDED.goals, assists = EXCLUDED.assists,
     clean_sheets = EXCLUDED.clean_sheets, yellow_cards = EXCLUDED.yellow_cards, red_cards = EXCLUDED.red_cards,
     saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa, fpl_birth_date = EXCLUDED.fpl_birth_date,
-    team_join_date = EXCLUDED.team_join_date, known_name = EXCLUDED.known_name, updated_at = now()
+    team_join_date = EXCLUDED.team_join_date, known_name = EXCLUDED.known_name,
+    shirt_number = CASE WHEN players.team_id = EXCLUDED.team_id THEN players.shirt_number END, updated_at = now()
 """
 
 
