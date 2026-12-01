@@ -263,10 +263,10 @@ intent [stage-player-info.md](../intent/stage-player-info.md), 예시 [player-in
 | `teamNameKo` | 우리 팀이면 `teams.name_ko`, 다른 구단이면 위키데이터 한국어 라벨(없으면 `null` → `teamName`을 보인다) |
 | `loan` | 임대(영입 방식이 loan) |
 | `youth` | 2군·유스(U-21·Under-23s·B·II·Reserves·Academy·Jong·Castilla 등, 이름으로 판정) |
-| `current` | 지금 FPL 소속 줄 하나만 `true` |
+| `current` | 지금 FPL 소속 줄 하나만 `true`. `player.status`가 `u`(팀을 떠남)이면 모두 `false` |
 
 - 순서: 시작이 이른 순 → 끝 → 위키데이터 문장 순. 화면은 "2019–2024 브렌트퍼드"처럼 연도 범위로 보인다(결정 ⑩).
-- **지금 소속은 FPL 기준이다.** 지금 FPL 팀과 같은 구단의 끝 없는 1군 문장 중 가장 늦게 시작한 것이 `current`다. 그런 문장이 없으면(위키데이터에 이번 이적이 아직 없음) 지금 소속 줄을 하나 붙인다: `fromYear`는 FPL 합류일의 연도, 없으면 그 팀으로 들어온 가장 최근 위키백과 이적 날짜의 연도, `loan`은 그 이적이 임대인지다. 단 `player.status`가 `u`(팀을 떠남, FPL 팀이 옛 팀으로 남는다)이면 지금 소속 줄을 붙이지 않는다(위키데이터 문장만).
+- **지금 소속은 FPL 기준이다.** 지금 FPL 팀과 같은 구단의 끝 없는 1군 문장 중 가장 늦게 시작한 것이 `current`다. 그런 문장이 없으면(위키데이터에 이번 이적이 아직 없음) 지금 소속 줄을 하나 붙인다: `fromYear`는 FPL 합류일의 연도, 없으면 그 팀으로 들어온 가장 최근 위키백과 이적 날짜의 연도, `loan`은 그 이적이 임대인지다. 단 `player.status`가 `u`(팀을 떠남, FPL 팀이 옛 팀으로 남는다)이면 어느 줄도 `current`가 아니고(위키데이터에 옛 팀 문장이 끝 없이 남아 있어도) 지금 소속 줄도 붙이지 않는다(위키데이터 문장만).
 
 ### 출처 표시
 
