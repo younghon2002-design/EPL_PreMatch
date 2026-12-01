@@ -83,8 +83,12 @@ class GameController {
 	record Round(Integer matchday, List<GameMatch> matches) {
 	}
 
-	/** stakes는 빠른 선택, 고를 수 있는 값은 minStake~maxStake의 stakeStep 단위 (11-30에 minStake·stakeStep 추가) */
-	record Rules(List<Integer> stakes, int minStake, int maxStake, int stakeStep, List<Integer> seasonStakes) {
+	/**
+	 * stakes는 빠른 선택, 고를 수 있는 값은 minStake~maxStake의 stakeStep 단위 (11-30에 minStake·stakeStep 추가).
+	 * seasonMaxMultiplier는 시즌 예측 배수 상한(SeasonOptions.MAX_MULTIPLIER, 12-1 팀원 화면 요청)
+	 */
+	record Rules(List<Integer> stakes, int minStake, int maxStake, int stakeStep, List<Integer> seasonStakes,
+			BigDecimal seasonMaxMultiplier) {
 	}
 
 	record Game(int participants, Round round, Map<String, PickService.Pick> myPicks, PickService.SeasonPick seasonPick,
@@ -93,7 +97,7 @@ class GameController {
 	}
 
 	static final Rules RULES = new Rules(PickService.STAKES, PickService.MIN_STAKE, PickService.MAX_STAKE,
-			PickService.STAKE_STEP, PickService.SEASON_STAKES);
+			PickService.STAKE_STEP, PickService.SEASON_STAKES, SeasonOptions.MAX_MULTIPLIER);
 
 	record User(String nickname) {
 	}

@@ -157,6 +157,8 @@ class GamePicksApiTests {
 			.andExpect(jsonPath("$.rules.maxStake").value(500))
 			.andExpect(jsonPath("$.rules.stakeStep").value(10))
 			.andExpect(jsonPath("$.rules.seasonStakes", contains(100, 300, 500, 1000)))
+			// 시즌 예측 배수 상한 (12-1 팀원 화면 요청, SeasonOptions.MAX_MULTIPLIER)
+			.andExpect(jsonPath("$.rules.seasonMaxMultiplier").value(50.00))
 			.andExpect(jsonPath("$.leaderboard.scope").value("server"))
 			.andExpect(jsonPath("$.leaderboard.model.profit").value(57))
 			.andExpect(jsonPath("$.stats").value(nullValue()));
