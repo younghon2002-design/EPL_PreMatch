@@ -1,0 +1,82 @@
+{{Short description|none}}
+This is a made-up test page in the markup shape of the English football transfer lists. The rows are not real transfers.
+
+==Transfers==
+{| class="wikitable sortable"
+!Date
+!Player
+!Moving from
+!Moving to
+!Fee
+|-
+| rowspan="2" |1 July 2026
+|{{flagg|cxx|NOR}} {{sortname|Erling|Haaland}}
+|{{flagg|cxx|ENG}} [[Example Town F.C.|Example Town]]
+|[[Manchester City F.C.|Manchester City]]
+|{{ntsh|52000000}}£52m<ref>{{cite web|url=https://example.org/a|title=Example|date=1 July 2026}}</ref>
+|-
+|{{flagg|cxx|ENG}} {{sortname|Jack|Grealish}}
+|[[Manchester City F.C.|Manchester City]]
+|[[Everton F.C.|Everton]]
+|{{ntsh|1}}Undisclosed<ref name="b"/>
+|-
+|15 June 2026
+|{{flagg|cxx|GER}} {{sortname|M.|Rohl|dab=footballer}}
+|{{flagg|cxx|GER}} [[SC Example|Example SC]]
+|[[Everton F.C.|Everton]]
+|{{ntsh|8600000}}£8.6m
+|-
+|20 June 2026
+|{{sortname|J.|Garner}}
+|[[Example Rovers F.C.|Example Rovers]]
+|[[Everton F.C.|Everton]]
+|{{ntsh|0}}Free
+|-
+|2 July 2026
+|{{sortname|Somebody|Elsewhere}}
+|[[Example Town F.C.|Example Town]]
+|[[Example Rovers F.C.|Example Rovers]]
+|Free
+|-
+|3 July 2026
+|{{flagg|cxx|CRO}} {{sortname|Mateo|Kovacic}}
+|[[Manchester City F.C.|Manchester City]]
+|{{flagg|cxx|ESP}} [[Example CF|Example]]
+|Swap
+|-
+|4 July 2026
+|{{sortname|Nobody|Known}}
+|[[Everton F.C.|Everton]]
+|Unattached
+|Released
+|-
+|soon
+|{{sortname|Date|Missing}}
+|[[Everton F.C.|Everton]]
+|[[Example Town F.C.|Example Town]]
+|Free
+|}
+
+==Loans==
+{| class="wikitable sortable"
+!Start date
+!End date
+!Player
+!Moving from
+!Moving to
+|-
+|3 August 2026
+|30 June 2027<ref>{{cite web|url=https://example.org/c|title=Loan}}</ref>
+|{{flagg|cxx|ENG}} {{sortname|Kaden|Braithwaite}}
+|[[Manchester City F.C.|Manchester City]]
+|[[Example Town F.C.|Example Town]]
+|-
+|25 August 2026
+|End of season
+|{{sortname|Tyler|Dibling}}
+|[[Everton F.C.|Everton]]
+|[[Example Rovers F.C.|Example Rovers]]
+|}
+
+==References==
+{{reflist}}

@@ -16,8 +16,12 @@ players는 {player_id: {first_name, second_name, web_name, known_name, fpl_birth
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 
-from load_to_rds.api_football import normalize
+from load_to_rds.api_football import normalize as _normalize
+
+# 위키 이적 행마다 FPL 선수 전체를 보므로 정규화 결과를 다시 쓴다
+normalize = lru_cache(maxsize=None)(_normalize)
 
 NAME_STAGES = ("exact", "accent", "surname")
 AMBIGUOUS = "ambiguous"
