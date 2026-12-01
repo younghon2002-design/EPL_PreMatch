@@ -4,7 +4,7 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { daysLeft, daysUntil, formatShortDateTime } from '../lib/time.js'
-import { MULTIPLIER_NOTICE, historyReason, predictionPercents, toPercents } from '../lib/prob.js'
+import { historyReason, predictionPercents, toPercents } from '../lib/prob.js'
 import { readFeatures, scoreSummary, xgText } from '../lib/features.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
 import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/players.js'
@@ -67,7 +67,7 @@ function MatchDetailPage() {
         )}
       </div>
 
-      <Header match={m} result={data.result} features={f} rows={rows} names={names} />
+      <Header match={m} result={data.result} features={f} />
 
       <nav className={styles.sections} aria-label="경기 상세 바로가기">
         {sections.map(([key, label]) => (
@@ -85,8 +85,7 @@ function MatchDetailPage() {
       <div className={styles.footNote}>
         <span>아직 확률에 넣지 않은 것: 결장·라인업, 컵 대회 일정, 날씨, 심판</span>
         <span>
-          {MULTIPLIER_NOTICE}
-          {pred ? ` · ${modelName(pred.modelVersion)} (버전 ${pred.modelVersion}) · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
+          {pred ? `${modelName(pred.modelVersion)} (버전 ${pred.modelVersion}) · 계산 ${formatShortDateTime(pred.predictedAt)}` : ''}
         </span>
       </div>
       {sharing && <ShareDialog match={m} onClose={() => setSharing(false)} />}
@@ -94,7 +93,7 @@ function MatchDetailPage() {
   )
 }
 
-function Header({ match: m, result, features: f, rows, names }) {
+function Header({ match: m, result, features: f }) {
   const pred = m.prediction
   const xg = xgText(f)
   const done = isFinished(m)
@@ -136,26 +135,8 @@ function Header({ match: m, result, features: f, rows, names }) {
       {pred && (
         <>
           <ProbBar prediction={pred} homeLabel={m.home.nameKo} awayLabel={m.away.nameKo} variant="thick" highlight={done ? outcome(m) : null} />
-          <ProbCards prediction={pred} homeName={m.home.nameKo} awayName={m.away.nameKo} />
+          <ProbCards prediction={pred} homeName={m.home.nameKo} awayName={m.away.nameKo} showMultiplier={false} />
           {done && <p className={styles.preNote}>킥오프 전 마지막 예측입니다 ({formatShortDateTime(pred.predictedAt)} 계산)</p>}
-        </>
-      )}
-      {pred && isOpen(m) && (
-        <>
-          <div className={styles.callout}>
-            <p className={styles.oneLine}>
-              {oneLine(pred, rows, names)}
-              {rows.length > 0 && <> <a href="#factors" className={styles.whyLink}>근거 보기</a></>}
-            </p>
-            <Link to="/game" className={`btn btn-primary ${styles.cta}`}>
-              이 경기 예측하기 <Icon name="chevron" size={14} stroke={2.4} />
-            </Link>
-          </div>
-          <a href="#lineups" className={styles.lineupNote}>
-            <span className="badge">라인업</span>
-            <span>예상 선발을 먼저 보여 주고, 공식 라인업이 발표되면 바꿔 보여 줍니다</span>
-            <strong>라인업 보기</strong>
-          </a>
         </>
       )}
     </section>
@@ -170,23 +151,6 @@ function TeamSide({ team, side }) {
       <span className={styles.sideLabel}>{side}</span>
     </Link>
   )
-}
-
-const FACTOR_SHORT = ['공격력', '수비력', 'Elo']
-
-/** 개요 한 줄 요약: 가장 높은 결과 + 그 팀이 앞서는 지표 (지표가 없으면 확률만) */
-function oneLine(pred, rows, names) {
-  const [h, d, a] = predictionPercents(pred)
-  if (d >= h && d >= a) return '두 팀 전력이 비슷해서 무승부 가능성이 가장 높습니다.'
-  const fav = h >= a ? 'home' : 'away'
-  const team = names[fav]
-  const leads = rows
-    .filter((r) => r.h !== r.a && (r.better === 'low' ? r.h < r.a : r.h > r.a) === (fav === 'home'))
-    .map((r) => FACTOR_SHORT[['att', 'dfn', 'elo'].indexOf(r.key)])
-  const result = fav === 'home' ? '홈 승리' : '원정 승리'
-  if (!leads.length) return `${team} 쪽 ${result} 가능성이 가장 높습니다.`
-  const all = leads.length === rows.length && rows.length > 1 ? '모두 ' : ''
-  return `${josa(team, '이', '가')} ${leads.join('·')}에서 ${all}앞서 ${result} 가능성이 가장 높습니다.`
 }
 
 // 예측이 없을 때 상태별 안내 (종료·진행 중 경기에 '14일 전 공개'가 나오지 않게)
