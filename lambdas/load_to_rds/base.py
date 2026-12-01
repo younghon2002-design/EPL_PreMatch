@@ -1,8 +1,12 @@
 """적재 공통: 파싱 오류, 결과, 값 검사."""
 
+import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+
+
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class ParseError(Exception):
@@ -106,6 +110,19 @@ def as_utc(value, what):
     if parsed.tzinfo is None:
         raise ParseError(f"{what} {value!r} has no time zone")
     return parsed
+
+
+def as_optional_date(value, what):
+    """'YYYY-MM-DD' 날짜 하나. None은 None (FPL birth_date·team_join_date처럼 없을 수 있는 날짜)."""
+    if value is None:
+        return None
+    # date.fromisoformat은 '20260210'·'2026-W06-2'도 받으므로 모양을 먼저 본다
+    if not isinstance(value, str) or not ISO_DATE.fullmatch(value):
+        raise ParseError(f"{what} must be a YYYY-MM-DD string, got {value!r}")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as e:
+        raise ParseError(f"{what} {value!r} is not a YYYY-MM-DD date") from e
 
 
 def season_of(dates):

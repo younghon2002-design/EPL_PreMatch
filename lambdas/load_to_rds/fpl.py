@@ -6,12 +6,12 @@ bootstrap에서 값 하나가 모르는 코드인 선수(element_type·status·c
 """
 
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from common import fpl as fpl_rules
 from common import storage
-from load_to_rds.base import (LoadResult, ParseError, Rows, SkipCounter, as_decimal, as_int, as_optional_int,
-                              as_utc, counters_of, require_some, season_of)
+from load_to_rds.base import (LoadResult, ParseError, Rows, SkipCounter, as_decimal, as_int, as_optional_date,
+                              as_optional_int, as_utc, counters_of, require_some, season_of)
 
 POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
 STATUSES = frozenset("adisun")
@@ -47,6 +47,8 @@ class PlayerRow:
     saves: int
     xg: object
     xa: object
+    fpl_birth_date: date | None
+    team_join_date: date | None
 
 
 def parse_bootstrap(payload):
@@ -93,6 +95,8 @@ def parse_bootstrap(payload):
                 saves=as_int(e["saves"], f"{what}.saves"),
                 xg=as_decimal(e["expected_goals"], f"{what}.expected_goals", 999),
                 xa=as_decimal(e["expected_assists"], f"{what}.expected_assists", 999),
+                fpl_birth_date=as_optional_date(e["birth_date"], f"{what}.birth_date"),
+                team_join_date=as_optional_date(e["team_join_date"], f"{what}.team_join_date"),
             ))
         except (KeyError, TypeError) as err:
             raise ParseError(f"{what}: missing field {err}") from err
@@ -100,14 +104,15 @@ def parse_bootstrap(payload):
     return Rows(rows, skipped.counts)
 
 
-# aliases(검색 별칭)는 덮어쓰지 않는다
+# aliases(검색 별칭)와 다른 출처가 채우는 열(apifootball_id, V14의 football-data·사전·위키데이터 열)은 덮어쓰지 않는다.
+# fpl_birth_date·team_join_date(V14)는 FPL 원문 그대로다. 보일 생년월일은 backend PlayerInfo가 출처별 값에서 고른다
 UPSERT_PLAYER = """
 INSERT INTO players (player_id, fpl_code, team_id, web_name, first_name, second_name, position, status, news,
                      news_added_at, chance_of_playing_next, minutes, starts, goals, assists, clean_sheets,
-                     yellow_cards, red_cards, saves, xg, xa, updated_at)
+                     yellow_cards, red_cards, saves, xg, xa, fpl_birth_date, team_join_date, updated_at)
 VALUES (:player_id, :fpl_code, :team_id, :web_name, :first_name, :second_name, :position, :status, :news,
         :news_added_at, :chance_of_playing_next, :minutes, :starts, :goals, :assists, :clean_sheets,
-        :yellow_cards, :red_cards, :saves, :xg, :xa, now())
+        :yellow_cards, :red_cards, :saves, :xg, :xa, :fpl_birth_date, :team_join_date, now())
 ON CONFLICT (player_id) DO UPDATE SET
     fpl_code = EXCLUDED.fpl_code, team_id = EXCLUDED.team_id, web_name = EXCLUDED.web_name,
     first_name = EXCLUDED.first_name, second_name = EXCLUDED.second_name, position = EXCLUDED.position,
@@ -115,7 +120,8 @@ ON CONFLICT (player_id) DO UPDATE SET
     chance_of_playing_next = EXCLUDED.chance_of_playing_next, minutes = EXCLUDED.minutes,
     starts = EXCLUDED.starts, goals = EXCLUDED.goals, assists = EXCLUDED.assists,
     clean_sheets = EXCLUDED.clean_sheets, yellow_cards = EXCLUDED.yellow_cards, red_cards = EXCLUDED.red_cards,
-    saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa, updated_at = now()
+    saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa, fpl_birth_date = EXCLUDED.fpl_birth_date,
+    team_join_date = EXCLUDED.team_join_date, updated_at = now()
 """
 
 

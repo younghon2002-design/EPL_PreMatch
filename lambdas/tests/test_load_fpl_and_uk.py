@@ -86,6 +86,30 @@ def test_players_from_bootstrap(store, connect, query):
     assert last_run(query)[:3] == ["collect-fpl", "success", 58]
 
 
+def test_bootstrap_birth_and_join_dates_are_stored_as_dates(store, connect, query):
+    """V14: FPL 원문 날짜 그대로(보일 생년월일은 backend가 고른다). null은 null, 다시 적재하면 바뀐 값으로"""
+    boot = bootstrap()
+    source = next(e for e in boot["elements"] if e["id"] == NDIAYE)
+    other = next(e for e in boot["elements"] if e["id"] == GREALISH)
+    other["birth_date"] = None
+    load(store, connect, "fpl-bootstrap", boot, 1)
+    rows = query("SELECT player_id, fpl_birth_date::text, team_join_date::text FROM players "
+                 "WHERE player_id IN (:a, :b) ORDER BY player_id", a=NDIAYE, b=GREALISH)
+    assert rows == [[NDIAYE, source["birth_date"], source["team_join_date"]], [GREALISH, None, other["team_join_date"]]]
+    other["birth_date"] = "1995-09-10"
+    load(store, connect, "fpl-bootstrap", boot, 2)
+    assert query("SELECT fpl_birth_date::text FROM players WHERE player_id = :id", id=GREALISH) == [["1995-09-10"]]
+
+
+def test_bootstrap_reload_keeps_columns_filled_by_other_sources(store, connect, query):
+    load(store, connect, "fpl-bootstrap", bootstrap(), 1)
+    query("UPDATE players SET nationality = 'Senegal', name_ko = '은디아예', fd_birth_date = '2004-10-29', "
+          "footballdata_id = 1, shirt_number = 7 WHERE player_id = :id", id=NDIAYE)
+    load(store, connect, "fpl-bootstrap", bootstrap(), 2)
+    assert query("SELECT nationality, name_ko, fd_birth_date::text, footballdata_id, shirt_number FROM players "
+                 "WHERE player_id = :id", id=NDIAYE) == [["Senegal", "은디아예", "2004-10-29", 1, 7]]
+
+
 def test_players_reload_keeps_aliases_and_skips_unknown_team(store, connect, query):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     query("UPDATE players SET aliases = '{은디아예}' WHERE player_id = :id", id=NDIAYE)
@@ -96,7 +120,9 @@ def test_players_reload_keeps_aliases_and_skips_unknown_team(store, connect, que
     assert query("SELECT aliases FROM players WHERE player_id = :id", id=NDIAYE)[0][0] == ["은디아예"]
 
 
-@pytest.mark.parametrize(("field", "value"), [("expected_goals", "abc"), ("minutes", None)])
+@pytest.mark.parametrize(("field", "value"), [("expected_goals", "abc"), ("minutes", None),
+                                              ("birth_date", "10/09/1995"), ("birth_date", "19950910"),
+                                              ("team_join_date", "2026-02-30")])
 def test_bootstrap_bad_values_fail_without_touching_players(store, connect, query, field, value):
     load(store, connect, "fpl-bootstrap", bootstrap(), 1)
     before = query("SELECT * FROM players ORDER BY player_id")
