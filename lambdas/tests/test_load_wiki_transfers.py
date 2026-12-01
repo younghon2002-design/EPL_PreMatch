@@ -154,6 +154,30 @@ def test_unknown_templates_in_cells_are_warned():
     assert wt.parse(bundle(other_table)).warnings == {}
 
 
+def transfer_row(name, from_team, to_team):
+    return wt.TransferRow("2026-06", "transfer", date(2026, 7, 1), None, name, from_team, "From", to_team, "To",
+                          "Free", "free", row_key="k")
+
+
+def test_outgoing_transfer_looks_in_the_selling_team_first():
+    # 리뷰 L9: 다른 팀에 같은 이름이 있어도 보낸 우리 팀 선수와 짓는다. 거기 없으면 지금처럼 전체에서
+    players = {1: {"team_id": 10, "first_name": "Ben", "second_name": "Davies", "web_name": "Davies"},
+               2: {"team_id": 20, "first_name": "Ben", "second_name": "Davies", "web_name": "B.Davies"},
+               3: {"team_id": 30, "first_name": "Mateo", "second_name": "Kovačić", "web_name": "Kovačić"}}
+    by_team = {10: [1], 20: [2], 30: [3]}
+    assert wt.match_player(transfer_row("Ben Davies", 10, None), players, by_team) == (1, "exact")
+    assert wt.match_player(transfer_row("Ben Davies", 20, None), players, by_team) == (2, "exact")
+    assert wt.match_player(transfer_row("Ben Davies", None, None), players, by_team) == (None, "ambiguous")
+    # 보낸 팀에 없으면(그 사이 다른 팀으로 옮김) 전체에서 악센트로
+    assert wt.match_player(transfer_row("Mateo Kovacic", 10, None), players, by_team) == (3, "accent")
+    # 받은 팀이 우리 팀이면 그 팀이 먼저다(들어온 선수)
+    assert wt.match_player(transfer_row("Ben Davies", 10, 20), players, by_team) == (2, "exact")
+    # 보낸 팀 안에서 둘이면 거기서 멈춘다
+    players[4] = {"team_id": 10, "first_name": "Ben", "second_name": "Davies", "web_name": "Davies"}
+    by_team[10].append(4)
+    assert wt.match_player(transfer_row("Ben Davies", 10, None), players, by_team) == (None, "ambiguous")
+
+
 def test_page_without_a_transfer_table_fails():
     only_loans = PAGE[PAGE.index("==Loans=="):]
     with pytest.raises(ParseError, match="no transfer table"):
@@ -180,7 +204,7 @@ def test_load_matches_players_and_keeps_unmatched_rows(players, store, connect, 
         "J. Garner": [None, None, "transfer", "free"],               # 성만인데 합류일이 달라 짝 없음
         "Erling Haaland": [HAALAND, "exact", "transfer", "amount"],
         "Jack Grealish": [GREALISH, "exact", "transfer", "undisclosed"],
-        "Mateo Kovacic": [KOVACIC, "accent", "transfer", "unknown"],  # 나간 이적: 전체 선수에서 악센트
+        "Mateo Kovacic": [KOVACIC, "accent", "transfer", "unknown"],  # 나간 이적: 보낸 팀(맨시티) 선수에서 악센트
         "Nobody Known": [None, None, "transfer", "free"],
         "Kaden Braithwaite": [BRAITHWAITE, "exact", "loan", None],
         "Tyler Dibling": [DIBLING, "exact", "loan", None]}

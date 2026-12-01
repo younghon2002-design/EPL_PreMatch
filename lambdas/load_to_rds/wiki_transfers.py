@@ -20,7 +20,9 @@ ref·주석을 지우고, 틀({{ }}) 안 줄바꿈을 풀고, 표를 줄 단위�
 
 선수 짝(결정 ⑦, load_to_rds/player_match.lookup):
     받은 팀이 우리 팀이면 그 팀 FPL 선수(상태 무관)에서 정확 → 악센트 → 성만(그 선수 FPL team_join_date = 이적 날짜일 때만).
-    거기서 못 찾았거나 받은 팀이 우리 팀이 아니면 전체 FPL 선수에서 정확·악센트만. 못 찾아도 행은 player_id NULL로 넣는다.
+    거기서 못 찾았고 보낸 팀이 우리 팀이면 그 팀 FPL 선수(상태 무관)에서 정확·악센트(리뷰 L9: 다른 팀 동명이인과 짓지 않게).
+    그래도 못 찾으면 전체 FPL 선수에서 정확·악센트만. 받은 팀 단계에서 후보가 둘 이상이면 거기서 멈춘다(ambiguous).
+    못 찾아도 행은 player_id NULL로 넣는다.
 
 적재(창 단위, 묶음의 pages마다):
     저장된 그 창의 가장 새 fetched_at보다 오래된 원본이면 그 창은 건너뛴다(skippedBy.olderThanStored, 예상된 건너뛰기).
@@ -482,6 +484,12 @@ def match_player(row, players, by_team):
             return pid, stage
         if stage == "ambiguous":
             return None, stage
+    if row.from_team is not None:
+        # 나간 이적 (리뷰 L9): 보낸 우리 팀 선수(떠난 선수도 FPL에 그 팀 status u로 남는다)에서 먼저. 성만은 근거가 없어 보지 않는다.
+        # 여기서 둘 이상이면 아래 전체에서도 둘 이상이라(ambiguous) 따로 멈추지 않는다
+        pid, stage = lookup(item, by_team.get(row.from_team, ()), players, stages=("exact", "accent"))
+        if pid is not None:
+            return pid, stage
     pid, stage = lookup(item, players, players, stages=("exact", "accent"))
     return (pid, stage) if pid is not None else (None, stage or "noMatch")
 
