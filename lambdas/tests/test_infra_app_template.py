@@ -179,9 +179,9 @@ def test_news_runs_one_at_a_time_and_drops_a_throttled_schedule_event(resources)
     assert resources["CollectNews"]["Properties"]["ReservedConcurrentExecutions"] == 1
     news_async = resources["AsyncCollectNews"]["Properties"]
     assert news_async["MaximumRetryAttempts"] == 0 and news_async["MaximumEventAgeInSeconds"] == 60
-    # 다른 함수는 그대로 (적재만 예약 동시성 1, 나이 600초. 12-1 collect_player_info도 예약 동시성 없음)
+    # 다른 함수는 그대로 (적재·선수 정보 수집만 예약 동시성 1, 나이 600초)
     for name, r in resources.items():
-        if r["Type"] == "AWS::Lambda::Function" and name not in ("CollectNews", "LoadToRds"):
+        if r["Type"] == "AWS::Lambda::Function" and name not in ("CollectNews", "LoadToRds", "CollectPlayerInfo"):
             assert "ReservedConcurrentExecutions" not in r["Properties"], name
         if r["Type"] == "AWS::Lambda::EventInvokeConfig" and name != "AsyncCollectNews":
             assert r["Properties"]["MaximumEventAgeInSeconds"] == 600, name
@@ -219,6 +219,8 @@ def test_player_info_collector_runs_outside_the_vpc_with_both_keys(resources):
     assert 20 * (6.5 + 2) + 45 < fn["Timeout"] <= 900
     assert {"!Ref": "LogCollectPlayerInfo"} in resources["QueryQuota"]["Properties"]["LogGroupNames"]
     assert resources["AsyncCollectPlayerInfo"]["Properties"]["MaximumRetryAttempts"] == 0
+    # af-squads 두 실행이 겹쳐 API-Football 하루 예산을 넘지 않게 한 번에 하나 (12-1 영훈)
+    assert fn["ReservedConcurrentExecutions"] == 1
     assert "collect_player_info" in build_zips.COLLECTORS
 
 

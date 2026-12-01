@@ -261,7 +261,8 @@ Resources:
   # 12-1 선수 정보 (VPC 밖, docs/intent/stage-player-info.md): 모드마다 따로 부른다(event "mode"). 지금 fd-squads(football-data 1회)·
   # af-squads(API-Football 팀 명단 최대 20회, 수동만). af-squads 최악: 20 × (간격 6.5 + 응답 30) + 저장 여유 45 ≈ 775초라
   # 600초면 보통(응답 1~2초, 약 3분)은 넉넉하고, 느리면 handler가 남은 시간을 보고 멈춘 뒤 받은 것을 저장한다(teams로 이어 받기).
-  # 예약 규칙은 위키 이적(B2)과 함께 넣는다. 예약 동시성은 두지 않는다(계정 미예약 한도를 더 줄이지 않게, 수동 호출이라 겹칠 일이 적다)
+  # 예약 동시성 1 (12-1 영훈): af-squads 두 실행이 겹쳐 API-Football 하루 예산(남은 30회 보존)을 넘지 않게. 뉴스·적재와 같은 규칙.
+  # 계정 동시성 1000(11-16 확인)이라 1을 예약해도 다른 함수에 영향이 없다. 겹친 호출은 throttle된다
   CollectPlayerInfo:
     Type: AWS::Lambda::Function
     Properties:
@@ -273,6 +274,7 @@ Resources:
       Code: {S3Bucket: !Ref BucketName, S3Key: !Ref CodeKeyCollectPlayerInfo}
       MemorySize: 512
       Timeout: 600
+      ReservedConcurrentExecutions: 1
       LoggingConfig: {LogFormat: JSON, ApplicationLogLevel: INFO, SystemLogLevel: WARN, LogGroup: !Ref LogCollectPlayerInfo}
       Environment:
         Variables:
