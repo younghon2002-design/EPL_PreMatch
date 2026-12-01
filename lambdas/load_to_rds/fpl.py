@@ -50,6 +50,15 @@ class PlayerRow:
     fpl_birth_date: date | None
     team_join_date: date | None
     known_name: str | None
+    # 원본에 그 키가 있었는가 (리뷰 L10 후속): 없으면 적재가 저장된 값을 그대로 둔다(NULL로 덮지 않는다)
+    has_birth_date: bool = True
+    has_team_join_date: bool = True
+    has_known_name: bool = True
+
+
+# 12-1 선수 정보 키 → 그 키가 없는 선수 수를 남기는 warnings 이름 (예상 밖 → partial)
+PLAYER_INFO_KEYS = {"birth_date": "noBirthDateKey", "team_join_date": "noTeamJoinDateKey",
+                    "known_name": "noKnownNameKey"}
 
 
 def parse_bootstrap(payload):
@@ -58,7 +67,7 @@ def parse_bootstrap(payload):
     except (KeyError, TypeError) as e:
         raise ParseError("bootstrap has no elements list") from e
     rows = []
-    skipped = SkipCounter()
+    skipped, warnings = SkipCounter(), SkipCounter()
     for i, e in enumerate(elements):
         what = f"elements[{i}]"
         try:
@@ -97,19 +106,27 @@ def parse_bootstrap(payload):
                 xg=as_decimal(e["expected_goals"], f"{what}.expected_goals", 999),
                 xa=as_decimal(e["expected_assists"], f"{what}.expected_assists", 999),
                 # 12-1 선수 정보의 세 키는 없어도 된다(리뷰 L10): 선수 정보 보조 값이 빠져 핵심 FPL 적재(상태·부상 등)가
-                # 통째로 실패하지 않게. 키가 없으면 NULL로 쓴다. 값이 있는데 모양이 틀리면 지금처럼 파일 전체 실패
+                # 통째로 실패하지 않게. 키가 없으면 저장된 값을 그대로 두고(L10 후속) warnings로 드러낸다(→ partial).
+                # 키가 있고 값이 null이면 NULL로 쓴다. 값이 있는데 모양이 틀리면 지금처럼 파일 전체 실패
                 fpl_birth_date=as_optional_date(e.get("birth_date"), f"{what}.birth_date"),
                 team_join_date=as_optional_date(e.get("team_join_date"), f"{what}.team_join_date"),
                 known_name=e.get("known_name") or None,  # 없으면 빈 문자열로 온다
+                has_birth_date="birth_date" in e,
+                has_team_join_date="team_join_date" in e,
+                has_known_name="known_name" in e,
             ))
+            for key, warning in PLAYER_INFO_KEYS.items():
+                if key not in e:
+                    warnings.add(warning)
         except (KeyError, TypeError) as err:
             raise ParseError(f"{what}: missing field {err}") from err
     require_some(rows, skipped, len(elements), "bootstrap elements")
-    return Rows(rows, skipped.counts)
+    return Rows(rows, skipped.counts, warnings.counts)
 
 
 # aliases(검색 별칭)와 다른 출처가 채우는 열(apifootball_id, V14의 football-data·사전·위키데이터 열)은 덮어쓰지 않는다.
 # fpl_birth_date·team_join_date·known_name(V14)은 FPL 원문 그대로다(known_name 빈 문자열은 NULL). 보일 생년월일은 backend PlayerInfo가 출처별 값에서 고른다
+# 원본에 그 키가 없으면(has_* false) 저장된 값을 그대로 둔다(리뷰 L10 후속, 새 선수는 NULL)
 # 예외 하나: shirt_number(API-Football 팀 명단)는 FPL 팀이 바뀌면 NULL로 비운다(리뷰 L1). 옛 팀 번호가 새 팀 스쿼드·라인업에
 # 나오지 않게(conventions: 지금 소속 팀 명단에 있을 때만). 새 팀 명단을 다시 받으면 af-squads 적재가 채운다.
 # SET 안의 players.team_id는 고치기 전 값이다
@@ -127,8 +144,10 @@ ON CONFLICT (player_id) DO UPDATE SET
     chance_of_playing_next = EXCLUDED.chance_of_playing_next, minutes = EXCLUDED.minutes,
     starts = EXCLUDED.starts, goals = EXCLUDED.goals, assists = EXCLUDED.assists,
     clean_sheets = EXCLUDED.clean_sheets, yellow_cards = EXCLUDED.yellow_cards, red_cards = EXCLUDED.red_cards,
-    saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa, fpl_birth_date = EXCLUDED.fpl_birth_date,
-    team_join_date = EXCLUDED.team_join_date, known_name = EXCLUDED.known_name,
+    saves = EXCLUDED.saves, xg = EXCLUDED.xg, xa = EXCLUDED.xa,
+    fpl_birth_date = CASE WHEN :has_birth_date THEN EXCLUDED.fpl_birth_date ELSE players.fpl_birth_date END,
+    team_join_date = CASE WHEN :has_team_join_date THEN EXCLUDED.team_join_date ELSE players.team_join_date END,
+    known_name = CASE WHEN :has_known_name THEN EXCLUDED.known_name ELSE players.known_name END,
     shirt_number = CASE WHEN players.team_id = EXCLUDED.team_id THEN players.shirt_number END, updated_at = now()
 """
 

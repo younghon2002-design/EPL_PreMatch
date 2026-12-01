@@ -111,16 +111,46 @@ def test_bootstrap_known_name_is_stored_and_empty_becomes_null(store, connect, q
                  a=NDIAYE, b=GREALISH) == [[NDIAYE, "Iliman Ndiaye"], [GREALISH, None]]
 
 
-def test_bootstrap_without_the_player_info_keys_still_loads(store, connect, query):
-    # 리뷰 L10: birth_date·team_join_date·known_name 키가 없는 원본(FPL이 필드를 바꾼 경우)도 적재는 성공, 그 열은 NULL
-    boot = bootstrap()
+def without_player_info_keys(boot, keys=("birth_date", "team_join_date", "known_name")):
     for e in boot["elements"]:
-        for key in ("birth_date", "team_join_date", "known_name"):
+        for key in keys:
             e.pop(key, None)
-    result = load(store, connect, "fpl-bootstrap", boot, 1)
-    assert result["status"] == "success" and result["upserted"] == len(boot["elements"])
-    assert query("SELECT count(*), count(fpl_birth_date), count(team_join_date), count(known_name) FROM players") == [
-        [len(boot["elements"]), 0, 0, 0]]
+    return boot
+
+
+INFO_COLUMNS = "SELECT player_id, fpl_birth_date::text, team_join_date::text, known_name FROM players ORDER BY player_id"
+
+
+def test_bootstrap_without_the_player_info_keys_still_loads_and_keeps_stored_values(store, connect, query):
+    # 리뷰 L10: birth_date·team_join_date·known_name 키가 없는 원본(FPL이 필드를 바꾼 경우)도 적재는 된다.
+    # L10 후속: 저장된 값은 NULL로 덮지 않고 그대로 두고, 키가 없는 선수 수를 warnings로 남겨 partial
+    first = bootstrap()
+    new_player = first["elements"].pop()  # 첫 적재에 없던 선수: 키가 없으면 NULL로 들어간다
+    load(store, connect, "fpl-bootstrap", first, 1)
+    before = {r[0]: r[1:] for r in query(INFO_COLUMNS)}
+    assert sum(1 for v in before.values() if v[0]) > 0 and sum(1 for v in before.values() if v[2]) > 0
+    boot = without_player_info_keys(bootstrap())
+    next(e for e in boot["elements"] if e["id"] == NDIAYE)["minutes"] = 4321
+    result = load(store, connect, "fpl-bootstrap", boot, 2)
+    n = len(boot["elements"])
+    assert result["status"] == "partial" and result["upserted"] == n
+    assert result["warnings"] == {"noBirthDateKey": n, "noTeamJoinDateKey": n, "noKnownNameKey": n}
+    after = {r[0]: r[1:] for r in query(INFO_COLUMNS)}
+    assert after == {**before, new_player["id"]: [None, None, None]}
+    # 다른 열은 새 원본대로 바뀐다
+    assert query("SELECT minutes FROM players WHERE player_id = :id", id=NDIAYE) == [[4321]]
+
+
+def test_a_missing_key_keeps_only_that_column(store, connect, query):
+    # 키 하나만 없으면 그 열만 그대로 두고, 키가 있는데 값이 null이면 NULL로 쓴다
+    load(store, connect, "fpl-bootstrap", bootstrap(), 1)
+    boot = without_player_info_keys(bootstrap(), ("known_name",))
+    ndiaye = next(e for e in boot["elements"] if e["id"] == NDIAYE)
+    ndiaye["birth_date"] = None
+    result = load(store, connect, "fpl-bootstrap", boot, 2)
+    assert result["warnings"] == {"noKnownNameKey": len(boot["elements"])}
+    assert query("SELECT fpl_birth_date, known_name FROM players WHERE player_id = :id", id=NDIAYE) == [
+        [None, "Iliman Ndiaye"]]
 
 
 def test_bootstrap_reload_keeps_columns_filled_by_other_sources(store, connect, query):
