@@ -116,10 +116,42 @@ def test_colspan_up_to_the_limit_is_spread():
     ("!Fee\n", "!Fee\n!Ref\n"),                     # 이적 표에 열이 늘었다
     ("!Moving to\n!Fee", "!To\n!Fee"),              # 열 이름이 바뀌었다
     ("!End date\n", ""),                            # 임대 표 열이 빠졌다
+    ("!End date\n!Player\n", "!End date\n!Name\n"),  # 리뷰 M1: 임대 표 Player → Name (전에는 조용히 건너뛰었다)
 ])
 def test_changed_table_format_fails_loudly(change):
     with pytest.raises(ParseError, match="header"):
         wt.parse_page("2026-06", TITLE, PAGE.replace(*change, 1), SkipCounter())
+
+
+TEAM_LINKS = {"[[Manchester City F.C.|Manchester City]]": "Manchester City", "[[Everton F.C.|Everton]]": "Everton"}
+
+
+def with_team_cells(replace):
+    """우리 팀 칸(맨시티·에버턴 링크)을 replace(링크, 팀 이름)로 바꾼 페이지."""
+    text = PAGE
+    for link, name in TEAM_LINKS.items():
+        text = text.replace(link, replace(link, name))
+    return text
+
+
+def test_team_cells_without_links_still_find_our_teams():
+    # 리뷰 M1 재현 셋째: 팀 칸이 링크 없이 글자만이어도 글자로 우리 팀을 찾는다(안전한 경우)
+    plain = wt.parse_page("2026-06", TITLE, with_team_cells(lambda link, name: name), SkipCounter())
+    original, _ = parsed()
+    assert [(r.player_name, r.from_team, r.to_team) for r in plain] == [
+        (r.player_name, r.from_team, r.to_team) for r in original]
+
+
+def test_unknown_templates_in_cells_are_warned():
+    # 리뷰 M1: 칸의 모르는 틀은 글자가 버려지므로 warnings.unknownTemplate(→ partial)과 이름별 수
+    text = PAGE.replace("{{sortname|Erling|Haaland}}", "{{sortname|Erling|Haaland}}{{newtpl|x}}", 1)
+    rows = wt.parse(bundle(text))
+    assert rows.warnings == {"unknownTemplate": 1} and rows[0].unknown_templates == {"newtpl": 1}
+    assert wt.parse(bundle()).warnings == {} and wt.parse(bundle())[0].unknown_templates == {}
+    # 이적·임대 표가 아닌 표의 머리글 틀은 세지 않는다
+    other_table = PAGE.replace("==References==", "==Other==\n{| class=\"wikitable\"\n!{{newhead|Club}}\n!Points\n|-\n"
+                                                 "|A\n|1\n|}\n\n==References==", 1)
+    assert wt.parse(bundle(other_table)).warnings == {}
 
 
 def test_page_without_a_transfer_table_fails():
@@ -176,6 +208,34 @@ def test_reload_is_idempotent_and_missing_rows_are_marked_not_deleted(players, s
     assert removed == [["Jack Grealish"]] and query("SELECT count(*) FROM transfers") == [[8]]
     # 다시 나타나면 되살린다
     load(store, connect, bundle(minute=15), 16)
+    assert query("SELECT count(*) FROM transfers WHERE removed_at IS NOT NULL") == [[0]]
+
+
+def test_team_cells_turned_into_templates_do_not_mark_the_window_removed(players, store, connect, query):
+    # 리뷰 M1 재현 둘째: 팀 칸이 모르는 틀로 바뀌면 우리 팀 행이 0개가 된다. 저장된 행을 사라진 것으로 찍지 않고 partial
+    load(store, connect, bundle(), 1)
+    templated = with_team_cells(lambda link, name: "{{fb|" + name[:3].upper() + "}}")
+    result = load(store, connect, bundle(templated, minute=5), 6)
+    assert result["status"] == "partial" and result["upserted"] == 0
+    assert result["warnings"]["emptyPage"] == 1 and result["warnings"]["unknownTemplate"] > 0
+    summary = result["windows"]["2026-06"]
+    assert (summary["rows"], summary["removed"], summary["keptBecauseEmpty"]) == (0, 0, 8)
+    assert summary["unknownTemplates"]["fb"] == result["warnings"]["unknownTemplate"]
+    assert query("SELECT count(*) FROM transfers WHERE removed_at IS NULL") == [[8]]
+
+
+def test_an_empty_page_marks_nothing_and_warns_only_when_rows_are_stored(players, store, connect, query):
+    # 우리 팀 행이 없는 문서(모르는 틀도 없음): 저장된 행이 없으면 할 일이 없고, 있으면 그대로 두고 emptyPage
+    empty = ("==Transfers==\n{| class=\"wikitable\"\n!Date\n!Player\n!Moving from\n!Moving to\n!Fee\n|-\n"
+             "|2 July 2026\n|{{sortname|Somebody|Elsewhere}}\n|[[Example Town F.C.|Example Town]]\n"
+             "|[[Example Rovers F.C.|Example Rovers]]\n|Free\n|}\n")
+    first = load(store, connect, bundle(empty, window="2026-01", title="List of English football transfers winter "
+                                        "2025–26"), 1)
+    assert first["status"] == "success" and "emptyPage" not in first["warnings"]
+    load(store, connect, bundle(minute=5), 6)
+    again = load(store, connect, bundle(empty, minute=10), 11)
+    assert again["status"] == "partial" and again["warnings"] == {"emptyPage": 1}
+    assert again["windows"]["2026-06"]["keptBecauseEmpty"] == 8
     assert query("SELECT count(*) FROM transfers WHERE removed_at IS NOT NULL") == [[0]]
 
 

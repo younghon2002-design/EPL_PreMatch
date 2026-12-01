@@ -7,7 +7,11 @@ ref·주석을 지우고, 틀({{ }}) 안 줄바꿈을 풀고, 표를 줄 단위�
 표는 머리글로 가린다(형식이 바뀌면 조용히 틀린 값을 넣지 않고 실패한다, intent 4절):
     이적 표  Date | Player | Moving from | Moving to | Fee
     임대 표  Start date | End date | Player | Moving from | Moving to
-    'Player' 칸이 있는데 위 둘이 아닌 표가 있거나, 이적 표가 하나도 없으면 ParseError(파일 전체 실패).
+    'Player'·'Moving from'·'Moving to' 중 하나라도 있는데 위 둘이 아닌 표가 있거나(예: 임대 표 Player → Name),
+    이적 표가 하나도 없으면 ParseError(파일 전체 실패). (리뷰 M1: 전에는 'Player'만 보아 이름이 바뀐 표를 조용히 건너뛰고
+    그 창의 행을 사라진 것으로 찍었다)
+모르는 틀: 이적·임대 표의 칸에서 모르는 틀({{fb|..}} 같은 새 틀)은 글자를 버리므로 warnings.unknownTemplate(틀 수,
+    예상 밖 → partial)으로 드러내고, 창별 이름·수는 결과 windows.<창>.unknownTemplates에 남긴다.
 행: 날짜를 못 읽거나 선수 이름이 없거나 colspan이 MAX_COLSPAN(20)을 넘는 칸이 있으면 그 행만 skippedBy.badRow
     (예상 밖 → partial). 보낸·받은 팀은 링크 문서 제목이나
     글자를 common/teams.WIKIPEDIA_TITLES와 맞춰 우리 팀을 찾고, 둘 다 우리 팀이 아니면 넣지 않는다(notOurTeams, 예상된 건너뛰기).
@@ -22,12 +26,14 @@ ref·주석을 지우고, 틀({{ }}) 안 줄바꿈을 풀고, 표를 줄 단위�
     저장된 그 창의 가장 새 fetched_at보다 오래된 원본이면 그 창은 건너뛴다(skippedBy.olderThanStored, 예상된 건너뛰기).
     (window_code, row_key)로 UPSERT하고(다시 나타나면 removed_at NULL), 이번 원본에 없는 그 창의 행은 removed_at = now()
     (epl_loader에 DELETE가 없다). row_key = 종류|날짜|정규화한 선수 이름|보낸 팀|받은 팀(우리 팀이면 team_id)[#순번].
+    단 그 창 문서에서 우리 팀 행이 하나도 안 나왔는데 저장된(사라지지 않은) 행이 있으면, 팀 칸 형식이 바뀌었을 수 있으므로
+    removed_at을 찍지 않고 warnings.emptyPage(→ partial)와 windows.<창>.keptBecauseEmpty(그대로 둔 행 수)를 남긴다(리뷰 M1).
 """
 
 import html
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from common import wiki
@@ -40,6 +46,8 @@ COLLECTOR = "collect-player-info"
 SOURCE = "wiki-transfers"
 MAX_LIST = 200
 TRANSFER_HEADER = ("date", "player", "moving from", "moving to", "fee")
+# 이 중 하나라도 있는 표는 이적·임대 표여야 한다 (머리글이 바뀐 표를 조용히 건너뛰지 않게, 리뷰 M1)
+TRANSFER_LIKE_COLUMNS = frozenset({"player", "moving from", "moving to"})
 # 한 칸의 colspan 상한 (리뷰 L4): 누구나 고치는 문서라 큰 수 하나가 칸을 그만큼 만들어 메모리를 채울 수 있다.
 # 실제 이적·임대 표에는 colspan이 없다(2026-06 원본). 넘으면 그 행만 badRow
 MAX_COLSPAN = 20
@@ -332,23 +340,26 @@ class Page:
     title: str
     source_url: str
     rows: tuple
+    unknown_templates: dict = field(default_factory=dict)   # 이적·임대 표 칸의 모르는 틀 {이름: 수}
 
 
-def _header(table, unknown):
-    return tuple(clean_cell(h, unknown).lower() for h in table["header"])
+def _header(table):
+    # 머리글의 모르는 틀은 세지 않는다: 머리글이 달라지면 아래 검사가 표 단위로 실패시킨다
+    return tuple(clean_cell(h, Counter()).lower() for h in table["header"])
 
 
-def parse_page(window, title, wikitext, skipped):
-    """한 문서 → TransferRow (우리 팀이 낀 행만). 형식이 바뀌었으면 ParseError."""
-    unknown = Counter()
+def parse_page(window, title, wikitext, skipped, unknown=None):
+    """한 문서 → TransferRow (우리 팀이 낀 행만). 형식이 바뀌었으면 ParseError.
+    unknown(Counter)을 주면 이적·임대 표 칸에서 만난 모르는 틀 이름을 센다."""
+    unknown = Counter() if unknown is None else unknown
     rows, kinds = [], set()
     for table in parse_tables(wikitext):
-        header = _header(table, unknown)
+        header = _header(table)
         if header == TRANSFER_HEADER:
             kind = "transfer"
         elif header == LOAN_HEADER:
             kind = "loan"
-        elif "player" in header:
+        elif TRANSFER_LIKE_COLUMNS & set(header):
             raise ParseError(f"{title}: unknown transfer table header {list(header)}")
         else:
             continue
@@ -407,7 +418,7 @@ def parse(payload):
     fetched_at = as_utc(payload.get("fetchedAt"), "fetchedAt")
     if fetched_at is None:
         raise ParseError("wiki-transfers bundle has no fetchedAt")
-    skipped = SkipCounter()
+    skipped, warnings = SkipCounter(), SkipCounter()
     pages = []
     for i, page in enumerate(payload["pages"]):
         try:
@@ -417,10 +428,14 @@ def parse(payload):
             raise ParseError(f"pages[{i}]: missing field {e}") from e
         if not isinstance(wikitext, str):
             raise ParseError(f"pages[{i}]: wikitext is not text")
-        rows = parse_page(window, title, wikitext, skipped)
-        pages.append(Page(window, title, wiki.page_url(title, parse_body.get("revid")), tuple(rows)))
+        unknown = Counter()
+        rows = parse_page(window, title, wikitext, skipped, unknown)
+        if unknown:
+            warnings.add("unknownTemplate", sum(unknown.values()))
+        pages.append(Page(window, title, wiki.page_url(title, parse_body.get("revid")), tuple(rows),
+                          dict(unknown.most_common())))
     run = payload.get("run")
-    result = Rows(pages, skipped.counts, collector_run=run if isinstance(run, dict) else None)
+    result = Rows(pages, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None)
     result.fetched_at = fetched_at
     return result
 
@@ -444,6 +459,7 @@ UPDATE transfers SET removed_at = now(), updated_at = now()
 WHERE window_code = :window AND removed_at IS NULL AND NOT (row_key = ANY(CAST(:keys AS text[])))
 RETURNING transfer_id
 """
+ACTIVE_IN_WINDOW = "SELECT count(*) FROM transfers WHERE window_code = :w AND removed_at IS NULL"
 
 
 def _players(con):
@@ -484,6 +500,15 @@ def upsert(con, pages):
             skipped.add("olderThanStored", len(page.rows))
             continue
         summary = {"rows": len(page.rows), "transfers": 0, "loans": 0, "matched": 0, "feeTypes": Counter()}
+        if page.unknown_templates:
+            summary["unknownTemplates"] = page.unknown_templates
+        if not page.rows:
+            # 우리 팀 행이 하나도 없다: 팀 칸 형식이 바뀌었을 수 있어 저장된 행을 사라진 것으로 찍지 않는다 (리뷰 M1)
+            active = con.run(ACTIVE_IN_WINDOW, w=page.window)[0][0]
+            if active:
+                warnings.add("emptyPage")
+                windows[page.window] = {**summary, "feeTypes": {}, "removed": 0, "keptBecauseEmpty": active}
+                continue
         for r in page.rows:
             pid, stage = match_player(r, players, by_team)
             if pid is None:
