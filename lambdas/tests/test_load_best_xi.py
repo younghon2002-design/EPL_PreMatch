@@ -41,8 +41,8 @@ def round_entry(round_id=13, body=None, elements=None, **event_changes):
             "fetchedAt": "2026-12-02T04:10:00+00:00"}
 
 
-def save_bundle(store, rounds, at=AT, run=None):
-    bundle = {"season": 2026, "previousKey": None, "bootstrapKey": "raw/fpl-bootstrap/2026-12-02/0400.json",
+def save_bundle(store, rounds, at=AT, run=None, season=2026):
+    bundle = {"season": season, "previousKey": None, "bootstrapKey": "raw/fpl-bootstrap/2026-12-02/0400.json",
               "fixturesKey": "raw/fpl-fixtures/2026-12-02/0400.json", "newRounds": [], "rounds": rounds,
               "run": run or RUN_OK}
     return storage.save_raw(store, best_xi.SOURCE, bundle, at)
@@ -182,6 +182,21 @@ def test_a_bundle_without_rounds_is_a_parse_error(store, connect, query, bundle)
     with pytest.raises(Exception, match="no rounds"):
         load(store, connect, key)
     assert last_run(query)[1] == "failed"
+
+
+def test_the_season_is_the_bundle_season(store, connect, query):
+    # 수집이 '같은 시즌'을 판단한 값(묶음 season)을 쓴다. 라운드 마감일로 다시 계산하지 않는다
+    seed_players(query)
+    load(store, connect, save_bundle(store, {"13": round_entry(deadline_time="2027-07-02T18:30:00Z")}))
+    assert stored_round(query)[0][0] == 2026
+
+
+@pytest.mark.parametrize("season", [None, "2026", 2026.0, True, 1999, 2101])
+def test_a_bundle_without_a_valid_season_is_a_parse_error(store, connect, query, season):
+    seed_players(query)
+    with pytest.raises(Exception, match="season must be an integer"):
+        load(store, connect, save_bundle(store, {"13": round_entry()}, season=season))
+    assert last_run(query)[1] == "failed" and stored_round(query) == []
 
 
 def test_collected_bundles_load_through_pending_one_round_at_a_time(store, connect, query):

@@ -5,6 +5,7 @@ test_load_api_football의 실제 원본 축소본(아스널-코번트리, 헐-�
 """
 
 import copy
+import json
 import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -12,8 +13,11 @@ from decimal import Decimal
 import pytest
 
 from common import api_football as af
+from common import storage
 from load_to_rds import api_football, player_ratings
-from test_load_api_football import ARS_COV, FX_ARS_COV, FX_HUL_MUN, HUL_MUN, bundle, load, seeded  # noqa: F401
+from load_to_rds import handler as loader
+from test_load_api_football import (ARS_COV, BASE, FX_ARS_COV, FX_HUL_MUN, HUL_MUN, bundle, load,  # noqa: F401
+                                    seeded)
 
 COUNT_KEYS = player_ratings.COUNTS
 
@@ -85,6 +89,9 @@ def counts(check):
     ("abc", (None, False, True)), ("", (None, False, True)), ("10.5", (None, False, True)),
     ("-1", (None, False, True)), ("NaN", (None, False, True)), ("0.001", (None, False, True)),
     (True, (None, False, True)), ([7], (None, False, True)),
+    # 범위는 반올림 전에 본다: 아주 큰 수는 반올림(quantize)에서 InvalidOperation이 났다
+    ("1e26", (None, False, True)), (10**30, (None, False, True)), ("9" * 40, (None, False, True)),
+    ("10.004", (None, False, True)), ("-0.5", (None, False, True)), ("9.999", (Decimal("10.00"), False, False)),
 ])
 def test_parse_rating(value, expected):
     assert player_ratings.parse_rating(value) == expected
@@ -122,14 +129,14 @@ def test_an_unpaired_player_keeps_a_row_with_the_api_name(seeded, store, connect
 
 
 def test_zero_rating_with_minutes_is_null_and_a_rating_without_minutes_is_not_stored(seeded, store, connect, query):
+    # 선발 11명은 평점이 있게 두고(아니면 fewRatings로 팀을 쓰지 않는다) 교체 선수로 본다
     payload = bundle()
-    one_minute, unused = starter(payload, n=10), sub(payload, n=1)
-    no_minutes = sub(payload, n=0)
-    payload = rated(payload, changes={one_minute["id"]: (1, "0"), unused["id"]: (0, "6.5"),
-                                      no_minutes["id"]: (None, None)})
+    one_minute, unused = sub(payload, n=0), sub(payload, n=1)
+    payload = rated(payload, changes={one_minute["id"]: (1, "0"), unused["id"]: (0, "6.5")})
+    fixture(payload, FX_ARS_COV)["players"][0]["players"].append(entry(999002, "no minutes", None, None))
     result = load(store, connect, payload)
     assert rating_of(query, one_minute["id"])[:2] == [None, 1]
-    assert rating_of(query, unused["id"]) is None and rating_of(query, no_minutes["id"]) is None
+    assert rating_of(query, unused["id"]) is None and rating_of(query, 999002) is None
     check = result["ratingCheck"]
     assert check["zeroRating"] == 1 and check["issues"] == {"ratingWithoutMinutes": 1}
     assert result["status"] == "success"
@@ -141,13 +148,13 @@ def test_odd_entries_are_left_out_without_failing_the_load(seeded, store, connec
     home.append({"player": {"id": "x", "name": "no id"}, "statistics": []})
     home.append(entry(999001, "string minutes", "90", "7"))
     home.append(copy.deepcopy(home[1]))                                 # 같은 선수가 두 번
-    home[2]["statistics"][0]["games"]["rating"] = "great"
+    home[11]["statistics"][0]["games"]["rating"] = "great"              # 20분 뛴 교체
     fixture(payload, FX_HUL_MUN)["players"].append({"team": None, "players": []})
     with caplog.at_level(logging.WARNING):
         result = load(store, connect, payload)
     check = result["ratingCheck"]
     assert check["issues"] == {"badPlayerEntry": 3, "duplicatePlayer": 1}
-    assert check["badRating"] == 1 and rating_of(query, starter(payload, n=2)["id"])[0] is None
+    assert check["badRating"] == 1 and rating_of(query, sub(payload)["id"])[:2] == [None, 20]
     assert result["status"] == "success" and result["warnings"] == {}
     assert any("stored as NULL" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
@@ -198,6 +205,70 @@ def test_a_team_with_fewer_than_eleven_who_played_is_not_written(seeded, store, 
     assert rating_of(query, starter(newer, index=1)["id"])[0] == Decimal("8.00")  # 다른 팀은 새 값
 
 
+@pytest.mark.parametrize("change", [
+    lambda games: games.update(rating=None),       # 평점 null (뛴 선수는 12명 그대로)
+    lambda games: games.update(rating="0"),        # 뛰었는데 "0"
+    lambda games: games.update(rating="great"),    # 숫자가 아님
+], ids=["null", "zero", "bad"])
+def test_a_team_with_fewer_than_eleven_ratings_is_not_written(seeded, store, connect, query, change):
+    # 통계·라인업처럼 덜 채워진 응답은 저장된 값을 덮지 않는다. 선발 둘이 평점을 잃으면 평점 있는 선수는 9명
+    # (20분 뛴 교체는 평점 null). 뛴 선수가 11명 미만인 경우(incompleteTeam)는 위 테스트
+    load(store, connect, rated(rating="7.0"))
+    newer = rated(rating="8.0", fetched_shift=60)
+    for e in fixture(newer, FX_ARS_COV)["players"][0]["players"][:2]:
+        change(e["statistics"][0]["games"])
+    result = load(store, connect, newer, minute=10)
+    assert result["ratingCheck"]["issues"] == {"fewRatings": 1} and result["status"] == "success"
+    assert result["ratingCheck"]["teams"] == 3
+    assert rating_of(query, starter(newer, n=0)["id"])[0] == Decimal("7.00")      # 그 팀은 저장된 값 그대로
+    assert rating_of(query, starter(newer, n=5)["id"])[0] == Decimal("7.00")
+    assert rating_of(query, starter(newer, index=1)["id"])[0] == Decimal("8.00")  # 다른 팀은 새 값
+
+
+def test_eleven_ratings_are_enough(seeded, store, connect, query):
+    # 선발 하나가 평점 null이어도 20분 뛴 교체가 평점이 있으면 11명이다
+    payload = rated()
+    home = fixture(payload, FX_ARS_COV)["players"][0]["players"]
+    home[0]["statistics"][0]["games"]["rating"] = None
+    home[11]["statistics"][0]["games"]["rating"] = "6.5"
+    result = load(store, connect, payload)
+    assert result["ratingCheck"]["issues"] == {} and result["ratingCheck"]["teams"] == 4
+    assert rating_of(query, starter(payload)["id"])[:2] == [None, 90]
+    assert rating_of(query, sub(payload)["id"])[0] == Decimal("6.50")
+
+
+OUT_OF_RANGE = [entry(0, "id zero", 90, "7"), entry(-5, "negative id", 90, "7"), entry(2**31, "id too big", 90, "7"),
+                entry(999003, "minutes too big", 2**15, "7"), entry(999004, "nul\x00name", 90, "7"),
+                entry(999005, "lone \ud800 surrogate", 90, "7")]
+
+
+def test_entries_the_db_columns_cannot_hold_are_left_out_when_parsing():
+    payload = rated()
+    f = fixture(payload, FX_ARS_COV)
+    f["players"][0]["players"].extend(copy.deepcopy(OUT_OF_RANGE))
+    # 실제 원본에 있는 모양: 미출전 선수의 id 0 항목은 행이 될 항목이 아니라 notPlayed로만 센다
+    f["players"][0]["players"].append(entry(0, "Younes Ibrahim", 0, 0, substitute=True))
+    ratings = player_ratings.parse_fixture(f)
+    assert dict(ratings.issues) == {"outOfRange": 6}
+    assert [len(t.players) for t in ratings.teams] == [12, 12]
+    assert [t.not_played for t in ratings.teams] == [2, 1]
+    # 이름은 100자로 자른 뒤 본다 (잘린 뒤 남은 부분만 넣는다)
+    f["players"][0]["players"] = [entry(999006, "x" * 100 + "\x00", 90, "7")]
+    assert player_ratings.parse_fixture(f).teams[0].players[0].name == "x" * 100
+
+
+def test_entries_the_db_columns_cannot_hold_do_not_fail_the_ratings(seeded, store, connect, query):
+    # 빼지 않으면: integer·smallint 범위 밖과 NUL은 DB 오류(ratingsFailed), 짝 없는 서로게이트는 pg8000 인코딩 예외.
+    # 서로게이트는 ensure_ascii 원본(\ud800 이스케이프)으로만 들어올 수 있어 그렇게 저장한다
+    payload = rated()
+    fixture(payload, FX_ARS_COV)["players"][0]["players"].extend(copy.deepcopy(OUT_OF_RANGE))
+    key = storage.raw_key(af.SOURCE, BASE)
+    store.put(key, json.dumps(payload, ensure_ascii=True).encode("ascii"))
+    result = loader.handler({"source": af.SOURCE, "key": key}, None, store=store, connect=connect)
+    assert result["status"] == "success" and "ratingsFailed" not in result["warnings"]
+    assert result["ratingCheck"]["issues"] == {"outOfRange": 6} and result["ratingCheck"]["rows"] == 48
+
+
 def test_empty_players_keep_the_stored_ratings(seeded, store, connect, query):
     load(store, connect, rated(rating="7.0"))
     newer = rated(fetched_shift=60)
@@ -222,6 +293,17 @@ def test_a_ratings_write_error_rolls_back_only_the_ratings(seeded, store, connec
     assert query("SELECT count(*) FROM match_player_ratings")[0][0] == 0
     status, error, details = query("SELECT status, error, details FROM collection_runs ORDER BY run_id DESC LIMIT 1")[0]
     assert status == "partial" and "ratingsFailed" in error and "42P01" in details["ratingsError"]
+
+
+def test_a_paired_count_error_also_rolls_back_only_the_ratings(seeded, store, connect, query, monkeypatch):
+    # 짝 수 조회도 SAVEPOINT 안이다: 실패해도 트랜잭션이 깨지지 않아 통계·라인업은 커밋된다
+    monkeypatch.setattr(player_ratings, "PAIRED",
+                        "SELECT apifootball_id FROM no_such_players WHERE apifootball_id = ANY(CAST(:ids AS integer[]))")
+    result = load(store, connect, rated())
+    assert result["status"] == "partial" and result["warnings"] == {"ratingsFailed": 1}
+    assert "42P01" in result["ratingsError"] and result["ratingCheck"]["rows"] == 0
+    assert query("SELECT count(*) FROM match_stats")[0][0] == 2
+    assert query("SELECT count(*) FROM match_player_ratings")[0][0] == 0
 
 
 def test_official_lineups_do_not_read_ratings():

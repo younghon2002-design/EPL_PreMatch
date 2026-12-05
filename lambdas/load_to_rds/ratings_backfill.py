@@ -26,8 +26,8 @@ log = logging.getLogger(__name__)
 MODE = "ratings"
 SOURCE = "load-ratings"
 EVENT_KEYS = frozenset({"mode", "after"})
-# 가장 큰 원본(수동 가져오기 94경기, 3.8MB)이 로컬에서 수 초. RDS 왕복을 넉넉히 잡는다
-MIN_SECONDS_PER_KEY = 60
+# 가장 큰 원본(수동 가져오기 94경기, 3.8MB)이 로컬에서 수 초. RDS 왕복을 넉넉히 잡는다 (pending과 같은 값)
+MIN_SECONDS_PER_KEY = 120
 MAX_ERROR_LENGTH = 300
 
 

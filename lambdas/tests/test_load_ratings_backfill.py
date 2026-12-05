@@ -106,7 +106,10 @@ def test_matches_not_found_are_counted(store, connect, query):
 def test_lambda_time_left_stops_and_tells_how_to_continue(seeded, store, connect, query):
     first = save(store, rated(rating="6.0"), 0)
     second = save(store, rated(rating="7.0", fetched_shift=60), 10)
-    result = backfill(store, connect, SteppedContext(120, 59))
+    # 남은 시간이 MIN_SECONDS_PER_KEY(120초)면 시작하고, 그보다 1초라도 적으면 멈춘다
+    least = ratings_backfill.MIN_SECONDS_PER_KEY
+    assert least == 120
+    result = backfill(store, connect, SteppedContext(least, least - 1))
     assert result["status"] == "partial" and (result["loaded"], result["left"]) == (1, 1)
     assert result["next"] == {"mode": "ratings", "after": first}
     assert "run again with" in runs_of(query)[0][3]
