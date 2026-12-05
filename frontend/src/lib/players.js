@@ -13,6 +13,42 @@ const REASON_LABEL = { injury: '부상 결장', suspension: '징계 결장', una
 /** 화면 이름: 한글 이름(nameKo) → 없으면 FPL 이름(webName) (12-01 선수 정보, conventions '선수 정보') */
 export const playerName = (p) => p?.nameKo ?? p?.name ?? p?.webName ?? '[선수]'
 
+// 피치 짧은 이름 (12-05): 마지막 단어 앞에 붙여 읽는 연결어(반 다이크, 판 더 펜), 앞 단어와 함께 읽는 접미어(비니시우스 주니오르)
+const NAME_LINKS = new Set(['반', '판', '폰', '더', '데', '덴', '다', '두', '도스', '다스', '드', '디', '델', '텐', '르', '라', '엘'])
+const NAME_SUFFIXES = new Set(['주니어', '주니오르'])
+
+/**
+ * 한글 이름 → 짧은 이름(성): 마지막 단어(네이버 스포츠 방식). 바로 앞 연결어는 연속이면 모두 붙이고('판 더 펜'),
+ * 마지막 단어가 접미어면 앞 단어도 붙인다. 마지막 단어가 한글이 아니면(샘플 '[선수 3]' 등) 줄이지 않는다
+ */
+export function shortNameKo(nameKo) {
+  const words = (nameKo ?? '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return ''
+  let start = words.length - 1
+  if (!/^[가-힣]/.test(words[start])) return words.join(' ')
+  if (start > 0 && NAME_SUFFIXES.has(words[start])) start -= 1
+  while (start > 0 && NAME_LINKS.has(words[start - 1])) start -= 1
+  return words.slice(start).join(' ')
+}
+
+/**
+ * 피치(경기 라인업, 팀 시즌 주요 선발, 베스트 11)에 쓰는 이름: 한 팀 선수 목록 → Map(선수 객체 → 보일 이름).
+ * 한글 이름이 있으면 짧은 이름, 없으면 webName. 같은 팀 안에서 짧은 이름이 겹치면 그 선수들은 전체 이름.
+ * 이름이 없는 자리(매핑 실패)는 null. 스쿼드·서랍·선수 페이지는 전체 이름(playerName) 그대로 쓴다
+ */
+export function pitchNames(players) {
+  const short = (p) => (p.nameKo ? shortNameKo(p.nameKo) : p.webName ?? null)
+  const count = new Map()
+  players.forEach((p) => {
+    const s = short(p)
+    if (s) count.set(s, (count.get(s) ?? 0) + 1)
+  })
+  return new Map(players.map((p) => {
+    const s = short(p)
+    return [p, s && count.get(s) > 1 ? p.nameKo ?? p.webName : s]
+  }))
+}
+
 export function normalizePlayer(p) {
   return {
     ...p,

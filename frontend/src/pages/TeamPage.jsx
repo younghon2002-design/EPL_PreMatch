@@ -6,7 +6,7 @@ import { useSeason } from '../hooks/useSeason.js'
 import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
 import { formatShortDate, formatShortDateTime } from '../lib/time.js'
-import { STATUS_BADGE, normalizePlayer, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
+import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
 import { rowsByLine } from '../lib/lineup.js'
 import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
@@ -208,9 +208,10 @@ function StartingXI({ xi, team, onPick }) {
   if (!xi) return null
   const players = Object.entries(xi.lines ?? {}).flatMap(([k, list]) => list.map((p, i) => ({ ...p, line: LINE_OF[k], order: i + 1 })))
   if (!players.length) return null
+  const names = pitchNames(players)
   const rows = rowsByLine(players).map((row) =>
     row.map((p) => ({
-      key: p.id, id: p.id, name: playerName(p), photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null,
+      key: p.id, id: p.id, name: names.get(p) ?? playerName(p), fullName: playerName(p), photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null,
       badge: p.status === 'd' ? 'doubtful' : null, changed: false, unknown: false,
     })))
   const out = players.filter((p) => p.status === 'i' || p.status === 's')

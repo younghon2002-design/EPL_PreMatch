@@ -1,4 +1,5 @@
 // 라인업·시즌 주요 선발을 피치 줄로 나누기 (components/match/Pitch.jsx가 그린다)
+import { pitchNames } from './players.js'
 
 export const LINES = ['GKP', 'DEF', 'MID', 'FWD']
 
@@ -28,14 +29,21 @@ export function rowsByGrid(players) {
   return [...rows.keys()].sort((a, b) => a - b).map((r) => rows.get(r).sort((a, b) => a.c - b.c).map((x) => x.p))
 }
 
-/** 라인업 응답 선수 → 피치 자리 (바뀐 선수 = inPredicted === false, 매핑 실패 = id null) */
-export const lineupSlot = (p, i) => ({
-  key: p.id ?? `x${i}`, id: p.id, name: p.nameKo ?? p.webName, photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null, badge: p.badge,
+/**
+ * 라인업 응답 선수 → 피치 자리 (바뀐 선수 = inPredicted === false, 매핑 실패 = id null).
+ * name = 피치에 보일 이름(names: pitchNames 결과, 없으면 전체 이름), fullName = 전체 이름(title·aria-label)
+ */
+export const lineupSlot = (p, i, names) => ({
+  key: p.id ?? `x${i}`, id: p.id, name: names?.get(p) ?? p.nameKo ?? p.webName, fullName: p.nameKo ?? p.webName,
+  photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null, badge: p.badge,
   changed: p.inPredicted === false, unknown: p.id == null,
 })
 
-/** 라인업 응답 한 팀 → 피치 줄 [[자리, ...], ...]: 예상은 줄 기준, 공식·실제는 grid 기준 */
-export const lineupRows = (l) => (l.kind === 'predicted' ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map(lineupSlot))
+/** 라인업 응답 한 팀 → 피치 줄 [[자리, ...], ...]: 예상은 줄 기준, 공식·실제는 grid 기준. 이름은 그 팀 안에서 짧은 이름(pitchNames) */
+export function lineupRows(l) {
+  const names = pitchNames(l.players)
+  return (l.kind === 'predicted' ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map((p, i) => lineupSlot(p, i, names)))
+}
 
 const KIND_LABEL = { predicted: '예상 선발', official: '공식 선발', actual: '실제 선발' }
 export const kindLabel = (kind) => KIND_LABEL[kind] ?? kind
