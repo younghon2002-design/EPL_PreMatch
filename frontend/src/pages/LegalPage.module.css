@@ -26,11 +26,14 @@
   color: var(--text);
 }
 
+/* 고지 글(문단·목록·표·쿠키)은 한글 단어 중간에서 줄을 바꾸지 않는다. 한 단어가 줄보다 길 때만 끊는다 (이 페이지만) */
 .body {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .body section {
