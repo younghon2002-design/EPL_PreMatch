@@ -3,10 +3,10 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
-import { formatShortDate } from '../lib/time.js'
+import { formatDate, formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
 import {
-  POS_KO, STATUS_BADGE, careerTeamName, careerYears, fmtBirth, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
+  POS_KO, STATUS_BADGE, careerTeamName, careerYears, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
 } from '../lib/players.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
@@ -158,7 +158,7 @@ function Facts({ player: p }) {
   const facts = [
     p.shirtNumber != null && ['등번호', p.shirtNumber],
     p.age != null && ['나이', `${p.age}세`],
-    p.birthDate && ['생년월일', fmtBirth(p.birthDate)],
+    p.birthDate && ['생년월일', formatDate(p.birthDate)],
     nat && ['국적', nat],
   ].filter(Boolean)
   if (!facts.length) return null
@@ -215,7 +215,7 @@ function Transfers({ transfers }) {
         <ol className={`list-plain ${styles.transfers}`}>
           {transfers.map((t, i) => (
             <li key={`${t.date}-${i}`}>
-              <span className={styles.trDate}>{fmtBirth(t.date)}</span>
+              <span className={styles.trDate}>{formatDate(t.date)}</span>
               <span className={styles.trMove}>
                 <span className="muted">{transferSideName(t.from)}</span>
                 <span aria-hidden="true"> → </span>

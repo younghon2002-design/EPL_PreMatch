@@ -1,3 +1,5 @@
+import { formatDate } from './time.js'
+
 // 결장·선수 정보 모양 맞추기. 백엔드(FPL: webName, position GKP·DEF·MID·FWD, status a·d·i·s·u·n)와
 // 예전 제안 모양(name, position GK·DF·MF·FW, status available·doubt·out) 둘 다 받는다
 const POS = { GKP: 'GK', DEF: 'DF', MID: 'MF', FWD: 'FW' }
@@ -92,9 +94,6 @@ export function profileLine(p) {
   return parts.join(' · ')
 }
 
-/** "2001-09-05" → "2001.09.05" */
-export const fmtBirth = (d) => (d ? d.replaceAll('-', '.') : null)
-
 /** 경력 연도: 같은 해면 "2019", 끝 없으면 "2019–", 시작 없으면 "–2024" (conventions '경력') */
 export function careerYears(c) {
   const { fromYear: a, toYear: b } = c
@@ -113,7 +112,7 @@ export const transferSideName = (side) => side?.team?.nameKo ?? side?.name ?? '�
 const FEE_LABEL = { undisclosed: '비공개', free: '자유 이적' }
 /** 이적료 배지: 임대는 '임대'(끝 날짜가 있으면 붙인다), 금액은 원문, 비공개·자유 이적, 그 밖은 원문 또는 '정보 없음' */
 export function transferFee(t) {
-  if (t.type === 'loan') return t.loanEndDate ? `임대 · ${fmtBirth(t.loanEndDate)}까지` : '임대'
+  if (t.type === 'loan') return t.loanEndDate ? `임대 · ${formatDate(t.loanEndDate)}까지` : '임대'
   if (t.feeType === 'amount') return t.fee || '금액' // 빈 문자열("")도 빈 배지가 되지 않게
   return FEE_LABEL[t.feeType] ?? (t.fee || '정보 없음')
 }

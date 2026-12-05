@@ -51,6 +51,9 @@ export function formatRelative(iso, now = new Date()) {
   return `${Math.floor(hours / 24)}일 전`
 }
 
+/** 날짜만 있는 값 "2026-07-01" → "2026.07.01": 생년월일·이적일처럼 연도까지 보이는 날짜 (시간대 변환 없음) */
+export const formatDate = (d) => (d ? d.replaceAll('-', '.') : null)
+
 /** "11/21(토)" */
 export function formatShortDate(iso) {
   const p = kstParts(iso)
