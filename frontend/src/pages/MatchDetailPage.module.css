@@ -372,6 +372,12 @@
   margin-bottom: 8px;
 }
 
+/* 결장 선수 사진 옆 이름·설명 (배지는 오른쪽 끝) */
+.absWho {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .absName {
   display: block;
   font-weight: 800;

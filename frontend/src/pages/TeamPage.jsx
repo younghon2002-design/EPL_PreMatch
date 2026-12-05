@@ -323,17 +323,20 @@ function Unavailable({ list }) {
         <ul className={`list-plain ${styles.outList}`}>
           {list.map((p) => (
             <li key={p.id}>
-              <div className={styles.outHead}>
-                <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
-                <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+              <PlayerAvatar player={p} size={32} />
+              <div className={styles.outBody}>
+                <div className={styles.outHead}>
+                  <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                  <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+                </div>
+                {p.note && <p className={styles.outNews}>{p.note}</p>}
+                <p className={styles.outMeta}>
+                  {p.position}
+                  {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
+                  {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
+                  {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
+                </p>
               </div>
-              {p.note && <p className={styles.outNews}>{p.note}</p>}
-              <p className={styles.outMeta}>
-                {p.position}
-                {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
-                {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
-                {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
-              </p>
             </li>
           ))}
         </ul>

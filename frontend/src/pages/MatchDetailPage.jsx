@@ -11,6 +11,7 @@ import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/
 import { josa } from '../lib/teams.js'
 import { modelName } from '../lib/model.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
+import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import ProbBar from '../components/common/ProbBar.jsx'
 import ProbCards from '../components/common/ProbCards.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
@@ -468,7 +469,8 @@ function Absences({ unavailable, names, finished }) {
             <ul className="list-plain">
               {list.map((p) => (
                 <li key={p.id} className={styles.absItem}>
-                  <div>
+                  <PlayerAvatar player={p} size={32} />
+                  <div className={styles.absWho}>
                     {p.id ? <Link to={`/players/${p.id}`} className={styles.absName}>{p.name}</Link> : <span className={styles.absName}>{p.name}</span>}
                     <span className={styles.absLine}>{absenceLine(p)}</span>
                   </div>
