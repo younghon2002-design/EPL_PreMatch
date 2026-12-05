@@ -274,7 +274,7 @@ function Transfers({ transfers }) {
   return (
     <section className="panel" aria-labelledby="transfers-title">
       <h2 className="panel-title" id="transfers-title">이적 · {windowLabel(transfers.window)}</h2>
-      <p className="panel-sub">이번 이적 시장에 들어오고 나간 선수입니다</p>
+      <p className="panel-sub">가장 최근 이적 시장에 들어오고 나간 선수입니다</p>
       <div className={styles.squad}>
         {groups.map(([key, label, arrow]) => {
           const list = transfers[key] ?? []

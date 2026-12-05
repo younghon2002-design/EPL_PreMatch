@@ -210,7 +210,7 @@ function Transfers({ transfers }) {
     <section className="panel" aria-labelledby="transfers-title">
       <h2 className="panel-title" id="transfers-title">이적</h2>
       {transfers.length === 0 ? (
-        <p className="note">2025 여름 이후 이적 기록이 없습니다</p>
+        <p className="note">찾은 이적 기록이 없습니다</p>
       ) : (
         <ol className={`list-plain ${styles.transfers}`}>
           {transfers.map((t, i) => (
