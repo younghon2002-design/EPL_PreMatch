@@ -200,7 +200,7 @@ def test_history_fetches_live_then_only_needed_summaries_and_saves_one_bundle(tm
                       "transferredPlayers": 2, "unknownPlayers": 0, "summariesNotFetched": [], "failed": [],
                       # 가짜 bootstrap에 data_checked가 없다: 확정 라운드가 없어 베스트 11은 부르지도 저장하지도 않는다
                       "bestXi": {"status": "success", "key": None, "newRounds": [], "alreadySaved": [], "calls": 0,
-                                 "failed": [], "skipped": {}, "teamFromBootstrap": 0}}
+                                 "failed": [], "skipped": {}, "gaveUp": [], "retried": [], "teamFromBootstrap": 0}}
     assert storage.keys_of(st, history.BEST_XI_SOURCE) == []
     bundle = storage.load_raw(st, result["key"])
     assert bundle["bootstrapKey"] == "raw/fpl-bootstrap/2026-11-09/0200.json"

@@ -144,6 +144,22 @@ function Show-Result([string]$Name, $Result) {
     }
     # collect-news: partial/failed reason in one line (failed feeds with their consecutive runs, summaries stopped by)
     if ($b.problem) { Write-Host "      problem: $($b.problem)" }
+    # collect-fpl-history: best XI step (its error, failed calls, rounds given up after 3 failures; runbook 1-j)
+    $x = $b.bestXi
+    if ($x) {
+        if ($x.status -ne 'success') { Write-Host "      bestXi status $($x.status)" }
+        if ($x.error) { Write-Host "      bestXi error: $($x.error)" }
+        foreach ($f in @($x.failed)) {
+            if ($null -eq $f) { continue }
+            $err = "$($f.error)"
+            if ($err.Length -gt 120) { $err = $err.Substring(0, 120) }
+            Write-Host "      bestXi failed $($f.path) : $err"
+        }
+        $gaveUp = @(@($x.gaveUp) | Where-Object { $null -ne $_ })
+        if ($gaveUp.Count -gt 0) {
+            Write-Host "      bestXi gave up rounds $($gaveUp -join ', ') (call once more: {`"bestXiRetry`": [round]})"
+        }
+    }
 }
 
 $appDeployed = $null -ne (Get-RuleState $LoaderRule)

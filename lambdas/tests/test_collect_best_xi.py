@@ -51,9 +51,10 @@ def seeded(tmp_path, bootstrap=None):
     return st
 
 
-def run(st, api, context=None, now=AT, sleeps=None, rounds=(1,)):
+def run(st, api, context=None, now=AT, sleeps=None, rounds=(1,), retry=None):
     sleep = sleeps.append if sleeps is not None else (lambda s: None)
-    return history.handler({"rounds": list(rounds)}, context, fetch=api, sleep=sleep, store=st, now=now)
+    event = {"rounds": list(rounds)} if retry is None else {"rounds": list(rounds), "bestXiRetry": retry}
+    return history.handler(event, context, fetch=api, sleep=sleep, store=st, now=now)
 
 
 def called(api):
@@ -78,14 +79,15 @@ def test_only_finished_and_checked_rounds_are_called_and_saved_with_a_snapshot(t
     best = result["bestXi"]
     # 팀을 bps에서 찾은 선수는 1라운드의 109·113·232·566뿐이다: 1라운드 7명 + 2라운드 11명이 bootstrap 팀
     assert best == {"status": "success", "key": "raw/fpl-best-xi/2026-11-09/0300.json", "newRounds": [1, 2],
-                    "alreadySaved": [], "calls": 2, "failed": [], "skipped": {}, "teamFromBootstrap": 18}
+                    "alreadySaved": [], "calls": 2, "failed": [], "skipped": {}, "gaveUp": [], "retried": [],
+                    "teamFromBootstrap": 18}
     assert result["status"] == "success"
 
     bundle = storage.load_raw(st, best["key"])
     assert bundle["season"] == 2026 and bundle["previousKey"] is None and bundle["newRounds"] == [1, 2]
     assert bundle["bootstrapKey"] == "raw/fpl-bootstrap/2026-11-09/0200.json"
     assert bundle["fixturesKey"] == "raw/fpl-fixtures/2026-11-09/0200.json"
-    assert list(bundle["rounds"]) == ["1", "2"]
+    assert list(bundle["rounds"]) == ["1", "2"] and bundle["failedRounds"] == {}
     round1 = bundle["rounds"]["1"]
     assert round1["event"] == {"id": 1, "deadline_time": "2026-08-21T17:30:00Z", "finished": True,
                                "data_checked": True}
@@ -125,7 +127,8 @@ def test_nothing_to_do_takes_no_reservation_makes_no_call_and_saves_nothing(tmp_
         result = run(st, api)
     assert called(api) == ["/event/1/live/"]
     assert result["bestXi"] == {"status": "success", "key": None, "newRounds": [], "alreadySaved": [1, 2],
-                                "calls": 0, "failed": [], "skipped": {}, "teamFromBootstrap": 0}
+                                "calls": 0, "failed": [], "skipped": {}, "gaveUp": [], "retried": [],
+                                "teamFromBootstrap": 0}
     assert storage.keys_of(st, history.BEST_XI_SOURCE) == [previous]
 
 
@@ -164,13 +167,192 @@ def test_a_403_round_is_recorded_the_others_are_saved_and_the_next_run_calls_it_
     bundle = storage.load_raw(st, best["key"])
     assert list(bundle["rounds"]) == ["2"] and bundle["run"]["status"] == "failed"
     assert bundle["run"]["failed"] == best["failed"]
+    assert bundle["failedRounds"] == {"1": {"attempts": 1, "error": best["failed"][0]["error"][:300]}}
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1 and "best XI" in errors[0]
 
     later = FakeApi({**dream_team_responses(1), **LIVE_RESPONSES})
     again = run(st, later, now=AT + timedelta(hours=4))
     assert called(later)[0] == "/dream-team/1/" and again["bestXi"]["newRounds"] == [1]
-    assert list(storage.load_raw(st, again["bestXi"]["key"])["rounds"]) == ["1", "2"]
+    # 받은 라운드는 실패 기록에서 지운다
+    again_bundle = storage.load_raw(st, again["bestXi"]["key"])
+    assert list(again_bundle["rounds"]) == ["1", "2"] and again_bundle["failedRounds"] == {}
+
+
+# 재시도 상한 (라운드별 실패 횟수는 묶음의 failedRounds)
+
+EMPTY_TEAM = {"top_player": None, "team": []}   # 점수가 아직 없는 라운드의 응답 모양
+
+
+def gave_up_previous(st, attempts=history.MAX_BEST_XI_ATTEMPTS, season=2026):
+    """2라운드는 저장했고 1라운드는 attempts번 실패한 앞 묶음."""
+    return storage.save_raw(st, history.BEST_XI_SOURCE,
+                            {"season": season, "rounds": {"2": {}},
+                             "failedRounds": {"1": {"attempts": attempts, "error": "HTTP 403"}}}, EARLIER)
+
+
+@pytest.mark.parametrize("failing", [
+    lambda: FailingApi(http_403, ["/dream-team/1/"], {**dream_team_responses(2), **LIVE_RESPONSES}),
+    lambda: FakeApi({"/dream-team/1/": copy.deepcopy(EMPTY_TEAM), **dream_team_responses(2), **LIVE_RESPONSES}),
+], ids=["403", "empty team"])
+def test_a_round_failing_three_times_is_given_up_with_a_warning_and_no_failed_run(tmp_path, caplog, failing):
+    st = seeded(tmp_path)
+    for attempt in range(1, history.MAX_BEST_XI_ATTEMPTS + 1):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            result = run(st, failing(), now=AT + timedelta(hours=4 * (attempt - 1)))
+        best = result["bestXi"]
+        # 포기하기 전까지는 지금처럼 실패한 실행(ERROR)이다. 세 번째 실패의 ERROR가 '더 부르지 않는다'를 알린다
+        assert best["status"] == "failed" and result["status"] == "failed" and best["gaveUp"] == []
+        bundle = storage.load_raw(st, best["key"])
+        assert bundle["failedRounds"]["1"]["attempts"] == attempt and list(bundle["rounds"]) == ["2"]
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert ("will not be called again" in errors[0]) == (attempt == history.MAX_BEST_XI_ATTEMPTS)
+    last_key = best["key"]
+
+    api = failing()
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        result = run(st, api, now=AT + timedelta(hours=12))
+    assert called(api) == ["/event/1/live/"]   # 1라운드는 더 부르지 않는다
+    assert result["status"] == "success"
+    assert result["bestXi"] == {"status": "success", "key": None, "newRounds": [], "alreadySaved": [2], "calls": 0,
+                                "failed": [], "skipped": {}, "gaveUp": [1], "retried": [], "teamFromBootstrap": 0}
+    assert storage.latest_raw_key(st, history.BEST_XI_SOURCE) == last_key   # 실패 기록은 앞 묶음에 그대로
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.levelno for r in warnings] == [logging.WARNING] and "bestXiRetry" in warnings[0].getMessage()
+
+
+def test_a_given_up_round_is_carried_forward_while_other_rounds_are_collected(tmp_path):
+    st = seeded(tmp_path)
+    storage.save_raw(st, history.BEST_XI_SOURCE,
+                     {"season": 2026, "rounds": {}, "failedRounds": {"1": {"attempts": 3, "error": "HTTP 403"}}},
+                     EARLIER)
+    api = FakeApi({**dream_team_responses(1, 2), **LIVE_RESPONSES})
+    best = run(st, api)["bestXi"]
+    assert called(api) == ["/dream-team/2/", "/event/1/live/"]
+    assert (best["status"], best["newRounds"], best["gaveUp"]) == ("success", [2], [1])
+    assert storage.load_raw(st, best["key"])["failedRounds"] == {"1": {"attempts": 3, "error": "HTTP 403"}}
+
+
+def test_failures_below_the_limit_keep_the_round_called(tmp_path):
+    st = seeded(tmp_path)
+    gave_up_previous(st, attempts=history.MAX_BEST_XI_ATTEMPTS - 1)
+    api = FakeApi({**dream_team_responses(1), **LIVE_RESPONSES})
+    best = run(st, api)["bestXi"]
+    assert called(api)[0] == "/dream-team/1/" and best["newRounds"] == [1] and best["gaveUp"] == []
+    assert storage.load_raw(st, best["key"])["failedRounds"] == {}
+
+
+def test_bestXiRetry_calls_a_given_up_round_once_more(tmp_path):
+    st = seeded(tmp_path)
+    gave_up_previous(st)
+    api = FakeApi({**dream_team_responses(1), **LIVE_RESPONSES})
+    best = run(st, api, retry=[1])["bestXi"]
+    assert called(api) == ["/dream-team/1/", "/event/1/live/"]
+    assert (best["status"], best["newRounds"], best["retried"], best["gaveUp"]) == ("success", [1], [1], [])
+    bundle = storage.load_raw(st, best["key"])
+    assert list(bundle["rounds"]) == ["1", "2"] and bundle["failedRounds"] == {}
+
+
+def test_a_retried_round_that_fails_again_stays_given_up(tmp_path):
+    st = seeded(tmp_path)
+    gave_up_previous(st)
+    best = run(st, FailingApi(http_403, ["/dream-team/1/"], LIVE_RESPONSES), retry=[1])["bestXi"]
+    assert best["status"] == "failed" and best["retried"] == [1] and best["gaveUp"] == []
+    assert storage.load_raw(st, best["key"])["failedRounds"]["1"]["attempts"] == history.MAX_BEST_XI_ATTEMPTS + 1
+
+    later = FakeApi({**dream_team_responses(1), **LIVE_RESPONSES})
+    again = run(st, later, now=AT + timedelta(hours=4))
+    assert called(later) == ["/event/1/live/"] and again["bestXi"]["gaveUp"] == [1]
+
+
+def test_bestXiRetry_calls_only_given_up_rounds_that_are_checked_and_not_saved(tmp_path):
+    # 2(저장함)·3(점수 확인 전)·9(아직 없음)는 retry에 있어도 부르지 않는다
+    st = seeded(tmp_path)
+    gave_up_previous(st)
+    api = FakeApi({**dream_team_responses(1, 2, 3), **LIVE_RESPONSES})
+    best = run(st, api, retry=[2, 3, 9])["bestXi"]
+    assert called(api) == ["/event/1/live/"]
+    assert best["gaveUp"] == [1] and best["retried"] == []
+
+
+def test_a_round_not_called_for_lack_of_time_is_not_an_attempt(tmp_path):
+    # 70초면 첫 호출(75초 필요)도 못 한다: 1라운드는 부르지 않았으므로 retried도 아니고 실패 횟수도 그대로다
+    st = seeded(tmp_path)
+    storage.save_raw(st, history.BEST_XI_SOURCE,
+                     {"season": 2026, "rounds": {}, "failedRounds": {"1": {"attempts": 3, "error": "HTTP 403"}}},
+                     EARLIER)
+    api = FakeApi({**dream_team_responses(1, 2), **LIVE_RESPONSES})
+    best = run(st, api, context=LambdaContext(70), retry=[1])["bestXi"]
+    assert called(api) == [] and best["skipped"] == {"roundsOverTime": [1, 2]} and best["retried"] == []
+    assert storage.load_raw(st, best["key"])["failedRounds"] == {"1": {"attempts": 3, "error": "HTTP 403"}}
+
+
+@pytest.mark.parametrize("value", [[], "all", 1, [0], [39], [True], ["1"], [1.0]])
+def test_bestXiRetry_must_be_a_list_of_round_numbers(tmp_path, value):
+    st = seeded(tmp_path)
+    api = FakeApi(LIVE_RESPONSES)
+    with pytest.raises(history.HistoryError, match="bestXiRetry"):
+        run(st, api, retry=value)
+    assert api.calls == []
+
+
+def test_a_new_season_starts_without_the_failure_record(tmp_path):
+    st = seeded(tmp_path)
+    gave_up_previous(st, season=2025)
+    api = FakeApi({**dream_team_responses(1, 2), **LIVE_RESPONSES})
+    best = run(st, api)["bestXi"]
+    assert called(api)[:2] == ["/dream-team/1/", "/dream-team/2/"] and best["gaveUp"] == []
+
+
+@pytest.mark.parametrize("record", [["1"], {"1": "x"}, {"1": {"attempts": "3"}}, {"1": {"attempts": True}}])
+def test_a_failure_record_of_another_shape_counts_as_no_failure(tmp_path, record):
+    st = seeded(tmp_path)
+    storage.save_raw(st, history.BEST_XI_SOURCE, {"season": 2026, "rounds": {"2": {}}, "failedRounds": record},
+                     EARLIER)
+    api = FakeApi({**dream_team_responses(1), **LIVE_RESPONSES})
+    best = run(st, api)["bestXi"]
+    assert called(api)[0] == "/dream-team/1/" and best["newRounds"] == [1] and best["gaveUp"] == []
+
+
+# 베스트 11 단계의 예외
+
+def _broken_previous_bundle(st, monkeypatch):
+    st.put(storage.raw_key(history.BEST_XI_SOURCE, EARLIER), b"not json")
+
+
+def _failing_save(st, monkeypatch):
+    real = storage.save_raw
+
+    def save_raw(store, source, payload, at=None):
+        if source == history.BEST_XI_SOURCE:
+            raise storage.StorageError("disk full")
+        return real(store, source, payload, at)
+    monkeypatch.setattr(storage, "save_raw", save_raw)
+
+
+@pytest.mark.parametrize("breaks, calls, error", [(_broken_previous_bundle, 0, "JSONDecodeError"),
+                                                  (_failing_save, 2, "StorageError: disk full")],
+                         ids=["broken previous bundle", "save fails"])
+def test_an_error_in_the_best_xi_step_fails_bestXi_and_history_is_still_collected(tmp_path, caplog, monkeypatch,
+                                                                                  breaks, calls, error):
+    st = seeded(tmp_path)
+    breaks(st, monkeypatch)
+    api = FakeApi({**dream_team_responses(1, 2), **LIVE_RESPONSES})
+    with caplog.at_level(logging.INFO):
+        result = run(st, api)
+    best = result["bestXi"]
+    assert (best["status"], best["key"], best["calls"], best["newRounds"]) == ("failed", None, calls, [])
+    assert best["error"].startswith(error)
+    # 라운드 기록은 그대로 받아 저장한다. Lambda status는 failed (알람)
+    assert called(api)[-1] == "/event/1/live/" and result["status"] == "failed"
+    assert result["key"] == "raw/fpl-history/2026-11-09/0300.json"
+    assert storage.load_raw(st, result["key"])["run"]["status"] == "success"
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "best XI step stopped" in errors[0]
+    assert list(tmp_path.rglob("*.lock")) == []
 
 
 def bad(change):
