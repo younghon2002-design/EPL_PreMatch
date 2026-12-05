@@ -145,7 +145,7 @@ function PlayerPage() {
       </div>
 
       <div className={styles.cols2}>
-        <Career career={data.career ?? []} />
+        <Career career={data.career ?? []} team={p.fplStatus === 'u' ? null : team} />
         <Transfers transfers={data.transfers ?? []} />
       </div>
     </div>
@@ -171,18 +171,21 @@ function Facts({ player: p }) {
   )
 }
 
-// 경력 (위키데이터 P54): 오래된 순. 같은 해면 한 해만, 우리 20팀은 엠블럼, 임대·유스·지금 소속 표시
-function Career({ career }) {
+// 경력 (위키데이터 P54): 오래된 순. 같은 해면 한 해만, 우리 20팀은 엠블럼, 임대·유스·지금 소속 표시.
+// 위키데이터 짝이 없는 선수(career [])는 지금 소속(FPL 팀) 한 줄만 (결정 ⑩). 팀을 떠난 선수(status u)는 team = null이라 안내만
+function Career({ career, team }) {
+  const nowOnly = career.length === 0 && Boolean(team)
+  const rows = nowOnly ? [{ team, teamName: team.name, teamNameKo: team.nameKo, current: true }] : career
   return (
     <section className="panel" aria-labelledby="career-title">
       <h2 className="panel-title" id="career-title">경력</h2>
-      {career.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="note">경력 정보가 아직 없습니다</p>
       ) : (
         <ol className={`list-plain ${styles.career}`}>
-          {career.map((c, i) => (
+          {rows.map((c, i) => (
             <li key={`${c.fromYear}-${c.teamName}-${i}`} className={c.current ? styles.current : undefined}>
-              <span className={styles.years}>{careerYears(c)}</span>
+              <span className={styles.years}>{nowOnly ? '' : careerYears(c)}</span>
               <span className={styles.crest}>{c.team && <TeamBadge team={c.team} size={22} />}</span>
               <span className={styles.club}>
                 {c.team ? <Link to={`/teams/${c.team.id}`}>{careerTeamName(c)}</Link> : careerTeamName(c)}
@@ -196,7 +199,7 @@ function Career({ career }) {
           ))}
         </ol>
       )}
-      <p className="note">경력: 위키데이터</p>
+      <p className="note">{nowOnly ? '지금 소속: FPL · 이전 경력 정보는 아직 없습니다' : '경력: 위키데이터'}</p>
     </section>
   )
 }
