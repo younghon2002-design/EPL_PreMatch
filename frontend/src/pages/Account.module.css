@@ -569,3 +569,23 @@
   justify-content: space-between;
   align-items: center;
 }
+
+/* 프로필 삭제 (서버만): 되돌릴 수 없어서 줄·문장·버튼을 위험 색으로 */
+.acctBlock .dangerRow {
+  color: var(--danger);
+}
+
+.acctPanel .dangerText {
+  color: var(--danger);
+}
+
+.acctBtns .dangerBtn {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.acctBtns .dangerBtn:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--text);
+}

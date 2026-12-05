@@ -37,7 +37,7 @@ function MePage() {
 }
 
 function MyPage({ user }) {
-  const { walletVersion, refresh, logout } = useAuth()
+  const { walletVersion, refresh, logout, deleteProfile } = useAuth()
   const navigate = useNavigate()
   const wallet = useApi((signal) => api.wallet(signal), [user.nickname, walletVersion])
   const game = useApi((signal) => api.myGame(signal), [user.nickname, walletVersion])
@@ -225,6 +225,11 @@ function MyPage({ user }) {
               <li className={styles.acctBlock}>
                 <LogoutRow server={user.storage === 'server'} onLogout={async () => { await logout(); navigate('/login') }} />
               </li>
+              {user.storage === 'server' && (
+                <li className={styles.acctBlock}>
+                  <DeleteRow nickname={user.nickname} onDelete={async () => { await deleteProfile(); navigate('/') }} />
+                </li>
+              )}
             </ul>
             <p className="note">
               {user.storage === 'browser'
@@ -298,6 +303,53 @@ function LogoutRow({ server, onLogout }) {
             <button type="button" className="btn btn-sm" onClick={onLogout}>로그아웃</button>
             <button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>취소</button>
           </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+// 삭제 실패 문구: 연결·주소(Origin)·요청 몰림은 공통 문구, 그 밖(서버 오류 등)은 삭제 실패로 알린다
+const DELETE_COMMON = new Set([0, 403, 429, 503])
+const deleteError = (e) => (DELETE_COMMON.has(e?.status) ? errorMessage(e) : '프로필을 삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+
+/** 프로필 삭제 (서버만). 브라우저 confirm 대신 이 자리에서 닉네임과 함께 한 번 더 묻는다. 성공하면 부른 쪽이 홈으로 보낸다 */
+function DeleteRow({ nickname, onDelete }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const remove = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await onDelete()
+    } catch (e) {
+      setErr(deleteError(e))
+      setBusy(false)
+    }
+  }
+  const cancel = () => {
+    setOpen(false)
+    setErr(null)
+  }
+  return (
+    <>
+      <button type="button" className={`${styles.linkRow} ${styles.dangerRow}`} aria-expanded={open} onClick={() => (open ? cancel() : setOpen(true))}>
+        프로필 삭제 <Icon name="chevron" size={16} />
+      </button>
+      {open && (
+        <div className={styles.acctPanel} role="group" aria-label="프로필 삭제 확인">
+          <p>
+            <strong>{nickname}</strong> 프로필을 삭제하면 포인트·예측 기록·꾸미기 아이템이 모두 지워집니다.{' '}
+            <span className={styles.dangerText}>삭제는 되돌릴 수 없고, 복구 코드로도 다시 불러올 수 없습니다.</span>
+          </p>
+          <div className={styles.acctBtns}>
+            <button type="button" className={`btn btn-sm ${styles.dangerBtn}`} disabled={busy} onClick={remove}>
+              {busy ? '삭제하는 중…' : '삭제하기'}
+            </button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={cancel}>취소</button>
+          </div>
+          {err && <p className={styles.err} role="alert">{err}</p>}
         </div>
       )}
     </>
