@@ -1,4 +1,5 @@
 import { GAME_SERVER } from '../api/local/index.js'
+import { formatDate } from '../lib/time.js'
 import { MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES } from '../lib/points.js'
 import styles from './LegalPage.module.css'
 
@@ -75,7 +76,7 @@ function LegalPage() {
           <section id="terms" className="panel">
             <div className={styles.head}>
               <h2 className={styles.h2}>이용약관</h2>
-              <span className="small muted">시행일 {EFFECTIVE_DATE}</span>
+              <span className="small muted">시행일 {formatDate(EFFECTIVE_DATE)}</span>
             </div>
             <ul className={styles.rules}>
               <li>EPLPLUS는 프리미어리그 경기의 승무패 확률(통계 모델)과 경기·팀·선수 정보를 보여 주는 비상업 학습 목적의 수업 프로젝트입니다. 예측 게임 참여·꾸미기·알림 설정에는 프로필이 필요합니다</li>
@@ -102,7 +103,7 @@ function LegalPage() {
           <section id="privacy" className="panel">
             <div className={styles.head}>
               <h2 className={styles.h2}>개인정보처리방침</h2>
-              <span className="small muted">시행일 {EFFECTIVE_DATE}</span>
+              <span className="small muted">시행일 {formatDate(EFFECTIVE_DATE)}</span>
             </div>
             <div className="table-wrap">
               <table className="tbl">

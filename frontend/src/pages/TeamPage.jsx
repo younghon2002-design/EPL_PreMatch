@@ -5,7 +5,7 @@ import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
-import { formatShortDate, formatShortDateTime } from '../lib/time.js'
+import { formatDate, formatShortDate, formatShortDateTime } from '../lib/time.js'
 import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
 import { rowsByLine } from '../lib/lineup.js'
 import Pitch from '../components/match/Pitch.jsx'
@@ -296,7 +296,7 @@ function Transfers({ transfers }) {
                         )}
                         <span className={styles.squadInfo}>
                           <span aria-hidden="true">{arrow}</span>
-                          <span className="sr-only">{key === 'in' ? '보낸 팀' : '받은 팀'}</span> {transferSideName(t.team)} · {formatShortDate(t.date)}
+                          <span className="sr-only">{key === 'in' ? '보낸 팀' : '받은 팀'}</span> {transferSideName(t.team)} · {formatDate(t.date)}
                         </span>
                       </span>
                       <span className={`${styles.fee} ${styles[`fee_${transferKind(t)}`]}`}>{transferFee(t)}</span>
