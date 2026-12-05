@@ -5,8 +5,9 @@
   flex-wrap: wrap;
 }
 
+/* 가운데 칸은 180px 아래로 줄지 않는다: 좁은 화면에서는 상태 배지가 다음 줄로 내려간다 (아래 480px 규칙) */
 .who {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
@@ -23,6 +24,8 @@
   margin: 0;
   font-size: 28px;
   font-weight: 800;
+  word-break: keep-all; /* 한글 이름은 띄어쓰기에서만 줄바꿈, 그래도 넘치면 아무 데서나 */
+  overflow-wrap: anywhere;
 }
 
 .status {
@@ -124,6 +127,7 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
+  white-space: nowrap;
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -263,6 +267,23 @@
 }
 
 @media (max-width: 480px) {
+  .name {
+    font-size: 24px;
+  }
+
+  .nameEn {
+    display: block;
+    margin: 2px 0 0;
+  }
+
+  /* 상태 배지·소식 날짜는 사진·이름 아래 한 줄 */
+  .status {
+    flex-basis: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
   .career li {
     grid-template-columns: 78px 22px minmax(0, 1fr);
   }
