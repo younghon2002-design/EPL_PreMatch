@@ -97,7 +97,7 @@
 | football-data-uk-e0 | 쉼표만 있는 줄 `blankLine`, 날짜 `badDate`, 빈 팀 이름 `noTeamName`, xG가 숫자 아님 `badXg` |
 | football-data-uk-history | 쉼표만 있는 줄 `blankLine`(예상된 건너뛰기). 그 밖의 이상한 값은 행을 건너뛰지 않고 묶음 전체가 실패한다(시즌 하나가 틀리면 Elo가 틀리므로) |
 | api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다. 선수 평점(12-05)의 이상한 값은 warnings가 아니라 결과의 `ratingCheck`에 남고 status를 바꾸지 않는다. 평점 쓰기 실패만 warnings `ratingsFailed`(partial) |
-| fpl-best-xi | 그 라운드만 건너뛴다(partial, 다음 누적 묶음 적재 때 다시 시도): 라운드 번호 `badRound`, finished·data_checked가 아님 `notChecked`, 11명·자리·포지션·포메이션(GKP 1·DEF 3~5·MID 2~5·FWD 1~3)이 이상함 `badTeam`, 12명 중 players에 없는 선수 `unknownPlayer`, 모르는 FPL 팀 `unknownTeam`. 이미 저장된 라운드는 `alreadyStored`(예상된 건너뛰기, 값이 달라도 그대로) |
+| fpl-best-xi | 그 라운드만 건너뛴다(partial. DB 상태 때문인 `unknownPlayer`·`unknownTeam`만 다음 누적 묶음 적재 때 다시 시도되고, 원본 내용 때문인 나머지 셋은 수집이 같은 내용을 옮기므로 다음 묶음에서도 같다): 라운드 번호 `badRound`, finished·data_checked가 아님 `notChecked`, 11명·자리·포지션·포메이션(GKP 1·DEF 3~5·MID 2~5·FWD 1~3)이 이상함 `badTeam`, 12명 중 players에 없는 선수 `unknownPlayer`, 모르는 FPL 팀 `unknownTeam`. 이미 저장된 라운드는 `alreadyStored`(예상된 건너뛰기, 값이 달라도 그대로) |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
 | model-predictions | 킥오프 뒤에 계산한 줄 `afterKickoff`(예상된 건너뛰기, 이력에도 쓰지 않음). warnings: CSV 킥오프가 DB와 다름 `kickoffDiffers`, `matches.apifootball_fixture_id`가 CSV `fixture_id`와 다름 `fixtureIdMismatch`(둘 다 partial, 적재는 함). 팀 ID를 모름·경기가 없음·같은 쌍이 둘·같은 계산에 다른 값이면 파일 전체가 실패한다 |
 | model-ratings·simulation·performance | warnings: `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). 결과의 `teams`는 우리 팀 요약으로 바꾼 팀 객체 수다(파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이라 경고가 아니다). `modelVersion`이 없거나 모름, 팀 객체에 정수 `apifootballId`가 없음, 그 ID가 `teams.apifootball_id`에 없음, simulation `titleTrend`가 `[{afterRound, items: [{team, p}]}]`가 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
@@ -161,28 +161,31 @@ intent `docs/intent/stage-best-xi-ratings.md`, 응답은 `docs/api/conventions.m
 - 후보: 가장 최근 `fpl-bootstrap` 원본 `events[]`에서 `finished`이고 `data_checked`인 라운드(`common/fpl.checked_rounds`). 시즌은 라운드 마감일로 정한다(`season_of_events`)
 - 이미 받은 라운드: 가장 최근 `fpl-best-xi` 원본 하나만 읽는다. 묶음이 누적 스냅숏이라 거기에 지금까지 받은 라운드가 다 있다. 시즌이 다르면 빈 것으로 본다
 - 남은 라운드를 오래된 순으로 `/api/dream-team/{event}/`, 한 실행 최대 20회(`MAX_BEST_XI_CALLS`), 1.5초 간격(라운드 기록 수집과 같이 센다). 할 일이 없으면 자리 잡기·호출·원본 저장이 모두 0이다(평소 4시간 예약 대부분)
-- 응답 확인(`dream_team_problem`): 11명, element가 서로 다름, 자리 1~11이 한 번씩, 정수 점수, `top_player {id, points}`, 12명이 bootstrap에 있음. 다르면 `run.failed`에 남기고 묶음에 넣지 않는다(다음 실행이 다시 부른다)
+- 응답 확인(`dream_team_problem`): 11명, element가 서로 다름, 자리 1~11이 한 번씩, 정수 점수, `top_player {id, points}`, 12명이 bootstrap에 있음. 다르면(빈 `team` 포함) `run.failed`에 남기고 묶음에 넣지 않는다(다음 실행이 다시 부른다, 아래 재시도 상한)
+- 재시도 상한: 라운드별 실패 횟수(호출 실패·모양이 다른 응답, 시간 부족·호출 수 초과는 세지 않음)를 묶음 `failedRounds {"N": {attempts, error}}`에 옮겨 적고, 받은 라운드는 지운다. 3번(`MAX_BEST_XI_ATTEMPTS`, pending `MAX_ATTEMPTS`와 같다) 실패한 라운드는 더 부르지 않는다: 결과 `gaveUp`과 WARNING 한 줄만이고 함수 `status`는 바꾸지 않는다(끝내 실패하는 라운드가 4시간마다 알람을 울리지 않게. 세 번째 실패 실행까지는 지금처럼 failed·ERROR). 손으로 한 번 더: event `{"bestXiRetry": [N]}`(결과 `retried`, 또 실패하면 계속 포기, runbook 1-j 5). 시즌이 바뀌면 기록도 없는 것으로 본다
 - 스냅숏: 12명(11명 + top)의 `element_type`·`code`는 bootstrap에서, 팀은 그 라운드 FPL fixtures의 `stats.bps` 홈/원정 선수 목록에서 읽는다(`teams_by_round`, 그 라운드 당시 팀). 거기 없으면 bootstrap의 지금 팀이고 `teamFrom: "bootstrap"`으로 표시한다(결과 `teamFromBootstrap` 수)
-- 원본 `fpl-best-xi`: `{season, previousKey, bootstrapKey, fixturesKey, newRounds, rounds: {"N": {event, dreamTeam, elements, fetchedAt}}, run}`. 새 라운드나 호출 실패가 있을 때만 저장한다. 앞 묶음의 라운드는 그대로 옮긴다
-- 결과 `bestXi {status, key, newRounds, alreadySaved, calls, failed, skipped, teamFromBootstrap}`. 베스트 11과 라운드 기록 중 하나라도 호출 실패·시간 부족이면 함수 `status`가 failed(ERROR 한 줄)다. 403은 그 라운드만 빠지고 다음 실행이 다시 부른다. 상한(`skipped.roundsOverLimit`)은 실패가 아니다
+- 원본 `fpl-best-xi`: `{season, previousKey, bootstrapKey, fixturesKey, newRounds, rounds: {"N": {event, dreamTeam, elements, fetchedAt}}, failedRounds, run}`. 부를 라운드가 있을 때만 저장한다(포기한 라운드만 남았으면 저장하지 않는다). 앞 묶음의 라운드는 그대로 옮긴다
+- 결과 `bestXi {status, key, newRounds, alreadySaved, calls, failed, skipped, gaveUp, retried, teamFromBootstrap}`(단계가 예외로 멈췄으면 `error`도). 베스트 11과 라운드 기록 중 하나라도 호출 실패·시간 부족이면 함수 `status`가 failed(ERROR 한 줄)다. 403은 그 라운드만 빠지고 다음 실행이 다시 부른다. 상한(`skipped.roundsOverLimit`)은 실패가 아니다. 베스트 11 단계의 예외(앞 원본을 못 읽음, 저장 실패 등)는 잡아서 `bestXi.status` failed·`error`와 ERROR 한 줄로 남기고 라운드 기록 수집은 그대로 한다
 
 **베스트 11 적재** (`load_to_rds/best_xi.py`, 스냅숏 source라 가장 새 묶음 하나만)
+- 시즌은 묶음의 `season`(수집이 '같은 시즌'을 판단한 값)이다. 2000~2100 정수가 아니면 원본 전체가 ParseError
 - 라운드마다 `INSERT INTO best_xi_rounds ... ON CONFLICT DO NOTHING RETURNING round`. 새로 들어간 라운드만 11명을 넣는다. 이미 있으면 `alreadyStored`로 세고 값이 달라도 바꾸지 않는다. 두 표에는 UPDATE 문이 없고 `epl_loader`에도 UPDATE 권한이 없다(`infra/sql/loader-role.sql`)
-- 넣지 않는 라운드는 위 '그 행만 건너뛰는 값' 표의 `fpl-best-xi` 행. 다음 누적 묶음을 적재할 때 다시 시도된다(또는 `{"source": "fpl-best-xi", "key": ...}`)
+- 넣지 않는 라운드는 위 '그 행만 건너뛰는 값' 표의 `fpl-best-xi` 행. `unknownPlayer`·`unknownTeam`(DB 상태)만 다음 누적 묶음을 적재할 때(새 확정 라운드가 생겨 새 묶음이 저장될 때) 다시 시도된다. 기다리지 않으려면 선수·팀을 적재한 뒤 `{"source": "fpl-best-xi"}`. `badRound`·`notChecked`·`badTeam`은 원본 내용이라 다음 묶음에서도 같다
 - 결과 `upserted` = 새로 넣은 라운드 수, `details.bestXiRounds {new: [라운드], alreadyStored: 수, skipped: {라운드: 이유}}`
 
 **선수 평점** (`load_to_rds/player_ratings.py`, `api-football-fixtures` 적재 안에서)
 - `players[].statistics[0].games`의 `minutes`·`rating`. 뛴 선수(`minutes` 1 이상)만 `match_player_ratings`에 한 행이다. 선수 짝(`players.apifootball_id`)은 저장하지 않고 읽을 때 잇는다(팀 명단 적재로 짝이 나중에 생겨도 다시 적재 없이 붙는다)
-- 값: null → NULL, 숫자 문자열 → 소수 둘째 자리 반올림, `"0"` → NULL(`zeroRating`. 8라운드쯤부터 미출전 교체가 `"0"`·`minutes 0`으로 오지만 그들은 뛰지 않아 행이 없다. 뛴 선수의 `"0"`은 로컬 원본 100경기에 1건), 숫자가 아님·0 미만·10 초과 → NULL(`badRating`, WARNING 로그 한 줄). `minutes`가 없는데 평점이 있으면 행을 만들지 않는다(`issues.ratingWithoutMinutes`)
-- 팀 단위: 그 팀에 뛴 선수가 11명 이상일 때만 쓴다(아니면 `issues.incompleteTeam`). `players[]`가 비면 쓰지 않고 저장된 값을 둔다(`issues.noPlayers`, 늦은 재수집이 채운다)
+- 값: null → NULL, 숫자 문자열 → 소수 둘째 자리 반올림, `"0"` → NULL(`zeroRating`. 8라운드쯤부터 미출전 교체가 `"0"`·`minutes 0`으로 오지만 그들은 뛰지 않아 행이 없다. 뛴 선수의 `"0"`은 로컬 원본 100경기에 1건), 숫자가 아님·0 미만·10 초과(반올림하면 0인 아주 작은 값도) → NULL(`badRating`, WARNING 로그 한 줄. 범위는 반올림 전에 본다). `minutes`가 없는데 평점이 있으면 행을 만들지 않는다(`issues.ratingWithoutMinutes`)
+- 뛴 선수 가운데 DB 열에 넣을 수 없는 항목은 그 항목만 뺀다(`issues.outOfRange`): 선수 id 1~2^31-1 밖, `minutes` 32767 초과, 100자로 자른 이름에 NUL이나 UTF-8로 바꿀 수 없는 문자. 미출전 항목은 행이 아니라 보지 않는다(로컬 원본에 미출전 선수 id 0 항목이 1건 있다)
+- 팀 단위: 그 팀에 뛴 선수가 11명 이상이고(아니면 `issues.incompleteTeam`) 평점이 있는 선수도 11명 이상일 때만 쓴다(아니면 `issues.fewRatings`). 통계·라인업처럼 덜 채워진 응답은 저장된 값을 덮지 않는다(로컬 원본 100경기 192팀은 모두 평점 있는 선수가 13명 이상이라 빠지는 팀이 없다). `players[]`가 비면 쓰지 않고 저장된 값을 둔다(`issues.noPlayers`, 늦은 재수집이 채운다)
 - 덮어쓰기: 같은 (경기, 선수)는 기준 시각(match_stats·lineups와 같은 경기별 `fetchedAt`)이 저장된 값보다 새롭거나 같을 때만 덮는다(아니면 `stale`). 새 원본에서 빠진 선수 행은 표에 남지만(DELETE 없음) 뷰 `current_match_player_ratings`(경기·팀별 가장 새 원본의 행만)가 숨긴다. 읽는 쪽(backend `RatingQuery`)은 뷰만 쓴다
-- SAVEPOINT 안에서 쓴다: 평점 쓰기 오류(예: V17 전 배포라 표가 없음, CHECK 위반)는 평점만 되돌리고 통계·라인업은 그대로 넣는다. 그때만 warnings `ratingsFailed`(partial)와 `details.ratingsError`
-- 결과와 `details.ratingCheck`: `{teams, rows, rated, nullRating, zeroRating, badRating, notPlayed, paired, unpaired, stale, issues}`. `rows` = `rated` + `nullRating`이고 `nullRating`은 `zeroRating`·`badRating`을 포함한다. `paired`는 쓴 시점의 짝 수다(뒤에 팀 명단 적재로 짝이 늘 수 있다). `issues`(이상한 선수 항목 `badPlayerEntry`, `ratingWithoutMinutes`, 같은 선수 두 번 `duplicatePlayer`, `noPlayers`, 한 팀의 선수 목록이 없음 `noTeam`(그 팀은 저장된 값을 둔다), 11명 미만 `incompleteTeam`, 경기에 없는 팀 `teamNotInMatch`)는 status를 바꾸지 않는다(화면용 보조 값이 경기 통계 적재를 partial로 만들지 않게)
+- SAVEPOINT 안에서 쓰고 짝 수(`paired`)도 그 안에서 센다: 평점 쓰기 오류(예: V17 전 배포라 표가 없음, CHECK 위반)는 평점만 되돌리고 통계·라인업은 그대로 넣는다. 그때만 warnings `ratingsFailed`(partial)와 `details.ratingsError`
+- 결과와 `details.ratingCheck`: `{teams, rows, rated, nullRating, zeroRating, badRating, notPlayed, paired, unpaired, stale, issues}`. `rows` = `rated` + `nullRating`이고 `nullRating`은 `zeroRating`·`badRating`을 포함한다. `paired`는 쓴 시점의 짝 수다(뒤에 팀 명단 적재로 짝이 늘 수 있다). `issues`(이상한 선수 항목 `badPlayerEntry`, `ratingWithoutMinutes`, 같은 선수 두 번 `duplicatePlayer`, `noPlayers`, 한 팀의 선수 목록이 없음 `noTeam`(그 팀은 저장된 값을 둔다), DB 열 범위 밖 `outOfRange`, 뛴 선수 11명 미만 `incompleteTeam`·평점 있는 선수 11명 미만 `fewRatings`(두 경우 모두 그 팀은 저장된 값을 둔다), 경기에 없는 팀 `teamNotInMatch`)는 status를 바꾸지 않는다(화면용 보조 값이 경기 통계 적재를 partial로 만들지 않게)
 - `api-football-lineups`(경기 전 원본)는 평점을 쓰지 않는다
 
 **평점 백필 `{"mode": "ratings"}`** (`load_to_rds/ratings_backfill.py`, 수동. 배포 때 한 번)
 - 저장된 `api-football-fixtures` 원본 전부를 오래된 것부터 읽어 평점 표만 쓴다. 경기는 읽기만 해서 찾는다: `matches.apifootball_fixture_id`·match_stats·lineups·`players.apifootball_id`를 바꾸지 않고 예상 선발 재계산도 돌지 않는다. 쓰기 규칙이 평소와 같아 다시 돌려도 결과가 같다
-- 원본마다 자기 트랜잭션 + 적재 잠금. 읽을 수 없는 원본은 건너뛰고 `badKeys`로 알린다. 남은 시간이 60초보다 적으면 멈추고 `next`(예: `{"mode": "ratings", "after": "<마지막 키>"}`)를 돌려준다. 그 event로 이어 한다
+- 원본마다 자기 트랜잭션 + 적재 잠금. 읽을 수 없는 원본은 건너뛰고 `badKeys`로 알린다(partial). 남은 시간이 120초보다 적으면(pending과 같다) 멈추고 `next`(예: `{"mode": "ratings", "after": "<마지막 키>"}`)를 돌려준다. 그 event로 이어 한다
 - `collection_runs`에 실행 한 행(source `load-ratings`). details에 `key`·`skippedBy`를 넣지 않아 pending의 '완료' 판정·noFplStarters 다시 적재·예상 선발 입력 판정에 영향이 없다. `/api/meta/freshness`의 `oldestSuccessAt` 계산에서는 빠진다(한 번만 도는 실행이라)
 
 ```powershell

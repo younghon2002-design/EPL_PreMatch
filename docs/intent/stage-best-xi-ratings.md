@@ -12,6 +12,7 @@
 5. top_player는 라운드 최고 선수(MVP) 표시용으로 저장한다.
 6. 선정 횟수 순위: 저장된 베스트 11 기준, 포지션 필터 gkp·def·mid·fwd, 공동 순위는 기존 규칙(1,1,3).
 7. 평점 = 이미 수집 중인 API-Football /fixtures?id= 원본(api-football-fixtures)의 players[].statistics[].games.rating. API-Football 추가 호출 0. 경기·선수별로 저장하고, 같은 경기의 더 새 원본이 오면 덮어쓴다. 선수 짝은 apifootball_id(사진과 같은 키), 짝이 없는 선수도 원본 이름으로 행은 남긴다.
+   - 한 팀에서 평점이 있는 선수가 11명 미만인 응답은 그 팀을 쓰지 않고 저장된 값을 둔다(통계·라인업의 '나쁜 응답은 덮지 않음'과 같은 생각, 12-5 리뷰 뒤 영훈).
 8. 평점 표시(API): 경기 상세 라인업의 선수별 평점, 선수 페이지 matchLog 경기별 평점 + 시즌 평균.
 9. 이미 저장된 이번 시즌 api-football-fixtures 원본으로 평점을 백필한다.
 10. API: GET /api/best-xi(최신 라운드 + 저장된 라운드 목록, 화면에서 옆으로 넘기기용), GET /api/best-xi/rounds/{round}, GET /api/best-xi/selections?position=gkp|def|mid|fwd(선정 횟수 순위). 선수 객체는 기존 선수 요약 모양(nameKo·photoUrl·shirtNumber 포함)을 따른다.
