@@ -15,7 +15,7 @@
 | `common/` | 함수들이 같이 쓰는 모듈: `config`(환경변수), `storage`(원본 저장), `db`(pg8000 연결·트랜잭션), `runs`(collection_runs 기록), `http`(외부 API GET·POST), `fpl`(FPL 호출 설정과 '경기별로 나눌 수 있는 기록인가' 판단), `teams`(football-data 팀 ID → API-Football 팀 ID·영어 위키백과 문서 제목, backend seed와 같은 값), 12-1부터 `names_ko`(선수 한글 이름·국적 사전 `names_ko.json`), `transfer_windows`(이적 시장 기간), `wiki`(위키백과·위키데이터 주소·User-Agent) |
 | `collect_football_data/` | football-data.org 시즌 전체 경기·순위 |
 | `collect_fpl/` | FPL bootstrap-static(선수·부상·팀·라운드), fixtures |
-| `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
+| `collect_fpl_history/` | FPL 라운드별 선수 기록(live) + 필요한 선수만 element-summary. 12-05부터 그 앞에 확정 라운드의 FPL 베스트 11(`dream-team`, 아래 '베스트 11·선수 평점'). `collect_fpl`의 최근 원본을 읽으므로 그 뒤에 실행 |
 | `collect_football_data_uk/` | football-data.co.uk 이번 시즌 E0.csv (경기별 xG) |
 | `collect_match_stats/` | API-Football 끝난 EPL 경기의 경기 정보·통계·실제 라인업 (경기 ID 조회 1회 = 경기 1개) + 지난 7일 놓친 경기 백필(`backfill.py`). PLAN 9절 collect-match-stats |
 | `collect_lineups/` | API-Football 킥오프 전 EPL 공식 선발 (킥오프까지 35분 안의 경기만, 5분마다, 경기 ID 조회 1회 = 경기 1개). PLAN 9절 collect-lineups |
@@ -73,10 +73,11 @@
 | `football-data-standings` | collect-football-data | standings (TOTAL 표) |
 | `fpl-bootstrap` | collect-fpl | players (팀은 `teams.fpl_id`로 매핑, aliases는 그대로) |
 | `fpl-fixtures` | collect-fpl | `matches.fpl_fixture_id`만 (시즌 안의 홈·원정 팀 쌍으로 매칭) |
+| `fpl-best-xi` | collect-fpl-history | best_xi_rounds·best_xi_players (V17, 12-05). 새 라운드만 넣고 고치지 않는다(아래 '베스트 11·선수 평점') |
 | `fpl-history` | collect-fpl-history | player_match_stats (끝난 경기만, 출전 0분은 저장 안 함) |
 | `football-data-uk-e0` (.csv) | collect-football-data-uk | `matches.home_xg`, `away_xg`, `xg_source`만 (팀 이름은 `teams.fduk_name`, 배당은 원본에만) |
 | `football-data-uk-history` | collect-football-data-uk (`{"mode": "history"}`) | fduk_results(V8): 2011/12~2025/26 결과. 15시즌 CSV를 JSON 묶음 하나에 담는다(아래 'Elo 기준선') |
-| `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id` |
+| `api-football-fixtures` | collect-match-stats | `matches.apifootball_fixture_id`, match_stats(팀별 통계 원본), lineups(kind=actual), `players.apifootball_id`, 12-05부터 match_player_ratings(V17 선수 평점) |
 | `api-football-lineups` | collect-lineups | `matches.apifootball_fixture_id`, lineups(kind=official), `players.apifootball_id` (시작 전 원본만. actual과 따로 둔다) |
 | `football-data-teams` | collect-player-info (`fd-squads`) | players.footballdata_id·fd_birth_date·nationality, 이어서 사전 → name_ko·nationality_ko (12-1, 아래 '선수 정보') |
 | `api-football-squads` | collect-player-info (`af-squads`) | players.apifootball_id·apifootball_match·shirt_number (12-1) |
@@ -95,7 +96,8 @@
 | fpl-history | element-summary에 그 라운드 항목이 없음 `noRoundInSummary` |
 | football-data-uk-e0 | 쉼표만 있는 줄 `blankLine`, 날짜 `badDate`, 빈 팀 이름 `noTeamName`, xG가 숫자 아님 `badXg` |
 | football-data-uk-history | 쉼표만 있는 줄 `blankLine`(예상된 건너뛰기). 그 밖의 이상한 값은 행을 건너뛰지 않고 묶음 전체가 실패한다(시즌 하나가 틀리면 Elo가 틀리므로) |
-| api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다 |
+| api-football-* | warnings: 선발 pos 없음 `noPosition`·모르는 값 `unknownPosition`(그 선수만 뺌), grid 형식 `badGrid`(grid만 null), 경기에 없는 팀의 라인업 `lineupTeamNotInMatch`. 실제 선발 원본에서 빠진 부분은 쓰지 않고 저장된 값을 둔다(수집 쪽 '다 온 응답'과 같은 기준): 두 팀 통계가 다 없거나 빈 배열 `noStatistics`, 한 팀만 `incompleteStatistics`, 선발(`startXI`)이 11명이 아닌 팀 `incompleteTeamLineup`, 라인업이 없는 팀 `noTeamLineup`. 그래서 다시 받은 응답이 더 나빠도(`fetchedAt`이 더 새로워도) 좋은 값을 덮지 않는다. 선수 평점(12-05)의 이상한 값은 warnings가 아니라 결과의 `ratingCheck`에 남고 status를 바꾸지 않는다. 평점 쓰기 실패만 warnings `ratingsFailed`(partial) |
+| fpl-best-xi | 그 라운드만 건너뛴다(partial, 다음 누적 묶음 적재 때 다시 시도): 라운드 번호 `badRound`, finished·data_checked가 아님 `notChecked`, 11명·자리·포지션·포메이션(GKP 1·DEF 3~5·MID 2~5·FWD 1~3)이 이상함 `badTeam`, 12명 중 players에 없는 선수 `unknownPlayer`, 모르는 FPL 팀 `unknownTeam`. 이미 저장된 라운드는 `alreadyStored`(예상된 건너뛰기, 값이 달라도 그대로) |
 | fpl-history | warnings: live가 비어 받은 라운드가 없음 `noRounds` |
 | model-predictions | 킥오프 뒤에 계산한 줄 `afterKickoff`(예상된 건너뛰기, 이력에도 쓰지 않음). warnings: CSV 킥오프가 DB와 다름 `kickoffDiffers`, `matches.apifootball_fixture_id`가 CSV `fixture_id`와 다름 `fixtureIdMismatch`(둘 다 partial, 적재는 함). 팀 ID를 모름·경기가 없음·같은 쌍이 둘·같은 계산에 다른 값이면 파일 전체가 실패한다 |
 | model-ratings·simulation·performance | warnings: `fixtureId`로 경기를 못 찾음 `unknownFixture`·이력이 두 경기를 가리킴 `ambiguousFixture`(모두 partial, `matchId`는 null). 결과의 `teams`는 우리 팀 요약으로 바꾼 팀 객체 수다(파일 형식이 응답 형식과 늘 달라 바꾸는 것이 정상이라 경고가 아니다). `modelVersion`이 없거나 모름, 팀 객체에 정수 `apifootballId`가 없음, 그 ID가 `teams.apifootball_id`에 없음, simulation `titleTrend`가 `[{afterRound, items: [{team, p}]}]`가 아님, `matchId` 키가 있음이면 파일 전체가 실패한다 |
@@ -150,6 +152,42 @@ intent `docs/intent/stage-player-info.md`, 응답은 `docs/api/conventions.md` '
 **보일 생년월일**은 backend `PlayerInfo`가 출처별 값(FPL·football-data·위키데이터)에서 고른다(conventions '생년월일').
 
 **로컬 확인** (외부 호출 없음): `scripts\research_to_raw.py`가 12-1 조사 원본(`data/research/`)을 수집 형식으로 `data/raw/`에 옮기고, `run_local.py load_to_rds --set source=<원본>`으로 로컬 DB에 적재한다. 검수 도구: `scripts\names_review_list.py`(주요 100명), `scripts\names_ko_vs_wikidata.py`(사전 ↔ 위키데이터 한국어 라벨).
+
+## 베스트 11·선수 평점 (12-05)
+
+intent `docs/intent/stage-best-xi-ratings.md`, 응답은 `docs/api/conventions.md` '베스트 11과 선수 평점', 배포·첫 실행은 `infra/runbook.md` 1-j.
+
+**베스트 11 수집** (`collect_fpl_history`의 첫 단계, 라운드 기록 수집 앞. 새 함수·예약이 없다)
+- 후보: 가장 최근 `fpl-bootstrap` 원본 `events[]`에서 `finished`이고 `data_checked`인 라운드(`common/fpl.checked_rounds`). 시즌은 라운드 마감일로 정한다(`season_of_events`)
+- 이미 받은 라운드: 가장 최근 `fpl-best-xi` 원본 하나만 읽는다. 묶음이 누적 스냅숏이라 거기에 지금까지 받은 라운드가 다 있다. 시즌이 다르면 빈 것으로 본다
+- 남은 라운드를 오래된 순으로 `/api/dream-team/{event}/`, 한 실행 최대 20회(`MAX_BEST_XI_CALLS`), 1.5초 간격(라운드 기록 수집과 같이 센다). 할 일이 없으면 자리 잡기·호출·원본 저장이 모두 0이다(평소 4시간 예약 대부분)
+- 응답 확인(`dream_team_problem`): 11명, element가 서로 다름, 자리 1~11이 한 번씩, 정수 점수, `top_player {id, points}`, 12명이 bootstrap에 있음. 다르면 `run.failed`에 남기고 묶음에 넣지 않는다(다음 실행이 다시 부른다)
+- 스냅숏: 12명(11명 + top)의 `element_type`·`code`는 bootstrap에서, 팀은 그 라운드 FPL fixtures의 `stats.bps` 홈/원정 선수 목록에서 읽는다(`teams_by_round`, 그 라운드 당시 팀). 거기 없으면 bootstrap의 지금 팀이고 `teamFrom: "bootstrap"`으로 표시한다(결과 `teamFromBootstrap` 수)
+- 원본 `fpl-best-xi`: `{season, previousKey, bootstrapKey, fixturesKey, newRounds, rounds: {"N": {event, dreamTeam, elements, fetchedAt}}, run}`. 새 라운드나 호출 실패가 있을 때만 저장한다. 앞 묶음의 라운드는 그대로 옮긴다
+- 결과 `bestXi {status, key, newRounds, alreadySaved, calls, failed, skipped, teamFromBootstrap}`. 베스트 11과 라운드 기록 중 하나라도 호출 실패·시간 부족이면 함수 `status`가 failed(ERROR 한 줄)다. 403은 그 라운드만 빠지고 다음 실행이 다시 부른다. 상한(`skipped.roundsOverLimit`)은 실패가 아니다
+
+**베스트 11 적재** (`load_to_rds/best_xi.py`, 스냅숏 source라 가장 새 묶음 하나만)
+- 라운드마다 `INSERT INTO best_xi_rounds ... ON CONFLICT DO NOTHING RETURNING round`. 새로 들어간 라운드만 11명을 넣는다. 이미 있으면 `alreadyStored`로 세고 값이 달라도 바꾸지 않는다. 두 표에는 UPDATE 문이 없고 `epl_loader`에도 UPDATE 권한이 없다(`infra/sql/loader-role.sql`)
+- 넣지 않는 라운드는 위 '그 행만 건너뛰는 값' 표의 `fpl-best-xi` 행. 다음 누적 묶음을 적재할 때 다시 시도된다(또는 `{"source": "fpl-best-xi", "key": ...}`)
+- 결과 `upserted` = 새로 넣은 라운드 수, `details.bestXiRounds {new: [라운드], alreadyStored: 수, skipped: {라운드: 이유}}`
+
+**선수 평점** (`load_to_rds/player_ratings.py`, `api-football-fixtures` 적재 안에서)
+- `players[].statistics[0].games`의 `minutes`·`rating`. 뛴 선수(`minutes` 1 이상)만 `match_player_ratings`에 한 행이다. 선수 짝(`players.apifootball_id`)은 저장하지 않고 읽을 때 잇는다(팀 명단 적재로 짝이 나중에 생겨도 다시 적재 없이 붙는다)
+- 값: null → NULL, 숫자 문자열 → 소수 둘째 자리 반올림, `"0"` → NULL(`zeroRating`. 8라운드쯤부터 미출전 교체가 `"0"`·`minutes 0`으로 오지만 그들은 뛰지 않아 행이 없다. 뛴 선수의 `"0"`은 로컬 원본 100경기에 1건), 숫자가 아님·0 미만·10 초과 → NULL(`badRating`, WARNING 로그 한 줄). `minutes`가 없는데 평점이 있으면 행을 만들지 않는다(`issues.ratingWithoutMinutes`)
+- 팀 단위: 그 팀에 뛴 선수가 11명 이상일 때만 쓴다(아니면 `issues.incompleteTeam`). `players[]`가 비면 쓰지 않고 저장된 값을 둔다(`issues.noPlayers`, 늦은 재수집이 채운다)
+- 덮어쓰기: 같은 (경기, 선수)는 기준 시각(match_stats·lineups와 같은 경기별 `fetchedAt`)이 저장된 값보다 새롭거나 같을 때만 덮는다(아니면 `stale`). 새 원본에서 빠진 선수 행은 표에 남지만(DELETE 없음) 뷰 `current_match_player_ratings`(경기·팀별 가장 새 원본의 행만)가 숨긴다. 읽는 쪽(backend `RatingQuery`)은 뷰만 쓴다
+- SAVEPOINT 안에서 쓴다: 평점 쓰기 오류(예: V17 전 배포라 표가 없음, CHECK 위반)는 평점만 되돌리고 통계·라인업은 그대로 넣는다. 그때만 warnings `ratingsFailed`(partial)와 `details.ratingsError`
+- 결과와 `details.ratingCheck`: `{teams, rows, rated, nullRating, zeroRating, badRating, notPlayed, paired, unpaired, stale, issues}`. `rows` = `rated` + `nullRating`이고 `nullRating`은 `zeroRating`·`badRating`을 포함한다. `paired`는 쓴 시점의 짝 수다(뒤에 팀 명단 적재로 짝이 늘 수 있다). `issues`(이상한 선수 항목 `badPlayerEntry`, `ratingWithoutMinutes`, 같은 선수 두 번 `duplicatePlayer`, `noPlayers`, 한 팀의 선수 목록이 없음 `noTeam`(그 팀은 저장된 값을 둔다), 11명 미만 `incompleteTeam`, 경기에 없는 팀 `teamNotInMatch`)는 status를 바꾸지 않는다(화면용 보조 값이 경기 통계 적재를 partial로 만들지 않게)
+- `api-football-lineups`(경기 전 원본)는 평점을 쓰지 않는다
+
+**평점 백필 `{"mode": "ratings"}`** (`load_to_rds/ratings_backfill.py`, 수동. 배포 때 한 번)
+- 저장된 `api-football-fixtures` 원본 전부를 오래된 것부터 읽어 평점 표만 쓴다. 경기는 읽기만 해서 찾는다: `matches.apifootball_fixture_id`·match_stats·lineups·`players.apifootball_id`를 바꾸지 않고 예상 선발 재계산도 돌지 않는다. 쓰기 규칙이 평소와 같아 다시 돌려도 결과가 같다
+- 원본마다 자기 트랜잭션 + 적재 잠금. 읽을 수 없는 원본은 건너뛰고 `badKeys`로 알린다. 남은 시간이 60초보다 적으면 멈추고 `next`(예: `{"mode": "ratings", "after": "<마지막 키>"}`)를 돌려준다. 그 event로 이어 한다
+- `collection_runs`에 실행 한 행(source `load-ratings`). details에 `key`·`skippedBy`를 넣지 않아 pending의 '완료' 판정·noFplStarters 다시 적재·예상 선발 입력 판정에 영향이 없다. `/api/meta/freshness`의 `oldestSuccessAt` 계산에서는 빠진다(한 번만 도는 실행이라)
+
+```powershell
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=ratings
+```
 
 ## 환경변수
 
@@ -335,7 +373,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=n
 
 1. `football-data-matches` (경기), `football-data-standings` (순위)
 2. `fpl-bootstrap` (선수. 팀만 있으면 된다)
-3. `fpl-fixtures` (1의 경기에 FPL 경기 번호 연결)
+3. `fpl-fixtures` (1의 경기에 FPL 경기 번호 연결), `fpl-best-xi` (12-05 베스트 11. 2의 선수와 팀이 필요)
 4. `fpl-history` (2의 선수와 3의 연결이 필요)
 5. `football-data-uk-e0` (1의 경기와 V5의 `teams.fduk_name`이 필요), `football-data-uk-history` (과거 시즌, 한 번만. 앞 단계가 필요 없다)
 6. `api-football-fixtures` (1의 경기, 2의 선수, 4의 FPL 선발이 필요. V6의 `players.apifootball_id`에 매핑을 저장한다. 원본 묶음이 여럿이면 `--set key=...`로 하나씩. 3-3a에 적재한 묶음을 다시 적재하면 `grid`가 채워진다)
@@ -348,6 +386,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=f
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-standings
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-bootstrap
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-fixtures
+lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-best-xi
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=fpl-history
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-e0
 lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=football-data-uk-history
@@ -358,7 +397,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set source=n
 
 `--set KEY=VALUE`는 따옴표 없이 event 필드를 넣는다(여러 번 쓸 수 있고, 값은 JSON으로 읽히면 숫자·목록, 아니면 문자열. `true`·`false`는 대소문자와 관계없이 불리언이라 `--set refetch=False`도 거짓이다). `collect_match_stats`의 `refetch`는 불리언만 받는다(문자열 `"false"`는 오류). JSON을 그대로 넘기려면 `--event`나 `--event-file event.json`을 쓴다. Windows PowerShell 5.1은 인자 안의 큰따옴표를 지우므로 `--event`에는 `'{\"season\": 2026}'`처럼 `\"`를 써야 한다.
 
-load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래), `{"mode": "lineups"}`(예상 선발 rule-v1만 다시 계산, 아래) 중 하나다. 적재가 커밋된 뒤에는 같은 실행에서 Elo 기준선 → 예상 선발 순으로 필요할 때만 계산한다(`handler.AFTER_LOAD_STEPS`, 하나가 실패해도 다른 것과 적재 결과는 그대로).
+load_to_rds의 event는 `{"source": ...}`(가장 최근 원본, `--set source=...`), `{"source": ..., "key": "raw/.../1425.json"}`(지정한 원본, `--set key=...`도 함께), S3 업로드 이벤트(`Records[0].s3.object.key`), `{"mode": "pending"}`(밀린 원본 모두, 아래), `{"mode": "elo"}`(Elo 기준선만 다시 계산, 아래), `{"mode": "lineups"}`(예상 선발 rule-v1만 다시 계산, 아래), `{"mode": "ratings"}`(12-05, 저장된 API-Football 원본으로 선수 평점만 다시 쓰기, 아래 '베스트 11·선수 평점') 중 하나다. 적재가 커밋된 뒤에는 같은 실행에서 Elo 기준선 → 예상 선발 순으로 필요할 때만 계산한다(`handler.AFTER_LOAD_STEPS`, 하나가 실패해도 다른 것과 적재 결과는 그대로).
 
 **밀린 원본 적재 (`pending` 모드, 5분마다 예약 실행(`cron(3/5)`, 라인업 수집 3분 뒤)·세션 시작)**: `{"mode": "pending", "days": 2, "entryPoint": "schedule"}`는 최근 `days`일(UTC 날짜 폴더, 1~60, 기본 2) 원본 가운데 아직 적재하지 않은 것을 위 적재 순서대로 한 연결에서 적재한다. `entryPoint`(`manual`·`schedule`·`session-start`, 기본 `manual`)는 요약 로그에만 쓴다.
 
@@ -367,7 +406,7 @@ lambdas\.venv\Scripts\python.exe lambdas\run_local.py load_to_rds --set mode=pen
 ```
 
 - 원본마다 `collection_runs.details.key`로 상태를 본다. 적재가 시작할 때 `{key}`를 먼저 넣고, 끝까지 돈 적재만 `details.skippedBy`를 남긴다. 그것이 '완료'다(success·partial, 수집 실패 묶음이라 넣은 것이 없는 failed 포함)
-- 스냅숏 source(`football-data-*`, `fpl-bootstrap`, `fpl-fixtures`, `football-data-uk-e0`, `football-data-uk-history`, 매번 전체를 받는다)는 마지막 완료보다 새 원본 가운데 가장 최근 하나만, 증분 source(`fpl-history`, `api-football-*`)는 완료되지 않은 원본을 모두 시각 순으로 적재한다
+- 스냅숏 source(`football-data-*`, `fpl-bootstrap`, `fpl-fixtures`, `fpl-best-xi`(누적 묶음), `football-data-uk-e0`, `football-data-uk-history`, 매번 전체를 받는다)는 마지막 완료보다 새 원본 가운데 가장 최근 하나만, 증분 source(`fpl-history`, `api-football-*`)는 완료되지 않은 원본을 모두 시각 순으로 적재한다
 - **fpl-history 뒤 다시 적재**: 마지막 완료에 `warnings.noFplStarters`가 있던 `api-football-fixtures` 원본은 그 뒤에 `fpl-history` 적재가 끝났으면 다시 적재한다. PLAN 9절 '그날 API 원본 다시 적재'를 실제로 FPL 선발이 비었던 묶음으로 좁힌 것이다
 - 적재 예외로 끝난 실패와 15분 넘게 `running`인 행(시간 초과·강제 종료)은 시도로 센다. 마지막 완료 뒤 3번이면 포기하고(`gaveUp`, `gaveUpKeys`) `--set source=... --set key=...`로 직접 적재한다. 15분 안의 `running`은 다른 적재가 하는 중이라 건너뛴다
 - 원본 하나가 실패해도 다음 원본으로 넘어간다. 연결이 끊기면(`InterfaceError`) 멈추고 다음 실행이 이어 받는다
