@@ -235,6 +235,8 @@
   flex: 1;
   min-width: 0;
   font-size: 14px;
+  word-break: keep-all; /* 팀 이름이 글자 중간에서 끊기지 않게 (넘치면 그때만 아무 데서나) */
+  overflow-wrap: anywhere;
 }
 
 .fee {
