@@ -114,8 +114,8 @@ const FEE_LABEL = { undisclosed: '비공개', free: '자유 이적' }
 /** 이적료 배지: 임대는 '임대'(끝 날짜가 있으면 붙인다), 금액은 원문, 비공개·자유 이적, 그 밖은 원문 또는 '정보 없음' */
 export function transferFee(t) {
   if (t.type === 'loan') return t.loanEndDate ? `임대 · ${fmtBirth(t.loanEndDate)}까지` : '임대'
-  if (t.feeType === 'amount') return t.fee ?? '금액'
-  return FEE_LABEL[t.feeType] ?? t.fee ?? '정보 없음'
+  if (t.feeType === 'amount') return t.fee || '금액' // 빈 문자열("")도 빈 배지가 되지 않게
+  return FEE_LABEL[t.feeType] ?? (t.fee || '정보 없음')
 }
 /** 이적료 배지 색 종류: loan · amount · free · other */
 export const transferKind = (t) => (t.type === 'loan' ? 'loan' : t.feeType === 'amount' ? 'amount' : t.feeType === 'free' ? 'free' : 'other')
