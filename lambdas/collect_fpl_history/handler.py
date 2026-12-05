@@ -17,6 +17,17 @@ event:
 넣는다. 실패나 시간 부족이 있으면 status failed와 ERROR 로그 한 줄이고, 받은 것이 없어도 묶음은 저장한다(load_to_rds가
 collection_runs에 failed·partial로 남긴다). 잘못된 event·collect_fpl 원본 없음·같은 분의 두 번째 실행은 지금처럼 예외다.
 200 응답인데 모양이 다른 경우(KeyError 등)는 잡지 않는다.
+
+베스트 11 단계 (docs/intent/stage-best-xi-ratings.md, 위 수집 앞에 한다):
+    FPL 공식 라운드 베스트 11(/dream-team/{라운드}/)을 끝났고 점수 확인까지 끝난(finished·data_checked) 라운드만,
+    아직 저장하지 않은 라운드만 부른다. 원본(fpl-best-xi)은 누적 스냅숏이다: 가장 최근 원본 하나에 그 시즌에 저장한
+    라운드가 모두 있고, 새 원본은 그것을 그대로 옮기고 새 라운드를 더한다. 그래서 '이미 저장한 라운드'는 가장 최근
+    원본 하나만 읽어 안다(시즌이 다르면 없는 것으로 본다). 할 일이 없으면 자리도 잡지 않고 호출·저장 0이다.
+    라운드마다 선정 당시 선수 포지션(element_type)·FPL code·팀을 같이 남긴다. 팀은 그 라운드 경기의 bps 홈/원정
+    목록(fixtures)에서, 없으면 bootstrap의 지금 팀(teamFrom: bootstrap)이다.
+    호출 실패(403 등)와 응답 모양이 다른 라운드는 run.failed에 남기고 묶음에 넣지 않는다(다음 실행이 다시 부른다).
+    한 실행 최대 MAX_BEST_XI_CALLS번, 넘는 라운드는 skipped.roundsOverLimit(실패 아님, 다음 실행이 이어 받는다).
+    호출 간격은 아래 수집과 같은 Pacer로 센다. 결과는 Lambda 결과의 bestXi, 실패면 Lambda status도 failed다.
 """
 
 import logging
@@ -28,6 +39,10 @@ from common.deadline import Deadline
 
 COLLECTOR = "collect-fpl-history"
 SOURCE = "fpl-history"
+BEST_XI_SOURCE = "fpl-best-xi"
+# 평소 실행은 0번(새로 확정된 라운드 없음)이나 1번(주 1회)이다. 첫 백필은 1~13라운드 13번.
+# 20번 × (1.5초 + 응답 시간) ≈ 1분이라 아래 수집(제한 600초)의 시간을 크게 줄이지 않는다
+MAX_BEST_XI_CALLS = 20
 MAX_ROUND = 38
 # 1~10라운드 백필(11-08)은 5명이었다. 더블 게임위크 라운드는 그 두 팀 선수(약 50명)가 다 필요하다.
 # 150명 × (1.5초 + 응답 시간) ≈ 5분이라 38라운드 live 호출을 더해도 Lambda 15분 안에 든다
@@ -108,9 +123,113 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     max_summaries = parse_max_summaries(event)
     at = now or datetime.now(timezone.utc)
     pacer = Pacer(fetch, sleep)
+    best_xi = collect_best_xi(bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at, context)
     with storage.reserve(store, [storage.raw_key(SOURCE, at)]):
-        return _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at,
-                        Deadline(context))
+        result = _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at,
+                          Deadline(context))
+    result["bestXi"] = best_xi
+    if best_xi["status"] == "failed":
+        result["status"] = "failed"
+    return result
+
+
+def saved_best_xi(store, season):
+    """(가장 최근 fpl-best-xi 키, 그 원본의 rounds). 원본이 없거나 시즌이 다르면 (None, {})."""
+    key = storage.latest_raw_key(store, BEST_XI_SOURCE)
+    if key is None or season is None:
+        return None, {}
+    previous = storage.load_raw(store, key)
+    if previous.get("season") != season:
+        return None, {}
+    return key, previous.get("rounds") or {}
+
+
+def collect_best_xi(bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at, context):
+    """베스트 11 단계의 결과(Lambda 결과의 bestXi). 할 일이 없으면 자리·호출·저장 없이 key None."""
+    events = bootstrap["events"]
+    season = fpl.season_of_events(events)
+    previous_key, saved = saved_best_xi(store, season)
+    missing = [r for r in fpl.checked_rounds(events) if str(r) not in saved] if season is not None else []
+    if not missing:
+        return {"status": "success", "key": None, "newRounds": [], "alreadySaved": sorted(int(r) for r in saved),
+                "calls": 0, "failed": [], "skipped": {}, "teamFromBootstrap": 0}
+    with storage.reserve(store, [storage.raw_key(BEST_XI_SOURCE, at)]):
+        return _collect_best_xi(season, missing, previous_key, saved, bootstrap_key, bootstrap, fixtures_key,
+                                fixtures, pacer, store, at, Deadline(context))
+
+
+def _best_xi_problem(body, elements):
+    """응답을 묶음에 넣을 수 없는 이유, 넣을 수 있으면 None. 스냅숏에 쓸 선수가 bootstrap에 없어도 넣지 않는다."""
+    problem = fpl.dream_team_problem(body)
+    if problem is not None:
+        return problem
+    unknown = sorted(({p["element"] for p in body["team"]} | {body["top_player"]["id"]}) - elements.keys())
+    return f"elements not in bootstrap: {unknown}" if unknown else None
+
+
+def _element_snapshot(body, elements, round_teams):
+    """{str(element): 선정 당시 element_type·code·팀}. 팀은 그 라운드 bps 목록, 없으면 bootstrap의 지금 팀."""
+    out = {}
+    for element_id in [p["element"] for p in body["team"]] + [body["top_player"]["id"]]:
+        element = elements[element_id]
+        team = round_teams.get(element_id)
+        out[str(element_id)] = {"element_type": element["element_type"], "code": element["code"],
+                                "team": element["team"] if team is None else team,
+                                "teamFrom": "bootstrap" if team is None else "fixtures"}
+    return out
+
+
+def _collect_best_xi(season, missing, previous_key, saved, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer,
+                     store, at, deadline):
+    elements = {e["id"]: e for e in bootstrap["elements"]}
+    events = {e["id"]: e for e in bootstrap["events"]}
+    calls, failed, new, over_time = 0, [], {}, []
+    for r in missing[:MAX_BEST_XI_CALLS]:
+        if over_time or not deadline.allows(pacer.interval()):
+            over_time.append(r)   # 한 번 모자라면 남은 라운드는 모두 부르지 않는다
+            continue
+        path = f"/dream-team/{r}/"
+        calls += 1
+        try:
+            body = pacer.get(path)
+        except http.FetchError as e:
+            failed.append({"path": path, "error": http.failure_text(e)})
+            continue
+        problem = _best_xi_problem(body, elements)
+        if problem is not None:
+            failed.append({"path": path, "error": f"unexpected dream-team body: {problem}"})
+            continue
+        new[str(r)] = {"event": {k: events[r].get(k) for k in ("id", "deadline_time", "finished", "data_checked")},
+                       "dreamTeam": body,
+                       "elements": _element_snapshot(body, elements, fpl.teams_by_round(fixtures, r)),
+                       "fetchedAt": at.isoformat()}
+    over_limit = missing[MAX_BEST_XI_CALLS:]
+    skipped = {k: v for k, v in {"roundsOverTime": over_time, "roundsOverLimit": over_limit}.items() if v}
+    status = "failed" if failed or over_time else "success"
+    new_rounds = sorted(int(r) for r in new)
+    bundle = {
+        "season": season,
+        "previousKey": previous_key,
+        "bootstrapKey": bootstrap_key,
+        "fixturesKey": fixtures_key,
+        "newRounds": new_rounds,
+        # 누적 스냅숏: 앞 원본의 라운드를 그대로 옮기고 새 라운드를 더한다 (저장한 라운드는 고치지 않는다)
+        "rounds": dict(sorted({**new, **saved}.items(), key=lambda item: int(item[0]))),
+        "run": {"collector": COLLECTOR, "status": status, "calls": calls, "quota": None, "failed": failed,
+                "failedDates": [], "stoppedBy": None, "skipped": skipped},
+    }
+    key = storage.save_raw(store, BEST_XI_SOURCE, bundle, at)
+    result = {"status": status, "key": key, "newRounds": new_rounds, "alreadySaved": sorted(int(r) for r in saved),
+              "calls": calls, "failed": failed, "skipped": skipped,
+              "teamFromBootstrap": sum(e["teamFrom"] == "bootstrap" for r in new.values()
+                                       for e in r["elements"].values())}
+    if status == "failed":
+        log.error("collect-fpl-history best XI failed: calls failed %s; out of Lambda time: rounds %s; saved %s",
+                  failed, over_time, key)
+    if over_limit:
+        log.warning("best XI limit %d reached; rounds left for the next run: %s", MAX_BEST_XI_CALLS, over_limit)
+    log.info("Saved %s: best XI %s", key, result)
+    return result
 
 
 def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at, deadline):
