@@ -1,7 +1,9 @@
 package com.eplprematch.backend;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -82,6 +84,22 @@ class BestXiApiTests {
 			.andExpect(jsonPath("$.totalPoints").value(97))
 			.andExpect(jsonPath("$.players[10].id").value(99211))
 			.andExpect(jsonPath("$.players[10].team.id").value(64));
+	}
+
+	@Test
+	@Transactional
+	void positionStaysTheOneWhenSelectedAfterThePlayerMoves() throws Exception {
+		// Moss가 9라운드 FWD로 뽑힌 뒤 지금 포지션이 MID로 바뀌어도 상세·순위·필터는 선정 당시 포지션(FWD)을 쓴다
+		jdbc.update("UPDATE players SET position = 'MID' WHERE player_id = 99211");
+		call("/api/best-xi/rounds/9").andExpect(status().isOk())
+			.andExpect(jsonPath("$.formation").value("4-4-2"))
+			.andExpect(jsonPath("$.players[10].id").value(99211))
+			.andExpect(jsonPath("$.players[10].position").value("FWD"));
+		call("/api/best-xi/selections?position=fwd").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].webName", contains("Adams", "Silva", "Moss")))
+			.andExpect(jsonPath("$.items[2].position").value("FWD"));
+		call("/api/best-xi/selections?position=mid").andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].webName", not(hasItem("Moss"))));
 	}
 
 	@Test
