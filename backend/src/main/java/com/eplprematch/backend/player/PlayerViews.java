@@ -56,12 +56,10 @@ public final class PlayerViews {
 	}
 
 	/**
-	 * players 테이블의 시즌 누적. appearances만 이번 시즌 player_match_stats 행 수(= matchLog 길이)다: 0분 기록은 저장하지
-	 * 않으므로 출전 경기 수와 같다(5단계)
-	 */
-	/**
-	 * appearances는 matchLog 길이. averageRating은 matchLog 평점 중 null이 아닌 것의 단순 평균(소수 둘째 자리 HALF_UP, 없으면
-	 * null), ratedMatches는 그 경기 수 (V17)
+	 * players 테이블의 시즌 누적. appearances·averageRating·ratedMatches만 matchLog에서 센다. appearances는 이번 시즌
+	 * player_match_stats 행 수(= matchLog 길이)다: 0분 기록은 저장하지 않으므로 출전 경기 수와 같다(5단계).
+	 * averageRating은 matchLog 평점 중 null이 아닌 것의 단순 평균(소수 둘째 자리 HALF_UP, 없으면 null), ratedMatches는 그
+	 * 경기 수 (V17)
 	 */
 	public record SeasonStats(int appearances, int minutes, int starts, int goals, int assists, int cleanSheets,
 			int yellowCards, int redCards, int saves, BigDecimal xg, BigDecimal xa, BigDecimal averageRating,
