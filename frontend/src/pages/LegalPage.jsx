@@ -15,13 +15,14 @@ const NAV = [
 
 // 이용약관·개인정보처리방침 시행일: 내용을 바꾸면 여기 한 곳만 고친다
 const EFFECTIVE_DATE = '2026-12-08'
-// 문의 창구는 저장소 이슈 하나 (개인 이메일·이름은 싣지 않는다)
-const ISSUES_URL = 'https://github.com/younghon2002-design/EPL_PreMatch/issues'
+// 문의 창구: 저장소 GitHub 이슈 하나. 이 페이지의 문의·연락 링크는 모두 이 상수만 쓴다 (ContactLink)
+// 개인 이메일·이름은 싣지 않는다. 저장소는 제출 때 공개로 바꾼다 (그 전까지는 저장소 권한이 없는 사람에게 404)
+const CONTACT_URL = 'https://github.com/younghon2002-design/EPL_PreMatch/issues'
 // 보관 기간: 서버(C2)는 프로필 삭제(DELETE /api/profile, 관련 표 ON DELETE CASCADE)까지, 브라우저(C1)는 저장소를 지울 때까지
 const KEEP = GAME_SERVER ? '프로필을 삭제할 때까지' : '이 브라우저 저장소를 지울 때까지'
 
-const IssuesLink = () => (
-  <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer">GitHub 이슈</a>
+const ContactLink = () => (
+  <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">GitHub 이슈</a>
 )
 
 // 모델 › 데이터·고지 (시안 Legal). 약관·개인정보 문장은 코드에 있는 동작(프로필 삭제, 쿠키, 저장 위치)만 적는다
@@ -70,7 +71,7 @@ function LegalPage() {
           <section id="logo" className="panel">
             <h2 className={styles.h2}>로고·상표 고지</h2>
             <p>
-              리그와 구단의 이름·로고는 각 권리자의 상표이며, 경기와 팀을 식별하기 위한 목적으로만 표시합니다. 이 서비스는 프리미어리그 및 각 구단과 제휴하지 않았습니다. 권리자의 요청이 있으면 즉시 삭제합니다. 문의: <IssuesLink />
+              리그와 구단의 이름·로고는 각 권리자의 상표이며, 경기와 팀을 식별하기 위한 목적으로만 표시합니다. 이 서비스는 프리미어리그 및 각 구단과 제휴하지 않았습니다. 권리자의 요청이 있으면 즉시 삭제합니다. 문의: <ContactLink />
             </p>
           </section>
           <section id="terms" className="panel">
@@ -141,9 +142,9 @@ function LegalPage() {
                   : '브라우저의 사이트 데이터를 지우면 프로필·포인트·예측 기록이 함께 사라집니다'}
               </li>
               <li>
-                이용자 권리: 프로필 정보는 MY 페이지에서 볼 수 있습니다. 개인정보 열람·정정·삭제 요청과 문의는 <IssuesLink />로 남겨 주세요. 이슈는 누구나 볼 수 있으니 복구 코드는 적지 마세요
+                이용자 권리: 프로필 정보는 MY 페이지에서 볼 수 있습니다. 개인정보 열람·정정·삭제 요청과 문의는 <ContactLink />로 남겨 주세요. 이슈는 누구나 볼 수 있으니 복구 코드는 적지 마세요
               </li>
-              <li>개인정보 보호책임자: EPLPLUS 프로젝트 팀 (연락: <IssuesLink />)</li>
+              <li>개인정보 보호책임자: EPLPLUS 프로젝트 팀 (연락: <ContactLink />)</li>
             </ul>
             <p className="note">팬 투표는 프로필 없이 익명으로 집계합니다</p>
           </section>
@@ -169,7 +170,7 @@ function LegalPage() {
           <section id="feedback" className="panel">
             <h2 className={styles.h2}>피드백·버그 신고</h2>
             <p>
-              잘못된 확률·일정, 화면 오류를 발견하거나 그 밖에 문의할 것이 있으면 <IssuesLink />로 알려 주세요. 이슈는 누구나 볼 수 있으니 복구 코드 같은 개인 정보는 적지 마세요.
+              잘못된 확률·일정, 화면 오류를 발견하거나 그 밖에 문의할 것이 있으면 <ContactLink />로 알려 주세요. 이슈는 누구나 볼 수 있으니 복구 코드 같은 개인 정보는 적지 마세요.
             </p>
           </section>
         </div>
