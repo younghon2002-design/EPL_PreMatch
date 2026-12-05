@@ -17,11 +17,13 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     model-predictions → prediction_history, predictions(팀원 모델)                        (model-batch, 9-a 업로드 도구)
     model-ratings·model-simulation·model-performance → model_results                     (model-batch, 9-a 업로드 도구)
 
-event (여섯 중 하나):
+event (일곱 중 하나):
     {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
                                                                 "sources": [...]를 주면 그 원본 종류만)
     {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
     {"mode": "lineups"}                                         적재 없이 예상 선발 rule-v1만 다시 계산 (수동, 언제나 계산)
+    {"mode": "ratings", "after": "<키>"}                        저장된 api-football-fixtures 원본으로 선수 평점만 쓴다
+                                                                (V17 백필, load_to_rds/ratings_backfill.py, after는 선택)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
     {"source": "football-data-matches", "key": "raw/.../1425.json"}  지정한 원본
     S3 업로드 이벤트 {"Records": [{"s3": {"object": {"key": ...}}}]}   키에서 source를 읽는다(8단계용)
@@ -54,7 +56,7 @@ from common import api_football as af
 from common import db, runs, storage
 from load_to_rds import (api_football, best_xi, elo_baseline, football_data, football_data_uk,
                          football_data_uk_history, fpl, model_predictions, model_results, news, pending, player_info,
-                         predicted_lineups, wiki_transfers, wikidata_careers)
+                         predicted_lineups, ratings_backfill, wiki_transfers, wikidata_careers)
 
 log = logging.getLogger(__name__)
 
@@ -375,7 +377,21 @@ def handle_lineups(event, connect):
     return handle_manual_step(event, connect, "lineups", predicted_lineups)
 
 
-MODES = ("pending", "elo", "lineups")
+def handle_ratings(event, context, store, connect):
+    """선수 평점 백필 (mode ratings). 원본 적재·적재 뒤 계산은 하지 않는다."""
+    try:
+        after = ratings_backfill.parse_event(event)
+    except ratings_backfill.RatingsEventError as e:
+        raise LoadError(str(e)) from None
+    con = connect()
+    try:
+        check_schema(con)
+        return ratings_backfill.run(con, store, context, after, LOAD_LOCK_ID)
+    finally:
+        db.close_quietly(con)
+
+
+MODES = ("pending", "elo", "lineups", "ratings")
 
 
 def handler(event, context, *, store=None, connect=db.connect, now=None):
@@ -387,6 +403,8 @@ def handler(event, context, *, store=None, connect=db.connect, now=None):
     if isinstance(event, dict) and "mode" in event:
         if event["mode"] not in MODES:
             raise LoadError(f"Unknown mode: {event['mode']!r} (known: {', '.join(MODES)})")
+        if event["mode"] == "ratings":
+            return handle_ratings(event, context, store, connect)
         return handle_pending(event, context, store, connect, now)
     source, key = resolve(event, store)
     con = connect()
