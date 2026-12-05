@@ -10,10 +10,14 @@ export const STATUS_LABEL = { available: '출전 가능', doubt: '출전 의심'
 export const STATUS_BADGE = { available: 'badge-success', doubt: 'badge-warning', out: 'badge-danger' }
 const REASON_LABEL = { injury: '부상 결장', suspension: '징계 결장', unavailable: '스쿼드 제외' }
 
+/** 화면 이름: 한글 이름(nameKo) → 없으면 FPL 이름(webName) (12-01 선수 정보, conventions '선수 정보') */
+export const playerName = (p) => p?.nameKo ?? p?.name ?? p?.webName ?? '[선수]'
+
 export function normalizePlayer(p) {
   return {
     ...p,
-    name: p.name ?? p.webName ?? '[선수]',
+    name: playerName(p),
+    nameEn: p.nameKo && p.webName && p.webName !== p.nameKo ? p.webName : null, // 한글 + 원어로 보일 때 원어
     position: POS[p.position] ?? p.position,
     fplStatus: p.status in STATUS ? p.status : null,
     status: STATUS[p.status] ?? p.status ?? 'available',
@@ -41,3 +45,51 @@ export function absenceLine(p) {
 
 /** 비중(0~1, null 가능) → "18%" / "—" */
 export const sharePct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
+
+/** 등번호·나이·국적 한 줄 ("#9 · 25세 · 잉글랜드"). 없는 값은 빼고, 다 없으면 '' */
+export function profileLine(p) {
+  const parts = []
+  if (p.shirtNumber != null) parts.push(`#${p.shirtNumber}`)
+  if (p.age != null) parts.push(`${p.age}세`)
+  const nat = p.nationalityKo ?? p.nationality
+  if (nat) parts.push(nat)
+  return parts.join(' · ')
+}
+
+/** "2001-09-05" → "2001.09.05" */
+export const fmtBirth = (d) => (d ? d.replaceAll('-', '.') : null)
+
+/** 경력 연도: 같은 해면 "2019", 끝 없으면 "2019–", 시작 없으면 "–2024" (conventions '경력') */
+export function careerYears(c) {
+  const { fromYear: a, toYear: b } = c
+  if (a != null && b != null) return a === b ? String(a) : `${a}–${b}`
+  if (a != null) return `${a}–`
+  if (b != null) return `–${b}`
+  return '연도 미상'
+}
+
+/** 경력 구단 이름: 우리 팀이면 한글 팀 이름, 다른 구단은 위키데이터 한국어 라벨 → 없으면 영어 이름 */
+export const careerTeamName = (c) => c.team?.nameKo ?? c.teamNameKo ?? c.teamName ?? '—'
+
+/** 이적의 한쪽 {team, name}: 우리 팀이면 한글 팀 이름, 아니면 위키 표기 원문 */
+export const transferSideName = (side) => side?.team?.nameKo ?? side?.name ?? '—'
+
+const FEE_LABEL = { undisclosed: '비공개', free: '자유 이적' }
+/** 이적료 배지: 임대는 '임대'(끝 날짜가 있으면 붙인다), 금액은 원문, 비공개·자유 이적, 그 밖은 원문 또는 '정보 없음' */
+export function transferFee(t) {
+  if (t.type === 'loan') return t.loanEndDate ? `임대 · ${fmtBirth(t.loanEndDate)}까지` : '임대'
+  if (t.feeType === 'amount') return t.fee ?? '금액'
+  return FEE_LABEL[t.feeType] ?? t.fee ?? '정보 없음'
+}
+/** 이적료 배지 색 종류: loan · amount · free · other */
+export const transferKind = (t) => (t.type === 'loan' ? 'loan' : t.feeType === 'amount' ? 'amount' : t.feeType === 'free' ? 'free' : 'other')
+
+/** 이적 시장 창 "2026-06" → "2026 여름", "2026-01" → "2025–26 겨울" */
+export function windowLabel(w) {
+  const m = /^(\d{4})-(\d{2})$/.exec(w ?? '')
+  if (!m) return w ?? ''
+  const y = Number(m[1])
+  return m[2] === '01' ? `${y - 1}–${String(y).slice(2)} 겨울` : `${y} 여름`
+}
+
+export const WIKI_LICENSE_URL = 'https://creativecommons.org/licenses/by-sa/4.0/deed.ko'

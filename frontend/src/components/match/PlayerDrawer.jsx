@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../../api/endpoints.js'
 import { errorMessage } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
-import { POS_KO, STATUS_BADGE, normalizePlayer, statusLabel } from '../../lib/players.js'
+import { POS_KO, STATUS_BADGE, normalizePlayer, profileLine, statusLabel } from '../../lib/players.js'
 import { formatShortDate } from '../../lib/time.js'
 import { shortName } from '../../lib/teams.js'
 import PlayerAvatar from '../common/PlayerAvatar.jsx'
@@ -48,8 +48,12 @@ function PlayerDrawer({ matchId, playerId, onClose }) {
               <div className={styles.who}>
                 <PlayerAvatar player={p} size={52} />
                 <div>
-                  <h2 className={styles.name}>{p.name}</h2>
+                  <h2 className={styles.name}>
+                    {p.name}
+                    {p.nameEn && <span className={styles.nameEn} lang="en">{p.nameEn}</span>}
+                  </h2>
                   <p className="small muted">{p.team?.nameKo} · {POS_KO[p.position] ?? p.position ?? '포지션 정보 없음'}</p>
+                  {profileLine(p) && <p className="small muted">{profileLine(p)}</p>}
                 </div>
               </div>
               <div className={styles.status}>

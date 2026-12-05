@@ -38,9 +38,17 @@ function LegalPage() {
                 경기 결과·xG · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 라이선스에 따라 출처를 표기합니다
               </dd>
               <dt>API-Football (2023/24–현재)</dt>
-              <dd>경기 일정·결과·xG·선수 기록 · [제공사 이용약관에 따른 표기 문구]</dd>
+              <dd>경기 일정·결과·xG·선수 기록·선수 사진·등번호 · [제공사 이용약관에 따른 표기 문구]</dd>
               <dt>football-data.org · Fantasy Premier League</dt>
-              <dd>경기 일정·순위·팀 정보 · 부상·결장 정보</dd>
+              <dd>경기 일정·순위·팀 정보 · 부상·결장 정보 · 선수 생년월일·국적</dd>
+              <dt>위키백과 (영어판)</dt>
+              <dd>
+                이적·임대 기록 · <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> 라이선스에 따라 이적이 나오는 화면마다 출처와 원문 링크를 표기합니다
+              </dd>
+              <dt>위키데이터</dt>
+              <dd>
+                선수 경력(소속 팀 이력)·생년월일 · <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.ko" target="_blank" rel="noopener noreferrer">CC0</a>
+              </dd>
               <dt>football-data.co.uk</dt>
               <dd>과거 경기 결과·배당사 배당 · 모델 검증의 비교 기준으로만 사용합니다</dd>
               <dt>BBC Sport · Sky Sports · The Athletic</dt>

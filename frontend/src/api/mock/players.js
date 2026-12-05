@@ -23,6 +23,20 @@ const STATUS_SAMPLES = {
 }
 const GONE = { status: 'u', news: 'Joined another club on loan for the rest of the season', newsAddedAt: '2026-09-01T10:00:00Z', chanceOfPlayingNext: 0 }
 
+// 12-01 선수 정보 샘플: 한글 이름(13번부터는 사전에 없음 → null), 등번호(14번 없음), 생년월일·나이(13번 없음), 국적(15번 없음). 사진은 샘플이라 모두 null(이니셜)
+const NATS = [['England', '잉글랜드'], ['Spain', '스페인'], ['Brazil', '브라질'], ['France', '프랑스'], ['Netherlands', '네덜란드'], ['Norway', '노르웨이'], ['Portugal', '포르투갈']]
+function infoFor(n) {
+  const y = 1994 + ((n * 3) % 10)
+  const birthDate = n === 13 ? null : `${y}-${String(1 + (n % 9)).padStart(2, '0')}-${String(10 + (n % 18)).padStart(2, '0')}`
+  const [nationality, nationalityKo] = n === 15 ? [null, null] : NATS[n % NATS.length]
+  return {
+    nameKo: n <= 12 ? `[선수 ${n}]` : null, photoUrl: null, shirtNumber: n === 14 ? null : n,
+    birthDate, age: birthDate ? 2026 - y - (birthDate.slice(5) > '12-01' ? 1 : 0) : null, nationality, nationalityKo,
+  }
+}
+const lite = (p) => ({ nameKo: p.nameKo, photoUrl: p.photoUrl, shirtNumber: p.shirtNumber })
+const full = (p) => ({ ...lite(p), birthDate: p.birthDate, age: p.age, nationality: p.nationality, nationalityKo: p.nationalityKo })
+
 const r2 = (v) => Math.round(v * 100) / 100
 const isFin = (m) => m.status === 'FINISHED'
 const plays = (m, teamId) => m.home.id === teamId || m.away.id === teamId
@@ -37,7 +51,7 @@ export function rosterFor(team) {
     return {
       id: team.id * 100 + n, webName: `[선수 ${n}]`, position, n, weight, starter,
       status: s.status ?? 'a', news: s.news ?? '', newsAddedAt: s.newsAddedAt ?? null,
-      chanceOfPlayingNext: s.chanceOfPlayingNext ?? null, photoUrl: null,
+      chanceOfPlayingNext: s.chanceOfPlayingNext ?? null, ...infoFor(n),
     }
   })
 }
@@ -98,9 +112,9 @@ export function scorersFor(m, allMatches) {
   const side = (team) => {
     const log = teamLogs(team, allMatches).find(({ match }) => match.id === m.id)
     if (!log) return []
-    const names = new Map(rosterFor(team).map((p) => [p.id, p.webName]))
+    const names = new Map(rosterFor(team).map((p) => [p.id, p]))
     return [...log.rows].filter(([, s]) => s.goals > 0)
-      .map(([id, s]) => ({ id, webName: names.get(id), goals: s.goals }))
+      .map(([id, s]) => ({ id, webName: names.get(id).webName, goals: s.goals, nameKo: names.get(id).nameKo, photoUrl: null }))
       .sort((a, b) => b.goals - a.goals || a.webName.localeCompare(b.webName))
   }
   return { home: side(m.home), away: side(m.away) }
@@ -176,14 +190,14 @@ export function teamPlayers(team, allMatches) {
   const squadList = players.filter(inSquad)
   const squad = Object.fromEntries(LINES.map((l) => [LINE_KEY[l], squadList.filter((p) => p.position === l).sort(byMinutes)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
-      starts: p.totals.starts, minutes: p.totals.minutes }))]))
+      starts: p.totals.starts, minutes: p.totals.minutes, ...full(p) }))]))
   const unavailable = squadList.filter((p) => ['i', 's', 'd'].includes(p.status)).sort(byMinutes)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
-      chanceOfPlayingNext: p.chanceOfPlayingNext, attShare: p.attShare, dfnShare: p.dfnShare }))
+      chanceOfPlayingNext: p.chanceOfPlayingNext, attShare: p.attShare, dfnShare: p.dfnShare, nameKo: p.nameKo, photoUrl: p.photoUrl }))
   // keyPlayers 최대 6명 (11-27): 스쿼드(u·n 제외, GK·부상 포함)를 위 순서로
   const keyPlayers = [...squadList].sort(byShare).slice(0, 6)
     .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, chanceOfPlayingNext: p.chanceOfPlayingNext,
-      xg: p.totals.xg, xa: p.totals.xa, attShare: p.attShare, dfnShare: p.dfnShare, photoUrl: p.photoUrl }))
+      xg: p.totals.xg, xa: p.totals.xa, attShare: p.attShare, dfnShare: p.dfnShare, photoUrl: p.photoUrl, nameKo: p.nameKo }))
 
   // 시즌 주요 선발: 경기별 선발 줄 구성 중 가장 많은 것 + 포지션마다 선발 수·출전 시간 순 (StartingXiCalculator 흉내)
   const configs = logs.map(({ rows }) => {
@@ -197,10 +211,52 @@ export function teamPlayers(team, allMatches) {
   const need = { GKP: 1, ...Object.fromEntries(['DEF', 'MID', 'FWD'].map((l, i) => [l, Number(lineConfig.split('-')[i])])) }
   const lines = Object.fromEntries(LINES.map((l) => [LINE_KEY[l], squadList.filter((p) => p.position === l)
     .sort((a, b) => b.totals.starts - a.totals.starts || byMinutes(a, b)).slice(0, need[l])
-    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, starts: p.totals.starts, minutes: p.totals.minutes }))]))
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, starts: p.totals.starts, minutes: p.totals.minutes, ...lite(p) }))]))
   const startingXI = { basis: best ? 'fpl-starts' : 'default', formation: null, lineConfig,
     configMatches: best ? counts[best] : 0, matchCount: configs.length, lines }
-  return { startingXI, squad, unavailable, keyPlayers }
+  return { startingXI, squad, unavailable, keyPlayers, transfers: transfersOfTeam(team, players) }
+}
+
+// ── 이적(위키백과)·경력(위키데이터) 샘플 (12-01) ──
+const WIKI = 'https://en.wikipedia.org/w/index.php?title=List_of_English_football_transfers_summer_2026&oldid=1'
+const side = (team, name) => ({ team: team ?? null, name: team ? team.shortName ?? name : name })
+
+/** 팀 상세 transfers {window, in, out}: 들어온 선수 2명(이적·임대) + 짝 없는 선수 1명, 나간 선수 2명 */
+function transfersOfTeam(team, players) {
+  const by = (n) => players.find((p) => p.n === n)
+  const pl = (p) => ({ id: p.id, webName: p.webName, nameKo: p.nameKo, photoUrl: p.photoUrl })
+  const row = (date, type, p, playerName, other, fee, feeType, loanEndDate = null) =>
+    ({ date, type, player: p ? pl(p) : null, playerName, team: side(null, other), fee, feeType, loanEndDate, sourceUrl: WIKI })
+  return {
+    window: '2026-06',
+    in: [
+      row('2026-08-14', 'transfer', by(7), 'Example Seven', '[구단 이름]', '£52m', 'amount'),
+      row('2026-07-30', 'loan', by(14), 'Example Fourteen', '[구단 이름]', null, null, '2027-06-30'),
+      row('2026-07-01', 'transfer', null, '[선수 이름 원문]', '[구단 이름]', 'Free', 'free'),
+    ],
+    out: [
+      row('2026-08-22', 'transfer', null, '[선수 이름 원문]', '[구단 이름]', 'Undisclosed', 'undisclosed'),
+      row('2026-07-10', 'loan', by(16), 'Example Sixteen', '[구단 이름]', null, null, null),
+    ],
+  }
+}
+
+/** 선수 페이지 transfers·career: 짝수 번호 선수만 샘플이 있고, 홀수는 [] (짝 없는 선수) */
+function historyOf(p, team) {
+  if (p.n % 2 === 1) return { transfers: [], career: [] }
+  const ours = { team, name: team.shortName }
+  const transfers = [
+    { date: '2025-07-15', window: '2025-06', type: 'transfer', from: side(null, 'Example Town'), to: ours, fee: '£45m', feeType: 'amount', loanEndDate: null, sourceUrl: WIKI },
+    { date: '2026-01-20', window: '2026-01', type: 'loan', from: ours, to: side(null, 'Example City'), fee: null, feeType: null, loanEndDate: null, sourceUrl: WIKI.replace('summer_2026', '2025–26_winter') },
+  ].sort((a, b) => b.date.localeCompare(a.date))
+  const c = (fromYear, toYear, teamName, o = {}) => ({ fromYear, toYear, team: null, teamName, teamNameKo: null, loan: false, youth: false, current: false, ...o })
+  const career = [
+    c(2015, 2017, 'Example Town U21', { youth: true }),
+    c(2017, 2025, 'Example Town F.C.', { teamNameKo: '예시 타운' }),
+    c(2019, 2019, 'Example City F.C.', { loan: true }),
+    c(2025, null, team.name, { team, teamNameKo: team.nameKo, current: true }),
+  ]
+  return { transfers, career }
 }
 
 /** 선수 페이지 {player, seasonStats, upcoming, matchLog} 또는 null */
@@ -216,16 +272,17 @@ export function playerPage(id, teamsById, allMatches) {
   const upcoming = allMatches.filter((m) => !isFin(m) && plays(m, team.id)).slice(0, 5)
   return {
     player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
-      chanceOfPlayingNext: p.chanceOfPlayingNext, photoUrl: p.photoUrl, attShare: p.attShare, dfnShare: p.dfnShare, shareRank },
+      chanceOfPlayingNext: p.chanceOfPlayingNext, photoUrl: p.photoUrl, attShare: p.attShare, dfnShare: p.dfnShare, shareRank, ...full(p) },
     seasonStats: { ...p.totals },
     upcoming,
     matchLog,
+    ...historyOf(p, team),
   }
 }
 
 // ── 라인업 ──
 const slot = (p, line, order, extra = {}) => ({ id: p?.id ?? null, webName: p?.webName ?? null, position: p?.position ?? null,
-  line, order, grid: null, badge: null, inPredicted: null, ...extra })
+  line, order, grid: null, badge: null, inPredicted: null, nameKo: p?.nameKo ?? null, photoUrl: null, shirtNumber: p?.shirtNumber ?? null, ...extra })
 
 /** 예상 선발(rule-v1 흉내): 주전 11명, 결장(i·s)은 같은 포지션 교체 선수로. 출전 불투명(d)은 남기고 badge */
 function predictedXi(team) {
@@ -253,12 +310,12 @@ function confirmedXi(team, predicted, split) {
     const sw = changes[s.line]
     if (sw && !used.has(s.line) && s.order === 2) {
       used.add(s.line)
-      return { ...s, id: sw.id, webName: sw.webName, position: sw.position, inPredicted: false }
+      return { ...s, id: sw.id, webName: sw.webName, position: sw.position, inPredicted: false, ...lite(sw) }
     }
     return { ...s, inPredicted: true }
   })
   const fwd = xi.filter((s) => s.line === 'FWD')
-  if (fwd.length) Object.assign(fwd[fwd.length - 1], { id: null, webName: null, position: null, inPredicted: null })
+  if (fwd.length) Object.assign(fwd[fwd.length - 1], { id: null, webName: null, position: null, inPredicted: null, nameKo: null, photoUrl: null, shirtNumber: null })
   // 행 나누기: 미드필더를 split(예: [2, 3])로 나누면 4-2-3-1처럼 행이 5개
   const rows = [['GKP'], ['DEF'], ...(split ? split.map(() => ['MID']) : [['MID']]), ['FWD']]
   let midDone = 0
@@ -309,7 +366,7 @@ export function matchPlayer(m, playerId, teamsById, allMatches) {
   const recent = logs.filter(({ match, rows }) => match.kickoffAt < m.kickoffAt && rows.has(playerId))
     .slice(-5).reverse().map(({ match, rows }) => logRow(match, team.id, rows.get(playerId)))
   return {
-    player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, chanceOfPlayingNext: p.chanceOfPlayingNext },
+    player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, chanceOfPlayingNext: p.chanceOfPlayingNext, ...full(p) },
     thisMatch: own ? publicStats(own) : null,
     recent,
   }

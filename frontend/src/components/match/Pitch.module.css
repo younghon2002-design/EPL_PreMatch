@@ -89,6 +89,32 @@ button.token:focus-visible .disc {
   letter-spacing: -0.02em;
 }
 
+/* 원판 안 사진·이니셜 (PlayerAvatar) */
+.face {
+  width: 100%;
+  height: 100%;
+  font-size: inherit;
+  background: #222831;
+}
+
+/* 등번호 (왼쪽 아래) */
+.num {
+  position: absolute;
+  bottom: -5px;
+  left: -8px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #0e1116;
+  border: 1px solid #3a4352;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+}
+
 .changed {
   border-color: var(--prob-away);
   box-shadow: 0 0 0 3px rgb(232 119 46 / 0.25);

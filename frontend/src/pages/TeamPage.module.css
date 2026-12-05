@@ -281,8 +281,7 @@
 .squadItem {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
   padding: 7px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -291,6 +290,64 @@
   color: var(--text);
   font-weight: 700;
   text-decoration: none;
+}
+
+.squadWho {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.squadNameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.squadInfo {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 이적 (12-01 선수 정보) */
+.tr_in {
+  color: var(--success);
+}
+
+.tr_out {
+  color: var(--danger);
+}
+
+.fee {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fee_amount {
+  background: #1f2b45;
+  color: #a9c2f8;
+}
+
+.fee_loan {
+  background: #2a2440;
+  color: #c9b8f5;
+}
+
+.fee_free {
+  background: #10302c;
+  color: #5dcaa5;
+}
+
+.fee_other {
+  background: var(--surface-2);
+  color: var(--text-2);
 }
 
 .squadMeta {

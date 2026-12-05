@@ -30,7 +30,7 @@ export function rowsByGrid(players) {
 
 /** 라인업 응답 선수 → 피치 자리 (바뀐 선수 = inPredicted === false, 매핑 실패 = id null) */
 export const lineupSlot = (p, i) => ({
-  key: p.id ?? `x${i}`, id: p.id, name: p.webName, badge: p.badge,
+  key: p.id ?? `x${i}`, id: p.id, name: p.nameKo ?? p.webName, photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null, badge: p.badge,
   changed: p.inPredicted === false, unknown: p.id == null,
 })
 

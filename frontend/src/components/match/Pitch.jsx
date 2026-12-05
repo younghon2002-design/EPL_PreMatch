@@ -1,18 +1,10 @@
+import PlayerAvatar from '../common/PlayerAvatar.jsx'
 import styles from './Pitch.module.css'
 
 // 한 팀 선발을 세로 피치에 그린다. 아래가 골키퍼, 위가 공격 방향. 왼쪽 = 그 팀의 왼쪽(왼쪽 풀백 쪽)
-// rows: 골키퍼 줄부터 앞쪽 줄까지 [[자리, ...], ...]. 자리 = {key, id, name, badge, changed, unknown}
+// rows: 골키퍼 줄부터 앞쪽 줄까지 [[자리, ...], ...]. 자리 = {key, id, name, photoUrl, shirtNumber, badge, changed, unknown}
+// 원판 안은 선수 사진(없거나 못 불러오면 이니셜), 왼쪽 아래에 등번호 (12-01 선수 정보)
 // onPick(id): 선수를 누르면 (id가 없는 자리는 누를 수 없다). 줄 나누기는 lib/lineup.js
-
-function short(name) {
-  const n = (name ?? '').replace(/[[\]]/g, '').trim()
-  if (!n) return '?'
-  const num = /^선수\s*(\d+)$/.exec(n) // 샘플 자리 표시 '[선수 3]' → 3
-  if (num) return num[1]
-  if (/^[가-힣]/.test(n)) return n.replace(/\s+/g, '').slice(0, 2)
-  const words = n.split(/\s+/)
-  return words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 2).toUpperCase() : n.slice(0, 3).toUpperCase()
-}
 
 function Pitch({ rows, onPick, label }) {
   return (
@@ -41,7 +33,8 @@ export function Token({ slot: s, onPick }) {
   const body = (
     <>
       <span className={`${styles.disc} ${s.changed ? styles.changed : ''} ${s.unknown ? styles.unknown : ''}`}>
-        {s.unknown ? '?' : short(s.name)}
+        {s.unknown ? '?' : <PlayerAvatar player={{ photoUrl: s.photoUrl, name: s.name }} size={null} className={styles.face} />}
+        {s.shirtNumber != null && !s.unknown && <span className={styles.num} aria-hidden="true">{s.shirtNumber}</span>}
         {s.badge === 'doubtful' && <span className={styles.warn} aria-hidden="true">!</span>}
       </span>
       <span className={styles.name}>{name}</span>

@@ -5,17 +5,21 @@ import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
 import { formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
-import { POS_KO, STATUS_BADGE, normalizePlayer, sharePct, statusLabel } from '../lib/players.js'
+import {
+  POS_KO, STATUS_BADGE, careerTeamName, careerYears, fmtBirth, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
+} from '../lib/players.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
+import TeamBadge from '../components/common/TeamBadge.jsx'
+import WikiSource from '../components/player/WikiSource.jsx'
 import styles from './PlayerPage.module.css'
 
 const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값, 검증 전)
 const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d))
 
-// 선수 상세 (시안 Player): 시즌 기록 · 결장이 예측에 미치는 영향 · 경기별 기록
-// 응답 {player, seasonStats, upcoming, matchLog} → 화면 값: 출전·xG·xA ← seasonStats, 경기별 ← matchLog(최신순으로 뒤집기),
+// 선수 상세 (시안 Player): 선수 정보 · 시즌 기록 · 결장이 예측에 미치는 영향 · 경기별 기록 · 경력(위키데이터) · 이적(위키백과)
+// 응답 {player, seasonStats, upcoming, matchLog, transfers, career} → 화면 값: 출전·xG·xA ← seasonStats, 경기별 ← matchLog(최신순으로 뒤집기),
 // 다음 경기 ← upcoming[0], 상태 소식 날짜 ← player.newsAddedAt
 function PlayerPage() {
   const { id } = useParams()
@@ -48,10 +52,14 @@ function PlayerPage() {
       <section className={`panel ${styles.header}`}>
         <PlayerAvatar player={p} size={80} />
         <div className={styles.who}>
-          <h1 className={styles.name}>{p.name}</h1>
+          <h1 className={styles.name}>
+            {p.name}
+            {p.nameEn && <span className={styles.nameEn} lang="en">{p.nameEn}</span>}
+          </h1>
           <p className="muted">
             <Link to={`/teams/${team.id}`}>{team.nameKo}</Link> · {POS_KO[p.position] ?? p.position}
           </p>
+          <Facts player={p} />
         </div>
         <div className={styles.status}>
           <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
@@ -135,7 +143,89 @@ function PlayerPage() {
           <p className="note">선수 기록·부상 정보: FPL</p>
         </section>
       </div>
+
+      <div className={styles.cols2}>
+        <Career career={data.career ?? []} />
+        <Transfers transfers={data.transfers ?? []} />
+      </div>
     </div>
+  )
+}
+
+// 등번호 · 나이 · 생년월일 · 국적 (없는 값은 칸째 뺀다)
+function Facts({ player: p }) {
+  const nat = p.nationalityKo ?? p.nationality
+  const facts = [
+    p.shirtNumber != null && ['등번호', p.shirtNumber],
+    p.age != null && ['나이', `${p.age}세`],
+    p.birthDate && ['생년월일', fmtBirth(p.birthDate)],
+    nat && ['국적', nat],
+  ].filter(Boolean)
+  if (!facts.length) return null
+  return (
+    <ul className={`list-plain ${styles.facts}`} aria-label="선수 정보">
+      {facts.map(([label, value]) => (
+        <li key={label}><span>{label}</span><strong>{value}</strong></li>
+      ))}
+    </ul>
+  )
+}
+
+// 경력 (위키데이터 P54): 오래된 순. 같은 해면 한 해만, 우리 20팀은 엠블럼, 임대·유스·지금 소속 표시
+function Career({ career }) {
+  return (
+    <section className="panel" aria-labelledby="career-title">
+      <h2 className="panel-title" id="career-title">경력</h2>
+      {career.length === 0 ? (
+        <p className="note">경력 정보가 아직 없습니다</p>
+      ) : (
+        <ol className={`list-plain ${styles.career}`}>
+          {career.map((c, i) => (
+            <li key={`${c.fromYear}-${c.teamName}-${i}`} className={c.current ? styles.current : undefined}>
+              <span className={styles.years}>{careerYears(c)}</span>
+              <span className={styles.crest}>{c.team && <TeamBadge team={c.team} size={22} />}</span>
+              <span className={styles.club}>
+                {c.team ? <Link to={`/teams/${c.team.id}`}>{careerTeamName(c)}</Link> : careerTeamName(c)}
+              </span>
+              <span className={styles.tags}>
+                {c.loan && <span className={`${styles.tag} ${styles.tagLoan}`}>임대</span>}
+                {c.youth && <span className={styles.tag}>유스</span>}
+                {c.current && <span className={`${styles.tag} ${styles.tagNow}`}>지금 소속</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="note">경력: 위키데이터</p>
+    </section>
+  )
+}
+
+// 이적 (위키백과): 날짜 최신순. 출처·라이선스를 함께 보인다 (CC BY-SA 4.0)
+function Transfers({ transfers }) {
+  return (
+    <section className="panel" aria-labelledby="transfers-title">
+      <h2 className="panel-title" id="transfers-title">이적</h2>
+      {transfers.length === 0 ? (
+        <p className="note">2025 여름 이후 이적 기록이 없습니다</p>
+      ) : (
+        <ol className={`list-plain ${styles.transfers}`}>
+          {transfers.map((t, i) => (
+            <li key={`${t.date}-${i}`}>
+              <span className={styles.trDate}>{fmtBirth(t.date)}</span>
+              <span className={styles.trMove}>
+                <span className="muted">{transferSideName(t.from)}</span>
+                <span aria-hidden="true"> → </span>
+                <span className="sr-only"> 에서 </span>
+                <strong>{transferSideName(t.to)}</strong>
+              </span>
+              <span className={`${styles.fee} ${styles[`fee_${transferKind(t)}`]}`}>{transferFee(t)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <WikiSource urls={transfers.map((t) => t.sourceUrl)} />
+    </section>
   )
 }
 

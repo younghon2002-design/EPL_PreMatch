@@ -104,3 +104,174 @@
   font-size: 15px;
   color: var(--text);
 }
+
+/* 12-01 선수 정보: 원어 이름 · 정보 칩 · 경력 · 이적 */
+.nameEn {
+  margin-left: 10px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.facts li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.facts strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.cols2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .cols2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.career li {
+  display: grid;
+  grid-template-columns: 92px 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.years {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.current .years {
+  color: var(--accent);
+}
+
+.crest {
+  display: flex;
+}
+
+.club {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.club a {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tags {
+  display: flex;
+  gap: 6px;
+}
+
+.tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tagLoan {
+  background: #2a2440;
+  color: #c9b8f5;
+}
+
+.tagNow {
+  background: #1f2b45;
+  color: #a9c2f8;
+}
+
+.transfers li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.trDate {
+  flex: none;
+  width: 84px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.trMove {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.fee {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fee_amount {
+  background: #1f2b45;
+  color: #a9c2f8;
+}
+
+.fee_loan {
+  background: #2a2440;
+  color: #c9b8f5;
+}
+
+.fee_free {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.fee_other {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+@media (max-width: 480px) {
+  .career li {
+    grid-template-columns: 78px 22px minmax(0, 1fr);
+  }
+
+  .tags {
+    grid-column: 3;
+  }
+
+  .trDate {
+    width: 72px;
+  }
+}

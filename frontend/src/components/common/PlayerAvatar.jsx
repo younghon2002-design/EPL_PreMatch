@@ -4,22 +4,26 @@ import styles from './PlayerAvatar.module.css'
 
 // 선수 얼굴: API-Football 사진을 이름 옆 프로필 크기로만 쓴다. 없거나 못 불러오면 이니셜 (config/images.js)
 function initials(name = '') {
-  const words = name.replace(/[[\]]/g, '').trim().split(/\s+/).filter(Boolean)
+  const plain = name.replace(/[[\]]/g, '').trim()
+  const num = /^선수\s*(\d+)$/.exec(plain) // 샘플 자리 표시 '[선수 3]' → 3
+  if (num) return num[1]
+  const words = plain.split(/\s+/).filter(Boolean)
   if (!words.length) return '?'
   if (/^[가-힣]/.test(words[0])) return words[0].slice(0, 2)
   return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('')
 }
 
-function PlayerAvatar({ player, size = 32 }) {
+// size를 null로 주면 크기는 className 쪽 CSS가 정한다 (피치 원판 안처럼)
+function PlayerAvatar({ player, size = 32, className = '' }) {
   const [broken, setBroken] = useState(false)
   const src = broken ? null : playerPhoto(player)
-  const box = { width: size, height: size, fontSize: Math.round(size * 0.38) }
+  const box = size ? { width: size, height: size, fontSize: Math.round(size * 0.38) } : undefined
   if (src) {
-    return <img className={styles.avatar} style={box} src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
+    return <img className={`${styles.avatar} ${className}`} style={box} src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
   }
   return (
-    <span className={`${styles.avatar} ${styles.initials}`} style={box} aria-hidden="true">
-      {initials(player?.name)}
+    <span className={`${styles.avatar} ${styles.initials} ${className}`} style={box} aria-hidden="true">
+      {initials(player?.name ?? player?.nameKo ?? player?.webName)}
     </span>
   )
 }
