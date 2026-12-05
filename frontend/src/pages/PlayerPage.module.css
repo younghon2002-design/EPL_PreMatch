@@ -297,4 +297,18 @@
   .trDate {
     width: 72px;
   }
+
+  /* 좁은 화면: 이적료 배지는 다음 줄(날짜 칸만큼 들여서). 팀 이름 칸이 좁아져 영어 이름이 글자 중간에서 끊기지 않게 */
+  .transfers li {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .trMove {
+    flex-basis: calc(100% - 84px);
+  }
+
+  .transfers .fee {
+    margin-left: 84px;
+  }
 }
