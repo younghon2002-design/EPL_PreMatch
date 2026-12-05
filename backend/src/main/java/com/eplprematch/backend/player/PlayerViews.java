@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 import com.eplprematch.backend.match.MatchSummary;
 import com.eplprematch.backend.team.TeamSummary;
@@ -58,12 +59,19 @@ public final class PlayerViews {
 	 * players 테이블의 시즌 누적. appearances만 이번 시즌 player_match_stats 행 수(= matchLog 길이)다: 0분 기록은 저장하지
 	 * 않으므로 출전 경기 수와 같다(5단계)
 	 */
+	/**
+	 * appearances는 matchLog 길이. averageRating은 matchLog 평점 중 null이 아닌 것의 단순 평균(소수 둘째 자리 HALF_UP, 없으면
+	 * null), ratedMatches는 그 경기 수 (V17)
+	 */
 	public record SeasonStats(int appearances, int minutes, int starts, int goals, int assists, int cleanSheets,
-			int yellowCards, int redCards, int saves, BigDecimal xg, BigDecimal xa) {
+			int yellowCards, int redCards, int saves, BigDecimal xg, BigDecimal xa, BigDecimal averageRating,
+			int ratedMatches) {
 
-		static SeasonStats from(Player p, int appearances) {
-			return new SeasonStats(appearances, p.getMinutes(), p.getStarts(), p.getGoals(), p.getAssists(),
-					p.getCleanSheets(), p.getYellowCards(), p.getRedCards(), p.getSaves(), p.getXg(), p.getXa());
+		static SeasonStats from(Player p, List<MatchLogEntry> log) {
+			List<BigDecimal> ratings = log.stream().map(MatchLogEntry::rating).toList();
+			return new SeasonStats(log.size(), p.getMinutes(), p.getStarts(), p.getGoals(), p.getAssists(),
+					p.getCleanSheets(), p.getYellowCards(), p.getRedCards(), p.getSaves(), p.getXg(), p.getXa(),
+					RatingQuery.average(ratings), (int) ratings.stream().filter(Objects::nonNull).count());
 		}
 
 	}

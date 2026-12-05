@@ -1,5 +1,6 @@
 package com.eplprematch.backend.player;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,9 +55,11 @@ class PlayerDetailController {
 
 	private final CareerQuery careers;
 
+	private final RatingQuery ratings;
+
 	PlayerDetailController(PlayerRepository players, PlayerMatchStatRepository stats, MatchRepository matches,
 			MatchService matchService, TeamDirectory teams, AppProperties app, PlayerShareService shares,
-			PlayerInfo info, TransferQuery transfers, CareerQuery careers) {
+			PlayerInfo info, TransferQuery transfers, CareerQuery careers, RatingQuery ratings) {
 		this.players = players;
 		this.stats = stats;
 		this.matches = matches;
@@ -67,6 +70,7 @@ class PlayerDetailController {
 		this.info = info;
 		this.transfers = transfers;
 		this.careers = careers;
+		this.ratings = ratings;
 	}
 
 	/**
@@ -86,10 +90,11 @@ class PlayerDetailController {
 					"Player " + playerId + " is not in match " + id);
 		}
 		Map<Integer, TeamSummary> teamById = teams.byId();
+		Map<Integer, BigDecimal> ratingByMatch = ratings.forPlayer(player.getApifootballId());
 		List<MatchLogEntry> recent = stats
 			.findFinishedBefore(playerId, match.getKickoffAt(), PageRequest.of(0, RECENT_LIMIT))
 			.stream()
-			.map((row) -> MatchLogEntry.from(row, teamById))
+			.map((row) -> MatchLogEntry.from(row, teamById, ratingByMatch))
 			.toList();
 		return new Drawer(
 				new DrawerPlayer(player.getPlayerId(), player.getWebName(), player.getPosition(),
@@ -104,9 +109,10 @@ class PlayerDetailController {
 	Page page(@PathVariable int id) {
 		Player p = findPlayer(id);
 		Map<Integer, TeamSummary> teamById = teams.byId();
+		Map<Integer, BigDecimal> ratingByMatch = ratings.forPlayer(p.getApifootballId());
 		List<MatchLogEntry> log = stats.findSeasonLog(id, (short) app.season())
 			.stream()
-			.map((row) -> MatchLogEntry.from(row, teamById))
+			.map((row) -> MatchLogEntry.from(row, teamById, ratingByMatch))
 			.toList();
 		TeamShares teamShares = shares.forTeam(p.getTeamId());
 		Share share = teamShares.of(p.getPlayerId());
@@ -115,7 +121,7 @@ class PlayerDetailController {
 						p.getStatus(), p.getNews(), p.getNewsAddedAt(), p.getChanceOfPlayingNext(), PlayerPhoto.url(p),
 						share.attShare(), share.dfnShare(), shareRank(p, teamShares), p.getNameKo(), p.getShirtNumber(),
 						PlayerInfo.birthDate(p), info.age(p), p.getNationality(), p.getNationalityKo()),
-				SeasonStats.from(p, log.size()), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log,
+				SeasonStats.from(p, log), matchService.upcoming(p.getTeamId(), UPCOMING_LIMIT), log,
 				transfers.forPlayer(p.getPlayerId(), teamById), careers.forPlayer(p.getPlayerId(), teamById));
 	}
 

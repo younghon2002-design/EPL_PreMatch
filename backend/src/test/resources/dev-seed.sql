@@ -357,6 +357,25 @@ WHERE NOT EXISTS (
     SELECT 1 FROM collection_runs r WHERE r.source = v.source AND r.started_at = v.started_at::timestamptz
 );
 
+-- V17 선수 평점 (API-Football 형식, 값은 가짜다). 선수 짝은 players.apifootball_id (Adams 910013, Carter 910008)
+--   Adams  990001 8.10, 990011 8.90, 990012 6.55 → 시즌 평균 7.85 (3경기)
+--   Carter 990001 7.65, 990011 평점 없음(NULL, 뛰었지만 평점이 오지 않음), 990012 7.20 → 평균 7.43 (7.425 반올림, 2경기)
+--   짝 없는 선수(920001 아스널, 920101 브라이턴)는 API 이름만 있는 행
+--   990012 아스널의 920002는 더 옛 원본(fetched_at이 앞섬)에만 있던 행이라 뷰 current_match_player_ratings에서 빠진다
+INSERT INTO match_player_ratings (match_id, apifootball_player_id, team_id, apifootball_name, minutes, rating,
+                                  fetched_at)
+VALUES
+    (990001, 910013, 57, 'Adams', 90, 8.10, '2026-11-01T01:00:00Z'),
+    (990001, 910008, 57, 'Carter', 90, 7.65, '2026-11-01T01:00:00Z'),
+    (990001, 920001, 57, 'R. Unlinked', 15, 6.40, '2026-11-01T01:00:00Z'),
+    (990001, 920101, 397, 'B. Visitor', 90, 7.00, '2026-11-01T01:00:00Z'),
+    (990011, 910013, 57, 'Adams', 90, 8.90, '2026-11-03T00:00:00Z'),
+    (990011, 910008, 57, 'Carter', 90, NULL, '2026-11-03T00:00:00Z'),
+    (990012, 910013, 57, 'Adams', 90, 6.55, '2026-11-05T02:00:00Z'),
+    (990012, 910008, 57, 'Carter', 90, 7.20, '2026-11-05T02:00:00Z'),
+    (990012, 920002, 57, 'Old Raw', 10, 5.90, '2026-11-05T00:00:00Z')
+ON CONFLICT (match_id, apifootball_player_id) DO NOTHING;
+
 -- 2-2b 경기별 선수 기록 (FPL 형식). 선발 명단은 경기·팀별 배열, 교체 출전과 기본값(90분·0)이 아닌 기록만 따로 적는다
 -- 줄 구성: 아스널 990001·990011 4-3-3, 990012 4-4-2 (가장 최근이지만 소수) → 대표 4-3-3
 --          브라이턴 990001 4-4-2, 990013 4-5-1 (1:1 동률 → 가장 최근 990013) → 대표 4-5-1
