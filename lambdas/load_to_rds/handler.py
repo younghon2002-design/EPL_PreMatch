@@ -8,7 +8,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     football-data-uk-e0 → matches.home_xg·away_xg·xg_source                        (collect-football-data-uk)
     football-data-uk-history → fduk_results (과거 15시즌 결과, Elo 기준선 입력)      (collect-football-data-uk history)
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
-                            players.apifootball_id                                (collect-match-stats)
+                            players.apifootball_id, match_player_ratings          (collect-match-stats)
     api-football-lineups → matches.apifootball_fixture_id, lineups(official), players.apifootball_id  (collect-lineups)
     football-data-teams → players.footballdata_id·fd_birth_date·nationality              (collect-player-info fd-squads)
     api-football-squads → players.apifootball_id·apifootball_match·shirt_number         (collect-player-info af-squads)
@@ -86,9 +86,9 @@ EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notSched
 MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad", "unmatchedPlayers",
                               "weakRejected", "birthDateConflicts"})
 # 적재 결과 details 중 collection_runs.details에도 남기는 것 (선수 정보 매칭의 단계별 수·실패 목록, 각 목록 최대 200)
-# 베스트 11(V17): 새로 넣은 라운드·건너뛴 라운드와 이유
+# V17: 베스트 11의 새로 넣은 라운드·건너뛴 라운드와 이유, 선수 평점의 수(ratingCheck)·쓰기 오류(ratingsError)
 RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts", "windows", "careers", "koLabelDiffers",
-                   "bestXiRounds")
+                   "bestXiRounds", "ratingCheck", "ratingsError")
 
 
 @dataclass(frozen=True)

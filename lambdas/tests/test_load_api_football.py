@@ -14,6 +14,7 @@ from common import api_football as af
 from common import storage
 from conftest import fixture_json
 from load_to_rds import handler as loader
+from load_to_rds import player_ratings
 from load_to_rds.base import LoadResult, ParseError
 
 BASE = datetime(2026, 11, 9, 1, 0, tzinfo=timezone.utc)
@@ -359,7 +360,9 @@ def test_clean_load_with_a_successful_collector_run_is_success(seeded, store, co
     assert (source, status, count, error) == ("collect-match-stats", "success", 2, None)
     assert details == {"key": result["key"], "skippedBy": {}, "warnings": {},
                        "collectorRun": {"status": "success", "calls": 3, "failed": 0, "failedDates": 0,
-                                        "stoppedBy": None, "skipped": {}}}
+                                        "stoppedBy": None, "skipped": {}},
+                       # V17 선수 평점: 이 축소 원본에는 players[]가 없다(쓰지 않고 수만 남긴다, status는 그대로)
+                       "ratingCheck": {**player_ratings.empty_check(), "issues": {"noPlayers": 2}}}
 
 
 def test_failed_collector_run_with_some_fixtures_is_partial(seeded, store, connect, query):
