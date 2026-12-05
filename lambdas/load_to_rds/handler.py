@@ -4,6 +4,7 @@ source별 적재 대상 (적재 순서는 lambdas/README.md):
     football-data-matches → matches, football-data-standings → standings          (collect-football-data)
     fpl-bootstrap → players, fpl-fixtures → matches.fpl_fixture_id                 (collect-fpl)
     fpl-history → player_match_stats                                               (collect-fpl-history)
+    fpl-best-xi → best_xi_rounds·best_xi_players (한 번 넣고 고정)                   (collect-fpl-history)
     football-data-uk-e0 → matches.home_xg·away_xg·xg_source                        (collect-football-data-uk)
     football-data-uk-history → fduk_results (과거 15시즌 결과, Elo 기준선 입력)      (collect-football-data-uk history)
     api-football-fixtures → matches.apifootball_fixture_id, match_stats, lineups(actual),
@@ -51,9 +52,9 @@ import pg8000.native
 
 from common import api_football as af
 from common import db, runs, storage
-from load_to_rds import (api_football, elo_baseline, football_data, football_data_uk, football_data_uk_history, fpl,
-                         model_predictions, model_results, news, pending, player_info, predicted_lineups,
-                         wiki_transfers, wikidata_careers)
+from load_to_rds import (api_football, best_xi, elo_baseline, football_data, football_data_uk,
+                         football_data_uk_history, fpl, model_predictions, model_results, news, pending, player_info,
+                         predicted_lineups, wiki_transfers, wikidata_careers)
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +86,9 @@ EXPECTED_SKIPS = frozenset({"notFinished", "notEpl", "alreadyStarted", "notSched
 MAPPING_WARNINGS = frozenset({"unmappedStarters", "linkConflicts", "noFplStarters", "noSquad", "unmatchedPlayers",
                               "weakRejected", "birthDateConflicts"})
 # 적재 결과 details 중 collection_runs.details에도 남기는 것 (선수 정보 매칭의 단계별 수·실패 목록, 각 목록 최대 200)
-RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts", "windows", "careers", "koLabelDiffers")
+# 베스트 11(V17): 새로 넣은 라운드·건너뛴 라운드와 이유
+RUN_DETAIL_KEYS = ("matchStages", "unmatched", "birthDateConflicts", "windows", "careers", "koLabelDiffers",
+                   "bestXiRounds")
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,9 @@ LOADERS = {
     "fpl-bootstrap": Loader("collect-fpl", fpl.parse_bootstrap, fpl.upsert_players),
     "fpl-fixtures": Loader("collect-fpl", fpl.parse_fixtures, fpl.upsert_fixture_ids),
     "fpl-history": Loader("collect-fpl-history", fpl.parse_history, fpl.upsert_player_stats, fpl.read_history),
+    # 누적 원본이라 저장된 라운드가 늘 다시 온다: 이미 있는 라운드는 바꾸지 않고 alreadyStored로 센다
+    best_xi.SOURCE: Loader(best_xi.COLLECTOR, best_xi.parse, best_xi.upsert, best_xi.read,
+                           expected_skips=EXPECTED_SKIPS | {"alreadyStored"}),
     "football-data-uk-e0": Loader("collect-football-data-uk", football_data_uk.parse_csv, football_data_uk.upsert_xg,
                                   football_data_uk.read_csv),
     # 오래된 CSV 끝의 쉼표만 있는 줄은 늘 있다

@@ -13,7 +13,8 @@ event: {"mode": "pending", "days": 2, "entryPoint": "schedule"}   days 1..60(기
 source마다 고르는 원본:
     스냅숏(SNAPSHOT_SOURCES, 매번 전체를 받는다)  가장 최근 완료보다 새 원본 가운데 가장 최근 하나만
                                                   (football-data-uk-history는 과거 15시즌 묶음 하나가 스냅숏이다.
-                                                  model-ratings·simulation·performance는 가장 새 결과만 화면에 쓴다)
+                                                  model-ratings·simulation·performance는 가장 새 결과만 화면에 쓴다.
+                                                  fpl-best-xi는 누적 묶음이라 가장 새 것에 저장한 라운드가 다 있다)
     증분(그 밖: fpl-history, api-football-*, model-predictions)  완료되지 않은 원본 모두, 시각 순
     다시 적재(api-football-fixtures)              마지막 완료에 warnings.noFplStarters가 있었고 그 뒤에 fpl-history 적재가
                                                   끝났으면 다시 적재한다 (PLAN 9절 'fpl-history 적재 뒤 그날 API 원본 다시 적재'를
@@ -37,14 +38,14 @@ log = logging.getLogger(__name__)
 # 선수 정보(12-1)는 FPL 선수(fpl-bootstrap: 생년월일·known_name·합류일) 뒤에 둔다. 팀 명단 두 종은 football-data(생년월일·국적)
 # 먼저: API-Football weak 짝의 나이 확인이 FPL 생년월일이 없을 때 football-data 값을 쓴다. 위키데이터는 football-data
 # 생년월일로도 짝을 확인하므로 그 뒤. wikidata-careers·wiki-transfers는 증분이다(팀·창 일부만 담은 묶음이 와도 앞 묶음을
-# 건너뛰지 않게)
-LOAD_ORDER = ("football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures", "fpl-history",
-              "football-data-uk-e0", "football-data-uk-history", "api-football-fixtures", "api-football-lineups",
-              "football-data-teams", "api-football-squads", "wikidata-careers", "wiki-transfers",
+# 건너뛰지 않게). 베스트 11(fpl-best-xi, V17)은 선수(fpl-bootstrap) 뒤
+LOAD_ORDER = ("football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures", "fpl-best-xi",
+              "fpl-history", "football-data-uk-e0", "football-data-uk-history", "api-football-fixtures",
+              "api-football-lineups", "football-data-teams", "api-football-squads", "wikidata-careers", "wiki-transfers",
               "news", "model-predictions", "model-ratings", "model-simulation", "model-performance")
 SNAPSHOT_SOURCES = frozenset({"football-data-matches", "football-data-standings", "fpl-bootstrap", "fpl-fixtures",
-                              "football-data-uk-e0", "football-data-uk-history", "football-data-teams", "model-ratings",
-                              "model-simulation", "model-performance"})
+                              "fpl-best-xi", "football-data-uk-e0", "football-data-uk-history", "football-data-teams",
+                              "model-ratings", "model-simulation", "model-performance"})
 HISTORY_SOURCE = "fpl-history"
 RELOAD_SOURCE = "api-football-fixtures"
 RELOAD_WARNING = "noFplStarters"
