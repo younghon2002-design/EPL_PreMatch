@@ -77,6 +77,29 @@ def latest(store, source):
     return key, storage.load_raw(store, key)
 
 
+class Pacer:
+    """한 실행의 FPL 호출 간격(fpl.MIN_INTERVAL_SECONDS). 실행 안의 모든 FPL 호출이 같은 Pacer를 쓴다.
+
+    첫 호출은 기다리지 않고, 그 뒤 호출은 앞 호출과 MIN_INTERVAL_SECONDS 간격을 둔다.
+    """
+
+    def __init__(self, fetch, sleep):
+        self._fetch = fetch
+        self._sleep = sleep
+        self.calls = 0
+
+    def interval(self):
+        """다음 호출 전에 기다릴 초 (Deadline.allows에 넘긴다)."""
+        return fpl.MIN_INTERVAL_SECONDS if self.calls > 0 else 0
+
+    def get(self, path):
+        """응답. 호출 실패는 http.FetchError 그대로."""
+        if self.calls > 0:
+            self._sleep(fpl.MIN_INTERVAL_SECONDS)
+        self.calls += 1
+        return self._fetch(fpl.url(path), fpl.HEADERS)
+
+
 def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None, now=None):
     store = store or storage.from_env()
     bootstrap_key, bootstrap = latest(store, "fpl-bootstrap")
@@ -84,13 +107,13 @@ def handler(event, context, *, fetch=http.get_json, sleep=time.sleep, store=None
     rounds = pick_rounds(event, bootstrap["events"])
     max_summaries = parse_max_summaries(event)
     at = now or datetime.now(timezone.utc)
+    pacer = Pacer(fetch, sleep)
     with storage.reserve(store, [storage.raw_key(SOURCE, at)]):
-        return _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store,
-                        at, Deadline(context))
+        return _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at,
+                        Deadline(context))
 
 
-def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, fetch, sleep, store, at,
-             deadline):
+def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixtures, pacer, store, at, deadline):
     calls = 0
     out_of_time = False
     failed = []
@@ -98,17 +121,15 @@ def _collect(rounds, max_summaries, bootstrap_key, bootstrap, fixtures_key, fixt
     def can_call():
         """다음 호출 뒤 저장할 시간이 남는가 (common/deadline.py). 한 번 모자라면 남은 호출은 모두 하지 않는다."""
         nonlocal out_of_time
-        out_of_time = out_of_time or not deadline.allows(fpl.MIN_INTERVAL_SECONDS if calls > 0 else 0)
+        out_of_time = out_of_time or not deadline.allows(pacer.interval())
         return not out_of_time
 
     def get(path):
         """응답, 실패하면 _FAILED (run.failed에 남긴다)."""
         nonlocal calls
-        if calls > 0:
-            sleep(fpl.MIN_INTERVAL_SECONDS)
         calls += 1
         try:
-            return fetch(fpl.url(path), fpl.HEADERS)
+            return pacer.get(path)
         except http.FetchError as e:
             failed.append({"path": path, "error": http.failure_text(e)})
             return _FAILED

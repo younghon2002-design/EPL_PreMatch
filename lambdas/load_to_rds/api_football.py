@@ -401,22 +401,38 @@ class _Linker:
                     a=api_id, p=player_id)
 
 
+def team_map(con):
+    """{API-Football 팀 id: team_id}."""
+    return {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
+
+
+def find_match(con, row, teams, skipped):
+    """(match_id, 홈 team_id, 원정 team_id, 저장된 apifootball_fixture_id). 못 찾으면 이유를 skipped에 세고 None.
+    읽기만 한다 (평점 백필 모드도 쓴다)."""
+    home, away = teams.get(row.api_home), teams.get(row.api_away)
+    if home is None or away is None:
+        skipped.add("unknownTeam")
+        return None
+    found = con.run("SELECT match_id, apifootball_fixture_id FROM matches "
+                    "WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
+                    s=row.season, h=home, a=away)
+    if not found:
+        skipped.add("matchNotFound")
+        return None
+    match_id, current = found[0]
+    return match_id, home, away, current
+
+
 def _resolve(con, rows, skipped):
-    """[(행, match_id, 홈 team_id, 원정 team_id)]와 바뀐 경기 ID 목록. 받은 시각 순이라 같은 경기가 두 번이면 나중 것이 이긴다."""
-    teams = {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
+    """[(행, match_id, 홈 team_id, 원정 team_id)]와 바뀐 경기 ID 목록. 받은 시각 순이라 같은 경기가 두 번이면 나중 것이 이긴다.
+    찾은 경기의 matches.apifootball_fixture_id를 이 원본 값으로 잇는다."""
+    teams = team_map(con)
     resolved, changed = [], []
     for row in sorted(rows, key=lambda r: r.fetched_at):
-        home, away = teams.get(row.api_home), teams.get(row.api_away)
-        if home is None or away is None:
-            skipped.add("unknownTeam")
+        found = find_match(con, row, teams, skipped)
+        if found is None:
             continue
-        found = con.run("SELECT match_id, apifootball_fixture_id FROM matches "
-                        "WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
-                        s=row.season, h=home, a=away)
-        if not found:
-            skipped.add("matchNotFound")
-            continue
-        match_id, current = found[0]
+        match_id, home, away, current = found
         if current is not None and current != row.api_fixture_id:
             changed.append({"matchId": match_id, "from": current, "to": row.api_fixture_id})
         con.run("UPDATE matches SET apifootball_fixture_id = :af WHERE match_id = :m "
