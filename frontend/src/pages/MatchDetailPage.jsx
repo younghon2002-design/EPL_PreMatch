@@ -469,7 +469,7 @@ function Absences({ unavailable, names, finished }) {
             <ul className="list-plain">
               {list.map((p) => (
                 <li key={p.id} className={styles.absItem}>
-                  <PlayerAvatar player={p} size={32} />
+                  <PlayerAvatar player={p} size={32} className={styles.absAvatar} />
                   <div className={styles.absWho}>
                     {p.id ? <Link to={`/players/${p.id}`} className={styles.absName}>{p.name}</Link> : <span className={styles.absName}>{p.name}</span>}
                     <span className={styles.absLine}>{absenceLine(p)}</span>

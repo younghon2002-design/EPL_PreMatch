@@ -372,6 +372,11 @@
   margin-bottom: 8px;
 }
 
+/* 카드 배경이 사진 칸 기본 배경(--surface-2)과 같아서 이니셜 원이 안 보인다 → 한 단계 밝게 */
+.absItem .absAvatar {
+  background: var(--surface-3);
+}
+
 /* 결장 선수 사진 옆 이름·설명 (배지는 오른쪽 끝) */
 .absWho {
   flex: 1 1 auto;
