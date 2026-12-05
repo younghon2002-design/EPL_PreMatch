@@ -227,7 +227,7 @@ function MyPage({ user }) {
               </li>
               {user.storage === 'server' && (
                 <li className={styles.acctBlock}>
-                  <DeleteRow nickname={user.nickname} onDelete={async () => { await deleteProfile(); navigate('/') }} />
+                  <DeleteRow nickname={user.nickname} onDelete={async () => { await deleteProfile(); navigate('/', { state: { notice: '프로필을 삭제했습니다' } }) }} />
                 </li>
               )}
             </ul>
