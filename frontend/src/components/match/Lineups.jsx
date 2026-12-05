@@ -3,7 +3,7 @@ import { api } from '../../api/endpoints.js'
 import { errorMessage } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
 import { isFinished } from '../../lib/rounds.js'
-import { kindLabel, lineupSlot, rowsByGrid, rowsByLine } from '../../lib/lineup.js'
+import { kindLabel, lineupRows } from '../../lib/lineup.js'
 import TeamBadge from '../common/TeamBadge.jsx'
 import StateMessage from '../common/StateMessage.jsx'
 import Segmented from '../common/Segmented.jsx'
@@ -82,7 +82,7 @@ function Lineups({ match }) {
 function WideLineups({ data, match, onPick }) {
   const side = (l, team) => l && {
     label: `${l.team?.nameKo ?? team.nameKo} ${kindLabel(l.kind)}`,
-    rows: (l.kind === 'predicted' ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map(lineupSlot)),
+    rows: lineupRows(l),
   }
   return (
     <div className={styles.wide}>
@@ -121,7 +121,7 @@ function TeamLineup({ lineup: l, team, side, onPick }) {
     )
   }
   const predicted = l.kind === 'predicted'
-  const rows = (predicted ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map(lineupSlot))
+  const rows = lineupRows(l)
   return (
     <div className={styles.team}>
       <TeamHead team={l.team ?? team} side={side}>

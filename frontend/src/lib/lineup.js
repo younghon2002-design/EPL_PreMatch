@@ -34,6 +34,9 @@ export const lineupSlot = (p, i) => ({
   changed: p.inPredicted === false, unknown: p.id == null,
 })
 
+/** 라인업 응답 한 팀 → 피치 줄 [[자리, ...], ...]: 예상은 줄 기준, 공식·실제는 grid 기준 */
+export const lineupRows = (l) => (l.kind === 'predicted' ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map(lineupSlot))
+
 const KIND_LABEL = { predicted: '예상 선발', official: '공식 선발', actual: '실제 선발' }
 export const kindLabel = (kind) => KIND_LABEL[kind] ?? kind
 export const STAGES = [['predicted', '예상'], ['official', '공식'], ['actual', '실제']]
