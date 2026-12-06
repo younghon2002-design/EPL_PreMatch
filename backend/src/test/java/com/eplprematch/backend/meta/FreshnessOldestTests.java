@@ -24,6 +24,14 @@ class FreshnessOldestTests {
 	}
 
 	@Test
+	void theOneOffRatingsBackfillIsLeftOutOfTheOldest() {
+		// V17: load-ratings는 배포 때 한 번 돌리는 평점 백필 기록이다
+		List<Item> items = List.of(item("load-ratings", "2026-12-05T00:00:00Z"),
+				item("collect-fpl", "2026-12-20T01:00:00Z"));
+		assertThat(FreshnessController.oldest(items)).isEqualTo(Instant.parse("2026-12-20T01:00:00Z"));
+	}
+
+	@Test
 	void onlyModelBatchMeansNoOldest() {
 		assertThat(FreshnessController.oldest(List.of(item("model-batch", "2026-11-01T00:00:00Z")))).isNull();
 		assertThat(FreshnessController.oldest(List.of(item("collect-fpl", null)))).isNull();

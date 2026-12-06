@@ -17,9 +17,10 @@ class FreshnessController {
 
 	/**
 	 * oldestSuccessAt 계산에서 빼는 소스(9-a). model-batch(팀원 모델 결과)는 팀원이 배치를 하루 쉬면 오래되므로, 이것 때문에
-	 * 사이트 전체가 '오래된 데이터'로 보이지 않게 한다. items에는 그대로 있다
+	 * 사이트 전체가 '오래된 데이터'로 보이지 않게 한다. load-ratings(V17 선수 평점 백필)는 배포 때 한 번 손으로 돌리는 실행이라
+	 * 그 뒤로 계속 오래된다. items에는 그대로 있다
 	 */
-	static final Set<String> NOT_IN_OLDEST = Set.of("model-batch");
+	static final Set<String> NOT_IN_OLDEST = Set.of("model-batch", "load-ratings");
 
 	private final CollectionRunRepository runs;
 

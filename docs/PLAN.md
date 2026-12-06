@@ -118,13 +118,12 @@ Nov 1, 2026 · @Won
 | 소스 | 용도 | 인증 | 한도·주의 | 단계 |
 | --- | --- | --- | --- | --- |
 | [football-data.org](https://www.football-data.org) | 일정·결과·순위·엠블럼(crest) | 무료 토큰(`X-Auth-Token`) | 무료 플랜 분당 10회, 무료 12개 대회, 스코어·일정 지연 제공, 라이브·라인업은 유료. 시각은 UTC, `season`은 시작 연도 | MVP |
-| FPL API (`fantasy.premierleague.com/api/`) | 선수 통계·부상 상태 메모·출전 가능성, 선수 순위(득점·도움), 팀 strength, 경기별 출전·선발 기록(예상 선발 계산·선수 서랍·선수 페이지: element-summary, event live) | 없음 | 비공식·무문서, CORS 헤더 없음(백엔드에서만 호출), EPL 전용. Lambda에서 호출 200 응답 실측 확인(2026-11-01) | MVP |
+| FPL API (`fantasy.premierleague.com/api/`) | 선수 통계·부상 상태 메모·출전 가능성, 선수 순위(득점·도움), 팀 strength, 경기별 출전·선발 기록(예상 선발 계산·선수 서랍·선수 페이지: element-summary, event live), 라운드 베스트 11(`dream-team/{event}`, 12-5: FPL 공식 라운드 베스트 11, 선정 기준 'FPL 라운드 점수'를 응답 `basis`로 밝힘) | 없음 | 비공식·무문서, CORS 헤더 없음(백엔드에서만 호출), EPL 전용. Lambda에서 호출 200 응답 실측 확인(2026-11-01). 베스트 11은 라운드가 finished·data_checked일 때 한 번만 받고 고정(평소 주 1회) | MVP |
 | ClubElo (`api.clubelo.com`) — 사용 안 함 | 쓰지 않는다. 경기별 확률 제공 중단, Elo API 장애(11-03·11-04 502). Elo는 직접 계산(5절) | 없음, CSV | - | MVP |
 | BBC Sport · Sky Sports · The Athletic RSS | 뉴스(제목 + 요약문) | 없음 | 공통 2개 + 구단별 60개, 모두 62개를 `lambdas/collect_news/feeds.json`에 정리(11-25 확인: BBC·Athletic·Sky 20팀) | MVP |
 | Gemini API (`gemini-3.5-flash-lite`) | 뉴스 한국어 제목·요약 | AI Studio 키(`GEMINI_API_KEY`, 결제 연결 안 한 프로젝트) | 11-25 확인: 무료 한도 RPM 15·TPM 250K·RPD 500(프로젝트 단위, 태평양 시간 자정 초기화), 2.5 계열은 새 사용자에게 404, 3.8-flash는 503·RPD 20. 무료 티어 입력은 Google 제품 개선에 쓰일 수 있음(RSS 공개 문장만 보낸다). Amazon Bedrock은 Learner Lab에서 막혀 있다(11-25) | MVP |
 | football-data.co.uk (+ 과거 xG는 538·API-Football) | 모델 학습용 과거 경기·배당, 이번 시즌(2026/27) 경기별 xG(HxG·AxG)·배당 | 없음 | Understat는 스크래핑 성격이라 비공식 소스 금지 원칙에 따라 쓰지 않는다. 과거 xG는 538 spi\_matches(2016/17\~2022/23, CC BY 4.0) + API-Football 무료 경기 통계(2023/24 영훈, 2024/25 팀원 키로 수집). 2025/26은 API-Football 경기 ID 조회로 받을 수 있어(11-08 확인) 팀원이 모델에 쓰기로 했고 영훈이 수집 중(모델 기획서 2절). 2026/27 CSV는 개막전부터 HxG·AxG가 있어 이번 시즌 xG는 이 파일로 채운다(API-Football 경기 통계 xG도 경기 ID 조회로 지난 경기까지 받을 수 있어 1\~9라운드 원본을 11-08에 소급 저장, 비교용) | 모델 |
-| API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 실제·공식 선발 라인업·포메이션·선수 위치(grid) (경기 ID 1회 조회로 통계와 함께 옴 11-08, 킥오프 전 반영 시점은 실측 필요), 라이브 통계 (확장 2) | 경기 상세 경기 통계, 인플레이 | season 조회는 2022\~2024만. 날짜 조회는 UTC 어제·오늘·내일만, 경기 ID 조회는 지난 경기·2025·2026 시즌 모두 가능, 여러 ID 한 번에(ids=)는 막힘(11-08). 키는 .env에만 | MVP |
-
+| API-Football (무료, 하루 100회) | 경기 통계 (경기 후), 실제·공식 선발 라인업·포메이션·선수 위치(grid) (경기 ID 1회 조회로 통계와 함께 옴 11-08, 킥오프 전 반영 시점은 실측 필요), 라이브 통계 (확장 2), 선수 평점(12-5, 같은 경기 ID 조회 응답의 `players[].games.rating`, 추가 호출 0) | 경기 상세 경기 통계·라인업 평점, 선수 페이지 경기별·시즌 평균 평점, 인플레이 | season 조회는 2022\~2024만. 날짜 조회는 UTC 어제·오늘·내일만, 경기 ID 조회는 지난 경기·2025·2026 시즌 모두 가능, 여러 ID 한 번에(ids=)는 막힘(11-08). 키는 .env에만 | MVP |
 | 영어 위키백과 (MediaWiki API) | 이적·임대 (2025 여름·2025–26 겨울·2026 여름, 선수 페이지·팀 상세) | 없음 (User-Agent: 프로젝트 이름 + 저장소 주소) | CC BY-SA 4.0: 화면에 "출처: 위키백과 (CC BY-SA 4.0)" + 원문 링크. 이적 시장 기간에만 하루 1회 | 12-1 |
 | 위키데이터 (SPARQL) | 선수 경력(소속 팀 P54, 연도 수준), 한국어 라벨(검수 참고) | 없음 (같은 User-Agent) | CC0(출처 표시 의무 없음, 데이터 출처 목록에는 적음). 서버 제한 60초. 수동만 | 12-1 |
 

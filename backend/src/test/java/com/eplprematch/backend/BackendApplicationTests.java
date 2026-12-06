@@ -45,7 +45,9 @@ class BackendApplicationTests {
 				// V11 C2 예측 게임
 				"game_profiles", "game_sessions", "game_ledger", "game_picks", "game_season_picks", "game_owned_items",
 				// V15 선수 이적, V16 선수 경력 (12-1)
-				"transfers", "player_careers");
+				"transfers", "player_careers",
+				// V17 베스트 11·선수 평점 (12-5). 뷰 current_match_player_ratings는 BASE TABLE이 아니라 여기 없다
+				"best_xi_rounds", "best_xi_players", "match_player_ratings");
 	}
 
 	@Test

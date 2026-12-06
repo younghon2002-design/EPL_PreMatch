@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md)에 있다.
 
 ## 형식
 
@@ -25,7 +25,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 
 | 상황 | 상태 |
 | --- | --- |
-| 없는 리소스 (없는 팀·경기·선수 id, 그 경기 두 팀 소속이 아닌 선수의 서랍, `/api` 아래 없는 경로) | 404 |
+| 없는 리소스 (없는 팀·경기·선수 id, 그 경기 두 팀 소속이 아닌 선수의 서랍, 저장되지 않은 베스트 11 라운드, `/api` 아래 없는 경로) | 404 |
 | 잘못된 파라미터 (형식이 틀린 날짜, 숫자 자리에 문자, 허용 범위 밖 값, 허용되지 않은 `sort`, 투표 `choice`가 `HOME`·`DRAW`·`AWAY`가 아님, 본문이 JSON이 아님, 뉴스 `q`가 2~50자가 아님, 클릭 id가 64자 16진수가 아님) | 400 |
 | 다른 사이트의 `Origin`으로 온 뉴스 클릭, C2 게임 쓰기(POST·PUT·DELETE) | 403 |
 | 뉴스 클릭이 IP·기사당 분당 10번 또는 IP당 분당 300번을 넘음, C2 프로필 만들기 IP당 분당 30번·복구 코드 입력 IP당 분당 10번·복구 코드 새로 받기 IP당 분당 10번·예측 저장 프로필당 분당 30번을 넘음 (모두 서버마다 센다) | 429 |
@@ -96,21 +96,21 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | `GET /api/standings` | `{items: [순위 행]}` | `position` 순. 행마다 `updatedAt` |
 | `GET /api/players?sort=goals\|assists\|points&limit=` | `{items: [순위 행]}` | 기본 `sort=goals`. `points`는 공격포인트(goals + assists)이며 FPL 포인트가 아니다. 표시 순서는 기준값 → 출전 시간 적은 순 → `webName` 순. `rank`는 공동 순위: 기준값이 같으면 같은 `rank`, 다음 `rank`는 그 인원만큼 건너뛴다(1, 1, 3). 2-2b 변경. 12-01부터 행마다 `nameKo`·`photoUrl` |
 | `GET /api/news?team=&sort=&q=&page=&size=` | `{items, page, size, hasNext}` | `sort`(11-27): `latest`(기본, 발행 시각 최신순) 또는 `views`(**최근 7일** 발행 기사만, `clickCount` 많은 순 → 발행 시각 최신순 → id). 그 밖의 값은 400. `q`(11-27): 앞뒤 공백을 뺀 2~50자, `title`·`titleKo`·`summaryKo` 부분 일치(대소문자 무시, `%`·`_`·`\`는 글자 그대로). 주면 빈 값·1자도 400이니 검색어가 없으면 보내지 않는다. `team`·`sort`·`q`·`page`·`size`는 함께 쓸 수 있다. 원문 요약(`summarySrc`)은 찾지도 내려주지도 않는다. `clickCount`(V10)는 조회 수다(아래 `POST /api/news/{id}/click`). `teams`는 기사 관련 팀 요약 배열(리그 전체 기사는 `[]`). `titleKo`·`summaryKo`는 수집 때 기사마다 한 번 만든 AI 한국어 제목·요약이다(7-1): `titleKo`가 null이면 요약 대기·실패라 영어 `title`만 보인다, `summaryKo`만 null이면 원문 요약문이 없던 기사(제목만 번역). `thumbnailUrl`(V10)은 RSS의 사진 주소 하나이고 없으면 null이다: https, 매체별 허용 호스트(BBC `ichef.bbci.co.uk`, Sky `e0`·`e1`·`e2.365dm.com`(11-27), Athletic `static01.nyt.com`), 500자 이하만 남긴다. 허용 목록에서 빠진 호스트의 저장된 사진은 다음 뉴스 적재 때 null이 된다. 사진은 원 매체 서버에 있고 우리가 받거나 옮기지 않으므로 화면에 출처(© BBC Sport 등)를 함께 보인다. 기사는 지우지 않는다(11-26) |
-| `GET /api/meta/freshness` | `{items: [{source, lastSuccessAt, lastStatus, lastRunAt}], oldestSuccessAt}` | 실행 기록이 있는 모든 소스, 이름순. `lastSuccessAt`은 마지막으로 정상 확인한 시각이다. `success` 또는 `partial`로 끝난 마지막 실행의 종료 시각이고, 넣은 행이 0개인 실행(새 경기가 없어 날짜 조회만 한 실행, 이미 저장된 것보다 오래된 원본이라 모두 막힌 실행 등)도 포함한다. 그래서 데이터가 마지막으로 바뀐 시각이 아니다. 그런 실행이 없으면 `null`. `partial`(V7)은 수집 실패가 섞였거나, 예상 밖 이유로 건너뛴 행이나 데이터가 빠진 경고가 있었던 실행이다(선수 매핑 경고만으로는 `success`). `lastStatus`는 그 소스의 원본 종류별(collection_runs `details.key`의 `raw/{원본 종류}/`, 예: collect-fpl의 `fpl-bootstrap`·`fpl-fixtures`) 마지막 실행 중 가장 나쁜 상태다(`failed` > `partial` > `success`). 원본 종류를 모르는 V7 전 행은 그보다 나중인 원본 종류가 있는 실행이 없을 때만 센다. `lastRunAt`은 마지막으로 끝난 실행의 종료 시각이다(끝난 실행이 없으면 둘 다 `null`). 3단계 리뷰 반영 ② 보완 변경. `oldestSuccessAt`은 `lastSuccessAt`이 있는 소스들 중 가장 오래된 값(하나도 없으면 `null`). 9-a부터 `model-batch`(팀원 모델 결과)는 `items`에는 있지만 `oldestSuccessAt` 계산에서는 뺀다(팀원이 배치를 하루 쉬어도 사이트 전체가 오래된 데이터로 보이지 않게) |
+| `GET /api/meta/freshness` | `{items: [{source, lastSuccessAt, lastStatus, lastRunAt}], oldestSuccessAt}` | 실행 기록이 있는 모든 소스, 이름순. `lastSuccessAt`은 마지막으로 정상 확인한 시각이다. `success` 또는 `partial`로 끝난 마지막 실행의 종료 시각이고, 넣은 행이 0개인 실행(새 경기가 없어 날짜 조회만 한 실행, 이미 저장된 것보다 오래된 원본이라 모두 막힌 실행 등)도 포함한다. 그래서 데이터가 마지막으로 바뀐 시각이 아니다. 그런 실행이 없으면 `null`. `partial`(V7)은 수집 실패가 섞였거나, 예상 밖 이유로 건너뛴 행이나 데이터가 빠진 경고가 있었던 실행이다(선수 매핑 경고만으로는 `success`). `lastStatus`는 그 소스의 원본 종류별(collection_runs `details.key`의 `raw/{원본 종류}/`, 예: collect-fpl의 `fpl-bootstrap`·`fpl-fixtures`) 마지막 실행 중 가장 나쁜 상태다(`failed` > `partial` > `success`). 원본 종류를 모르는 V7 전 행은 그보다 나중인 원본 종류가 있는 실행이 없을 때만 센다. `lastRunAt`은 마지막으로 끝난 실행의 종료 시각이다(끝난 실행이 없으면 둘 다 `null`). 3단계 리뷰 반영 ② 보완 변경. `oldestSuccessAt`은 `lastSuccessAt`이 있는 소스들 중 가장 오래된 값(하나도 없으면 `null`). 9-a부터 `model-batch`(팀원 모델 결과)는 `items`에는 있지만 `oldestSuccessAt` 계산에서는 뺀다(팀원이 배치를 하루 쉬어도 사이트 전체가 오래된 데이터로 보이지 않게). 12-05부터 `load-ratings`(선수 평점 백필 `{"mode": "ratings"}`, 배포 때 손으로 한 번 돈다)도 같은 이유로 뺀다(그 뒤로 다시 돌지 않아 시각이 늘 오래돼 보인다) |
 
 ## 2-2b API 요약
 
 | API | 응답 | 세부 |
 | --- | --- | --- |
 | `GET /api/matches/{id}` | `{match, predictionHistory, scorers: {home, away}, comparison, headToHead, unavailable: {home, away}, stats, modelScore, vote, result}` | `match`는 경기 요약 + `updatedAt`이고 확률은 `match.prediction` 하나뿐이다(최상위 `prediction`은 2-2b 보완에서 제거). `predictionHistory`는 그 확률의 변화 기록(9-a, 위 '예측 이력'). `scorers`는 `player_match_stats`의 `goals > 0` 선수 `{id, webName, goals, nameKo, photoUrl}`(득점 많은 순 → 이름순, 기록 없으면 `[]`. `nameKo`·`photoUrl`은 12-01, 선수 행이 없으면 `null`). `unavailable` 원소에도 12-01부터 `nameKo`·`photoUrl`. `comparison`은 두 팀 순위표 행 `{home, away}`(둘 다 없으면 `null`). `headToHead`는 이 경기 킥오프 이전의 종료된 맞대결(시즌 무관) 최근 5개 `{matches, homeWins, draws, awayWins}`, 승·패는 **이 경기의** 홈·원정팀 기준. 출처는 시즌으로 나눈다(12-01): 이 경기 시즌은 `matches`, 그 전 시즌은 `fduk_results`(V8, `season` < 이 경기 시즌). 2025/26 경기는 두 표에 다 있지만 `fduk_results` 쪽을 쓴다(그 시즌 순위는 적재하지 않아 경기 상세가 빈 화면이고, 지난 시즌 화면은 MVP 범위 밖, PLAN 11-09). `fduk_results`는 `teams.fduk_name`으로 잇고, `match_date`(영국 날짜)가 이 경기 킥오프의 영국 날짜(Europe/London)보다 앞선 경기만이다. 두 팀 중 `fduk_name`이 없는 팀이 있으면 이번 시즌 행만 나온다. 두 출처에서 각각 최대 5개를 읽어 합친 뒤 최신순 5개. 지난 시즌 행(`fduk_results`)은 `id`·`matchday`·`prediction`이 `null`이고, `kickoffAt`은 그 날짜의 00:00Z라 시각은 의미 없다(날짜만). `unavailable`은 팀 상세와 같은 모양. `stats`는 `match_stats` 원본 `{home, away, fetchedAt}` 또는 `null`이다. 외부 API 원본이므로 프론트는 텍스트로만 렌더링한다(HTML로 삽입하지 않는다). `modelScore`는 `/api/predictions/accuracy`와 같은 객체. `vote`는 `{home, draw, away, total, open}`(행이 없으면 0). `result`는 FINISHED일 때만 `{actual, aiPick, aiHit, fanPick, fanHit}`, `aiPick`은 `match.prediction`으로 판정 |
-| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, grid, badge, inPredicted, nameKo, photoUrl, shirtNumber}`, 줄(GKP→FWD) → `order` 순(뒤의 셋은 12-01 선수 정보, `webName`처럼 `players` 값이라 매핑에 실패한 자리는 `null`). `predicted`는 5단계부터 적재 뒤 계산 rule-v1이 만든다(아래 '예상 선발 rule-v1'). `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `grid`는 API-Football 경기장 위치 `"행:열"`(예 `"4:2"`)로 `official`·`actual`에만 있다. 행 1이 골키퍼이고 숫자가 클수록 앞쪽이며, 열 1은 그 팀의 왼쪽(왼쪽 풀백 쪽)이다. 4-2-3-1이면 행이 5개라 `line`(줄 4개)과 다를 수 있다. `predicted`는 `formation`처럼 DB 값과 무관하게 `null`이고, 값이 없는 행도 `null`이다. 선수 매핑에 실패한 자리는 `id`·`webName`이 `null`이어도 `grid`는 있다. `inPredicted`는 `official`·`actual`일 때만 값이 있고, 그때도 매핑에 실패한 자리(`id`가 `null`)는 예상 선발에 있었는지 알 수 없어 `null`이다. 라인업이 없는 팀은 `null`(경기가 있으면 200) |
+| `GET /api/matches/{id}/lineups` | `{home, away}` | 팀마다 `{team, kind, formation, method, hitCount, available, players}`. 포메이션 이름(`formation`)은 `official`·`actual`에만 있고 `predicted`는 DB 값과 무관하게 항상 `null`이다(기획서 6-1절). 보여주는 단계는 `actual` → `official` → `predicted` 중 있는 것. `available`은 그 팀에 있는 단계(`predicted`, `official`, `actual` 순). `players`는 `{id, webName, position, line, order, grid, badge, inPredicted, nameKo, photoUrl, shirtNumber}`, 줄(GKP→FWD) → `order` 순(뒤의 셋은 12-01 선수 정보, `webName`처럼 `players` 값이라 매핑에 실패한 자리는 `null`). `predicted`는 5단계부터 적재 뒤 계산 rule-v1이 만든다(아래 '예상 선발 rule-v1'). `webName`·`position`은 `players` 테이블 값이라 없는 선수면 `null`. `grid`는 API-Football 경기장 위치 `"행:열"`(예 `"4:2"`)로 `official`·`actual`에만 있다. 행 1이 골키퍼이고 숫자가 클수록 앞쪽이며, 열 1은 그 팀의 왼쪽(왼쪽 풀백 쪽)이다. 4-2-3-1이면 행이 5개라 `line`(줄 4개)과 다를 수 있다. `predicted`는 `formation`처럼 DB 값과 무관하게 `null`이고, 값이 없는 행도 `null`이다. 선수 매핑에 실패한 자리는 `id`·`webName`이 `null`이어도 `grid`는 있다. `inPredicted`는 `official`·`actual`일 때만 값이 있고, 그때도 매핑에 실패한 자리(`id`가 `null`)는 예상 선발에 있었는지 알 수 없어 `null`이다. 라인업이 없는 팀은 `null`(경기가 있으면 200). 12-05부터 `players` 원소 끝에 `rating`(아래 '베스트 11과 선수 평점') |
 | `GET /api/matches/{id}/players/{playerId}` | `{player, thisMatch, recent}` | `player`는 `{id, webName, position, team, status, news, chanceOfPlayingNext, nameKo, photoUrl, shirtNumber, birthDate, age, nationality, nationalityKo}`(`nameKo`부터 12-01 선수 정보). `thisMatch`는 그 경기 기록 `{started, minutes, goals, assists, yellowCards, redCards, saves, bps, xg, xa}` 또는 `null`. `recent`는 그 경기 킥오프 **이전**의 종료 경기 최근 5개(최신순). 선수가 두 팀 중 하나에 지금 소속이거나 그 경기 기록이 두 팀 중 하나 소속으로 있어야 하고, 아니면 404 |
 | `POST /api/news/{id}/click` | 204 (본문 없음) | 11-27. 기사를 열기 직전에 프론트가 보낸다(`navigator.sendBeacon`). 조회 수를 `UPDATE … SET click_count = click_count + 1` 한 문장으로 1 올린다(동시에 눌러도 빠지지 않는다). 누가 눌렀는지·IP는 DB·로그에 남기지 않는다. `Origin` 헤더가 있으면 이 사이트와 같아야 한다(다르면 403). 제한은 두 겹이다(메모리, 넘으면 429, 11-27 리뷰 C2): IP·기사당 분당 10번(한 사람이 한 기사를 되풀이해 올리지 못하게), IP당 분당 300번(모든 기사 합. 발표장처럼 여럿이 공인 IP 하나를 써도 막히지 않게). IP는 ALB가 붙인 `X-Forwarded-For`의 마지막 값이다(헤더가 여러 줄이면 마지막 줄의 마지막 값). 이 제한은 **서버마다** 세므로 서버가 N대면 N배까지 느슨해진다(감수). '같은 브라우저 하루 1회'는 프론트가 localStorage로 맡는다(발표장은 같은 와이파이라 IP·기사당 1회는 쓰지 않는다). id가 64자 소문자 16진수가 아니면 400, 없는 기사면 404. 확인 순서는 403 → 429(IP) → 400 → 429(IP·기사) → 404(기사 id는 형식을 본 뒤에만 제한 키로 쓴다) |
 | `POST /api/matches/{id}/vote` | `{home, draw, away, total}` | body `{"choice": "HOME"\|"DRAW"\|"AWAY"}`(대문자만). 증가는 `INSERT ... ON CONFLICT (match_id) DO UPDATE SET <선택> = vote_counts.<선택> + 1` 한 문장. 404 → 400 → 409 순으로 확인한다 |
 | `GET /api/predictions/accuracy` | `{modelVersion, baselineVersion, season, basis, accuracy: {matchCount, hits, rate}, logLoss: {model, baseline, betterThanBaseline}, vsFans: {matchCount, aiHits, aiRate, fanHits, fanRate}}` | 아래 '모델 성적'. `basis`는 9-a에서 추가, 항상 `"live"` |
-| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog, transfers, career}` | `player`는 서랍 필드 + `newsAddedAt`, 5단계부터 `photoUrl`·`attShare`·`dfnShare`·`shareRank`(아래 '핵심 선수와 기여 비중'), 12-01부터 선수 정보 7개와 위키백과 이적 `transfers`·위키데이터 경력 `career`(아래 '선수 정보'). `seasonStats`는 `players` 시즌 누적 `{appearances, minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`이고, `appearances`(5단계)만 이번 시즌 `player_match_stats` 행 수(= `matchLog` 길이. 0분 기록은 저장하지 않으므로 출전 경기 수)다. `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
+| `GET /api/players/{id}` | `{player, seasonStats, upcoming, matchLog, transfers, career}` | `player`는 서랍 필드 + `newsAddedAt`, 5단계부터 `photoUrl`·`attShare`·`dfnShare`·`shareRank`(아래 '핵심 선수와 기여 비중'), 12-01부터 선수 정보 7개와 위키백과 이적 `transfers`·위키데이터 경력 `career`(아래 '선수 정보'). `seasonStats`는 `players` 시즌 누적 `{appearances, minutes, starts, goals, assists, cleanSheets, yellowCards, redCards, saves, xg, xa}`이고, `appearances`(5단계)만 이번 시즌 `player_match_stats` 행 수(= `matchLog` 길이. 0분 기록은 저장하지 않으므로 출전 경기 수)다. 12-05부터 `seasonStats` 끝에 `averageRating`·`ratedMatches`(아래 '베스트 11과 선수 평점'). `upcoming`은 팀 상세 `upcomingMatches`와 같다. `matchLog`는 현재 시즌 기록, 킥오프 오름차순 |
 
-`recent`·`matchLog` 한 줄은 `{matchId, matchday, kickoffAt, status, opponent, homeAway, homeScore, awayScore, stats}`이다. `homeAway`·`opponent`는 그 경기 당시 소속(`player_match_stats.team_id`) 기준이라 이적한 선수도 맞게 나온다. `stats`는 `thisMatch`와 같은 모양이다.
+`recent`·`matchLog` 한 줄은 `{matchId, matchday, kickoffAt, status, opponent, homeAway, homeScore, awayScore, stats, rating}`이다(`rating`은 12-05, 아래 '베스트 11과 선수 평점'). `homeAway`·`opponent`는 그 경기 당시 소속(`player_match_stats.team_id`) 기준이라 이적한 선수도 맞게 나온다. `stats`는 `thisMatch`와 같은 모양이다.
 
 ## 예상 선발 rule-v1 (`/api/matches/{id}/lineups`의 `predicted`, 5단계)
 
@@ -273,6 +273,49 @@ intent [stage-player-info.md](../intent/stage-player-info.md), 예시 [player-in
 - 국적·생년월일은 football-data.org와 FPL, 등번호·사진은 API-Football이다(데이터 출처 화면 `LegalPage`의 기존 항목).
 - **이적(위키백과, CC BY-SA 4.0)**: 이적을 보이는 화면에 "출처: 위키백과 (CC BY-SA 4.0)"와 원문 링크(`sourceUrl`)를 함께 보인다(결정 ④, 라이선스 조건). `LegalPage` 데이터 출처에도 위키백과를 더한다.
 - **경력(위키데이터, CC0)**: 출처 표시 의무는 없지만 `LegalPage` 데이터 출처 목록에는 적는다(결정 ⑩).
+
+## 베스트 11과 선수 평점 (12-05, V17)
+
+intent [stage-best-xi-ratings.md](../intent/stage-best-xi-ratings.md), 예시 [best-xi-ratings-examples.md](best-xi-ratings-examples.md). 베스트 11은 새 API 3개이고, 평점은 기존 응답에 필드를 **더하기만** 했다.
+
+### 베스트 11 (FPL 공식 라운드 베스트 11)
+
+출처는 FPL `/api/dream-team/{event}/`다. 화면·API 이름은 '베스트 11'(best-xi)이고, 선정 기준은 응답의 `basis: "fpl-round-points"`(FPL 라운드 점수)로 밝힌다. FPL 라운드가 끝나고(`finished`) 점수 확인(`data_checked`)까지 끝나면 수집(`collect_fpl_history`, 4시간마다)이 한 번 받고 적재가 한 번 넣는다. 그 뒤로는 **고치지 않는다**(적재 계정 `epl_loader`에 두 표의 UPDATE 권한이 없다). 다음 라운드가 확정될 때까지 직전 확정 라운드가 최신이다.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 시즌 | 이번 시즌(`app.season`)만 보인다. 지난 시즌 라운드는 DB에 있어도 나오지 않는다 |
+| `round` | **FPL 라운드(게임위크) 번호**다. 연기 경기가 다른 라운드로 옮겨지면 경기 목록의 `matchday`(`/api/matches?matchday=`)와 다를 수 있다. FPL은 라운드 단위로 고르고 더블 게임위크면 두 경기 점수를 합친다 |
+| 선정 당시 값 | 11명의 `points`·`position`·`team`은 선정 당시 값(스냅숏)이다. 팀은 그 라운드 FPL 경기 기록(`stats.bps`의 홈/원정 선수 목록)에서 읽어 1월 이적 뒤에도 지난 라운드는 그때 팀으로 보인다(경기 기록에 없으면 수집 때의 FPL 소속). 이름·사진·등번호(`webName`·`nameKo`·`photoUrl`·`shirtNumber`)는 지금 `players` 값이다 |
+| `slot` | FPL 화면 자리 순서 1~11 (FPL이 포지션 순서 GKP → DEF → MID → FWD로 준다) |
+| `formation` | 11명의 선정 당시 포지션을 센 `"DEF-MID-FWD"`(예: `"4-5-1"`). FPL 자리 번호는 쓰지 않는다. 적재는 GKP 1·DEF 3~5·MID 2~5·FWD 1~3인 라운드만 넣는다 |
+| `totalPoints` | 11명 `points` 합 |
+| `topPlayer` | 라운드 최고 선수(MVP, FPL `top_player`). `points`는 FPL 값. 11명 안이면 그 자리의 선정 당시 `position`·`team`, 11명 밖이면 지금 값 |
+| `deadlineAt` | FPL 라운드 마감 시각 |
+| 선수 id | `id`는 FPL 선수 id(`players.player_id`)라 시즌마다 바뀐다. 다음 시즌 전환 때 기록을 이을 수 있게 DB에는 선정 당시 FPL `code`도 저장한다(`best_xi_players.fpl_code`, `best_xi_rounds.top_player_fpl_code`, 응답에는 없다) |
+
+| API | 응답 | 세부 |
+| --- | --- | --- |
+| `GET /api/best-xi` | `{season, basis, rounds, latest}` | `rounds`는 저장된 라운드 번호 오름차순, `latest`는 그 마지막 라운드의 상세(아래와 같은 모양). 저장된 라운드가 없으면 `rounds: []`, `latest: null`(200) |
+| `GET /api/best-xi/rounds/{round}` | `{season, round, basis, deadlineAt, formation, totalPoints, topPlayer, players}` | `players`는 `slot` 순 11명 `{slot, points, id, webName, nameKo, position, team, photoUrl, shirtNumber}`, `topPlayer`는 `{points, id, webName, nameKo, position, team, photoUrl, shirtNumber}`. 1~38 밖이면 400 `round must be between 1 and 38`, 숫자가 아니면 400, 저장되지 않은 라운드는 404 `Best XI for round 14 not found` |
+| `GET /api/best-xi/selections?position=&limit=` | `{items: [{rank, selections, points, lastRound, id, webName, nameKo, position, team, photoUrl, shirtNumber}]}` | 이번 시즌 베스트 11에 든 횟수 순위. `position`은 `gkp`·`def`·`mid`·`fwd`(소문자만, 그 밖은 400 `position must be one of gkp, def, mid, fwd`), 생략하면 전체. 필터는 **선정 당시 포지션**으로 센다. `limit`은 기본 20, 1~50(400 `limit must be between 1 and 50`). 정렬은 `selections` → `points`(든 라운드들의 점수 합) → `webName` → `id`. `rank`는 `selections`만 보는 공동 순위(1, 1, 3). `lastRound`는 마지막으로 든 라운드. 행의 `position`은 (필터 안에서) 마지막으로 뽑혔을 때 포지션이고, `team`은 지금 소속이다(시즌 누적 순위라) |
+
+### 선수 평점 (API-Football `games.rating`)
+
+출처는 이미 수집 중인 API-Football `/fixtures?id=` 원본(`api-football-fixtures`)의 `players[].statistics[0].games.rating`이다(API-Football 추가 호출 0). 경기 통계와 같은 적재에서 쓰고, 같은 경기의 더 새 원본이 오면 덮는다. 경기·팀마다 가장 새 원본의 행만 보인다(뷰 `current_match_player_ratings`: 적재 계정에 DELETE가 없어 새 원본에서 빠진 선수 행이 표에 남는다).
+
+| 규칙 | 내용 |
+| --- | --- |
+| 값 | 0 초과 10 이하 숫자, 소수 둘째 자리까지. DB가 `numeric(4,2)`라 서버는 늘 둘째 자리까지 쓴다(예: `8.10`, `6.85`. JSON 숫자라 `8.1`과 같다) |
+| `null` | 평점 행이 없음(경기 전, 뛰지 않음, 짝 없음, 아직 원본이 없음) 또는 뛰었지만 API-Football 평점이 없음(짧게 뛴 교체 등). API-Football이 `"0"`으로 준 평점도 `null`이다(8라운드쯤부터 미출전 교체가 `rating "0"`·`minutes 0`으로 오지만 뛰지 않아 행이 없다. 뛴 선수의 `"0"`은 드물다: 로컬 원본 100경기에 1건) |
+| 저장 대상 | 그 경기에서 뛴 선수(`minutes` 1 이상)만. 덜 채워진 응답은 팀 단위로 쓰지 않는다: 한 팀에서 뛴 선수나 평점이 있는 선수가 11명 미만이면 그 팀은 이전 원본의 값을 그대로 보인다(처음부터 그랬으면 `null`. 경기 통계·라인업의 '나쁜 응답은 덮지 않음'과 같다) |
+| 짝 | 사진과 같은 `players.apifootball_id`. 짝이 없는 선수는 사진처럼 평점도 `null`이다. DB에는 API-Football 이름으로 행이 남아, 팀 명단 적재로 짝이 나중에 생기면 다시 적재하지 않아도 붙는다 |
+
+| 응답 | 더한 필드 |
+| --- | --- |
+| 라인업 `players[]` (`GET /api/matches/{id}/lineups`) | `rating`: 그 경기 평점. 보이는 단계(`actual`·`official`·`predicted`)와 관계없이 선수 짝으로 찾는다(`predicted`는 보통 경기 전이라 `null`) |
+| 선수 페이지 `matchLog[]`, 서랍 `recent[]` (같은 레코드) | `rating`: 그 경기 평점 |
+| 선수 페이지 `seasonStats` | `averageRating`: `matchLog`(이번 시즌) 평점 중 `null`이 아닌 것의 단순 평균(출전 시간 가중 없음), 소수 둘째 자리 HALF_UP. 하나도 없으면 `null`. `ratedMatches`: 그 평균에 쓴 경기 수(정수, 0일 수 있다). 최소 경기 수는 없다(화면이 `ratedMatches`로 정한다) |
 
 ## C2 예측 게임 (닉네임 프로필·포인트·예측·정산·랭킹, 2026-11-27)
 

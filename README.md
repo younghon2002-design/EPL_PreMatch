@@ -33,7 +33,7 @@ dev-seed.sql은 테스트 전용이다. 로컬 DB에는 넣지 않는다. 넣으
 
 로컬 DB는 실제 데이터로 채운다. 수집·적재 순서는 [lambdas/README.md](lambdas/README.md)의 '로컬 실행'에 있다.
 
-API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)·[docs/api/2-2b-examples.md](docs/api/2-2b-examples.md)에 있다.
+API 응답 규칙은 [docs/api/conventions.md](docs/api/conventions.md), 실제 응답 예시는 `docs/api/`의 `*-examples.md`(예: [2-2a](docs/api/2-2a-examples.md)·[2-2b](docs/api/2-2b-examples.md), 12-5 베스트 11·선수 평점 [best-xi-ratings](docs/api/best-xi-ratings-examples.md))에 있다.
 
 **백엔드** (http://localhost:8080, 헬스 체크 `/actuator/health`)
 
@@ -57,7 +57,8 @@ npm run dev
 기준 문서는 docs/PLAN.md이다(범위·우선순위는 2절).
 
 - [docs/PLAN.md](docs/PLAN.md): 서비스 구현 기획서 (기준)
-- [docs/api/conventions.md](docs/api/conventions.md): API 응답 규칙. 응답 예시는 [docs/api/2-2a-examples.md](docs/api/2-2a-examples.md)·[docs/api/2-2b-examples.md](docs/api/2-2b-examples.md)
-- [lambdas/README.md](lambdas/README.md): 수집·적재 함수와 실행 순서
+- [docs/api/conventions.md](docs/api/conventions.md): API 응답 규칙. 응답 예시는 `docs/api/*-examples.md` (단계마다 하나, 예: [2-2a](docs/api/2-2a-examples.md)·[2-2b](docs/api/2-2b-examples.md)·[best-xi-ratings](docs/api/best-xi-ratings-examples.md))
+- [lambdas/README.md](lambdas/README.md): 수집·적재 함수와 실행 순서 (12-5 베스트 11·선수 평점은 '베스트 11·선수 평점')
+- [infra/runbook.md](infra/runbook.md): AWS 운영·배포 절차 (12-5 베스트 11·선수 평점 배포는 1-j)
 - [docs/intent/](docs/intent/README.md): 단계별 intent (4단계부터 설계 선택이 많은 단계)
 - [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md): 갱신하지 않는 보관본. 예측 모델의 기준은 팀원이 올리는 모델 문서

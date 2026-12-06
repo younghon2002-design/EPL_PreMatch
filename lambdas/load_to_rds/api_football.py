@@ -1,6 +1,7 @@
 """API-Football 원본 묶음 → matches.apifootball_fixture_id, match_stats, lineups(actual·official), players.apifootball_id.
 
-api-football-fixtures (collect-match-stats, 끝난 경기) → apifootball_fixture_id, match_stats, lineups(kind=actual)
+api-football-fixtures (collect-match-stats, 끝난 경기) → apifootball_fixture_id, match_stats, lineups(kind=actual),
+                                                        match_player_ratings (선수 평점, load_to_rds/player_ratings.py)
 api-football-lineups  (collect-lineups, 킥오프 전)     → apifootball_fixture_id, lineups(kind=official)
 
 - 경기는 시즌 안의 (홈, 원정) 쌍으로 찾는다(teams.apifootball_id). matches는 apifootball_fixture_id만 바꾼다
@@ -41,6 +42,7 @@ from datetime import datetime
 
 from common import api_football as af
 from common import storage
+from load_to_rds import player_ratings
 from load_to_rds.base import LoadResult, ParseError, Rows, SkipCounter, as_int, as_utc, counters_of
 
 METHOD = "api-football"
@@ -79,6 +81,8 @@ class FixtureRow:
     home_stats: list | None
     away_stats: list | None
     lineups: tuple = field(default=())
+    # 선수 평점 (api-football-fixtures만 읽는다. 킥오프 전 원본에는 없다)
+    ratings: player_ratings.FixtureRatings = player_ratings.NO_RATINGS
 
 
 def _fetched_at(bundle, fixture_id, key):
@@ -117,8 +121,8 @@ def _starters(lineup, what, warnings):
     return tuple(starters)
 
 
-def _parse(payload, reject):
-    """reject(경기)가 이유(문자열)를 돌려주면 그 경기는 skippedBy에 세고 건너뛴다."""
+def _parse(payload, reject, with_ratings=False):
+    """reject(경기)가 이유(문자열)를 돌려주면 그 경기는 skippedBy에 세고 건너뛴다. with_ratings면 선수 평점도 읽는다."""
     bundle, key = payload["bundle"], payload["key"]
     try:
         fixtures = bundle["fixtures"]
@@ -150,8 +154,10 @@ def _parse(payload, reject):
                                        _starters(lu, f"{what}.lineups[{j}]", warnings),
                                        len(lu["startXI"]) == af.STARTERS)
                             for j, lu in enumerate(f.get("lineups") or []))
+            ratings = player_ratings.parse_fixture(f) if with_ratings else player_ratings.NO_RATINGS
             rows.append(FixtureRow(fixture_id, as_int(f["league"]["season"], f"{what}.league.season"), home, away,
-                                   _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups))
+                                   _fetched_at(bundle, fixture_id, key), stats.get(home), stats.get(away), lineups,
+                                   ratings))
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
     run, backfill = bundle.get("run"), bundle.get("backfill")
@@ -160,8 +166,8 @@ def _parse(payload, reject):
 
 
 def parse_bundle(payload):
-    """api-football-fixtures: 끝난 경기만."""
-    return _parse(payload, lambda f: None if af.is_finished(f) else "notFinished")
+    """api-football-fixtures: 끝난 경기만. 선수 평점도 읽는다."""
+    return _parse(payload, lambda f: None if af.is_finished(f) else "notFinished", with_ratings=True)
 
 
 def _not_official(f):
@@ -401,22 +407,38 @@ class _Linker:
                     a=api_id, p=player_id)
 
 
+def team_map(con):
+    """{API-Football 팀 id: team_id}."""
+    return {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
+
+
+def find_match(con, row, teams, skipped):
+    """(match_id, 홈 team_id, 원정 team_id, 저장된 apifootball_fixture_id). 못 찾으면 이유를 skipped에 세고 None.
+    읽기만 한다 (평점 백필 모드도 쓴다)."""
+    home, away = teams.get(row.api_home), teams.get(row.api_away)
+    if home is None or away is None:
+        skipped.add("unknownTeam")
+        return None
+    found = con.run("SELECT match_id, apifootball_fixture_id FROM matches "
+                    "WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
+                    s=row.season, h=home, a=away)
+    if not found:
+        skipped.add("matchNotFound")
+        return None
+    match_id, current = found[0]
+    return match_id, home, away, current
+
+
 def _resolve(con, rows, skipped):
-    """[(행, match_id, 홈 team_id, 원정 team_id)]와 바뀐 경기 ID 목록. 받은 시각 순이라 같은 경기가 두 번이면 나중 것이 이긴다."""
-    teams = {r[0]: r[1] for r in con.run("SELECT apifootball_id, team_id FROM teams WHERE apifootball_id IS NOT NULL")}
+    """[(행, match_id, 홈 team_id, 원정 team_id)]와 바뀐 경기 ID 목록. 받은 시각 순이라 같은 경기가 두 번이면 나중 것이 이긴다.
+    찾은 경기의 matches.apifootball_fixture_id를 이 원본 값으로 잇는다."""
+    teams = team_map(con)
     resolved, changed = [], []
     for row in sorted(rows, key=lambda r: r.fetched_at):
-        home, away = teams.get(row.api_home), teams.get(row.api_away)
-        if home is None or away is None:
-            skipped.add("unknownTeam")
+        found = find_match(con, row, teams, skipped)
+        if found is None:
             continue
-        found = con.run("SELECT match_id, apifootball_fixture_id FROM matches "
-                        "WHERE season = :s AND home_team_id = :h AND away_team_id = :a",
-                        s=row.season, h=home, a=away)
-        if not found:
-            skipped.add("matchNotFound")
-            continue
-        match_id, current = found[0]
+        match_id, home, away, current = found
         if current is not None and current != row.api_fixture_id:
             changed.append({"matchId": match_id, "from": current, "to": row.api_fixture_id})
         con.run("UPDATE matches SET apifootball_fixture_id = :af WHERE match_id = :m "
@@ -458,7 +480,7 @@ class _Writes:
 
 
 def upsert_bundle(con, rows):
-    """api-football-fixtures → apifootball_fixture_id, match_stats, lineups(actual)."""
+    """api-football-fixtures → apifootball_fixture_id, match_stats, lineups(actual), match_player_ratings."""
     skipped, warnings = counters_of(rows)
     linker = _Linker(con)
     differences = []
@@ -518,6 +540,8 @@ def upsert_bundle(con, rows):
 
     linker.save_links(con)
     linker.warn(warnings)
+    # 평점은 SAVEPOINT 안에서: 평점 쓰기 오류는 평점만 되돌리고 통계·라인업은 그대로 둔다 (ratingsFailed, partial)
+    rating_check, rating_error = player_ratings.write(con, resolved, warnings)
     rate = (totals["mapped"] / totals["starters"]) if totals["starters"] else None
     return LoadResult(upserted, skipped.counts, warnings.counts, {
         "lineupCheck": {**totals, "mappingRate": rate, "newPlayerLinks": len(linker.new_links),
@@ -527,6 +551,8 @@ def upsert_bundle(con, rows):
         "conflicts": linker.conflicts,
         "fixtureIdChanged": changed,
         "stale": writes.stale,
+        "ratingCheck": rating_check,
+        **({"ratingsError": rating_error} if rating_error else {}),
     })
 
 

@@ -1019,6 +1019,116 @@ aws s3api put-object --bucket $bucket --key $key --body "data\$($key -replace '/
 - 웹: `deploy-asg.ps1 -JarKey <2에서 적은 키>`. V14~V16은 남는다(옛 jar도 그 DB에서 뜬다)
 - Lambda: 옛 커밋에서 `deploy-app.ps1`. 옛 적재는 새 열·표를 모르고 그대로 돈다. 새 함수·알람·예약은 스택에서 빠진다
 
+## 1-j. 베스트 11·선수 평점 배포 (V17, 12-5)
+
+**이 절을 하는 조건**: 리포가 베스트 11·평점 커밋을 담고 있다(`.\gradlew.bat test --rerun-tasks`, `lambdas\.venv\Scripts\python.exe -m pytest` 통과). intent `stage-best-xi-ratings.md`. 바뀌는 것:
+- DB: V17 (`best_xi_rounds`·`best_xi_players`·`match_player_ratings`, 뷰 `current_match_player_ratings`). 새 표만 만든다
+- 웹(jar): 베스트 11 API 3개(`/api/best-xi`, `/rounds/{round}`, `/selections`), 라인업·선수 페이지·서랍의 `rating`, 선수 페이지 `seasonStats.averageRating`·`ratedMatches` (`docs/api/conventions.md` '베스트 11과 선수 평점')
+- Lambda(새 함수·예약·알람 없음): `epl-collect-fpl-history`가 확정된 FPL 라운드의 베스트 11을 받는다(원본 `fpl-best-xi`), `epl-load-to-rds`가 그 원본을 넣고, API-Football 경기 원본을 넣을 때 선수 평점도 쓴다. 새 수동 모드 `{"mode": "ratings"}`(평점 백필)
+- 호출: API-Football 추가 0. FPL은 새로 확정된 라운드마다 1번(평소 주 1회), 첫 실행만 지금까지의 라운드 수만큼(한 실행 최대 20)
+
+**왜 이 순서인가**: 새 적재 코드는 V17 표를 쓴다. 웹(`deploy-asg.ps1 -AllowMigration`, 첫 새 인스턴스가 V17 적용) **다음에** `deploy-app.ps1`. 순서가 틀려도 평점 쓰기는 SAVEPOINT 안이라 경기 통계·라인업 적재는 그대로 되고 그 실행이 `partial`(`ratingsFailed`)이 될 뿐이다. 베스트 11 원본 적재는 표가 없어 실패하고 pending이 3번 시도한 뒤 포기한다(`gaveUp`). 수집은 저장된 원본에 있는 라운드를 다시 부르지 않아 다음 라운드가 확정될 때(최대 1주)까지 새 원본이 생기지 않는다(그때의 누적 원본이 빠진 라운드까지 넣는다). 기다리지 않으려면 V17 뒤에 `{"source": "fpl-best-xi"}`로 한 번 손으로 적재한다. 옛 jar도 V17 DB에서 뜬다(새 표를 모른다). 새 표에는 기본 권한(SELECT·INSERT·UPDATE)이 자동으로 붙으므로, 베스트 11 두 표의 UPDATE는 배포 뒤 `loader-role.sql`로 뺀다(아래 3, 베스트 11은 한 번 넣고 고치지 않는다).
+
+1. **빌드** (PC): 1-h 1과 같다. 마이그레이션 확인 → 마지막 두 줄이 `V16__player_careers.sql`, `V17__best_xi_and_player_ratings.sql`
+
+```powershell
+. .\infra\aws\common.ps1; Get-JarMigrations backend\build\libs\app.jar | Select-Object -Last 2
+```
+
+2. **웹 배포**: **시작하기 전에** 지금 웹 jar 키를 적는다(1-h 3, 되돌리기용. 배포가 끝나면 스택의 키는 새 jar라 그때는 늦다. 배포가 실패하면 스크립트가 `Roll back with` 줄을 출력하지 않는다): `aws cloudformation describe-stacks --stack-name epl-asg --query "Stacks[0].Parameters[?ParameterKey=='JarKey'].ParameterValue" --output text`. 그다음 1-i 2와 같다(a 적재 예약 끄기 → b 열린 트랜잭션 0행 확인 → c `-AllowMigration` 배포 → 예약 다시 켜기). 미리 보기 줄은 `new: V17__best_xi_and_player_ratings.sql` 하나다
+   - **왜 예약을 끄나**: V17은 새 표만 만들지만 외래 키를 걸 때 `players`·`matches`·`teams`에 짧은 잠금(SHARE ROW EXCLUSIVE)을 잡는다. 그 표를 쓰는 적재 트랜잭션이 열려 있으면 끝날 때까지 기다리고, 그동안 옛 서버의 쓰기가 뒤에 줄을 선다(읽기는 막히지 않는다). `lock_timeout`이 없다
+
+3. **(2 직후) 베스트 11 표의 UPDATE 빼기** (`loader-role.sql`의 마지막 블록, SSM psql). 1-f 4처럼 CA 확인 → 마스터 사용자 `PGPASSWORD`를 env 파일에서 읽고(손으로 치지 않는다, 적재 비밀번호는 필요 없다) 아래를 붙인다
+
+```bash
+psql <<'SQL'
+DO $$
+BEGIN
+    IF to_regclass('public.best_xi_rounds') IS NOT NULL THEN
+        REVOKE UPDATE ON best_xi_rounds FROM epl_loader;
+    END IF;
+    IF to_regclass('public.best_xi_players') IS NOT NULL THEN
+        REVOKE UPDATE ON best_xi_players FROM epl_loader;
+    END IF;
+END
+$$;
+SELECT max(version::int) FROM flyway_schema_history WHERE success;
+SELECT t, has_table_privilege('epl_loader', t, 'INSERT') AS ins, has_table_privilege('epl_loader', t, 'UPDATE') AS upd,
+       has_table_privilege('epl_loader', t, 'DELETE') AS del
+FROM unnest(ARRAY['best_xi_rounds', 'best_xi_players', 'match_player_ratings']) t;
+SQL
+unset PGPASSWORD
+```
+
+   - 기대: `17`, `best_xi_rounds | t | f | f`, `best_xi_players | t | f | f`, `match_player_ratings | t | t | f`
+   - 붙인 `DO` 블록은 `infra/sql/loader-role.sql`의 마지막 블록과 같다(파일 전체를 다시 실행해도 된다, 1-f 4). 3을 하기 전에 적재가 베스트 11을 넣어도 고치는 문장이 없으므로(`ON CONFLICT DO NOTHING`) 값은 같다. 3은 DB에서도 못 고치게 하는 두 번째 겹이다
+
+4. **앱 배포** (zip 수는 1-i와 같다)
+
+```powershell
+.\infra\aws\deploy-app.ps1
+```
+
+5. **베스트 11 백필** (PC). 평소 예약(`epl-collect-fpl-history`, 4시간마다 :10)과 같은 일을 지금 한 번 한다. event `{}`라 평소 라운드 기록 수집(끝난 마지막 라운드·진행 중 라운드의 live와 필요한 element-summary, 최대 150명)도 같이 돌아 전체는 몇 분 걸린다. 그 가운데 베스트 11 부분은 이번 시즌 확정 라운드(1~13쯤) 전부를 13회쯤, 1.5초 간격으로 부르는 약 25초다(먼저 한다)
+
+```powershell
+. .\infra\aws\common.ps1
+(Invoke-Fn epl-collect-fpl-history '{}').Body.bestXi | Format-List
+(Invoke-Fn epl-load-to-rds '{"mode": "pending", "sources": ["fpl-bootstrap", "fpl-fixtures", "fpl-best-xi"], "days": 2, "entryPoint": "manual"}').Body
+```
+
+   - 수집 기대: `status` success, `newRounds` 1~13, `failed` 빈 목록, `skipped.roundsOverTime`·`roundsOverLimit` 빈 목록. `teamFromBootstrap`은 그 라운드 FPL 경기 기록에 없던 선수 수(팀을 지금 FPL 소속으로 대신 넣음, 보통 0~몇 명)
+   - **403**(AWS에서 FPL이 가끔 막는다): 그 라운드만 `failed`에 남고 다른 라운드는 계속된다. 함수 `status`가 failed라 `epl-failed-runs` ERROR가 한 줄 난다. 4시간 뒤 예약이 빠진 라운드만 다시 부른다(기다리지 않으려면 몇 분 뒤 같은 명령을 다시)
+   - **3번 실패한 라운드는 더 부르지 않는다**(`gaveUp`): 호출 실패와 모양이 다른 응답(빈 `team` 포함)을 라운드마다 세어 마지막 `fpl-best-xi` 원본의 `failedRounds`(`{"7": {"attempts": 3, "error": "..."}}`)에 남긴다. 세 번째 실패 실행의 ERROR에 `will not be called again`이 붙고, 그 뒤 실행은 그 라운드를 부르지 않고 `status` success, `bestXi.gaveUp`에 라운드, WARNING 한 줄이다(알람이 4시간마다 울리지 않는다. `session-start.ps1` 5단계도 `bestXi gave up rounds` 줄을 출력한다). 시간 부족(`roundsOverTime`)·한 실행 20번 초과(`roundsOverLimit`)는 세지 않는다. 원인이 풀렸으면 손으로 한 번 더 부른다(명령의 `7` 자리에 그 라운드 번호):
+     ```powershell
+     (Invoke-Fn epl-collect-fpl-history '{"bestXiRetry": [7]}').Body.bestXi | Format-List
+     ```
+     `retried`·`newRounds`에 7이 있으면 받은 것이다(이어서 위 적재 명령, 실패 기록은 지워진다). 또 실패하면 `attempts`가 4가 되고 계속 포기 상태다. 이 event도 라운드 기록 수집을 같이 하고, 포기하지 않은 라운드·이미 저장한 라운드·확정 전 라운드는 이 목록과 관계없이 평소대로다
+   - `bestXi.error`가 있으면 베스트 11 단계가 예외로 멈춘 것이다(앞 원본을 못 읽음, 저장 실패 등). ERROR 한 줄이고 함수 `status`는 failed지만 라운드 기록 수집은 그대로 했다. 다음 예약이 다시 한다
+   - 적재 기대: `fpl-best-xi` 행 `status` success, `upserted` = 새로 넣은 라운드 수, `details.bestXiRounds` `{new: [1, 2, …, 13], alreadyStored: 0, skipped: {}}`(`skipped`는 넣지 못한 라운드와 이유). 다시 돌리면 `alreadyStored`만 는다(값은 바뀌지 않는다)
+
+6. **선수 평점 백필** (PC). 저장된 `api-football-fixtures` 원본 전부를 오래된 것부터 읽어 평점 표만 쓴다(경기·통계·라인업·짝은 건드리지 않는다)
+
+```powershell
+(Invoke-Fn epl-load-to-rds '{"mode": "ratings"}').Body | Select-Object status, keys, loaded, left, next, ratingCheck, matchNotFound, badKeys, ratingsFailed
+```
+
+   - 기대: `status` success, `left` 0, `next` null, `badKeys` 빈 목록. 남은 시간이 120초 밑이면 멈추고 `partial`, `next`가 다음 event다(예: `{"mode": "ratings", "after": "raw/api-football-fixtures/..."}`). 그 event로 다시 부른다. 다시 돌려도 결과가 같다(같거나 새 원본만 덮는다)
+   - `badKeys`가 있으면 `partial`이다: 읽거나 파싱할 수 없는 원본(키와 이유)은 건너뛰고 나머지는 썼다. `ratingsFailed`(키와 오류)가 비어 있지 않으면 그 원본들의 평점 쓰기가 DB 오류로 되돌려졌다(역시 `partial`). 원인을 고친 뒤 다시 부른다
+   - 대상 원본 수를 먼저 보려면(PC): 백필은 S3의 `api-football-fixtures` 원본 전부를 읽으므로 S3 키 수가 대상 수다. `$bucket = (Get-StackOutputs epl-base)['BucketName']; (aws s3 ls "s3://$bucket/raw/api-football-fixtures/" --recursive | Measure-Object).Count` (20~40개 예상, 큰 묶음 하나가 수 초)
+   - `load-ratings`는 `/api/meta/freshness`의 `items`에 나오지만 `oldestSuccessAt` 계산에서는 빠진다(한 번만 도는 실행)
+
+7. **확인 SQL** (SSM psql)
+
+```sql
+-- 베스트 11: 시즌별 라운드, 라운드별 포지션 줄(예: 13라운드 GDDDDMMMMMF = 4-5-1)
+SELECT season, count(*), min(round), max(round) FROM best_xi_rounds GROUP BY season;
+SELECT round, string_agg(left(position, 1), '' ORDER BY slot) AS lines, sum(points) AS total
+FROM best_xi_players GROUP BY round ORDER BY round;
+-- 평점: 행·평점 있는 행·짝 있는 행, 평점이 있는 경기 수(끝난 경기 수와 비교)
+SELECT count(*) AS rows, count(rating) AS rated, count(p.player_id) AS paired
+FROM current_match_player_ratings r LEFT JOIN players p ON p.apifootball_id = r.apifootball_player_id;
+SELECT count(DISTINCT match_id) AS rated_matches,
+       (SELECT count(*) FROM matches WHERE season = 2026 AND status = 'FINISHED') AS finished
+FROM current_match_player_ratings;
+SELECT run_id, source, status, details->'ratingCheck', details->'bestXiRounds'
+FROM collection_runs WHERE source IN ('load-ratings', 'collect-match-stats', 'collect-fpl-history')
+ORDER BY run_id DESC LIMIT 6;
+```
+
+   - `ratingCheck`: `rows`(쓴 행) · `rated`(평점 있음) · `nullRating`(뛰었지만 평점 없음, 아래 둘 포함) · `zeroRating`(API-Football `"0"`, 없음으로 저장) · `badRating`(숫자가 아니거나 범위 밖, 없음으로 저장. 0이어야 한다. 아니면 WARNING 로그) · `notPlayed`(안 뛰어 행 없음) · `paired`·`unpaired`(그때 `players.apifootball_id` 짝) · `stale`(더 새 원본이 이미 있어 안 덮음) · `issues`(이상한 선수 항목, DB 열에 넣을 수 없는 항목 `outOfRange`, 뛴 선수 11명 미만 `incompleteTeam`·평점 있는 선수 11명 미만 `fewRatings`인 팀(쓰지 않고 저장된 값을 둔다) 등, 상태를 바꾸지 않는다)
+
+8. **ALB로 확인**: `/api/best-xi`(`rounds`·`latest.formation`), `/api/best-xi/rounds/13`, `/api/best-xi/selections?position=def`, 끝난 경기 `/api/matches/<id>/lineups`(`players[].rating`), 그 경기 선수 `/api/players/<id>`(`matchLog[].rating`, `seasonStats.averageRating`·`ratedMatches`)
+
+**이후**: 따로 할 일이 없다. 4시간마다 수집이 새로 확정된 라운드만 부르고(없으면 FPL 호출 0, 원본도 저장하지 않는다), 적재(5분 예약)가 넣는다. 평점은 경기 통계 적재(`collect-match-stats` 원본)마다 같이 들어간다. 백필(6)은 평소에는 다시 할 필요가 없다. 다만
+- 적재 결과나 `collection_runs`에 `ratingsFailed`(`partial`, `details.ratingsError`)가 보이면 그 원본의 평점만 빠진 것이다(통계·라인업은 들어갔다). 원인(예: V17 전 DB)을 고친 뒤 `{"mode": "ratings"}`를 다시 실행한다(6과 같다. 같거나 새 원본만 덮으므로 여러 번 돌려도 된다)
+- 수집 결과에 `bestXi.gaveUp`(또는 WARNING `are not called again`)이 보이면 5의 `bestXiRetry`로 그 라운드를 한 번 더 부른다
+
+**되돌리기**
+- 웹: `deploy-asg.ps1 -JarKey <2에서 적은 키>`. V17 표·뷰는 남는다(옛 jar는 쓰지 않는다)
+- Lambda: 옛 커밋에서 `deploy-app.ps1`. 옛 수집·적재는 새 표를 모르고 그대로 돈다. 저장된 `fpl-best-xi` 원본은 옛 적재가 모르는 원본이라 넣지 않는다
+- 잘못 들어간 베스트 11 라운드는 적재 계정으로 고칠 수 없다(UPDATE·DELETE 없음). 마스터 사용자로 그 라운드의 `best_xi_players` → `best_xi_rounds` 순으로 지운 뒤 다음 수집·적재가 다시 넣는다(수집은 마지막 `fpl-best-xi` 원본에 있는 라운드를 다시 부르지 않으므로, 원본 값이 맞으면 적재만 `{"source": "fpl-best-xi"}`로 다시)
+
 ## 2. 세션 시작
 
 ```powershell

@@ -93,6 +93,31 @@ def test_the_loader_role_has_no_access_to_the_game_tables(loader_connect, sql):
     assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE
 
 
+@pytest.mark.parametrize("sql", ["UPDATE best_xi_rounds SET top_points = top_points WHERE false",
+                                 "UPDATE best_xi_players SET points = points WHERE false"])
+def test_the_loader_role_cannot_change_a_stored_best_xi(loader_connect, sql):
+    # V17 베스트 11은 한 번 넣고 고정한다(의도 3): loader-role.sql이 두 표의 UPDATE를 뺀다. 행이 없어도 권한에서 거절된다
+    con = loader_connect()
+    try:
+        with pytest.raises(pg8000.native.DatabaseError) as raised:
+            con.run(sql)
+    finally:
+        con.close()
+    assert sqlstate(raised.value) == INSUFFICIENT_PRIVILEGE
+
+
+def test_the_loader_role_can_insert_best_xi_and_update_ratings(loader_connect):
+    # 베스트 11은 INSERT ... ON CONFLICT DO NOTHING(INSERT 권한)만, 평점은 더 새 원본으로 덮으므로 UPDATE도 된다
+    con = loader_connect()
+    try:
+        con.run("INSERT INTO best_xi_rounds (season, round, top_player_id, top_player_fpl_code, top_points, deadline_at, "
+                "fetched_at, source_key) SELECT 2026, 1, 1, 1, 1, now(), now(), 'k' WHERE false "
+                "ON CONFLICT DO NOTHING RETURNING round")
+        con.run("UPDATE match_player_ratings SET rating = rating WHERE false")
+    finally:
+        con.close()
+
+
 def test_the_loader_role_can_load_news(store, loader_connect, query):
     # 11-26 AWS: news 적재가 30일 지난 기사를 지우려다 'permission denied for table news_articles'로 실패했다
     collected, _ = collect(store)

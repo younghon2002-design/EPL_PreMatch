@@ -36,3 +36,18 @@ BEGIN
     END LOOP;
 END
 $$;
+
+-- 베스트 11 표(V17, best_xi_*)는 한 번 넣고 고치지 않는다(docs/intent/stage-best-xi-ratings.md 의도 3). 적재 코드는
+-- INSERT ... ON CONFLICT DO NOTHING만 쓰고(INSERT 권한만 필요), DB에서도 고치지 못하게 UPDATE를 뺀다. 위 GRANT와
+-- 기본 권한이 다시 주므로 그 뒤에 둔다. 표가 아직 없으면(V17 전) 아무것도 하지 않는다. V17 배포 뒤 이 파일을 한 번
+-- 다시 실행한다(runbook 1-j)
+DO $$
+BEGIN
+    IF to_regclass('public.best_xi_rounds') IS NOT NULL THEN
+        REVOKE UPDATE ON best_xi_rounds FROM epl_loader;
+    END IF;
+    IF to_regclass('public.best_xi_players') IS NOT NULL THEN
+        REVOKE UPDATE ON best_xi_players FROM epl_loader;
+    END IF;
+END
+$$;
