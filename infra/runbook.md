@@ -775,7 +775,7 @@ API-Football 하루 100회 (UTC 날짜로 센다. 09:00 KST에 새로 시작)
 **서버 1대일 때 배포한다**(`session-start.ps1 -Web asg`의 기본 `-MinSize 1`). 2대면 교체가 2라운드라 옛 서버가 V13 뒤의 DB로 라운드 하나만큼 더 응답한다(아래 3). 확장돼 2대면 축소된 뒤에 하거나 1-f 5의 되돌리기 명령(`--min-size 1 --desired-capacity 1`)으로 1대로 줄이고 한다.
 
 1. **빌드** (PC. 세션 전에 해도 된다). 1-g '묶어서 할 때' P2와 같다
-   - **팀원 새 화면을 같은 배포에 넣을 때는 그 머지·pull을 먼저 하고 이 빌드를 한다**(빌드는 작업 트리 파일을 쓴다. 빌드 뒤에 받은 화면은 jar에 들어가지 않는다). `git status`가 비어 있어야 한다
+   - **팀원 새 화면을 같은 배포에 넣을 때는 그 머지·pull을 먼저 하고 이 빌드를 한다**(빌드는 작업 트리 파일을 쓴다. 빌드 뒤에 받은 화면은 jar에 들어가지 않는다). backend·frontend의 `git status`가 비어 있어야 한다(`git status -- backend frontend`. `deploy-asg.ps1`도 이 둘만 본다)
    - `--rerun-tasks`를 꼭 붙인다(`npmBuild`의 입력에 `VITE_*`가 없어, 없으면 플래그 없이 만든 옛 화면이 UP-TO-DATE로 들어갈 수 있다)
 
 ```powershell
@@ -1024,6 +1024,7 @@ aws s3api put-object --bucket $bucket --key $key --body "data\$($key -replace '/
 **이 절을 하는 조건**: 리포가 베스트 11·평점 커밋을 담고 있다(`.\gradlew.bat test --rerun-tasks`, `lambdas\.venv\Scripts\python.exe -m pytest` 통과). intent `stage-best-xi-ratings.md`. 바뀌는 것:
 - DB: V17 (`best_xi_rounds`·`best_xi_players`·`match_player_ratings`, 뷰 `current_match_player_ratings`). 새 표만 만든다
 - 웹(jar): 베스트 11 API 3개(`/api/best-xi`, `/rounds/{round}`, `/selections`), 라인업·선수 페이지·서랍의 `rating`, 선수 페이지 `seasonStats.averageRating`·`ratedMatches` (`docs/api/conventions.md` '베스트 11과 선수 평점')
+- 화면(jar 안, 프론트 리뷰 수정 `feature/frontend-fixes`): MY '프로필 정보'의 프로필 삭제(서버 모드만, C2부터 있는 `DELETE /api/profile`. 성공하면 홈에 '프로필을 삭제했습니다' 한 줄), `/legal` 이용약관·개인정보처리방침 본문과 시행일 2026-12-08, 피치(경기 라인업·팀 시즌 주요 선발)의 짧은 이름(한글 이름의 성, 같은 팀에서 겹치면 전체 이름), 팀 상세·경기 상세 결장 목록의 선수 사진. 새 API는 없다. 1의 빌드가 화면을 jar에 넣으므로(2의 웹 배포에 같이 나간다) 빌드 전에 이 브랜치도 main에 들어와 있어야 한다
 - Lambda(새 함수·예약·알람 없음): `epl-collect-fpl-history`가 확정된 FPL 라운드의 베스트 11을 받는다(원본 `fpl-best-xi`), `epl-load-to-rds`가 그 원본을 넣고, API-Football 경기 원본을 넣을 때 선수 평점도 쓴다. 새 수동 모드 `{"mode": "ratings"}`(평점 백필)
 - 호출: API-Football 추가 0. FPL은 새로 확정된 라운드마다 1번(평소 주 1회), 첫 실행만 지금까지의 라운드 수만큼(한 실행 최대 20)
 
@@ -1078,8 +1079,8 @@ unset PGPASSWORD
 ```
 
    - 수집 기대: `status` success, `newRounds` 1~13, `failed` 빈 목록, `skipped.roundsOverTime`·`roundsOverLimit` 빈 목록. `teamFromBootstrap`은 그 라운드 FPL 경기 기록에 없던 선수 수(팀을 지금 FPL 소속으로 대신 넣음, 보통 0~몇 명)
-   - **403**(AWS에서 FPL이 가끔 막는다): 그 라운드만 `failed`에 남고 다른 라운드는 계속된다. 함수 `status`가 failed라 `epl-failed-runs` ERROR가 한 줄 난다. 4시간 뒤 예약이 빠진 라운드만 다시 부른다(기다리지 않으려면 몇 분 뒤 같은 명령을 다시)
-   - **3번 실패한 라운드는 더 부르지 않는다**(`gaveUp`): 호출 실패와 모양이 다른 응답(빈 `team` 포함)을 라운드마다 세어 마지막 `fpl-best-xi` 원본의 `failedRounds`(`{"7": {"attempts": 3, "error": "..."}}`)에 남긴다. 세 번째 실패 실행의 ERROR에 `will not be called again`이 붙고, 그 뒤 실행은 그 라운드를 부르지 않고 `status` success, `bestXi.gaveUp`에 라운드, WARNING 한 줄이다(알람이 4시간마다 울리지 않는다. `session-start.ps1` 5단계도 `bestXi gave up rounds` 줄을 출력한다). 시간 부족(`roundsOverTime`)·한 실행 20번 초과(`roundsOverLimit`)는 세지 않는다. 원인이 풀렸으면 손으로 한 번 더 부른다(명령의 `7` 자리에 그 라운드 번호):
+   - **403**(AWS에서 FPL이 가끔 막는다): 그 라운드만 `failed`에 남고 다른 라운드는 계속된다. 함수 `status`가 failed라 `epl-failed-runs` ERROR가 한 줄 난다. 4시간 뒤 예약이 빠진 라운드만 다시 부른다(기다리지 않으려면 몇 분 뒤 같은 명령을 다시. 다만 손으로 다시 돌린 실행도 아래 시도 3번에 센다: 403이 이어지는 동안 몇 분 간격으로 두 번 더 돌리면 그 라운드는 바로 포기(`gaveUp`)된다. 한 번 더 돌려도 403이면 예약에 맡긴다)
+   - **3번 실패한 라운드는 더 부르지 않는다**(`gaveUp`): 호출 실패와 모양이 다른 응답(빈 `team` 포함)을 예약 실행·손으로 돌린 실행 구분 없이 라운드마다 세어 마지막 `fpl-best-xi` 원본의 `failedRounds`(`{"7": {"attempts": 3, "error": "..."}}`)에 남긴다. 세 번째 실패 실행의 ERROR에 `will not be called again`이 붙고, 그 뒤 실행은 그 라운드를 부르지 않고 `status` success, `bestXi.gaveUp`에 라운드, WARNING 한 줄이다(알람이 4시간마다 울리지 않는다. `session-start.ps1` 5단계도 `bestXi gave up rounds` 줄을 출력한다). 시간 부족(`roundsOverTime`)·한 실행 20번 초과(`roundsOverLimit`)는 세지 않는다. 원인이 풀렸으면 손으로 한 번 더 부른다(명령의 `7` 자리에 그 라운드 번호):
      ```powershell
      (Invoke-Fn epl-collect-fpl-history '{"bestXiRetry": [7]}').Body.bestXi | Format-List
      ```
@@ -1116,9 +1117,10 @@ FROM collection_runs WHERE source IN ('load-ratings', 'collect-match-stats', 'co
 ORDER BY run_id DESC LIMIT 6;
 ```
 
-   - `ratingCheck`: `rows`(쓴 행) · `rated`(평점 있음) · `nullRating`(뛰었지만 평점 없음, 아래 둘 포함) · `zeroRating`(API-Football `"0"`, 없음으로 저장) · `badRating`(숫자가 아니거나 범위 밖, 없음으로 저장. 0이어야 한다. 아니면 WARNING 로그) · `notPlayed`(안 뛰어 행 없음) · `paired`·`unpaired`(그때 `players.apifootball_id` 짝) · `stale`(더 새 원본이 이미 있어 안 덮음) · `issues`(이상한 선수 항목, DB 열에 넣을 수 없는 항목 `outOfRange`, 뛴 선수 11명 미만 `incompleteTeam`·평점 있는 선수 11명 미만 `fewRatings`인 팀(쓰지 않고 저장된 값을 둔다) 등, 상태를 바꾸지 않는다)
+   - `ratingCheck`: `rows`(쓰려 한 행, `stale` 포함. 백필 `load-ratings` 행의 `item_count`도 이 값) · `rated`(평점 있음) · `nullRating`(뛰었지만 평점 없음, 아래 둘 포함) · `zeroRating`(API-Football `"0"`, 없음으로 저장) · `badRating`(숫자가 아니거나 범위 밖, 없음으로 저장. 0이어야 한다. 아니면 WARNING 로그) · `notPlayed`(안 뛰어 행 없음) · `paired`·`unpaired`(그때 `players.apifootball_id` 짝) · `stale`(더 새 원본이 이미 있어 안 덮음) · `issues`(이상한 선수 항목, DB 열에 넣을 수 없는 항목 `outOfRange`, 뛴 선수 11명 미만 `incompleteTeam`·평점 있는 선수 11명 미만 `fewRatings`인 팀(쓰지 않고 저장된 값을 둔다) 등, 상태를 바꾸지 않는다)
 
 8. **ALB로 확인**: `/api/best-xi`(`rounds`·`latest.formation`), `/api/best-xi/rounds/13`, `/api/best-xi/selections?position=def`, 끝난 경기 `/api/matches/<id>/lineups`(`players[].rating`), 그 경기 선수 `/api/players/<id>`(`matchLog[].rating`, `seasonStats.averageRating`·`ratedMatches`)
+   - 화면(브라우저로 ALB 주소): `/legal`의 이용약관·개인정보처리방침 시행일이 `2026.12.08`이고 문의 링크가 GitHub 이슈다. 프로필 삭제 흐름: `/signup`에서 시험 닉네임으로 프로필을 만든다 → `/me` '프로필 정보'의 프로필 삭제 → 삭제하기 → 홈 위쪽에 '프로필을 삭제했습니다'(6초 뒤 사라짐) → `/me`가 로그인 안내('시작하기')다. 시험 프로필은 이것으로 지워져 남지 않는다(SSM psql로 보려면 `SELECT count(*) FROM game_profiles WHERE nickname = '<시험 닉네임>'` → `0`)
 
 **이후**: 따로 할 일이 없다. 4시간마다 수집이 새로 확정된 라운드만 부르고(없으면 FPL 호출 0, 원본도 저장하지 않는다), 적재(5분 예약)가 넣는다. 평점은 경기 통계 적재(`collect-match-stats` 원본)마다 같이 들어간다. 백필(6)은 평소에는 다시 할 필요가 없다. 다만
 - 적재 결과나 `collection_runs`에 `ratingsFailed`(`partial`, `details.ratingsError`)가 보이면 그 원본의 평점만 빠진 것이다(통계·라인업은 들어갔다). 원인(예: V17 전 DB)을 고친 뒤 `{"mode": "ratings"}`를 다시 실행한다(6과 같다. 같거나 새 원본만 덮으므로 여러 번 돌려도 된다)
