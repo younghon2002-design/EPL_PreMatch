@@ -1,5 +1,6 @@
 """예상 선발 rule-v1을 DB에 쓴다: lineups(kind = predicted, method = rule-v1), 공식·실제 행의 hit_count,
-collection_runs(source predicted-lineups). 규칙은 load_to_rds/lineup_rule.py(순수 파이썬).
+collection_runs(source predicted-lineups). 누구를 뽑는지는 load_to_rds/lineup_rule.py, 자리(grid·order)와 formation은
+load_to_rds/lineup_grid.py(기준 경기 실제 라인업에서 물려받기, 12-06). 둘 다 순수 파이썬.
 
 load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른다(handler.AFTER_LOAD_STEPS). 수동은 {"mode": "lineups"}.
 
@@ -13,6 +14,7 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른�
 
 쓰기 (한 트랜잭션, 적재와 같은 advisory 잠금)
     lineups     슬롯 jsonb·method·formation이 모두 같으면 덮지 않는다(같은 입력 → 같은 행, 다시 돌려도 행이 늘지 않음).
+                formation은 lineup_grid가 11명 자리를 모두 정했을 때만 기준 경기 실제 라인업 값, 아니면 NULL.
                 fetched_at = 그 값을 낸 계산의 시각(트랜잭션 시작 now()). 슬롯이 없으면(noMinutes·noPlayers) 쓰지 않는다.
                 notReady(직전 끝난 경기의 fpl-history가 아직 없음)이고 예상 행이 이미 있으면 그대로 둔다. 다만 그 경기 킥오프가
                 NOT_READY_HOURS(48시간)보다 오래됐으면 기록이 오지 않는 것으로 보고 그 전 유효 경기로 다시 계산한다
@@ -28,15 +30,17 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른�
     3. 예상 행이 없는 대상 (경기, 팀)이 있음(시간이 지나 7일 창에 새로 들어온 경기)
 
 기록: status는 success·failed만 쓴다. 11명을 못 채움·notReady·seasonTop 같은 정상 상황은 details에만 둔다.
+details.grid = {placed: 자리를 물려받은 (경기, 팀) 수, notPlaced: {이유: 수}}, gridMissing = 못 정한 (경기, 팀)과 이유(상한 있음).
 details에는 key·skippedBy를 넣지 않는다(pending·elo_baseline·backend LastRunQuery가 이 키로 적재 행을 가려낸다).
 """
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from common import db, runs
+from load_to_rds import lineup_grid as grid
 from load_to_rds import lineup_rule as rule
 
 log = logging.getLogger(__name__)
@@ -88,6 +92,17 @@ READ_PLAYERS = """
 SELECT player_id, team_id, web_name, position, status, chance_of_playing_next, minutes, starts FROM players
 WHERE team_id = ANY(CAST(:teams AS integer[])) OR player_id = ANY(CAST(:ids AS integer[]))
 """
+
+# 대상 팀의 이번 시즌 끝난 경기 실제 라인업(API-Football, 자리 물려받기). 그 팀 행만이라 이적 전 팀 경기는 없다
+READ_ACTUAL = """
+SELECT l.team_id, l.match_id, l.formation, l.players
+FROM lineups l JOIN matches m ON m.match_id = l.match_id
+WHERE l.kind = 'actual' AND m.season = (SELECT max(season) FROM matches) AND m.status = 'FINISHED'
+  AND l.team_id = ANY(CAST(:teams AS integer[]))
+"""
+
+# 실제 라인업 자리의 player_id가 비었을 때 쓰는 짝 (적재·선수 정보가 저장한 players.apifootball_id)
+READ_LINKS = "SELECT apifootball_id, player_id FROM players WHERE apifootball_id IS NOT NULL"
 
 # 지금 소속 팀으로 뛴 이번 시즌 출전 시간 합 (backend StartingXiCalculator의 선수별 합과 같은 기준)
 READ_TEAM_MINUTES = """
@@ -146,6 +161,7 @@ class Inputs:
     targets: list
     past: dict                              # team_id → [lineup_rule.PastMatch]
     players: dict                           # player_id → lineup_rule.Player
+    actual: dict = field(default_factory=dict)  # (team_id, match_id) → lineup_grid.ActualLineup
 
 
 @dataclass
@@ -171,14 +187,30 @@ def read_inputs(con):
                 READ_PLAYERS, teams=teams, ids=starter_ids):
             players[pid] = rule.Player(pid, team_id, web_name, position, status, chance,
                                        team_minutes.get((team_id, pid), 0), minutes or 0, starts or 0)
-    return Inputs(now, targets, past, players)
+    actual = {}
+    if teams:
+        api_to_player = dict(con.run(READ_LINKS))
+        for team_id, match_id, formation, slots in con.run(READ_ACTUAL, teams=teams):
+            actual[(team_id, match_id)] = grid.resolve(match_id, formation, slots or [], api_to_player)
+    return Inputs(now, targets, past, players, actual)
+
+
+def place(inputs, target, past, prediction):
+    """예상 하나에 기준 경기 실제 라인업의 자리를 붙인다 (lineup_grid.place). past = 그 대상 킥오프 전 끝난 경기."""
+    basis = next((m for m in past if m.match_id == prediction.basis_match_id), None)
+    in_order = sorted(past, key=lambda m: (m.kickoff_at, m.match_id))
+    history = [inputs.actual[(target.team_id, m.match_id)] for m in in_order
+               if (target.team_id, m.match_id) in inputs.actual]
+    actual = inputs.actual.get((target.team_id, prediction.basis_match_id))
+    return grid.place(prediction, basis.starters if basis else frozenset(), actual, history, inputs.players)
 
 
 def compute(inputs):
     rows = []
-    not_ready, skipped, short = [], {}, []
+    not_ready, skipped, short, grid_missing = [], {}, [], []
     waiting = timedelta(hours=NOT_READY_HOURS)
     basis = {rule.BASIS_PREVIOUS: 0, rule.BASIS_SEASON_TOP: 0, "gapMax": 0}
+    placed = {"placed": 0, "notPlaced": {}}
     for t in inputs.targets:
         past = [m for m in inputs.past.get(t.team_id, []) if m.kickoff_at < t.kickoff_at]
         p = rule.predict(t.team_id, past, inputs.players)
@@ -194,9 +226,16 @@ def compute(inputs):
             basis["gapMax"] = max(basis["gapMax"], p.gap)
         if p.short:
             short.append({**where, "short": p.short})
-        rows.append((t.match_id, t.team_id, json.dumps(list(p.slots), sort_keys=True), None))
+        spot = place(inputs, t, past, p)
+        if spot.reason is None:
+            placed["placed"] += 1
+        else:
+            placed["notPlaced"][spot.reason] = placed["notPlaced"].get(spot.reason, 0) + 1
+            grid_missing.append({**where, "reason": spot.reason})
+        rows.append((t.match_id, t.team_id, json.dumps(list(spot.slots), sort_keys=True), spot.formation))
     details = {"targets": len(inputs.targets), "basis": basis, "notReady": not_ready[:MAX_DETAIL_ITEMS],
-               "skipped": skipped, "short": short[:MAX_DETAIL_ITEMS]}
+               "skipped": skipped, "short": short[:MAX_DETAIL_ITEMS], "grid": placed,
+               "gridMissing": grid_missing[:MAX_DETAIL_ITEMS]}
     return Plan(rows, details)
 
 

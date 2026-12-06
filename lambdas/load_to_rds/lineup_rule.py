@@ -14,7 +14,9 @@ load_to_rds/predicted_lineups.py가 DB에서 입력을 읽어 predict()에 넘�
                (예상 행이 이미 있으면 쓰지 않는 것은 predicted_lineups가 정한다)
 
 슬롯 {player_id, line, order, badge, grid, pick}: line = 지금 FPL 포지션, order = 줄 안 player_id 순(1부터, 뜻 없음.
-같은 11명이면 같은 목록이 되게), grid = null(위치 정보 없음), pick = kept(직전 선발 유지)·filled(빈자리)·seasonTop(기록 없음).
+같은 11명이면 같은 목록이 되게), grid = None, pick = kept(직전 선발 유지)·filled(빈자리)·seasonTop(기록 없음).
+이 모듈은 누구를 뽑는지만 정한다. 자리(grid·order)와 formation은 load_to_rds/lineup_grid.py가 기준 경기 실제 라인업에서
+물려받는다(12-06).
 """
 
 from dataclasses import dataclass, field

@@ -356,6 +356,80 @@ def test_hit_count_stays_null_without_a_prediction(seeded, connect, query):
     assert rows(query, "actual")[(9300, AVL)]["hit"] is None
 
 
+# 자리 물려받기 (load_to_rds/lineup_grid.py)
+
+# 직전 경기의 실제 자리 (선수 번호 → grid). 풀백은 id 순과 반대로 둔다
+PAST_GRIDS = {1: "1:1", 14: "2:1", 12: "2:2", 11: "2:3", 13: "2:4", 23: "3:1", 21: "3:2", 22: "3:3",
+              33: "4:1", 31: "4:2", 32: "4:3"}
+
+
+def add_actual(query, match_id, team, grids=None, formation="4-3-3", unmapped=()):
+    """api_football 적재가 쓰는 모양의 actual 행. unmapped = player_id가 빈(매핑 실패) 선수 번호, apifootball_id = 80000 + id."""
+    grids = PAST_GRIDS if grids is None else grids
+    slots = [{"player_id": None if n in unmapped else pid(team, n), "line": "MID", "order": 1, "badge": None, "grid": g,
+              "apifootball_id": 80000 + pid(team, n), "apifootball_name": f"A{n}", "mapped_by": None}
+             for n, g in grids.items()]
+    query("INSERT INTO lineups (match_id, team_id, kind, formation, players, method, fetched_at) "
+          "VALUES (:m, :t, 'actual', :f, CAST(:p AS jsonb), 'api-football', now() - interval '1 hour')",
+          m=match_id, t=team, f=formation, p=json.dumps(slots))
+
+
+def grids(query, match_id, team):
+    return {s["player_id"]: s["grid"] for s in rows(query)[(match_id, team)]["players"]}
+
+
+def test_the_basis_actual_lineup_gives_grid_and_formation(seeded, connect, query):
+    add_actual(query, PAST, ARS)
+    result = run_lineups(connect)
+    assert result["grid"] == {"placed": 1, "notPlaced": {"noActual": 1}}
+    assert result["gridMissing"] == [{"matchId": TARGET, "teamId": CHE, "reason": "noActual"}]
+    got = rows(query)
+    assert got[(TARGET, ARS)]["formation"] == "4-3-3" and got[(TARGET, ARS)]["method"] == "rule-v1"
+    assert grids(query, TARGET, ARS) == {pid(ARS, n): g for n, g in PAST_GRIDS.items()}
+    defenders = [s["player_id"] for s in got[(TARGET, ARS)]["players"] if s["line"] == "DEF"]
+    assert defenders == [pid(ARS, n) for n in (14, 12, 11, 13)]        # 줄 안 grid 순
+    assert got[(TARGET, CHE)]["formation"] is None and set(grids(query, TARGET, CHE).values()) == {None}
+    assert run_lineups(connect)["lineups"]["written"] == 0
+
+
+def test_an_actual_lineup_loaded_later_fills_the_grid(seeded, store, connect, query):
+    run_lineups(connect)
+    assert rows(query)[(TARGET, ARS)]["formation"] is None
+    # 경기 통계 적재(api-football-fixtures)가 직전 경기 실제 라인업을 넣은 뒤의 적재 → 다시 계산
+    add_actual(query, PAST, ARS)
+    add_run(query, "collect-match-stats", "success", -1, key="raw/api-football-fixtures/2026-11-26/0925.json",
+            item_count=1)
+    result = pending(store, connect)
+    assert result["lineups"]["trigger"] == "newInputs" and result["lineups"]["lineups"]["written"] == 1
+    assert rows(query)[(TARGET, ARS)]["formation"] == "4-3-3" and grids(query, TARGET, ARS)[pid(ARS, 13)] == "2:4"
+
+
+def test_a_frozen_row_keeps_its_null_grid(seeded, connect, query):
+    run_lineups(connect)
+    before = rows(query)[(TARGET, ARS)]
+    add_lineup(query, TARGET, ARS, "official", sorted(xi(ARS)))
+    add_actual(query, PAST, ARS)
+    run_lineups(connect)
+    assert rows(query)[(TARGET, ARS)] == before
+
+
+def test_a_filler_takes_the_grid_and_a_slot_without_player_id_uses_the_saved_link(seeded, connect, query):
+    set_status(query, pid(ARS, 12), "i")
+    query("UPDATE players SET apifootball_id = 80000 + player_id WHERE player_id = :p", p=pid(ARS, 21))
+    add_actual(query, PAST, ARS, unmapped={21})
+    result = run_lineups(connect)
+    assert result["grid"]["placed"] == 1
+    got = grids(query, TARGET, ARS)
+    assert got[pid(ARS, 15)] == "2:2" and got[pid(ARS, 21)] == "3:2" and pid(ARS, 12) not in got
+
+
+def test_an_unknown_slot_leaves_the_team_by_line(seeded, connect, query):
+    add_actual(query, PAST, ARS, unmapped={21})            # players.apifootball_id 짝도 없다
+    result = run_lineups(connect)
+    assert result["grid"]["notPlaced"] == {"unmatched": 1, "noActual": 1}
+    assert rows(query)[(TARGET, ARS)]["formation"] is None and set(grids(query, TARGET, ARS).values()) == {None}
+
+
 # 언제 계산하나 (적재 뒤)
 
 def test_nothing_new_means_no_run(seeded, store, connect, query):
