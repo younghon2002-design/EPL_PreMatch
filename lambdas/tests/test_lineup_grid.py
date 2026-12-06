@@ -91,6 +91,13 @@ def test_without_history_the_first_candidate_takes_the_back_left_grid():
     assert placed.reason is None and grids_of(placed)[15] == "2:1" and grids_of(placed)[16] == "2:4"
 
 
+def test_without_history_the_tie_follows_candidate_order_not_player_id():
+    # 16(400분)이 15(300분)보다 출전 시간이 많아 후보 순은 16 → 15다(id 순과 반대). 기록이 없으면 후보 순 ↔ (행, 열) 순
+    p, placed = place(squad(**BOTH_FULL_BACKS_OUT, p16=dict(team_minutes=400, minutes=400)))
+    assert [s["player_id"] for s in p.slots if s["pick"] == "filled"] == [15, 16]     # rule-v1 슬롯은 id 순
+    assert placed.reason is None and grids_of(placed)[16] == "2:1" and grids_of(placed)[15] == "2:4"
+
+
 @pytest.mark.parametrize("sixteen_minutes", [200, 400], ids=["15-first", "16-first"])
 def test_two_full_backs_out_pair_by_their_usual_side(sixteen_minutes):
     # 다른 경기에서 16은 왼쪽(2:1), 15는 오른쪽(2:4)에 섰다 → 후보 순과 관계없이 평소 쪽으로
