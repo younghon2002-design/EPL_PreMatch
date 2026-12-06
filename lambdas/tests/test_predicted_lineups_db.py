@@ -161,6 +161,27 @@ def test_a_new_method_rewrites_the_same_players(seeded, connect, query):
     assert rows(query)[(TARGET, ARS)]["method"] == "rule-v1"
 
 
+def write_plan(connect, plan_rows):
+    con = connect()
+    try:
+        return predicted_lineups.write(con, predicted_lineups.Plan(plan_rows, {}))["lineups"]
+    finally:
+        con.close()
+
+
+def test_formation_is_written_and_compared_like_the_slots(seeded, connect, query):
+    run_lineups(connect)
+    slots = {team: json.dumps(rows(query)[(TARGET, team)]["players"], sort_keys=True) for team in (ARS, CHE)}
+    # 한 번에 값과 None이 섞여도 된다 (text[]의 NULL 원소)
+    assert write_plan(connect, [(TARGET, ARS, slots[ARS], "4-2-3-1"), (TARGET, CHE, slots[CHE], None)]) == {
+        "written": 1, "unchanged": 1, "notWritten": 0}
+    assert rows(query)[(TARGET, ARS)]["formation"] == "4-2-3-1" and rows(query)[(TARGET, CHE)]["formation"] is None
+    # 슬롯·method가 같아도 formation만 다르면 다시 쓰고, 셋이 같으면 쓰지 않는다
+    assert write_plan(connect, [(TARGET, ARS, slots[ARS], "4-2-3-1")])["written"] == 0
+    assert write_plan(connect, [(TARGET, ARS, slots[ARS], None)])["written"] == 1
+    assert rows(query)[(TARGET, ARS)]["formation"] is None
+
+
 @pytest.mark.parametrize(("chance", "kept"), [(25, False), (50, True), (75, True)])
 def test_doubtful_chance_from_the_db(seeded, connect, query, chance, kept):
     set_status(query, pid(ARS, 22), "d", chance)

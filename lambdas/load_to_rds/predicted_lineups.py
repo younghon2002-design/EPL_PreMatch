@@ -12,7 +12,7 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른�
     연기·중단·취소된 경기와 고정된 행은 쓰지도 덮지도 않는다(있던 행은 그대로)
 
 쓰기 (한 트랜잭션, 적재와 같은 advisory 잠금)
-    lineups     슬롯 jsonb가 같고 method가 같으면 덮지 않는다(같은 입력 → 같은 행, 다시 돌려도 행이 늘지 않음).
+    lineups     슬롯 jsonb·method·formation이 모두 같으면 덮지 않는다(같은 입력 → 같은 행, 다시 돌려도 행이 늘지 않음).
                 fetched_at = 그 값을 낸 계산의 시각(트랜잭션 시작 now()). 슬롯이 없으면(noMinutes·noPlayers) 쓰지 않는다.
                 notReady(직전 끝난 경기의 fpl-history가 아직 없음)이고 예상 행이 이미 있으면 그대로 둔다. 다만 그 경기 킥오프가
                 NOT_READY_HOURS(48시간)보다 오래됐으면 기록이 오지 않는 것으로 보고 그 전 유효 경기로 다시 계산한다
@@ -98,14 +98,15 @@ GROUP BY s.team_id, s.player_id
 
 UPSERT = """
 INSERT INTO lineups (match_id, team_id, kind, formation, players, method, hit_count, fetched_at)
-SELECT v.match_id, v.team_id, 'predicted', NULL, CAST(v.players AS jsonb), :method, NULL, now()
-FROM unnest(CAST(:match_ids AS integer[]), CAST(:team_ids AS integer[]), CAST(:players AS text[]))
-     AS v (match_id, team_id, players)
+SELECT v.match_id, v.team_id, 'predicted', v.formation, CAST(v.players AS jsonb), :method, NULL, now()
+FROM unnest(CAST(:match_ids AS integer[]), CAST(:team_ids AS integer[]), CAST(:players AS text[]),
+            CAST(:formations AS text[])) AS v (match_id, team_id, players, formation)
 JOIN matches m ON m.match_id = v.match_id
 WHERE """ + TARGET_CONDITION.format(team="v.team_id") + """
 ON CONFLICT (match_id, team_id, kind) DO UPDATE SET players = EXCLUDED.players, method = EXCLUDED.method,
-    fetched_at = EXCLUDED.fetched_at
-WHERE (lineups.players, lineups.method) IS DISTINCT FROM (EXCLUDED.players, EXCLUDED.method)
+    formation = EXCLUDED.formation, fetched_at = EXCLUDED.fetched_at
+WHERE (lineups.players, lineups.method, lineups.formation)
+      IS DISTINCT FROM (EXCLUDED.players, EXCLUDED.method, EXCLUDED.formation)
 RETURNING match_id, team_id
 """
 
@@ -149,7 +150,7 @@ class Inputs:
 
 @dataclass
 class Plan:
-    rows: list                              # (match_id, team_id, slots json)
+    rows: list                              # (match_id, team_id, slots json, formation 또는 None)
     details: dict
 
 
@@ -193,7 +194,7 @@ def compute(inputs):
             basis["gapMax"] = max(basis["gapMax"], p.gap)
         if p.short:
             short.append({**where, "short": p.short})
-        rows.append((t.match_id, t.team_id, json.dumps(list(p.slots), sort_keys=True)))
+        rows.append((t.match_id, t.team_id, json.dumps(list(p.slots), sort_keys=True), None))
     details = {"targets": len(inputs.targets), "basis": basis, "notReady": not_ready[:MAX_DETAIL_ITEMS],
                "skipped": skipped, "short": short[:MAX_DETAIL_ITEMS]}
     return Plan(rows, details)
@@ -206,7 +207,8 @@ def write(con, plan):
     if plan.rows:
         writable = con.run(COUNT_WRITABLE, match_ids=match_ids, team_ids=team_ids, window_days=WINDOW_DAYS)[0][0]
         written = len(con.run(UPSERT, method=rule.METHOD, match_ids=match_ids, team_ids=team_ids,
-                              players=[r[2] for r in plan.rows], window_days=WINDOW_DAYS))
+                              players=[r[2] for r in plan.rows], formations=[r[3] for r in plan.rows],
+                              window_days=WINDOW_DAYS))
     hits = con.run(UPDATE_HIT_COUNT)
     return {"lineups": {"written": written, "unchanged": writable - written, "notWritten": len(plan.rows) - writable},
             "hitCount": {"updated": len(hits)}}
