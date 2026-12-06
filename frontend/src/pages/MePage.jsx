@@ -54,6 +54,21 @@ function MyPage({ user }) {
     }
   }
 
+  // 프로필 삭제: 성공하면 홈에 한 줄 알림. 세션이 끝났으면(401: 다른 기기에서 복구 코드를 새로 받음, 만료) 이미 로그아웃 상태다
+  // (client.js PROFILE_EXPIRED → AuthProvider, 서버도 쿠키를 지운다) → 로그아웃처럼 로그인 화면으로. 그 밖의 실패는 DeleteRow가 문구로
+  const removeProfile = async () => {
+    try {
+      await deleteProfile()
+    } catch (e) {
+      if (e?.status === 401) {
+        navigate('/login')
+        return
+      }
+      throw e
+    }
+    navigate('/', { state: { notice: '프로필을 삭제했습니다' } })
+  }
+
   const equip = async (category, itemId) => {
     setMsg(null)
     try {
@@ -227,7 +242,7 @@ function MyPage({ user }) {
               </li>
               {user.storage === 'server' && (
                 <li className={styles.acctBlock}>
-                  <DeleteRow nickname={user.nickname} onDelete={async () => { await deleteProfile(); navigate('/', { state: { notice: '프로필을 삭제했습니다' } }) }} />
+                  <DeleteRow nickname={user.nickname} onDelete={removeProfile} />
                 </li>
               )}
             </ul>
