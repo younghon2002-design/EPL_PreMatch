@@ -204,7 +204,7 @@ API-Football은 12-1부터 팀 명단(`/players/squads`, 사진 짝·등번호, 
 1. 직전 경기 선발 11명을 `player_match_stats`에서 가져온다 (시즌 첫 경기처럼 기록이 없으면 포지션별 출전 시간 상위로 구성)
 2. FPL 상태값으로 부상(i)·징계(s)·출전 불가(u)는 제외하고, 출전 불투명(d)은 FPL 다음 경기 출전 가능성(chance\_of\_playing\_next\_round)이 50% 이상이면 남기고 경고 배지를 붙이며, 50% 미만이면 제외한다
 3. 빈자리는 같은 포지션에서 시즌 출전 시간이 가장 많은 가용 선수로 채운다
-4. 예상 선발에는 포메이션 이름을 붙이지 않는다. FPL 포지션은 윙어·풀백을 MID로 분류하는 경우가 많아 줄 수가 실제 포메이션과 크게 다르다(11-05 실험: 맨유 4-6-0)
+4. 예상 선발의 포메이션 이름을 FPL 포지션 줄 수로 만들지 않는다. FPL 포지션은 윙어·풀백을 MID로 분류하는 경우가 많아 줄 수가 실제 포메이션과 크게 다르다(11-05 실험: 맨유 4-6-0). 12-06부터는 기준 경기(직전 유효 경기) 실제 라인업에서 11명 자리(grid)를 모두 물려받으면 그 경기 포메이션을 API로 주고, 못 물려받으면 null이다(화면에 표시할지는 프론트가 정한다)
 5. `lineups`에 kind = predicted로 저장한다
 
 **rule-v1 구현 (5단계, 11-26)**: load-to-rds가 적재를 마친 뒤 같은 실행에서 계산한다(별도 Lambda 없음, Elo 기준선과 같은 자리, 수동 `{"mode": "lineups"}`). 대상은 이번 시즌 SCHEDULED·TIMED이고 킥오프가 7일 안인 경기의 두 팀이다. **킥오프가 지나거나 그 팀 공식 선발이 들어오면 고정**한다: collect-fpl이 2시간마다 돌아, 공식 발표 뒤 고쳐진 FPL 상태가 섞이면 적중 수가 부풀기 때문이다. 공식이 먼저 들어온 팀(세션을 늦게 켬)은 예상이 없다. 같은 입력이면 같은 행이고, 다시 돌려도 바뀌지 않는다. 세부 규칙은 lambdas/README '예상 선발 rule-v1'에 있다.
@@ -225,7 +225,7 @@ API-Football은 12-1부터 팀 명단(`/players/squads`, 사진 짝·등번호, 
 
 **화면 규칙**
 
-- 공식·실제 선발은 API-Football의 선수 위치(grid, 예: 4:2 = 4번째 줄 2번째 자리)로 배치해 4-2-3-1처럼 5줄 포메이션도 그대로 그린다(3-3b). 예상 선발은 위치 정보가 없어 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할, 미드필더가 5명 이상이면 두 줄(예: 2 + 3)
+- 공식·실제 선발은 API-Football의 선수 위치(grid, 예: 4:2 = 4번째 줄 2번째 자리)로 배치해 4-2-3-1처럼 5줄 포메이션도 그대로 그린다(3-3b). 예상 선발도 기준 경기 실제 라인업에서 11명 자리를 모두 물려받으면(12-06) 같은 grid로 배치한다. 못 물려받으면 위치 정보가 없어 GK → DEF → MID → FWD 줄로 배치하고 같은 줄은 균등 분할, 미드필더가 5명 이상이면 두 줄(예: 2 + 3)
 - 선수는 이니셜 원형 배지 + 이름, 상태 배지(부상·징계·출전 불투명·대체 투입)
 - 라벨 필수: 경기 전 '자체 계산 예상 선발 · 공식 발표 아님', 포메이션 이름은 API-Football 공식·실제 선발에만 표시
 - 라인업에서 선수를 누르면 서랍(경기 전: 상태+최근 5경기 / 경기 후: 그 경기 스탯), 팀 스쿼드에서 누르면 선수 페이지: 시즌 스탯(출전·선발·득점·도움·xG·xA·클린시트·카드, GK는 선방), 상태, 남은 일정, 경기별 기록
@@ -471,7 +471,7 @@ RDS 한 대에 MVP 12개 테이블(아래 요약 11개 + match\_stats)을 둔다
 | match\_id | integer | PK, FK matches | 경기 |
 | team\_id | integer | PK, FK teams | 팀 |
 | kind | varchar(10) | PK, check in (predicted, official, actual) | 예상(경기 전) / 공식(발표 후) / 실제(경기 후) |
-| formation | varchar(10) |  | 예상은 null(포메이션 이름을 붙이지 않음, 6-1절), 공식·실제는 API-Football 포메이션 (예: 4-3-3) |
+| formation | varchar(10) |  | 예상은 기준 경기 실제 라인업에서 11명 자리를 모두 물려받았을 때만 그 경기 API-Football 포메이션, 아니면 null(12-06, 6-1절), 공식·실제는 API-Football 포메이션 (예: 4-3-3) |
 | players | jsonb | not null | `[{player_id, line, order, badge`, grid}\] line = GKP·DEF·MID·FWD 줄(공식·실제는 API-Football pos 기준), order = 줄 안 왼쪽→오른쪽, badge = 경고 배지 (예: doubtful), grid = API-Football 위치(예: 4:2, 예상은 null, 3-3b). apifootball\_id·apifootball\_name·mapped\_by(saved·strong·weak·leftover) = API 선수와 매핑 흔적(리뷰 반영 ②, API 응답에는 아직 내보내지 않음). 백엔드는 모르는 키를 무시 예상(rule-v1, 5단계)은 `{player_id, line, order, badge, grid: null, pick}`: line = 지금 FPL 포지션, order = 줄 안 선수 id 순(왼쪽→오른쪽 뜻 없음), pick = kept·filled·seasonTop(API에는 내리지 않음) |
 | method | varchar(20) | not null | `rule-v1` (예상) / `api-football` (공식·실제) |
 | hit\_count | smallint |  | official·actual 행에만: 예상 선발 중 공식·실제 선발에 든 수 (0\~11). 원본 적재는 지우지 않고, 적재 뒤 rule-v1 단계가 쓴다. 공식·실제가 다시 적재돼 선수가 바뀌면 다시 센다(5단계). 그 경기에 예상이 없으면 null |

@@ -9,6 +9,7 @@
 1. **예상 선발 계산 (5단계, PLAN 6-1 rule-v1 그대로)**
    - 직전 경기 선발 11명(`player_match_stats.started`) → FPL 상태로 i·s·u 제외, d는 `chance_of_playing_next_round` 50% 이상이면 남기고 경고 배지·미만이면 제외 → 빈자리는 같은 포지션 시즌 출전 시간 상위 가용 선수. 시즌 첫 경기처럼 기록이 없으면 포지션별 출전 시간 상위
    - `lineups`에 kind = predicted, method = rule-v1. 포메이션 이름 없음, 줄은 FPL 포지션(GKP→FWD)
+   - 12-06 변경: 기준 경기 실제 라인업에서 11명 자리(`grid`)를 모두 물려받으면 그 경기 `formation`도 저장하고 API로 준다(못 물려받으면 null, 화면 표시는 프론트 판단. `docs/api/conventions.md` '예상 선발 rule-v1')
    - 어디서 도는지: 6단계 Elo처럼 **load_to_rds 적재 뒤 계산**(FPL 적재가 끝나 상태가 바뀌었을 때, 수동 모드도). 별도 Lambda를 새로 만들지 않는 쪽을 먼저 검토하고 계획에서 비교
    - 범위: 앞으로 7일 안에 킥오프하는 SCHEDULED 경기. **킥오프 뒤에는 바꾸지 않는다**(적중 수의 기준이 되므로). 같은 입력이면 같은 결과, 다시 돌려도 행이 늘지 않는다
    - 적중 수: actual(또는 official)이 들어오면 predicted와 겹치는 인원을 `hit_count`에. 기존 `inPredicted`가 이 예상 선발을 기준으로 맞게 나오는지 확인

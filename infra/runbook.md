@@ -1140,7 +1140,7 @@ ORDER BY run_id DESC LIMIT 6;
 - 호출: 외부 API 추가 0
 - 응답·규칙: `docs/api/conventions.md` '예상 선발 rule-v1'의 `grid`·`formation` 행, 예시 `docs/api/predicted-grid-examples.md`
 
-**옛/새 조합**: 새 Lambda와 옛 웹이면 옛 backend가 `grid`·`formation`을 숨겨 화면이 그대로다. 옛 Lambda와 새 웹이면 예정 행의 `grid`가 없어 줄 기준으로 그린다(지금과 같다). 어느 쪽을 먼저 배포해도 깨지지 않는다.
+**옛/새 조합**: 새 Lambda와 옛 웹이면 옛 backend가 `grid`·`formation`을 숨기고, 옛 화면은 예상 선발을 전처럼 줄 기준(줄 안 `order` 순)으로 그린다. 다만 자리를 물려받은 행은 `order`가 선수 id 순에서 줄 안 `grid` (행, 열) 순으로 바뀌어 줄 안 순서가 달라진다(미드필더 5명 이상을 두 줄로 나눌 때도 이 순서로 나눈다). 깨지지는 않는다. 옛 Lambda와 새 웹이면 예정 행의 `grid`가 없어 줄 기준으로 그린다(지금과 같다). 어느 쪽을 먼저 배포해도 깨지지 않는다.
 
 **배포 전 확인 SQL** (SSM psql). 지금 적재 코드는 예상 행에 `formation` NULL, `grid` null만 쓰고 옛 backend가 그 값을 어차피 숨겼다. 새 웹은 숨기지 않으므로, 다른 경로로 들어간 값이 없는지 먼저 본다
 
@@ -1181,8 +1181,10 @@ Select-String -Path backend\src\main\java\com\eplprematch\backend\lineup\LineupC
 $r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, targets, lineups, basis, grid, gridMissing
 ```
 
-   - 기대: `status` success, `lineups.written` > 0(7일 안 예정 경기의 열린 행), `grid.placed`가 대부분의 팀. `grid.notPlaced`는 이유별 수다: `noActual`은 기준 경기 실제 라인업이 아직 없음(경기 통계 적재가 들어오면 다음 계산이 채운다), `unmatched`는 실제 라인업 자리를 못 찾은 선발이 있음, `seasonTop`은 기준 경기 없음(시즌 첫 경기), `short`는 11명 못 채움, `noGrid`는 그 자리 `grid`가 없음. 그런 팀은 `formation`·`grid`가 모두 `null`이고 화면은 줄 기준이다. 예정 경기가 없으면 `targets` 0
-6. **확인 SQL** (SSM psql). 예정 경기 예상 행마다 `with_grid`가 0이거나 `n`(보통 11)이고, `formation`은 `with_grid` = `n`인 행에만 있다
+   - 기대: `status` success, `lineups.written` + `lineups.unchanged` = 7일 안 예정 경기의 열린 행 수, `lineups.notWritten` 0. `written`만 보지 않는다: 4 뒤 5분 예약 실행이 새 코드로 먼저 계산했으면 이 실행은 `written` 0이고 모두 `unchanged`다(정상). 자리는 `grid.placed`로 본다: 대부분의 팀이어야 한다
+   - `grid.notPlaced`는 이유별 수다: `noActual`은 기준 경기 실제 라인업이 아직 없음(경기 통계 적재가 들어오면 다음 계산이 채운다), `unmatched`는 실제 라인업 자리를 못 찾은 선발이 있음, `seasonTop`은 기준 경기 없음(시즌 첫 경기), `short`는 11명 못 채움, `noGrid`는 그 자리 `grid`가 없음. `ruleMismatch`는 0이어야 한다(선정 규칙과 자리 코드가 어긋난 것, WARNING `rule-v1 fillers do not match the removed positions`). 그런 팀은 `formation`·`grid`가 모두 `null`이고 화면은 줄 기준이다. 예정 경기가 없으면 `targets` 0
+   - `grid.viaApiId`는 기준 경기 실제 라인업 자리 중 `player_id`가 비어 `players.apifootball_id`로 찾은 자리 수, `grid.unresolved`는 누구인지 못 찾은 자리 수다(대상마다 센 합). `grid.teams`는 둘 중 하나라도 있는 (경기, 팀) 목록이라 `unmatched`의 원인을 볼 때 쓴다
+6. **확인 SQL** (SSM psql). 예정 경기 예상 행마다 둘 중 하나다: 자리를 물려받은 행은 `with_grid` = `n` = 11이고 `formation`이 있다(기준 경기 `formation`이 null이었으면 null). 못 물려받은 행은 `with_grid` 0이고 `formation` null이다(`n`은 보통 11, 같은 포지션 후보가 없으면 그보다 적다). 일부만 `grid`가 있는 행은 없어야 한다
 
 ```sql
 SELECT l.match_id, l.team_id, l.formation,
@@ -1208,9 +1210,34 @@ WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
 **이후**: 따로 할 일이 없다. 적재 뒤 계산(5분 예약)이 실제 라인업(`api-football-fixtures`)·선수 정보(`api-football-squads`) 적재 뒤에도 다시 돌아 열린 예정 행의 자리를 채운다. 경기 당일 공식 선발이 들어오면 그 팀 예상 행은 물려받은 자리 그대로 고정된다. 적중 수(`hitCount`)는 지금처럼 선수만 센다.
 
 **되돌리기**
-- Lambda만: 옛 커밋에서 `deploy-app.ps1`. 다음 계산이 열린 예정 행의 `grid`를 null로 다시 쓰지만, 옛 쓰기는 `formation` 열을 덮지 않아 그 값이 남는다. 새 웹을 그대로 두면(1-j와 같은 세션이면 웹만 따로 되돌릴 수 없다: 웹을 되돌리면 V17 화면·API도 같이 돌아간다) 남은 값을 지운다(SSM psql): `UPDATE lineups l SET formation = NULL FROM matches m WHERE m.match_id = l.match_id AND l.kind = 'predicted' AND m.kickoff_at > now() AND l.formation IS NOT NULL;`
-- 웹(따로 배포했을 때): `deploy-asg.ps1 -JarKey <2에서 적은 키>`. 옛 backend가 예상 선발 `grid`·`formation`을 다시 숨긴다. DB 값은 그대로 둬도 된다
-- 고정된 예상 행에 남은 `grid`·`formation`은 그 경기 실제 자리라 그대로 둔다(되돌린 옛 웹은 숨긴다)
+- **Lambda만** (새 웹은 그대로 둔다. 1-j와 같은 세션이면 웹만 따로 되돌릴 수 없다: 웹을 되돌리면 V17 화면·API도 같이 돌아간다). 되돌릴 커밋은 **`b6666f5`**(이 브랜치 바로 전 main)다. 1-j의 Lambda 코드(베스트 11 수집 `collect_fpl_history`·적재 `best_xi.py`, 평점 쓰기와 `{"mode": "ratings"}`)가 이미 들어 있는 커밋이고, 이 브랜치가 그 뒤로 바꾼 Lambda 파일은 `load_to_rds/lineup_grid.py`(새 파일)·`lineup_rule.py`(주석)·`predicted_lineups.py`뿐이다(`git diff --stat b6666f5 <이 브랜치> -- lambdas infra/aws`로 확인, 12-06). 그래서 `b6666f5`로 돌려도 평점·베스트 11은 되돌아가지 않는다. 이 순서로:
+  1. (PC, 리포 폴더) 먼저 `b6666f5` 뒤 main에 이 브랜치 말고 다른 Lambda 변경이 들어오지 않았는지 본다. 아래 첫 줄의 출력이 예상 선발 자리 커밋뿐이어야 한다(다른 커밋이 있으면 `b6666f5`로 돌리면 그것도 되돌아가므로 멈추고 정한다). 추적 중인 파일에 고친 것이 없어야 `git switch`가 된다(`deploy-app.ps1`은 이 폴더의 `.env.aws`·`data\model`을 쓰므로 다른 폴더에 꺼내지 않는다)
+
+```powershell
+git log --oneline b6666f5..main -- lambdas infra/aws
+git switch --detach b6666f5
+.\infra\aws\deploy-app.ps1
+git switch main
+```
+
+  2. **옛 코드로 다시 계산** (PC): `. .\infra\aws\common.ps1; $r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, targets, lineups` → `status` success, 결과에 `grid` 키가 없다(옛 코드). 열린 예정 행이 `grid` null·`order` 선수 id 순으로 다시 쓰인다. 옛 쓰기는 `formation` 열을 덮지 않아 그 값이 남고, `notReady`로 건너뛴 행은 `grid`도 남는다
+  3. **남은 값 지우기** (SSM psql). 열린 예정 행(킥오프 전이고 그 팀 공식·실제가 없음)에서만 `formation`과 `grid`를 함께 지운다. 고정된 행(공식·실제가 들어온 팀, 킥오프가 지난 경기)은 건드리지 않는다
+
+```sql
+UPDATE lineups l
+SET formation = NULL,
+    players = COALESCE((SELECT jsonb_agg(e || '{"grid": null}' ORDER BY i)
+                        FROM jsonb_array_elements(l.players) WITH ORDINALITY AS x (e, i)), '[]'::jsonb)
+FROM matches m
+WHERE m.match_id = l.match_id AND l.kind = 'predicted' AND m.kickoff_at > now()
+  AND NOT EXISTS (SELECT 1 FROM lineups f WHERE f.match_id = l.match_id AND f.team_id = l.team_id
+                  AND f.kind IN ('official', 'actual'))
+  AND (l.formation IS NOT NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(l.players) e WHERE e->>'grid' IS NOT NULL));
+```
+
+  4. 위 6의 첫 SQL: 열린 예정 행은 모두 `with_grid` 0, `formation` null. 공식·실제가 있는 팀의 행은 물려받은 값 그대로일 수 있다(정상, 아래 셋째)
+- **웹**(따로 배포했을 때): `deploy-asg.ps1 -JarKey <2에서 적은 키>`. 옛 backend가 예상 선발 `grid`·`formation`을 다시 숨긴다. DB 값은 그대로 둬도 된다
+- 고정된 예상 행에 남은 `grid`·`formation`은 그 팀 기준 경기 실제 라인업의 자리라 그대로 둔다(고정 행은 바꾸지 않는다. 되돌린 옛 웹은 숨긴다)
 
 ## 2. 세션 시작
 

@@ -1107,7 +1107,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
 
 `GET /api/matches/990006/lineups` → 200 (`application/json`). `away.players` 11개 중 앞 3개만 표시.
 
-예상 선발에는 포메이션 이름을 붙이지 않아 `formation`이 `null`이다(2026-11-08 재호출).
+이 예상 행은 시드에 SQL로 넣은 값이라 자리를 물려받지 않아 `formation`이 `null`이다(2026-11-08 재호출. 그때는 예상 선발에 포메이션 이름을 붙이지 않는 규칙이었다). 12-06부터 계산된 예상 행은 기준 경기 실제 라인업에서 11명 자리를 모두 물려받으면 `formation`·`grid`가 있다([predicted-grid-examples.md](predicted-grid-examples.md)).
 
 ```json
 {

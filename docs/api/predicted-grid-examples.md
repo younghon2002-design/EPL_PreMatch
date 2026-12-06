@@ -27,6 +27,8 @@
 }
 ```
 
+이 실행 뒤(12-06 리뷰 반영) `grid`에 `viaApiId`(기준 경기 실제 라인업에서 `players.apifootball_id`로 찾은 자리 수)·`unresolved`(못 찾은 자리 수)·`teams`(그런 (경기, 팀) 목록)가 더해졌고, 못 정한 이유에 생기면 안 되는 `ruleMismatch`가 생겼다. 이 적재는 4절대로 실제 라인업 자리가 모두 `player_id`로 풀렸으므로, 같은 입력이면 `"viaApiId": 0, "unresolved": 0, "teams": []`가 붙는다.
+
 ## 2. 대체 선수가 뺀 선수 자리를 받는다 (`GET /api/matches/560691/lineups`)
 
 → 200. 560691은 풀럼(홈) vs 브렌트퍼드(원정), 15라운드(12-12 15:00Z)다. 두 팀 모두 공식·실제가 아직 없어 `predicted`다.
