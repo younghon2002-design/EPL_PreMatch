@@ -96,6 +96,21 @@ def test_a_raw_that_cannot_be_read_is_reported_and_the_others_are_loaded(seeded,
     assert runs_of(query)[0][1:4] == ["partial", 48, "1 raw file(s) could not be read"]
 
 
+@pytest.mark.parametrize("payload, message", [
+    ({"fixtures": []}, "bundle fixtures must be an object, got list"),
+    ({"fixtures": {"1": None}}, "fixtures[1]: not an object"),
+])
+def test_a_raw_of_the_wrong_shape_is_reported_and_the_others_are_loaded(seeded, store, connect, query, payload,
+                                                                         message):
+    # 객체 자리에 목록·null이 온 원본: 예전에는 AttributeError가 빠져나가 백필 전체가 failed로 멈췄다
+    bad = save(store, payload, 0)
+    save(store, rated(), 10)
+    result = backfill(store, connect)
+    assert result["status"] == "partial" and [b["key"] for b in result["badKeys"]] == [bad]
+    assert result["badKeys"][0]["error"].startswith("ParseError: ") and message in result["badKeys"][0]["error"]
+    assert result["loaded"] == 2 and result["ratingCheck"]["rows"] == 48
+
+
 def test_matches_not_found_are_counted(store, connect, query):
     save(store, rated(), 0)
     result = backfill(store, connect)

@@ -91,7 +91,8 @@ def run(con, store, context, after, lock_id):
                 break
             try:
                 rows = api_football.parse_bundle(api_football.read_bundle(store, key))
-            except (ParseError, storage.StorageError, ValueError) as e:
+            # AttributeError: 파서는 모양 오류를 ParseError로 바꾸지만, 빠진 자리가 있어도 원본 하나가 백필 전체를 멈추지 않게
+            except (ParseError, storage.StorageError, ValueError, AttributeError) as e:
                 bad_keys.append({"key": key, "error": f"{type(e).__name__}: {e}"[:MAX_ERROR_LENGTH]})
                 loaded.append(key)
                 continue

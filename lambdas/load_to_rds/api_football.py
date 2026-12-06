@@ -128,6 +128,8 @@ def _parse(payload, reject, with_ratings=False):
         fixtures = bundle["fixtures"]
     except (KeyError, TypeError) as e:
         raise ParseError("bundle has no fixtures") from e
+    if not isinstance(fixtures, dict):
+        raise ParseError(f"bundle fixtures must be an object, got {type(fixtures).__name__}")
     rows = []
     skipped, warnings = SkipCounter(), SkipCounter()
     for fixture_key, envelope in fixtures.items():
@@ -160,6 +162,9 @@ def _parse(payload, reject, with_ratings=False):
                                    ratings))
         except (KeyError, TypeError, IndexError) as e:
             raise ParseError(f"{what}: missing field {e}") from e
+        except AttributeError as e:
+            # 객체가 올 자리에 null·목록 등이 오면 .get이 AttributeError를 낸다. 다른 모양 오류처럼 ParseError로
+            raise ParseError(f"{what}: not an object ({e})") from e
     run, backfill = bundle.get("run"), bundle.get("backfill")
     return Rows(rows, skipped.counts, warnings.counts, collector_run=run if isinstance(run, dict) else None,
                 collector_backfill=backfill if isinstance(backfill, dict) else None)
