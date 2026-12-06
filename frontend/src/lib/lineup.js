@@ -39,10 +39,13 @@ export const lineupSlot = (p, i, names) => ({
   changed: p.inPredicted === false, unknown: p.id == null,
 })
 
-/** 라인업 응답 한 팀 → 피치 줄 [[자리, ...], ...]: 예상은 줄 기준, 공식·실제는 grid 기준. 이름은 그 팀 안에서 짧은 이름(pitchNames) */
+/**
+ * 라인업 응답 한 팀 → 피치 줄 [[자리, ...], ...]: 모든 단계를 grid 기준으로(예상 선발은 12-06부터 기준 경기 실제 자리를 물려받으면
+ * grid가 있다). grid가 하나라도 없으면 rowsByGrid가 줄 기준으로 돌아간다. 이름은 그 팀 안에서 짧은 이름(pitchNames)
+ */
 export function lineupRows(l) {
   const names = pitchNames(l.players)
-  return (l.kind === 'predicted' ? rowsByLine(l.players) : rowsByGrid(l.players)).map((row) => row.map((p, i) => lineupSlot(p, i, names)))
+  return rowsByGrid(l.players).map((row) => row.map((p, i) => lineupSlot(p, i, names)))
 }
 
 const KIND_LABEL = { predicted: '예상 선발', official: '공식 선발', actual: '실제 선발' }
