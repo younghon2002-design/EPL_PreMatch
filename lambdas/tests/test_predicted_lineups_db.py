@@ -419,6 +419,9 @@ def test_a_filler_takes_the_grid_and_a_slot_without_player_id_uses_the_saved_lin
     add_actual(query, PAST, ARS, unmapped={21})
     result = run_lineups(connect)
     assert result["grid"]["placed"] == 1
+    # READ_LINKS(players.apifootball_id)로 찾은 자리 수가 details에 남는다
+    assert (result["grid"]["viaApiId"], result["grid"]["unresolved"]) == (1, 0)
+    assert result["grid"]["teams"] == [{"matchId": TARGET, "teamId": ARS, "viaApiId": 1, "unresolved": 0}]
     got = grids(query, TARGET, ARS)
     assert got[pid(ARS, 15)] == "2:2" and got[pid(ARS, 21)] == "3:2" and pid(ARS, 12) not in got
 
@@ -427,6 +430,7 @@ def test_an_unknown_slot_leaves_the_team_by_line(seeded, connect, query):
     add_actual(query, PAST, ARS, unmapped={21})            # players.apifootball_id 짝도 없다
     result = run_lineups(connect)
     assert result["grid"]["notPlaced"] == {"unmatched": 1, "noActual": 1}
+    assert (result["grid"]["viaApiId"], result["grid"]["unresolved"]) == (0, 1)
     assert rows(query)[(TARGET, ARS)]["formation"] is None and set(grids(query, TARGET, ARS).values()) == {None}
 
 

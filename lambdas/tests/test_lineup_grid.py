@@ -197,6 +197,21 @@ def test_a_null_formation_still_gives_the_grids():
     assert placed.reason is None and placed.formation is None and grids_of(placed) == GRIDS
 
 
+def mismatched_prediction():
+    """rule-v1이 만들지 않는 예상: 12(DEF)를 뺐는데 대체 선수가 24(MID). short는 비어 있다."""
+    p = rule.predict(TEAM, [match()], squad(p12=dict(status="i")))
+    slots = tuple(s for s in p.slots if s["player_id"] != 15) + (
+        {"player_id": 24, "line": "MID", "order": 4, "badge": None, "grid": None, "pick": "filled"},)
+    return rule.Prediction(slots, p.basis, p.basis_match_id, p.gap)
+
+
+def test_fillers_that_do_not_match_the_removed_positions_are_a_rule_mismatch_not_short():
+    p = mismatched_prediction()
+    players = squad(p12=dict(status="i"))
+    placed = grid.place(p, match().starters, lineup(), [lineup()], players)
+    assert_unplaced(p, placed, "ruleMismatch")
+
+
 # 결정성
 
 def test_input_order_does_not_change_the_result():
@@ -252,3 +267,33 @@ def test_compute_history_is_only_the_matches_before_the_target():
     plan = compute(past, {(TEAM, 100): lineup(), (TEAM, 90): flipped, (TEAM, 600): after}, players)
     slots = {s["player_id"]: s["grid"] for s in json.loads(plan.rows[0][2])}
     assert slots[16] == "2:1" and slots[15] == "2:4"
+
+
+def test_compute_counts_slots_found_through_the_link_and_slots_nobody_owns():
+    # 21 자리는 player_id가 비었지만 apifootball_id 짝으로 찾고, 22 자리는 짝이 없어 못 찾는다 → unmatched
+    plan = compute([match()], {(TEAM, 100): lineup(unmapped={21, 22}, links={9021: 21})})
+    assert plan.details["grid"] == {
+        "placed": 0, "notPlaced": {"unmatched": 1}, "viaApiId": 1, "unresolved": 1,
+        "teams": [{"matchId": 500, "teamId": TEAM, "viaApiId": 1, "unresolved": 1}]}
+
+
+def test_compute_sums_every_target_but_caps_the_team_list(monkeypatch):
+    # 같은 팀의 두 경기가 같은 기준 경기(100)를 쓴다: 합은 대상마다 세고, 목록은 MAX_DETAIL_ITEMS까지
+    monkeypatch.setattr(predicted_lineups, "MAX_DETAIL_ITEMS", 1)
+    targets = [predicted_lineups.Target(500, TEAM, KICKOFF, False),
+               predicted_lineups.Target(501, TEAM, KICKOFF + timedelta(days=3), False)]
+    inputs = predicted_lineups.Inputs(KICKOFF - timedelta(days=1), targets, {TEAM: [match()]}, squad(),
+                                      {(TEAM, 100): lineup(unmapped={21}, links={9021: 21})})
+    details = predicted_lineups.compute(inputs).details["grid"]
+    assert details["placed"] == 2 and details["viaApiId"] == 2 and details["unresolved"] == 0
+    assert details["teams"] == [{"matchId": 500, "teamId": TEAM, "viaApiId": 1, "unresolved": 0}]
+
+
+def test_compute_logs_a_rule_mismatch(monkeypatch, caplog):
+    mismatch = mismatched_prediction()
+    monkeypatch.setattr(predicted_lineups.rule, "predict", lambda *_: mismatch)
+    with caplog.at_level("WARNING", logger=predicted_lineups.log.name):
+        plan = compute([match()], {(TEAM, 100): lineup()}, squad(p12=dict(status="i")))
+    assert plan.details["grid"]["notPlaced"] == {"ruleMismatch": 1}
+    assert plan.details["gridMissing"] == [{"matchId": 500, "teamId": TEAM, "reason": "ruleMismatch"}]
+    assert "do not match the removed positions" in caplog.text
