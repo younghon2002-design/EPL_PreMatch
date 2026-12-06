@@ -20,7 +20,9 @@ lineup_rule.predict가 고른 선수(누구를 뽑는지)는 그대로 두고, �
 그 선수는 못 찾은 것으로 둔다(추측으로 고르지 않는다).
 
 못 정한 이유(Placement.reason): seasonTop(기준 경기 없음), short(11명을 못 채움), noActual(기준 경기 실제 라인업 없음),
-unmatched(기준 경기 FPL 선발의 자리를 실제 라인업에서 못 찾음), noGrid(찾은 자리에 grid가 없거나 겹침)
+unmatched(기준 경기 FPL 선발의 자리를 실제 라인업에서 못 찾음), noGrid(찾은 자리에 grid가 없거나 겹침),
+ruleMismatch(포지션마다 뺀 선수 수와 대체 선수 수가 다름. rule-v1은 같은 포지션으로만 채우므로 생기지 않는다: 생기면 선정 규칙과
+이 모듈이 어긋난 것이라 short와 나눠 센다)
 """
 
 import itertools
@@ -36,6 +38,7 @@ REASON_SHORT = "short"
 REASON_NO_ACTUAL = "noActual"
 REASON_UNMATCHED = "unmatched"
 REASON_NO_GRID = "noGrid"
+REASON_RULE_MISMATCH = "ruleMismatch"
 COST_DIGITS = 9                     # 거리 합을 이 자리에서 반올림해 비교한다(부동소수 잡음이 동점 규칙을 흔들지 않게)
 
 
@@ -153,8 +156,8 @@ def place(prediction, starters, actual, history, players):
         open_grids = sorted((actual.grids[p] for p in removed if players[p].position == position), key=parse)
         group = sorted((p for p in fillers if players[p].position == position),
                        key=lambda p: rule.candidate_key(players[p]))
-        if len(open_grids) != len(group):       # short가 없으면 같다(rule-v1이 같은 포지션으로 채움)
-            return unplaced(REASON_SHORT)
+        if len(open_grids) != len(group):       # rule-v1이면 같다(같은 포지션으로만 채움). 다르면 규칙과 어긋난 것
+            return unplaced(REASON_RULE_MISMATCH)
         if not group:
             continue
         if usual is None and len(group) > 1:

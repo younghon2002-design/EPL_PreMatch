@@ -381,7 +381,7 @@ def grids(query, match_id, team):
 def test_the_basis_actual_lineup_gives_grid_and_formation(seeded, connect, query):
     add_actual(query, PAST, ARS)
     result = run_lineups(connect)
-    assert result["grid"] == {"placed": 1, "notPlaced": {"noActual": 1}}
+    assert result["grid"] == {"placed": 1, "notPlaced": {"noActual": 1}, "viaApiId": 0, "unresolved": 0, "teams": []}
     assert result["gridMissing"] == [{"matchId": TARGET, "teamId": CHE, "reason": "noActual"}]
     got = rows(query)
     assert got[(TARGET, ARS)]["formation"] == "4-3-3" and got[(TARGET, ARS)]["method"] == "rule-v1"

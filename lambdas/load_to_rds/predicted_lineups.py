@@ -30,7 +30,9 @@ load_to_rds가 적재를 커밋한 뒤 같은 실행에서 Elo 다음에 부른�
     3. 예상 행이 없는 대상 (경기, 팀)이 있음(시간이 지나 7일 창에 새로 들어온 경기)
 
 기록: status는 success·failed만 쓴다. 11명을 못 채움·notReady·seasonTop 같은 정상 상황은 details에만 둔다.
-details.grid = {placed: 자리를 물려받은 (경기, 팀) 수, notPlaced: {이유: 수}}, gridMissing = 못 정한 (경기, 팀)과 이유(상한 있음).
+details.grid = {placed: 자리를 물려받은 (경기, 팀) 수, notPlaced: {이유: 수}, viaApiId·unresolved: 대상마다 기준 경기 실제
+라인업에서 players.apifootball_id로 찾은 자리 수·누구인지 못 찾은 자리 수의 합, teams: 둘 중 하나라도 0보다 큰 대상
+{matchId, teamId, viaApiId, unresolved}(상한 있음)}, gridMissing = 못 정한 (경기, 팀)과 이유(상한 있음).
 details에는 key·skippedBy를 넣지 않는다(pending·elo_baseline·backend LastRunQuery가 이 키로 적재 행을 가려낸다).
 """
 
@@ -54,7 +56,7 @@ BACKOFF_MINUTES = 60
 STALE_RUNNING_MINUTES = 15                  # pending.STALE_RUNNING_MINUTES와 같다
 MIN_SECONDS = 20                            # Lambda 남은 시간이 이보다 적으면 시작하지 않는다(다음 실행이 이어 받음)
 MAX_ERROR_LENGTH = 300
-MAX_DETAIL_ITEMS = 40                       # details의 경기별 목록(short·notReady·skipped) 상한
+MAX_DETAIL_ITEMS = 40                       # details의 경기별 목록(short·notReady·skipped·grid.teams·gridMissing) 상한
 NOT_READY_HOURS = 48                        # 직전 경기 fpl-history를 기다리는 최대 시간 (킥오프 기준)
 
 # 대상 (경기 m, 팀 :team 자리). {team}에 팀 id 식을 넣어 쓴다
@@ -197,13 +199,15 @@ def read_inputs(con):
 
 
 def place(inputs, target, past, prediction):
-    """예상 하나에 기준 경기 실제 라인업의 자리를 붙인다 (lineup_grid.place). past = 그 대상 킥오프 전 끝난 경기."""
+    """예상 하나에 기준 경기 실제 라인업의 자리를 붙인다 (lineup_grid.place). past = 그 대상 킥오프 전 끝난 경기.
+    (lineup_grid.Placement, 기준 경기 실제 라인업 ActualLineup 또는 None)을 돌려준다."""
     basis = next((m for m in past if m.match_id == prediction.basis_match_id), None)
     in_order = sorted(past, key=lambda m: (m.kickoff_at, m.match_id))
     history = [inputs.actual[(target.team_id, m.match_id)] for m in in_order
                if (target.team_id, m.match_id) in inputs.actual]
     actual = inputs.actual.get((target.team_id, prediction.basis_match_id))
-    return grid.place(prediction, basis.starters if basis else frozenset(), actual, history, inputs.players)
+    placement = grid.place(prediction, basis.starters if basis else frozenset(), actual, history, inputs.players)
+    return placement, actual
 
 
 def compute(inputs):
@@ -211,7 +215,8 @@ def compute(inputs):
     not_ready, skipped, short, grid_missing = [], {}, [], []
     waiting = timedelta(hours=NOT_READY_HOURS)
     basis = {rule.BASIS_PREVIOUS: 0, rule.BASIS_SEASON_TOP: 0, "gapMax": 0}
-    placed = {"placed": 0, "notPlaced": {}}
+    placed = {"placed": 0, "notPlaced": {}, "viaApiId": 0, "unresolved": 0}
+    lookups = []                            # 기준 경기 실제 라인업 자리 짝: apifootball_id로 찾음·못 찾음이 있는 대상
     for t in inputs.targets:
         past = [m for m in inputs.past.get(t.team_id, []) if m.kickoff_at < t.kickoff_at]
         p = rule.predict(t.team_id, past, inputs.players)
@@ -227,15 +232,22 @@ def compute(inputs):
             basis["gapMax"] = max(basis["gapMax"], p.gap)
         if p.short:
             short.append({**where, "short": p.short})
-        spot = place(inputs, t, past, p)
+        spot, actual = place(inputs, t, past, p)
         if spot.reason is None:
             placed["placed"] += 1
         else:
             placed["notPlaced"][spot.reason] = placed["notPlaced"].get(spot.reason, 0) + 1
             grid_missing.append({**where, "reason": spot.reason})
+            if spot.reason == grid.REASON_RULE_MISMATCH:
+                log.warning("predicted lineup %s: rule-v1 fillers do not match the removed positions", where)
+        if actual is not None and (actual.via_api_id or actual.unresolved):
+            placed["viaApiId"] += actual.via_api_id
+            placed["unresolved"] += actual.unresolved
+            lookups.append({**where, "viaApiId": actual.via_api_id, "unresolved": actual.unresolved})
         rows.append((t.match_id, t.team_id, json.dumps(list(spot.slots), sort_keys=True), spot.formation))
     details = {"targets": len(inputs.targets), "basis": basis, "notReady": not_ready[:MAX_DETAIL_ITEMS],
-               "skipped": skipped, "short": short[:MAX_DETAIL_ITEMS], "grid": placed,
+               "skipped": skipped, "short": short[:MAX_DETAIL_ITEMS],
+               "grid": {**placed, "teams": lookups[:MAX_DETAIL_ITEMS]},
                "gridMissing": grid_missing[:MAX_DETAIL_ITEMS]}
     return Plan(rows, details)
 

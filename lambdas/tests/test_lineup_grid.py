@@ -228,14 +228,16 @@ def test_compute_uses_the_actual_lineup_of_the_rule_basis():
     plan = compute([match(), latest], {(TEAM, 100): lineup(), (TEAM, 101): lineup(101, formation="4-4-2")})
     [(match_id, team_id, slots, formation)] = plan.rows
     assert formation == "4-3-3" and {s["player_id"]: s["grid"] for s in json.loads(slots)} == GRIDS
-    assert plan.details["grid"] == {"placed": 1, "notPlaced": {}} and plan.details["gridMissing"] == []
+    assert plan.details["grid"] == {"placed": 1, "notPlaced": {}, "viaApiId": 0, "unresolved": 0, "teams": []}
+    assert plan.details["gridMissing"] == []
 
 
 def test_compute_reports_why_a_team_was_not_placed():
     plan = compute([match()], {})
     [(_, _, slots, formation)] = plan.rows
     assert formation is None and all(s["grid"] is None for s in json.loads(slots))
-    assert plan.details["grid"] == {"placed": 0, "notPlaced": {"noActual": 1}}
+    assert plan.details["grid"] == {"placed": 0, "notPlaced": {"noActual": 1}, "viaApiId": 0, "unresolved": 0,
+                                    "teams": []}
     assert plan.details["gridMissing"] == [{"matchId": 500, "teamId": TEAM, "reason": "noActual"}]
 
 
