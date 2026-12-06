@@ -441,7 +441,8 @@ def test_nothing_new_means_no_run(seeded, store, connect, query):
 @pytest.mark.parametrize("key", ["raw/fpl-bootstrap/2026-11-26/0905.json", "raw/fpl-history/2026-11-26/0910.json",
                                  "raw/football-data-matches/2026-11-26/0900.json",
                                  "raw/api-football-fixtures/2026-11-26/0925.json",
-                                 "raw/api-football-lineups/2026-11-26/1455.json"])
+                                 "raw/api-football-lineups/2026-11-26/1455.json",
+                                 "raw/api-football-squads/2026-11-26/0930.json"])
 def test_an_input_load_after_the_last_run_triggers_it(seeded, store, connect, query, key):
     run_lineups(connect)
     add_run(query, "collect-x", "success", -1, key=key, item_count=3)

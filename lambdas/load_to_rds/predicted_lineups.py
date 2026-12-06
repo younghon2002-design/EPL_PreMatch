@@ -46,8 +46,9 @@ from load_to_rds import lineup_rule as rule
 log = logging.getLogger(__name__)
 
 SOURCE = "predicted-lineups"                # collection_runs.source
+# api-football-squads(선수 정보)는 players.apifootball_id를 채워 실제 라인업 자리의 짝을 늘린다(lineup_grid)
 INPUT_SOURCES = ("fpl-bootstrap", "fpl-history", "football-data-matches", "api-football-fixtures",
-                 "api-football-lineups")
+                 "api-football-lineups", "api-football-squads")
 WINDOW_DAYS = 7
 BACKOFF_MINUTES = 60
 STALE_RUNNING_MINUTES = 15                  # pending.STALE_RUNNING_MINUTES와 같다
