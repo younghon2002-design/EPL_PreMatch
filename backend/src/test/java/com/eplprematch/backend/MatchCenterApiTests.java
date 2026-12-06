@@ -249,7 +249,7 @@ class MatchCenterApiTests {
 			.andExpect(jsonPath("$.home").value(nullValue()))
 			.andExpect(jsonPath("$.away.kind").value("predicted"))
 			.andExpect(jsonPath("$.away.method").value("rule-v1"))
-			// 예상 선발에는 포메이션 이름을 붙이지 않는다
+			// dev-seed 예상 행은 formation이 NULL이다 (자리를 물려받지 못한 행과 같은 모양)
 			.andExpect(jsonPath("$.away.formation").value(nullValue()))
 			.andExpect(jsonPath("$.away.players[?(@.webName == 'Novak')].badge", contains("doubtful")))
 			.andExpect(jsonPath("$.away.players[*].inPredicted", everyItem(nullValue())));
@@ -262,8 +262,8 @@ class MatchCenterApiTests {
 
 	@Test
 	@Transactional
-	void predictedFormationIsHiddenEvenIfStoredButOfficialKeepsIt() throws Exception {
-		// 990008 홈(에버턴 62): predicted에 DB 값이 있어도 null, official은 그대로
+	void predictedFormationComesFromTheRowLikeOfficial() throws Exception {
+		// 990008 홈(에버턴 62): 적재가 기준 경기 실제 라인업에서 물려받은 predicted의 formation은 그대로 (12-06), official도 그대로
 		jdbc.update("""
 				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
 				VALUES (990008, 62, 'predicted', '4-4-2',
@@ -271,7 +271,7 @@ class MatchCenterApiTests {
 				""");
 		call("/api/matches/990008/lineups").andExpect(status().isOk())
 			.andExpect(jsonPath("$.home.kind").value("predicted"))
-			.andExpect(jsonPath("$.home.formation").value(nullValue()));
+			.andExpect(jsonPath("$.home.formation").value("4-4-2"));
 		jdbc.update("""
 				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
 				VALUES (990008, 62, 'official', '4-2-3-1',
@@ -286,8 +286,8 @@ class MatchCenterApiTests {
 
 	@Test
 	@Transactional
-	void officialShowsGridPredictedHidesItAndUnknownKeysAreIgnored() throws Exception {
-		// 990008 홈(에버턴 62): predicted에 grid가 저장돼 있어도 null (포메이션과 같은 규칙)
+	void predictedAndOfficialShowGridAndUnknownKeysAreIgnored() throws Exception {
+		// 990008 홈(에버턴 62): predicted에 저장된 grid도 그대로 (12-06, 포메이션과 같은 규칙)
 		jdbc.update("""
 				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
 				VALUES (990008, 62, 'predicted', NULL,
@@ -296,7 +296,7 @@ class MatchCenterApiTests {
 				""");
 		call("/api/matches/990008/lineups").andExpect(status().isOk())
 			.andExpect(jsonPath("$.home.kind").value("predicted"))
-			.andExpect(jsonPath("$.home.players[0].grid").value(nullValue()));
+			.andExpect(jsonPath("$.home.players[0].grid").value("5:1"));
 		// official: grid는 그대로, grid가 없는 원소는 null, 모르는 키(number, name)가 있어도 200이고 응답에는 없다
 		jdbc.update("""
 				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
@@ -322,7 +322,8 @@ class MatchCenterApiTests {
 	@Test
 	@Transactional
 	void ruleV1RowsGoThroughThePredictedOfficialActualStages() throws Exception {
-		// load_to_rds/predicted_lineups.py가 쓰는 모양: grid null, pick 키(응답에는 내리지 않음), d 선수는 badge doubtful
+		// load_to_rds/predicted_lineups.py가 쓰는 모양(자리를 못 물려받은 행): grid null, pick 키(응답에는 내리지 않음),
+		// d 선수는 badge doubtful
 		jdbc.update("""
 				INSERT INTO lineups (match_id, team_id, kind, formation, players, method)
 				VALUES (990008, 62, 'predicted', NULL,

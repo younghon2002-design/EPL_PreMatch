@@ -96,8 +96,8 @@ class LineupController {
 			.map(Slot::playerId)
 			.filter(Objects::nonNull)
 			.collect(Collectors.toSet()) : null;
-		// 포메이션 이름과 경기장 위치(grid)는 API-Football 공식·실제 선발에만 (기획서 6-1절). 예상 선발은 DB 값과 무관하게 null
-		boolean fromApiFootball = !"predicted".equals(shown.getKind());
+		// 포메이션 이름과 경기장 위치(grid)는 DB 값 그대로. 예상 선발은 적재가 기준 경기 실제 라인업에서 11명 자리를 모두
+		// 물려받았을 때만 채우고, 아니면 null이다 (12-06, load_to_rds/lineup_grid.py)
 		List<LineupPlayer> lineupPlayers = shown.getPlayers()
 			.stream()
 			.sorted(Comparator.comparingInt((Slot s) -> lineIndex(s.line()))
@@ -111,13 +111,12 @@ class LineupController {
 				BigDecimal rating = (p != null && p.getApifootballId() != null)
 						? ratingByApiId.get(p.getApifootballId()) : null;
 				return new LineupPlayer(s.playerId(), (p != null) ? p.getWebName() : null,
-						(p != null) ? p.getPosition() : null, s.line(), s.order(), fromApiFootball ? s.grid() : null,
+						(p != null) ? p.getPosition() : null, s.line(), s.order(), s.grid(),
 						s.badge(), inPredicted, (p != null) ? p.getNameKo() : null,
 						(p != null) ? PlayerPhoto.url(p) : null, (p != null) ? p.getShirtNumber() : null, rating);
 			})
 			.toList();
-		String formation = fromApiFootball ? shown.getFormation() : null;
-		return new TeamLineup(teamById.get(teamId), shown.getKind(), formation, shown.getMethod(),
+		return new TeamLineup(teamById.get(teamId), shown.getKind(), shown.getFormation(), shown.getMethod(),
 				shown.getHitCount(), available, lineupPlayers);
 	}
 
