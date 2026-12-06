@@ -127,7 +127,7 @@
 
 `GET /api/matches/990006/lineups` → 200. 990006 맨시티(홈) vs 아스널(원정), 3일 뒤. 홈 `players` 11개 중 앞 2개만 표시.
 
-아스널의 직전 유효 경기는 990012(뉴캐슬 원정, 4-4-2)다. 11명이 모두 가용이고, Novak은 FPL `d`·출전 가능성 75%라 남으면서 `badge: "doubtful"`이 붙었다. `formation`·`grid`는 예상 선발이라 `null`, `order`는 줄 안 선수 id 순이다(왼쪽→오른쪽 뜻 없음). 공식·실제가 아직 없어 `inPredicted`·`hitCount`는 `null`이다.
+아스널의 직전 유효 경기는 990012(뉴캐슬 원정, 4-4-2)다. 11명이 모두 가용이고, Novak은 FPL `d`·출전 가능성 75%라 남으면서 `badge: "doubtful"`이 붙었다. `formation`·`grid`는 `null`이고 `order`는 줄 안 선수 id 순이다(왼쪽→오른쪽 뜻 없음). 시드의 예상 행은 SQL로 넣은 값이라 자리가 없다. 12-06부터 계산된 예상 행은 기준 경기 실제 라인업에서 자리를 물려받으면 `formation`·`grid`가 있다(`predicted-grid-examples.md`). 공식·실제가 아직 없어 `inPredicted`·`hitCount`는 `null`이다.
 
 ```json
 {

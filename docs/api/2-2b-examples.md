@@ -1008,7 +1008,7 @@ elo·logreg 행이 모두 킥오프 뒤에 계산돼 인정되지 않으므로 `
 
 `GET /api/matches/560542/lineups` → 200 (`application/json`). `home.players` 11개 중 앞 3개만 표시. `away.players` 11개 중 앞 2개만 표시.
 
-3-3b에서 추가한 예시다. 위 예시들과 달리 가짜 시드가 아니라, 일회용 DB에 실제 1~10라운드(football-data·FPL·API-Football 원본)를 적재하고 `bootRun`으로 호출했다(2026-11-09). `official`·`actual`은 `grid`(`"행:열"`)가 있다. 행 1이 골키퍼이고 열 1이 그 팀의 왼쪽이라 Calafiori(왼쪽 풀백)가 `"2:1"`이다. 4-2-3-1은 행이 5개(`"5:1"`까지)지만 `line`은 4줄이다. 6·7의 가짜 시드 행처럼 grid가 없는 행과 `predicted`는 `null`이다.
+3-3b에서 추가한 예시다. 위 예시들과 달리 가짜 시드가 아니라, 일회용 DB에 실제 1~10라운드(football-data·FPL·API-Football 원본)를 적재하고 `bootRun`으로 호출했다(2026-11-09). `official`·`actual`은 `grid`(`"행:열"`)가 있다. 행 1이 골키퍼이고 열 1이 그 팀의 왼쪽이라 Calafiori(왼쪽 풀백)가 `"2:1"`이다. 4-2-3-1은 행이 5개(`"5:1"`까지)지만 `line`은 4줄이다. 6·7의 가짜 시드 행처럼 grid가 없는 행은 `null`이다. 이 예시를 만든 11-09에는 `predicted`도 늘 `null`이었다. 12-06부터는 기준 경기 실제 라인업에서 자리를 물려받으면 `predicted`에도 `grid`·`formation`이 있다(`predicted-grid-examples.md`).
 
 ```json
 {

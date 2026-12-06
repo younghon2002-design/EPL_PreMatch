@@ -1131,6 +1131,87 @@ ORDER BY run_id DESC LIMIT 6;
 - Lambda: 옛 커밋에서 `deploy-app.ps1`. 옛 수집·적재는 새 표를 모르고 그대로 돈다. 저장된 `fpl-best-xi` 원본은 옛 적재가 모르는 원본이라 넣지 않는다
 - 잘못 들어간 베스트 11 라운드는 적재 계정으로 고칠 수 없다(UPDATE·DELETE 없음). 마스터 사용자로 그 라운드의 `best_xi_players` → `best_xi_rounds` 순으로 지운 뒤 다음 수집·적재가 다시 넣는다(수집은 마지막 `fpl-best-xi` 원본에 있는 라운드를 다시 부르지 않으므로, 원본 값이 맞으면 적재만 `{"source": "fpl-best-xi"}`로 다시)
 
+## 1-k. 예상 선발 자리 물려받기 배포 (마이그레이션 없음, 12-06)
+
+**이 절을 하는 조건**: 리포가 `feature/predicted-grid` 커밋을 담고 있다(`lambdas\.venv\Scripts\python.exe -m pytest`, `.\gradlew.bat test --rerun-tasks` 통과). 바뀌는 것:
+- Lambda(`epl-load-to-rds`): 예상 선발(rule-v1)이 기준 경기 실제 라인업에서 `grid`와 `formation`을 물려받는다. 누구를 뽑는지는 그대로다. 다시 계산 조건에 `api-football-squads` 적재가 더해졌다. 새 함수·예약·알람·모드는 없다
+- 웹(jar): backend가 예상 선발의 `grid`·`formation`을 `null`로 덮던 것을 없앴다(DB 값 그대로). 화면은 예상 선발 피치도 `grid` 행별로 그린다(`grid`가 없으면 지금처럼 줄 기준). 예상 선발의 포메이션 이름은 계속 보이지 않는다
+- DB: **마이그레이션 없음**(`lineups.formation`·jsonb `grid`가 이미 있다). `-AllowMigration`, 적재 예약 끄기, `loader-role.sql` 모두 필요 없다
+- 호출: 외부 API 추가 0
+- 응답·규칙: `docs/api/conventions.md` '예상 선발 rule-v1'의 `grid`·`formation` 행, 예시 `docs/api/predicted-grid-examples.md`
+
+**옛/새 조합**: 새 Lambda와 옛 웹이면 옛 backend가 `grid`·`formation`을 숨겨 화면이 그대로다. 옛 Lambda와 새 웹이면 예정 행의 `grid`가 없어 줄 기준으로 그린다(지금과 같다). 어느 쪽을 먼저 배포해도 깨지지 않는다.
+
+**배포 전 확인 SQL** (SSM psql). 지금 적재 코드는 예상 행에 `formation` NULL, `grid` null만 쓰고 옛 backend가 그 값을 어차피 숨겼다. 새 웹은 숨기지 않으므로, 다른 경로로 들어간 값이 없는지 먼저 본다
+
+```sql
+SELECT (m.kickoff_at > now()) AS upcoming, count(*) AS predicted_rows,
+       count(*) FILTER (WHERE l.formation IS NOT NULL) AS with_formation,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(l.players) e WHERE e->>'grid' IS NOT NULL)) AS with_grid
+FROM lineups l JOIN matches m USING (match_id) WHERE l.kind = 'predicted' GROUP BY 1 ORDER BY 1;
+```
+
+   - 기대: 두 줄(`upcoming` f·t) 모두 `with_formation` 0, `with_grid` 0. 12-06 실데이터 임시 DB(지금 main 코드로 계산)에서도 예상 행 14개 모두 0이었다
+   - **0이 아니면** 웹 배포 전에 그 행들을 적어 두고(손으로 넣은 값일 수 있다), 아래 UPDATE로 그 예상 행의 `formation`·`grid`만 지운다. 선수·`order`·적중 수는 그대로다. 열린 예정 행은 새 Lambda의 첫 계산이 다시 채운다
+
+```sql
+UPDATE lineups l
+SET formation = NULL,
+    players = COALESCE((SELECT jsonb_agg(e || '{"grid": null}' ORDER BY i)
+                        FROM jsonb_array_elements(l.players) WITH ORDINALITY AS x (e, i)), '[]'::jsonb)
+WHERE l.kind = 'predicted'
+  AND (l.formation IS NOT NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(l.players) e WHERE e->>'grid' IS NOT NULL));
+```
+
+**1-j와 같은 세션이면** (12-08 화, 이 순서). 1-j 순서를 그대로 따르고 4(`deploy-app.ps1`) 뒤에 예상 선발 다시 계산을 끼운다. **웹 배포는 1-j 2의 한 번뿐이다.** 그래서 1-j 1의 jar에 이 변경도 들어가야 하고, **빌드 전에 `feature/predicted-grid`가 main에 들어와 있어야 한다**.
+1. 1-j 1 빌드. 빌드 전에 이 브랜치가 들어왔는지 본다: 아래가 `True`, 빈 출력(덮는 코드 없음) 순이면 된다
+
+```powershell
+Test-Path lambdas\load_to_rds\lineup_grid.py
+Select-String -Path backend\src\main\java\com\eplprematch\backend\lineup\LineupController.java -Pattern fromApiFootball
+```
+
+2. 1-j 2 웹 배포: 2b(열린 트랜잭션 확인)의 SSM psql 창에서 위 **배포 전 확인 SQL**도 본다 → 0이면 2c(`-AllowMigration`). 이 웹 배포가 1-j와 1-k 둘 다다
+3. 1-j 3 `loader-role`
+4. 1-j 4 `deploy-app.ps1`(이 Lambda도 함께 나간다)
+5. **예상 선발 다시 계산** (PC). 열린 예정 행이 자리를 물려받아 다시 쓰인다
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, targets, lineups, basis, grid, gridMissing
+```
+
+   - 기대: `status` success, `lineups.written` > 0(7일 안 예정 경기의 열린 행), `grid.placed`가 대부분의 팀. `grid.notPlaced`는 이유별 수다: `noActual`은 기준 경기 실제 라인업이 아직 없음(경기 통계 적재가 들어오면 다음 계산이 채운다), `unmatched`는 실제 라인업 자리를 못 찾은 선발이 있음, `seasonTop`은 기준 경기 없음(시즌 첫 경기), `short`는 11명 못 채움, `noGrid`는 그 자리 `grid`가 없음. 그런 팀은 `formation`·`grid`가 모두 `null`이고 화면은 줄 기준이다. 예정 경기가 없으면 `targets` 0
+6. **확인 SQL** (SSM psql). 예정 경기 예상 행마다 `with_grid`가 0이거나 `n`(보통 11)이고, `formation`은 `with_grid` = `n`인 행에만 있다
+
+```sql
+SELECT l.match_id, l.team_id, l.formation,
+       (SELECT count(e->>'grid') FROM jsonb_array_elements(l.players) e) AS with_grid,
+       jsonb_array_length(l.players) AS n, l.fetched_at
+FROM lineups l JOIN matches m USING (match_id)
+WHERE l.kind = 'predicted' AND m.kickoff_at > now() ORDER BY m.kickoff_at, l.match_id, l.team_id;
+SELECT run_id, status, details->'grid', details->'gridMissing' FROM collection_runs
+WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
+```
+
+   - 공식 선발이 이미 들어온 팀·킥오프가 지난 경기의 예상 행은 고정돼 바뀌지 않는다(`grid` null 그대로, 정상)
+7. **화면**: ALB로 예정 경기 `/api/matches/<id>/lineups` → `predicted`의 `formation`(예 `"4-2-3-1"`)과 11명 모두 `grid`(`"행:열"`). 브라우저 경기 상세 라인업에서 예상 선발 피치가 포메이션 모양이다(4-2-3-1이면 골키퍼·4·2·3·1 다섯 줄, 공격형 미드필더가 수비형 앞 줄). 포메이션 이름은 예상 선발에 보이지 않는다(공식·실제만)
+8. 1-j 5·6 백필 → 1-j 7 확인 SQL → 1-j 8 ALB·화면
+
+**따로 배포하면** (1-j가 끝난 뒤, 이 순서)
+1. `set-credentials.ps1` → `session-start.ps1 -Web asg`
+2. 배포 전 확인 SQL(위). 지금 웹 jar 키를 적는다(되돌리기용, 1-j 2와 같은 명령)
+3. `.\infra\aws\deploy-app.ps1` → 위 5(다시 계산) → 위 6(확인 SQL)
+4. 웹: `.\infra\aws\deploy-asg.ps1`(`-AllowMigration` 없이. 미리 보기에 `new:` 마이그레이션이 없어야 한다)
+5. 위 7(화면)
+
+**이후**: 따로 할 일이 없다. 적재 뒤 계산(5분 예약)이 실제 라인업(`api-football-fixtures`)·선수 정보(`api-football-squads`) 적재 뒤에도 다시 돌아 열린 예정 행의 자리를 채운다. 경기 당일 공식 선발이 들어오면 그 팀 예상 행은 물려받은 자리 그대로 고정된다. 적중 수(`hitCount`)는 지금처럼 선수만 센다.
+
+**되돌리기**
+- Lambda만: 옛 커밋에서 `deploy-app.ps1`. 다음 계산이 열린 예정 행의 `grid`를 null로 다시 쓰지만, 옛 쓰기는 `formation` 열을 덮지 않아 그 값이 남는다. 새 웹을 그대로 두면(1-j와 같은 세션이면 웹만 따로 되돌릴 수 없다: 웹을 되돌리면 V17 화면·API도 같이 돌아간다) 남은 값을 지운다(SSM psql): `UPDATE lineups l SET formation = NULL FROM matches m WHERE m.match_id = l.match_id AND l.kind = 'predicted' AND m.kickoff_at > now() AND l.formation IS NOT NULL;`
+- 웹(따로 배포했을 때): `deploy-asg.ps1 -JarKey <2에서 적은 키>`. 옛 backend가 예상 선발 `grid`·`formation`을 다시 숨긴다. DB 값은 그대로 둬도 된다
+- 고정된 예상 행에 남은 `grid`·`formation`은 그 경기 실제 자리라 그대로 둔다(되돌린 옛 웹은 숨긴다)
+
 ## 2. 세션 시작
 
 ```powershell
