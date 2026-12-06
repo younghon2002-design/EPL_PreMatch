@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { errorMessage } from '../api/client.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
@@ -11,13 +11,27 @@ import Icon from '../components/common/Icon.jsx'
 import styles from './HomePage.module.css'
 
 const STEP = 3 // 한 번에 보여줄 라운드 수 (시안: 3라운드씩 + 더보기)
+const NOTICE_MS = 6000 // 다른 화면이 넘긴 한 줄 알림을 보여 주는 시간
 
 // 리그 › 일정 (홈, 11-29 일정 탭을 합침): 주요 매치(두 팀 Elo 합 상위 5경기) + 시즌 일정 (아직 안 끝난 첫 라운드부터 3라운드씩)
 function HomePage() {
   const { rounds, current, error, loading, reload } = useSeason()
   const [shown, setShown] = useState(STEP)
   const featured = useMemo(() => pickFeatured(current), [current])
-  const { hash } = useLocation()
+  const { pathname, search, hash, state } = useLocation()
+  const navigate = useNavigate()
+
+  // 한 줄 알림: 다른 화면이 navigate('/', { state: { notice } })로 넘긴 문구 (예: 프로필 삭제 뒤). 사이트에 토스트가 따로 없어서 홈 위쪽에 한 줄.
+  // 홈이 열릴 때 한 번만 담아 두고 주소의 state는 바로 지운다 → 새로고침·뒤로 가기로 다시 나오지 않는다. NOTICE_MS 뒤 사라진다
+  const [notice, setNotice] = useState(() => (typeof state?.notice === 'string' ? state.notice : null))
+  useEffect(() => {
+    if (state?.notice) navigate({ pathname, search, hash }, { replace: true, state: null })
+  }, [state, pathname, search, hash, navigate])
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => clearTimeout(t)
+  }, [notice])
 
   // 예전 /fixtures 주소(→ /#schedule): ScrollToTop은 0.3초 뒤 한 번만 찾으니, 경기 일정이 늦게 오면 다 불러온 뒤 한 번 더
   useEffect(() => {
@@ -30,6 +44,7 @@ function HomePage() {
 
   return (
     <div className="page">
+      {notice && <p className={styles.notice} role="status">{notice}</p>}
       {loading && <StateMessage kind="loading">경기 일정을 불러오는 중입니다</StateMessage>}
       {error && (
         <StateMessage kind="error" onRetry={reload}>

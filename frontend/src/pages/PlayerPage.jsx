@@ -3,10 +3,10 @@ import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
-import { formatShortDate } from '../lib/time.js'
+import { formatDate, formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
 import {
-  POS_KO, STATUS_BADGE, careerTeamName, careerYears, fmtBirth, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
+  POS_KO, STATUS_BADGE, careerTeamName, careerYears, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
 } from '../lib/players.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
@@ -145,7 +145,7 @@ function PlayerPage() {
       </div>
 
       <div className={styles.cols2}>
-        <Career career={data.career ?? []} />
+        <Career career={data.career ?? []} team={p.fplStatus === 'u' ? null : team} />
         <Transfers transfers={data.transfers ?? []} />
       </div>
     </div>
@@ -158,7 +158,7 @@ function Facts({ player: p }) {
   const facts = [
     p.shirtNumber != null && ['등번호', p.shirtNumber],
     p.age != null && ['나이', `${p.age}세`],
-    p.birthDate && ['생년월일', fmtBirth(p.birthDate)],
+    p.birthDate && ['생년월일', formatDate(p.birthDate)],
     nat && ['국적', nat],
   ].filter(Boolean)
   if (!facts.length) return null
@@ -171,18 +171,21 @@ function Facts({ player: p }) {
   )
 }
 
-// 경력 (위키데이터 P54): 오래된 순. 같은 해면 한 해만, 우리 20팀은 엠블럼, 임대·유스·지금 소속 표시
-function Career({ career }) {
+// 경력 (위키데이터 P54): 오래된 순. 같은 해면 한 해만, 우리 20팀은 엠블럼, 임대·유스·지금 소속 표시.
+// 위키데이터 짝이 없는 선수(career [])는 지금 소속(FPL 팀) 한 줄만 (결정 ⑩). 팀을 떠난 선수(status u)는 team = null이라 안내만
+function Career({ career, team }) {
+  const nowOnly = career.length === 0 && Boolean(team)
+  const rows = nowOnly ? [{ team, teamName: team.name, teamNameKo: team.nameKo, current: true }] : career
   return (
     <section className="panel" aria-labelledby="career-title">
       <h2 className="panel-title" id="career-title">경력</h2>
-      {career.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="note">경력 정보가 아직 없습니다</p>
       ) : (
         <ol className={`list-plain ${styles.career}`}>
-          {career.map((c, i) => (
+          {rows.map((c, i) => (
             <li key={`${c.fromYear}-${c.teamName}-${i}`} className={c.current ? styles.current : undefined}>
-              <span className={styles.years}>{careerYears(c)}</span>
+              <span className={styles.years}>{nowOnly ? '' : careerYears(c)}</span>
               <span className={styles.crest}>{c.team && <TeamBadge team={c.team} size={22} />}</span>
               <span className={styles.club}>
                 {c.team ? <Link to={`/teams/${c.team.id}`}>{careerTeamName(c)}</Link> : careerTeamName(c)}
@@ -196,7 +199,7 @@ function Career({ career }) {
           ))}
         </ol>
       )}
-      <p className="note">경력: 위키데이터</p>
+      <p className="note">{nowOnly ? '지금 소속: FPL · 이전 경력 정보는 아직 없습니다' : '경력: 위키데이터'}</p>
     </section>
   )
 }
@@ -207,12 +210,12 @@ function Transfers({ transfers }) {
     <section className="panel" aria-labelledby="transfers-title">
       <h2 className="panel-title" id="transfers-title">이적</h2>
       {transfers.length === 0 ? (
-        <p className="note">2025 여름 이후 이적 기록이 없습니다</p>
+        <p className="note">찾은 이적 기록이 없습니다</p>
       ) : (
         <ol className={`list-plain ${styles.transfers}`}>
           {transfers.map((t, i) => (
             <li key={`${t.date}-${i}`}>
-              <span className={styles.trDate}>{fmtBirth(t.date)}</span>
+              <span className={styles.trDate}>{formatDate(t.date)}</span>
               <span className={styles.trMove}>
                 <span className="muted">{transferSideName(t.from)}</span>
                 <span aria-hidden="true"> → </span>

@@ -10,6 +10,7 @@ export const AuthContext = createContext({
   switchProfile: async () => {},
   demoLogin: async () => {},
   logout: async () => {},
+  deleteProfile: async () => {},
   refresh: async () => {},
 })
 

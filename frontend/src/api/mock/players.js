@@ -107,13 +107,13 @@ function teamLogs(team, allMatches) {
   })
 }
 
-/** 경기 상세 scorers {home, away}: 골 넣은 선수 {id, webName, goals} (득점 많은 순 → 이름순) */
+/** 경기 상세 scorers {home, away}: 골 넣은 선수 {id, webName, goals} (득점 많은 순 → 이름순). 명단에 없는 id는 뺀다 */
 export function scorersFor(m, allMatches) {
   const side = (team) => {
     const log = teamLogs(team, allMatches).find(({ match }) => match.id === m.id)
     if (!log) return []
     const names = new Map(rosterFor(team).map((p) => [p.id, p]))
-    return [...log.rows].filter(([, s]) => s.goals > 0)
+    return [...log.rows].filter(([id, s]) => s.goals > 0 && names.has(id))
       .map(([id, s]) => ({ id, webName: names.get(id).webName, goals: s.goals, nameKo: names.get(id).nameKo, photoUrl: null }))
       .sort((a, b) => b.goals - a.goals || a.webName.localeCompare(b.webName))
   }

@@ -57,6 +57,8 @@ export const api = {
   restoreProfile: (recoveryCode) => request('/api/profile/restore', { method: 'POST', body: { recoveryCode } }),
   /** C2: 복구 코드 새로 받기 → {recoveryCode}. 예전 코드·다른 기기 로그인이 끊긴다. 429(IP당 분당 10번) */
   newRecoveryCode: () => request('/api/profile/recovery-code', { method: 'POST' }),
+  /** C2: 프로필과 포인트·예측·꾸미기 기록을 모두 지운다 → {}. 쿠키도 지운다. 403(Origin), 401(세션 없음) */
+  deleteProfile: () => request('/api/profile', { method: 'DELETE' }),
   nicknameAvailable: (nickname) => request(`/api/profile/nicknames/check${qs({ nickname })}`, { fresh: true }),
 
   // 보유 포인트: {balance, inPlay, potential, profit, checkedInToday, history[{at, type, text, delta, balance}]}

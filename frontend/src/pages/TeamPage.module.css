@@ -357,8 +357,17 @@
 }
 
 .outList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px 0;
   overflow-wrap: anywhere;
+}
+
+/* 결장 선수 사진 옆 글 (스쿼드처럼 사진 → 이름) */
+.outBody {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .outList li + li {

@@ -44,6 +44,13 @@ function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
+  // 프로필 삭제(C2): 실패하면 그대로 던진다(화면이 오류 문구를 보인다). 성공하면 로그아웃과 같이 비운다
+  const deleteProfile = useCallback(async () => {
+    await api.deleteProfile()
+    clearCache()
+    setUser(null)
+  }, [])
+
   // 포인트·장착이 바뀐 뒤 프로필과 포인트를 다시 읽는다
   const refresh = useCallback(async () => {
     clearCache()
@@ -53,8 +60,8 @@ function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, refresh }),
-    [user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, refresh],
+    () => ({ user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, deleteProfile, refresh }),
+    [user, ready, walletVersion, createProfile, restoreProfile, switchProfile, demoLogin, logout, deleteProfile, refresh],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

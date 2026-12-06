@@ -1,3 +1,5 @@
+import { formatDate } from './time.js'
+
 // 결장·선수 정보 모양 맞추기. 백엔드(FPL: webName, position GKP·DEF·MID·FWD, status a·d·i·s·u·n)와
 // 예전 제안 모양(name, position GK·DF·MF·FW, status available·doubt·out) 둘 다 받는다
 const POS = { GKP: 'GK', DEF: 'DF', MID: 'MF', FWD: 'FW' }
@@ -12,6 +14,42 @@ const REASON_LABEL = { injury: '부상 결장', suspension: '징계 결장', una
 
 /** 화면 이름: 한글 이름(nameKo) → 없으면 FPL 이름(webName) (12-01 선수 정보, conventions '선수 정보') */
 export const playerName = (p) => p?.nameKo ?? p?.name ?? p?.webName ?? '[선수]'
+
+// 피치 짧은 이름 (12-05): 마지막 단어 앞에 붙여 읽는 연결어(반 다이크, 판 더 펜), 앞 단어와 함께 읽는 접미어(비니시우스 주니오르)
+const NAME_LINKS = new Set(['반', '판', '폰', '더', '데', '덴', '다', '두', '도스', '다스', '드', '디', '델', '텐', '르', '라', '엘'])
+const NAME_SUFFIXES = new Set(['주니어', '주니오르'])
+
+/**
+ * 한글 이름 → 짧은 이름(성): 마지막 단어(네이버 스포츠 방식). 바로 앞 연결어는 연속이면 모두 붙이고('판 더 펜'),
+ * 마지막 단어가 접미어면 앞 단어도 붙인다. 마지막 단어가 한글이 아니면(샘플 '[선수 3]' 등) 줄이지 않는다
+ */
+export function shortNameKo(nameKo) {
+  const words = (nameKo ?? '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return ''
+  let start = words.length - 1
+  if (!/^[가-힣]/.test(words[start])) return words.join(' ')
+  if (start > 0 && NAME_SUFFIXES.has(words[start])) start -= 1
+  while (start > 0 && NAME_LINKS.has(words[start - 1])) start -= 1
+  return words.slice(start).join(' ')
+}
+
+/**
+ * 피치(경기 라인업, 팀 시즌 주요 선발, 베스트 11)에 쓰는 이름: 한 팀 선수 목록 → Map(선수 객체 → 보일 이름).
+ * 한글 이름이 있으면 짧은 이름, 없으면 webName. 같은 팀 안에서 짧은 이름이 겹치면 그 선수들은 전체 이름.
+ * 이름이 없는 자리(매핑 실패)는 null. 스쿼드·서랍·선수 페이지는 전체 이름(playerName) 그대로 쓴다
+ */
+export function pitchNames(players) {
+  const short = (p) => (p.nameKo ? shortNameKo(p.nameKo) : p.webName ?? null)
+  const count = new Map()
+  players.forEach((p) => {
+    const s = short(p)
+    if (s) count.set(s, (count.get(s) ?? 0) + 1)
+  })
+  return new Map(players.map((p) => {
+    const s = short(p)
+    return [p, s && count.get(s) > 1 ? p.nameKo ?? p.webName : s]
+  }))
+}
 
 export function normalizePlayer(p) {
   return {
@@ -56,9 +94,6 @@ export function profileLine(p) {
   return parts.join(' · ')
 }
 
-/** "2001-09-05" → "2001.09.05" */
-export const fmtBirth = (d) => (d ? d.replaceAll('-', '.') : null)
-
 /** 경력 연도: 같은 해면 "2019", 끝 없으면 "2019–", 시작 없으면 "–2024" (conventions '경력') */
 export function careerYears(c) {
   const { fromYear: a, toYear: b } = c
@@ -77,9 +112,9 @@ export const transferSideName = (side) => side?.team?.nameKo ?? side?.name ?? '�
 const FEE_LABEL = { undisclosed: '비공개', free: '자유 이적' }
 /** 이적료 배지: 임대는 '임대'(끝 날짜가 있으면 붙인다), 금액은 원문, 비공개·자유 이적, 그 밖은 원문 또는 '정보 없음' */
 export function transferFee(t) {
-  if (t.type === 'loan') return t.loanEndDate ? `임대 · ${fmtBirth(t.loanEndDate)}까지` : '임대'
-  if (t.feeType === 'amount') return t.fee ?? '금액'
-  return FEE_LABEL[t.feeType] ?? t.fee ?? '정보 없음'
+  if (t.type === 'loan') return t.loanEndDate ? `임대 · ${formatDate(t.loanEndDate)}까지` : '임대'
+  if (t.feeType === 'amount') return t.fee || '금액' // 빈 문자열("")도 빈 배지가 되지 않게
+  return FEE_LABEL[t.feeType] ?? (t.fee || '정보 없음')
 }
 /** 이적료 배지 색 종류: loan · amount · free · other */
 export const transferKind = (t) => (t.type === 'loan' ? 'loan' : t.feeType === 'amount' ? 'amount' : t.feeType === 'free' ? 'free' : 'other')

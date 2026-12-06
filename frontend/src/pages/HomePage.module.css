@@ -2,6 +2,19 @@
   scroll-margin-top: calc(var(--header-h) + 16px);
 }
 
+/* 다른 화면이 넘긴 한 줄 알림 (예: '프로필을 삭제했습니다'). 홈 맨 위, 몇 초 뒤 사라진다 */
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgb(93 202 165 / 0.35);
+  border-radius: var(--radius);
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 14px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+
 .round {
   display: flex;
   flex-direction: column;

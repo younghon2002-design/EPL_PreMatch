@@ -5,8 +5,8 @@ import { useApi } from '../hooks/useApi.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
-import { formatShortDate, formatShortDateTime } from '../lib/time.js'
-import { STATUS_BADGE, normalizePlayer, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
+import { formatDate, formatShortDate, formatShortDateTime } from '../lib/time.js'
+import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
 import { rowsByLine } from '../lib/lineup.js'
 import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
@@ -208,9 +208,10 @@ function StartingXI({ xi, team, onPick }) {
   if (!xi) return null
   const players = Object.entries(xi.lines ?? {}).flatMap(([k, list]) => list.map((p, i) => ({ ...p, line: LINE_OF[k], order: i + 1 })))
   if (!players.length) return null
+  const names = pitchNames(players)
   const rows = rowsByLine(players).map((row) =>
     row.map((p) => ({
-      key: p.id, id: p.id, name: playerName(p), photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null,
+      key: p.id, id: p.id, name: names.get(p) ?? playerName(p), fullName: playerName(p), photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null,
       badge: p.status === 'd' ? 'doubtful' : null, changed: false, unknown: false,
     })))
   const out = players.filter((p) => p.status === 'i' || p.status === 's')
@@ -273,7 +274,7 @@ function Transfers({ transfers }) {
   return (
     <section className="panel" aria-labelledby="transfers-title">
       <h2 className="panel-title" id="transfers-title">이적 · {windowLabel(transfers.window)}</h2>
-      <p className="panel-sub">이번 이적 시장에 들어오고 나간 선수입니다</p>
+      <p className="panel-sub">가장 최근 이적 시장에 들어오고 나간 선수입니다</p>
       <div className={styles.squad}>
         {groups.map(([key, label, arrow]) => {
           const list = transfers[key] ?? []
@@ -295,7 +296,7 @@ function Transfers({ transfers }) {
                         )}
                         <span className={styles.squadInfo}>
                           <span aria-hidden="true">{arrow}</span>
-                          <span className="sr-only">{key === 'in' ? '보낸 팀' : '받은 팀'}</span> {transferSideName(t.team)} · {formatShortDate(t.date)}
+                          <span className="sr-only">{key === 'in' ? '보낸 팀' : '받은 팀'}</span> {transferSideName(t.team)} · {formatDate(t.date)}
                         </span>
                       </span>
                       <span className={`${styles.fee} ${styles[`fee_${transferKind(t)}`]}`}>{transferFee(t)}</span>
@@ -322,17 +323,20 @@ function Unavailable({ list }) {
         <ul className={`list-plain ${styles.outList}`}>
           {list.map((p) => (
             <li key={p.id}>
-              <div className={styles.outHead}>
-                <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
-                <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+              <PlayerAvatar player={p} size={32} />
+              <div className={styles.outBody}>
+                <div className={styles.outHead}>
+                  <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                  <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
+                </div>
+                {p.note && <p className={styles.outNews}>{p.note}</p>}
+                <p className={styles.outMeta}>
+                  {p.position}
+                  {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
+                  {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
+                  {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
+                </p>
               </div>
-              {p.note && <p className={styles.outNews}>{p.note}</p>}
-              <p className={styles.outMeta}>
-                {p.position}
-                {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
-                {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
-                {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
-              </p>
             </li>
           ))}
         </ul>
