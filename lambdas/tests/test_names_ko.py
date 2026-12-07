@@ -27,6 +27,7 @@ def test_the_dictionary_loads_with_566_players_and_every_football_data_nationali
     # 같은 나라의 다른 표기는 같은 한글
     assert names.nationalities["USA"] == names.nationalities["United States"] == "미국"
     assert names.nationalities["Congo DR"] == names.nationalities["DR Congo"]
+    assert names.nationalities["Congo"] != names.nationalities["Congo DR"]  # 콩고공화국 ≠ 콩고민주공화국 (12-08 검수)
     assert names.players[223340] == "부카요 사카"
 
 
