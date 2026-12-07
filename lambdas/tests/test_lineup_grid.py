@@ -6,6 +6,7 @@
 
 import json
 import random
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -128,6 +129,81 @@ def test_midfield_pairing_also_looks_at_the_row():
     # 기록이 없으면 후보 순 ↔ (행, 열) 순: 24 → 3:1, 25 → 4:2
     p, placed = place(out, actual=basis, history=[basis])
     assert grids_of(placed)[24] == "3:1" and grids_of(placed)[25] == "4:2"
+
+
+# 짝 비용: 앞뒤 > 넓이 > 좌우 (12-07)
+
+# 리버풀 15R 560690의 기준 경기 560676 모양(4-2-3-1). MID 23 3:1·21 3:2(수비형 둘), 22 4:1(왼쪽 윙), FWD 31 4:2·33 4:3·32 5:1
+SHAPE_4231 = {1: "1:1", 14: "2:1", 12: "2:2", 11: "2:3", 13: "2:4", 23: "3:1", 21: "3:2", 22: "4:1", 31: "4:2",
+              33: "4:3", 32: "5:1"}
+LIVERPOOL_OUT = dict(p21=dict(status="i"), p22=dict(status="i"))     # 맥알리스터 3:2, 바르콜라 4:1
+
+
+def moved(match_id, moves, shape=None, formation="4-3-3"):
+    """기준 모양에서 moves = {선수: 그 경기에서 선 grid}로 그 자리 주인만 바꾼 다른 경기의 실제 라인업."""
+    shape = GRIDS if shape is None else shape
+    taken = set(moves.values())
+    return lineup(match_id, {**{k: v for k, v in shape.items() if v not in taken}, **moves}, formation=formation)
+
+
+def liverpool_history():
+    # 24 = 응구모하: 선발 4번 4:3·4:3·4:3·4:1(측면, 좌우를 오감). 25 = 뇨니: 선발 2번 3:1·3:1(수비형). 모두 4-2-3-1
+    return [moved(91, {24: "4:3"}, SHAPE_4231, "4-2-3-1"), moved(92, {24: "4:3"}, SHAPE_4231, "4-2-3-1"),
+            moved(93, {24: "4:3", 25: "3:1"}, SHAPE_4231, "4-2-3-1"),
+            moved(94, {24: "4:1", 25: "3:1"}, SHAPE_4231, "4-2-3-1")]
+
+
+def test_usual_width_is_averaged_per_match_not_taken_from_the_average_side():
+    usual = grid.usual_positions(liverpool_history())
+    # 응구모하: 좌우 평균은 가운데 오른쪽(2/3)이지만 넓이는 경기마다 1/3(측면)이라 평균도 1/3 (|2/3 - 0.5| = 1/6이 아니다)
+    assert usual[24] == pytest.approx((0.75, 1 / 3, 2 / 3))
+    assert usual[25] == pytest.approx((0.5, 0.25, 0.25))
+
+
+@pytest.mark.parametrize("nyoni_minutes", [400, 600], ids=["ngumoha-first", "nyoni-first"])
+def test_liverpool_round_15_the_winger_takes_the_wing_and_the_holder_the_holding_grid(nyoni_minutes):
+    # 운영 12-07: 맥알리스터(3:2)·바르콜라(4:1)가 빠지고 응구모하(24)·뇨니(25)가 들어옴. 지금 식 Δy² + Δx²는
+    # 자연스러운 짝 0.50 > 뒤바뀐 짝 0.14라 응구모하 3:2, 뇨니 4:1이었다. 새 비용은 0.025 < 0.133
+    basis = lineup(grids=SHAPE_4231, formation="4-2-3-1")
+    players = squad(**LIVERPOOL_OUT, p25=dict(team_minutes=nyoni_minutes, minutes=nyoni_minutes))
+    p, placed = place(players, actual=basis, history=liverpool_history() + [basis])
+    assert placed.reason is None and placed.formation == "4-2-3-1"
+    assert grids_of(placed)[24] == "4:1" and grids_of(placed)[25] == "3:2"
+
+
+def test_holding_and_attacking_fillers_keep_their_row_even_when_their_sides_pull_the_other_way():
+    # 리버풀과 같은 두 자리(3:2 수비형 오른쪽, 4:1 윙 왼쪽). 24는 늘 오른쪽 윙(4:3), 25는 늘 왼쪽 수비형(3:1)이라
+    # 좌우로는 뒤바뀐 짝이 가깝다. 줄이 먼저다
+    history = [moved(91, {24: "4:3", 25: "3:1"}, SHAPE_4231, "4-2-3-1"),
+               moved(92, {24: "4:3", 25: "3:1"}, SHAPE_4231, "4-2-3-1")]
+    basis = lineup(grids=SHAPE_4231, formation="4-2-3-1")
+    p, placed = place(squad(**LIVERPOOL_OUT), actual=basis, history=history + [basis])
+    assert grids_of(placed)[24] == "4:1" and grids_of(placed)[25] == "3:2"
+
+
+@pytest.mark.parametrize("central_minutes", [50, 200], ids=["winger-first", "central-first"])
+def test_a_winger_who_switches_sides_still_takes_the_wide_grid(central_minutes):
+    # 4-2-3-1 공격형 가운데(4:2, 31)·오른쪽(4:3, 33)이 빠짐. 34는 4:1·4:3을 오간 윙어(좌우 평균 0.5), 35는 늘 4:2.
+    # 앞뒤·좌우만 보면 둘 다 (0.75, 0.5)라 후보 순에 맡겨지지만, 넓이는 34가 측면(1/3), 35가 가운데(0)다
+    players = squad(p31=dict(status="i"), p33=dict(status="i"))
+    players[35] = replace(players[34], player_id=35, web_name="P35", team_minutes=central_minutes,
+                          minutes=central_minutes, starts=central_minutes // 90)
+    history = [moved(91, {34: "4:1", 35: "4:2"}, SHAPE_4231, "4-2-3-1"),
+               moved(92, {34: "4:3", 35: "4:2"}, SHAPE_4231, "4-2-3-1")]
+    basis = lineup(grids=SHAPE_4231, formation="4-2-3-1")
+    p, placed = place(players, actual=basis, history=history + [basis])
+    assert placed.reason is None and grids_of(placed)[34] == "4:3" and grids_of(placed)[35] == "4:2"
+
+
+@pytest.mark.parametrize("sixteen_minutes", [200, 400], ids=["15-first", "16-first"])
+def test_width_beats_side_a_right_back_takes_the_left_back_grid(sixteen_minutes):
+    # 왼쪽 풀백 14(2:1)·오른쪽 센터백 11(2:3)이 빠짐. 15는 평소 오른쪽 풀백(2:4), 16은 왼쪽 센터백(2:2).
+    # 좌우로는 15 → 2:3, 16 → 2:1이 가깝지만 풀백은 풀백 자리로(넓이), 센터백은 센터백 자리로
+    earlier = moved(90, {15: "2:4", 16: "2:2"})
+    players = squad(p14=dict(status="i"), p11=dict(status="i"),
+                    p16=dict(team_minutes=sixteen_minutes, minutes=sixteen_minutes))
+    p, placed = place(players, history=[earlier, lineup()])
+    assert placed.reason is None and grids_of(placed)[15] == "2:1" and grids_of(placed)[16] == "2:3"
 
 
 # 실제 라인업 자리의 짝
