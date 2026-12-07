@@ -159,6 +159,34 @@ def test_names_leave_the_db_when_they_leave_the_dictionary(players, store, conne
     assert names_of(query, DIAS) == {DIAS: [None, None]}
 
 
+def test_reloading_the_latest_file_without_a_key_applies_a_changed_dictionary(players, store, connect, query, monkeypatch):
+    # runbook 1-l (사전만 고쳐 배포한 날): pending은 이미 적재한 명단 원본을 다시 넣지 않으므로 {"source": ...}로 가장 최근
+    # 원본을 다시 적재한다. 새 원본이 없어도 바뀐 사전이 name_ko에 들어가고, 바뀐 행 수가 namesKo.changed에 나온다
+    from dataclasses import replace
+
+    from common import names_ko
+    from load_to_rds import player_info
+
+    pickford = 226
+    real = names_ko.load()
+    code = query("SELECT fpl_code FROM players WHERE player_id = :p", p=pickford)[0][0]
+    assert real.players[code] == "조던 픽포드"
+    before = replace(real, players={**real.players, code: "조던 픽퍼드"})  # 12-08 검수 전 값
+    key = storage.save_raw(store, "football-data-teams", fd_payload((EVE, EVE_SQUAD)), at(1))
+    event = {"source": "football-data-teams"}
+
+    monkeypatch.setattr(player_info.names_ko, "load", lambda: before)
+    first = loader.handler(event, None, store=store, connect=connect)
+    assert first["key"] == key and names_of(query, pickford)[pickford][0] == "조던 픽퍼드"
+
+    monkeypatch.setattr(player_info.names_ko, "load", lambda: real)
+    again = loader.handler(event, None, store=store, connect=connect)
+    assert again["key"] == key and again["namesKo"]["changed"] == {"nameKo": 1, "nationalityKo": 0}
+    assert names_of(query, pickford)[pickford][0] == "조던 픽포드"
+    third = loader.handler(event, None, store=store, connect=connect)
+    assert third["key"] == key and third["namesKo"]["changed"] == {"nameKo": 0, "nationalityKo": 0}
+
+
 # api-football-squads
 
 def af_player(api_id, name, position, age, number):

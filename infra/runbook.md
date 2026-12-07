@@ -979,7 +979,7 @@ SELECT jsonb_array_elements(details->'unmatched') FROM collection_runs WHERE sou
 
    그리고 ALB로 `/api/teams/57`(`squad.*.nameKo`·`photoUrl`, `transfers.window`), `/api/players/<사카 id>`(`birthDate`·`age`·`transfers`·`career`)
 
-9. **한글 이름 검수** (영훈, PC): `python scripts\names_review_list.py`(팀마다 출전 상위 5명 = 100명). 고친 값은 `lambdas/common/names_ko.json`의 `ko`와 `"reviewed": true`로(한 커밋). 위키데이터 한국어 라벨과 다른 선수는 로컬은 `lambdas\.venv\Scripts\python.exe scripts\names_ko_vs_wikidata.py`, RDS는 `SELECT p.fpl_code, t.tla, p.web_name, p.name_ko, p.wikidata_label_ko FROM players p JOIN teams t USING (team_id) WHERE p.wikidata_id IS NOT NULL AND p.name_ko IS DISTINCT FROM p.wikidata_label_ko ORDER BY t.tla`. 사전을 고친 뒤에는 `deploy-app.ps1`(적재 zip에 사전이 들어간다) → 다음 football-data 적재(세션마다)가 `name_ko`를 바꾼다
+9. **한글 이름 검수** (영훈, PC): `python scripts\names_review_list.py`(팀마다 출전 상위 5명 = 100명). 고친 값은 `lambdas/common/names_ko.json`의 `ko`와 `"reviewed": true`로(한 커밋). 위키데이터 한국어 라벨과 다른 선수는 로컬은 `lambdas\.venv\Scripts\python.exe scripts\names_ko_vs_wikidata.py`, RDS는 `SELECT p.fpl_code, t.tla, p.web_name, p.name_ko, p.wikidata_label_ko FROM players p JOIN teams t USING (team_id) WHERE p.wikidata_id IS NOT NULL AND p.name_ko IS DISTINCT FROM p.wikidata_label_ko ORDER BY t.tla`. 사전을 고친 뒤에는 `deploy-app.ps1`(적재 zip에 사전이 들어간다) → 다음 football-data 적재(세션마다)가 `name_ko`를 바꾼다. 사전만 고친 날 같은 세션에서 바로 반영하려면 **1-l**(가장 최근 명단 원본을 다시 적재)
 
 **이후 세션**: session-start 5단계가 `fd-squads`(1회)와 `wiki-transfers`(이적 시장 기간에만 받음, 2절)를 부른다. API-Football 명단·위키데이터는 수동만이다. 이적 시장이 닫힌 뒤(예: 2027-02-01 + 7일) 위키데이터 `{"mode": "wikidata"}`를 한 번 더 돌리면 경력이 새 이적을 따라간다.
 
@@ -1239,6 +1239,56 @@ WHERE m.match_id = l.match_id AND l.kind = 'predicted' AND m.kickoff_at > now()
   4. 위 6의 첫 SQL: 열린 예정 행은 모두 `with_grid` 0, `formation` null. 공식·실제가 있는 팀의 행은 물려받은 값 그대로일 수 있다(정상, 아래 셋째)
 - **웹**(따로 배포했을 때): `deploy-asg.ps1 -JarKey <2에서 적은 키>`. 옛 backend가 예상 선발 `grid`·`formation`을 다시 숨긴다. DB 값은 그대로 둬도 된다
 - 고정된 예상 행에 남은 `grid`·`formation`은 그 팀 기준 경기 실제 라인업의 자리라 그대로 둔다(고정 행은 바꾸지 않는다. 되돌린 옛 웹은 숨긴다)
+
+## 1-l. 한글 이름 사전만 배포 (Lambda만, 웹·DB 없음, 12-08)
+
+**이 절을 하는 조건**: `lambdas/common/names_ko.json`만(또는 그 형식 검사 `common/names_ko.py`까지) 바뀐 커밋이 리포에 들어와 있다. 처음 쓴 것은 `feature/names-ko-fix`(12-08 검수 2단계: 선수 43명·국적 1개, 형식 검사)다. 배포 전에 `lambdas\.venv\Scripts\python.exe -m pytest tests/test_names_ko.py`(폴더 `lambdas`, DB 없음)가 통과해야 한다. 바뀌는 것:
+- Lambda(`epl-load-to-rds`): zip 안의 사전(`common/names_ko.json`)과 사전을 읽는 `load()`. 12-08부터 `load()`는 한글 낱말을 한 칸으로 이은 값만 받는다(가운데점·하이픈·두 칸·영문·괄호·숫자 등은 `ValueError`). 형식이 틀린 사전이 나가면 football-data 명단 적재(`football-data-teams`)가 예외로 끝나고(`collection_runs` `failed`) 그 적재의 짝·국적·`name_ko`는 모두 그대로다
+- 웹·DB: **없음**. 마이그레이션, `-AllowMigration`, `loader-role.sql`, `deploy-asg.ps1` 모두 필요 없다. backend는 `players.name_ko`·`nationality_ko`를 그대로 읽으므로 적재가 끝나면 화면에 바로 보인다
+- 호출: 외부 API 추가 0 (S3에 있는 명단 원본을 다시 적재한다)
+
+**왜 따로 불러야 하나**: 사전은 `football-data-teams` 적재가 끝날 때만 `players`로 옮겨진다(`load_to_rds/player_info.py` `apply_names_ko`). `pending`(session-start·5분 예약)은 스냅숏 원본을 "가장 최근 완료보다 새 원본"만 고르므로, 그 세션의 명단 원본이 이미 적재됐으면 새 사전으로 다시 넣지 않는다. `{"source": "football-data-teams"}`는 가장 최근 원본을 완료 여부와 상관없이 다시 적재한다(새 수집 없음). 이 호출을 하지 않아도 다음 세션의 `fd-squads` 적재가 반영한다.
+
+**순서** (PC, 리포 루트)
+1. `set-credentials.ps1` → `session-start.ps1 -Web asg`(2절. RDS가 켜져 있어야 적재가 된다)
+2. `.\infra\aws\deploy-app.ps1`
+3. 가장 최근 명단 원본 다시 적재
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn 'epl-load-to-rds' '{"source": "football-data-teams"}'; $r.Body | ConvertTo-Json -Depth 6
+```
+
+   - 기대: `status` `success`(짝 못 찾은 선수 경고가 있어도 status는 그대로다), `key`가 오늘 받은 `raw/football-data-teams/<날짜>/...`, `namesKo.changed.nameKo`가 **바뀐 선수 수**, `namesKo.changed.nationalityKo`가 바뀐 국적의 선수 수
+   - 12-08 검수 2단계: 로컬 원본(FPL 11-10, 명단 12-01)으로 `da6f022` 사전 → 새 사전을 넣었을 때 `nameKo` **43**, `nationalityKo` **0**(국적 원문이 `Congo`인 선수가 없다)이었다. 운영은 그 뒤 선수 변동만큼 다를 수 있다(43명 가운데 `players`에 있는 선수 수)
+   - 같은 호출을 한 번 더 하면 둘 다 0이다. 5분 예약 적재가 돌고 있으면 그 적재가 끝날 때까지 기다렸다가 돈다(적재 잠금)
+   - `$r.FunctionError`가 `Unhandled`이고 `$r.Body.errorType`이 `ValueError`(`errorMessage`에 `players[...]`·`nationalities[...]`)면 사전 형식 오류다. 그 적재는 롤백돼 아무것도 바뀌지 않았다(`collection_runs`에는 `failed`). 사전을 고쳐 2부터 다시 한다
+4. **확인 SQL** (SSM psql). 아래는 12-08 검수 2단계의 값이다. 다른 사전 변경이면 바꾼 선수의 `fpl_code`로 바꿔 본다
+
+```sql
+SELECT fpl_code, web_name, name_ko FROM players
+WHERE fpl_code IN (111234, 141746, 176297, 219168, 448104, 493362) ORDER BY fpl_code;
+-- 기대: 111234 조던 픽포드 · 141746 브루노 페르난데스 · 176297 마커스 래시포드 · 219168 알렉산더 이삭 · 448104 피에로 인카피에 · 493362 사비 시몬스
+SELECT nationality, nationality_ko, count(*) FROM players WHERE nationality LIKE '%Congo%' GROUP BY 1, 2 ORDER BY 1;
+-- 기대: Congo DR·DR Congo는 콩고민주공화국 그대로. Congo 행이 있으면 콩고공화국(12-01 명단에는 없어 그 행이 없는 것이 정상)
+SELECT count(*) AS players, count(name_ko) AS name_ko FROM players WHERE status <> 'u';
+-- 기대: 배포 전과 같다(값만 바뀌고 수는 그대로)
+```
+
+5. 화면: ALB로 `/api/teams/66`의 `squad.*.nameKo`에 `브루노 페르난데스`·`마커스 래시포드`가 보인다
+
+**되돌리기** (Lambda만. 12-08 검수 2단계를 되돌릴 커밋은 **`da6f022`**(이 브랜치 바로 전 main)다. 다른 사전 변경이면 그 변경 바로 전 main 커밋)
+1. (PC, 리포 폴더) `da6f022` 뒤 main에 이 브랜치 말고 다른 Lambda 변경이 들어오지 않았는지 본다. 첫 줄의 출력이 사전 커밋(형식 검사·사전 값)뿐이어야 한다(다른 커밋이 있으면 그것도 되돌아가므로 멈추고 정한다). 추적 중인 파일에 고친 것이 없어야 `git switch`가 된다
+
+```powershell
+git log --oneline da6f022..main -- lambdas infra/aws
+git switch --detach da6f022
+.\infra\aws\deploy-app.ps1
+git switch main
+```
+
+2. 위 3과 같은 호출(`{"source": "football-data-teams"}`) → `namesKo.changed.nameKo`가 배포 때와 같은 수(12-08: 43)
+3. 위 4의 SQL: `name_ko`가 옛 값(111234 `조던 픽퍼드`, 141746 `브루누 페르난데스` 등)이다. SQL로 직접 고칠 것은 없다
 
 ## 2. 세션 시작
 
