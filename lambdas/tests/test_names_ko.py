@@ -62,6 +62,33 @@ def test_bad_entries_stop_the_load(tmp_path, players):
         names_ko.load(write(tmp_path, players))
 
 
+# 12-08 검수: 한글 낱말을 한 칸으로 이은 값만 (예전 검사는 한글이 한 글자라도 있으면 통과시켰다)
+NOT_KOREAN_WORDS = {
+    "middle dot": "손·흥민", "hyphen": "루이스-스켈리", "two spaces": "부카요  사카", "latin mixed in": "부카요 Saka",
+    "parentheses": "사카(임대)", "digit": "사카 2", "tab": "부카요\t사카", "newline": "부카요\n사카",
+    "nbsp": "부카요 사카", "ideographic space": "부카요　사카", "zero width inside": "부카요​사카",
+    "zero width at the end": "사카​", "hanja": "孫흥민", "jamo mixed in": "ㅋ사카", "period": "제이 사카.",
+    "apostrophe": "오'라일리", "newline at the end": "사카\n", "nbsp at the end": "사카 ",
+}
+
+
+@pytest.mark.parametrize("ko", NOT_KOREAN_WORDS.values(), ids=NOT_KOREAN_WORDS.keys())
+def test_a_player_name_that_is_not_korean_words_joined_by_single_spaces_stops_the_load(tmp_path, ko):
+    with pytest.raises(ValueError, match=r"players\[0\]\.ko"):
+        names_ko.load(write(tmp_path, [entry(1, ko)]))
+
+
+@pytest.mark.parametrize("ko", [" 가나", "가나 ", "가나 Ghana", "남아프리카  공화국", "기니-비사우", "가나\n", "코트디부아르(아이보리코스트)"])
+def test_a_nationality_that_is_not_korean_words_joined_by_single_spaces_stops_the_load(tmp_path, ko):
+    with pytest.raises(ValueError, match="nationalities"):
+        names_ko.load(write(tmp_path, [entry(1)], {"Ghana": ko}))
+
+
+def test_one_word_and_several_words_load_as_they_are(tmp_path):
+    names = names_ko.load(write(tmp_path, [entry(1, "케빈"), entry(2, "버질 반 다이크")], {"X": "트리니다드 토바고"}))
+    assert names.players == {1: "케빈", 2: "버질 반 다이크"} and names.nationalities == {"X": "트리니다드 토바고"}
+
+
 def test_a_nationality_without_korean_stops_the_load(tmp_path):
     with pytest.raises(ValueError, match="nationalities"):
         names_ko.load(write(tmp_path, [entry(1)], {"England": "England"}))
