@@ -1206,6 +1206,7 @@ WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
 3. `.\infra\aws\deploy-app.ps1` → 위 5(다시 계산) → 위 6(확인 SQL)
 4. 웹: `.\infra\aws\deploy-asg.ps1`(`-AllowMigration` 없이. 미리 보기에 `new:` 마이그레이션이 없어야 한다)
 5. 위 7(화면)
+- **짝짓기 무게만 나갈 때** (12-07 `feature/grid-weights`, Lambda만·웹·DB 없음): `.\infra\aws\deploy-app.ps1` → 위 5(`{"mode": "lineups"}`) → 위 6(확인 SQL). 같은 포지션에서 2명 이상 빠진 팀만 대체 선수 자리가 바뀐다(예: 리버풀 560690이 아직 열려 있고 같은 두 선수가 빠져 있으면 Ngumoha `"4:1"`·Nyoni `"3:2"`). 되돌려도 옛 Lambda로 같은 다시 계산만 하면 되고 SQL 정리는 없다
 
 **이후**: 따로 할 일이 없다. 적재 뒤 계산(5분 예약)이 실제 라인업(`api-football-fixtures`)·선수 정보(`api-football-squads`) 적재 뒤에도 다시 돌아 열린 예정 행의 자리를 채운다. 경기 당일 공식 선발이 들어오면 그 팀 예상 행은 물려받은 자리 그대로 고정된다. 적중 수(`hitCount`)는 지금처럼 선수만 센다.
 
