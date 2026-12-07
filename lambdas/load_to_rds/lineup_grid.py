@@ -40,6 +40,10 @@ REASON_UNMATCHED = "unmatched"
 REASON_NO_GRID = "noGrid"
 REASON_RULE_MISMATCH = "ruleMismatch"
 COST_DIGITS = 9                     # 거리 합을 이 자리에서 반올림해 비교한다(부동소수 잡음이 동점 규칙을 흔들지 않게)
+# 짝 비용의 세 항(spot의 순서): 앞뒤 y(어느 줄), 넓이 |x - 0.5|(가운데·측면, 좌우 무관), 좌우 x
+ROLE_WEIGHT = 1.0
+WIDTH_WEIGHT = 0.0
+SIDE_WEIGHT = 1.0
 
 
 @dataclass(frozen=True)
@@ -96,34 +100,43 @@ def normalize(grid, layout):
     return ((row - 1) / (last - 1) if last > 1 else 0.0, (col - 0.5) / width)
 
 
+def spot(grid, layout):
+    """짝 비용을 재는 자리 (y, 넓이, x): normalize의 y·x와 넓이 |x - 0.5|(가운데 0, 측면일수록 큼)."""
+    y, x = normalize(grid, layout)
+    return (y, abs(x - 0.5), x)
+
+
 def usual_positions(history):
-    """{player_id: (y, x)}: 실제 라인업들에서 선 자리(normalize)의 평균. history는 같은 팀의 ActualLineup 목록."""
+    """{player_id: (y, 넓이, x)}: 실제 라인업들에서 선 자리(spot)의 항목별 평균. 넓이는 경기마다 구한 뒤 평균한다
+    (x 평균에서 구하지 않는다). history는 같은 팀의 ActualLineup 목록."""
     sums = {}
     for lineup in history:
         for pid, grid in lineup.grids.items():
             if parse(grid) is None:
                 continue
-            y, x = normalize(grid, lineup.layout)
-            acc = sums.setdefault(pid, [0.0, 0.0, 0])
-            acc[0] += y
-            acc[1] += x
-            acc[2] += 1
-    return {pid: (acc[0] / acc[2], acc[1] / acc[2]) for pid, acc in sums.items()}
+            acc = sums.setdefault(pid, [0.0, 0.0, 0.0, 0])
+            for i, value in enumerate(spot(grid, lineup.layout)):
+                acc[i] += value
+            acc[3] += 1
+    return {pid: (acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3]) for pid, acc in sums.items()}
 
 
 def pair(fillers, open_grids, usual, layout):
     """같은 포지션 대체 선수(후보 순) ↔ 빈 grid((행, 열) 순). {player_id: grid}.
-    거리 제곱 합이 가장 작은 순열, 같으면 앞 순열(기록이 없으면 후보 순 ↔ (행, 열) 순)."""
+    평소 자리와 빈 자리(spot)의 항목별 차이 제곱에 무게(ROLE·WIDTH·SIDE_WEIGHT)를 곱한 합이 가장 작은 순열,
+    같으면 앞 순열(기록이 없으면 후보 순 ↔ (행, 열) 순)."""
     if len(fillers) == 1:
         return {fillers[0]: open_grids[0]}
-    targets = [normalize(g, layout) for g in open_grids]
+    targets = [spot(g, layout) for g in open_grids]
 
     def cost(perm):
         total = 0.0
         for pid, i in zip(fillers, perm):
             u = usual.get(pid)
             if u is not None:
-                total += (u[0] - targets[i][0]) ** 2 + (u[1] - targets[i][1]) ** 2
+                t = targets[i]
+                total += (ROLE_WEIGHT * (u[0] - t[0]) ** 2 + WIDTH_WEIGHT * (u[1] - t[1]) ** 2
+                          + SIDE_WEIGHT * (u[2] - t[2]) ** 2)
         return round(total, COST_DIGITS)
 
     best = min(itertools.permutations(range(len(fillers))), key=cost)
