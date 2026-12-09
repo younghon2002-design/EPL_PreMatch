@@ -179,6 +179,10 @@
   font-weight: 800;
 }
 
+.short {
+  color: var(--danger);
+}
+
 .ach {
   flex: none;
   color: var(--success);
