@@ -122,7 +122,10 @@ function RoundXi({ xi, players, best }) {
 function XiToken({ p, short, best }) {
   const team = p.team ? shortName(p.team) : ''
   const label = `${p.name} · ${team} · 평점 ${p.rating == null ? '없음' : fmtRating(p.rating)} · FPL ${p.points}점${best ? ' · 라운드 최고 평점' : ''}`
-  const style = { left: `${(p.left * 100).toFixed(2)}%`, top: `${(p.top * 100).toFixed(2)}%`, '--ring': ringColor(p.team, p.position === 'GKP') }
+  // 너비 = 그 줄 선수 간격 1/(n+1) (최대 30%) - 2px: 이름 배경이 이웃 선수와 닿지 않는 가장 넓은 폭. 넘치면 말줄임(전체 이름은 title)
+  const width = `calc(${(Math.min(100 / ((p.cols ?? 5) + 1), 30)).toFixed(3)}% - 2px)`
+  const cls = `${styles.token} ${p.cols >= 5 ? styles.crowd : ''}`
+  const style = { left: `${(p.left * 100).toFixed(2)}%`, top: `${(p.top * 100).toFixed(2)}%`, width, '--ring': ringColor(p.team, p.position === 'GKP') }
   const body = (
     <>
       <span className={styles.face}>
@@ -139,9 +142,9 @@ function XiToken({ p, short, best }) {
     </>
   )
   return p.id ? (
-    <Link to={`/players/${p.id}`} className={styles.token} style={style} title={p.name} aria-label={`${label} 기록 보기`}>{body}</Link>
+    <Link to={`/players/${p.id}`} className={cls} style={style} title={p.name} aria-label={`${label} 기록 보기`}>{body}</Link>
   ) : (
-    <span className={styles.token} style={style} title={p.name} role="img" aria-label={label}>{body}</span>
+    <span className={cls} style={style} title={p.name} role="img" aria-label={label}>{body}</span>
   )
 }
 

@@ -88,14 +88,15 @@ export function orderRow(row) {
 
 /**
  * 베스트 11 → 피치 자리. players는 slot 순 [{position: 'GKP'|'DEF'|'MID'|'FWD', usualX, usualY, ...}].
- * 돌려주는 값: {players: 같은 순서의 [{...선수, left, top}] (피치 너비·높이 대비 0~1, 사진 가운데), formation: 표시 포메이션(예: 4-2-3-1),
+ * 돌려주는 값: {players: 같은 순서의 [{...선수, left, top, cols}] (left·top은 피치 너비·높이 대비 0~1, 사진 가운데. cols는 그 줄 인원),
+ * formation: 표시 포메이션(예: 4-2-3-1),
  * rows: 줄 수(GK 포함, 보통 4, MID를 나누면 5)}
  */
 export function layoutXi(players) {
   const rows = xiRows(players)
   const tops = rowTops(rows.length)
   const placed = new Map()
-  rows.forEach((row, r) => orderRow(row).forEach(({ p, left }) => placed.set(p, { left, top: tops[r] })))
+  rows.forEach((row, r) => orderRow(row).forEach(({ p, left }) => placed.set(p, { left, top: tops[r], cols: row.length })))
   return {
     players: players.map((p) => ({ ...p, ...(placed.get(p) ?? { left: 0.5, top: 0.5 }) })),
     formation: rowsFormation(rows),

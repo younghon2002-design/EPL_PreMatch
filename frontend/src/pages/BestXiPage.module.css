@@ -115,7 +115,7 @@
   color: var(--gold);
 }
 
-/* 선수: left·top(사진 가운데)은 lib/bestXi.js layoutXi. 한 줄 최대 5명이 1/6 간격이라 너비는 그보다 좁은 16% (이웃과 겹치지 않게) */
+/* 선수: left·top(사진 가운데)은 lib/bestXi.js layoutXi, 너비는 그 줄 선수 간격(XiToken style). 16%는 style이 없을 때 (한 줄 5명 간격 1/6보다 좁게) */
 .token {
   position: absolute;
   width: 16%;
@@ -181,13 +181,18 @@
 }
 
 .tName {
+  box-sizing: border-box;
   margin-top: 7px;
   max-width: 100%;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(8, 20, 12, 0.6);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.25;
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tPts {
@@ -218,6 +223,7 @@
   }
   .tName {
     margin-top: 3px;
+    padding: 0 4px;
     font-size: 12px;
   }
   .tPts {
@@ -248,6 +254,12 @@
   }
   .dense .tPts {
     line-height: 14px;
+  }
+  /* 한 줄 5명: 간격이 약 57px이라 5글자 이름(12px ≈ 55px)이 배경과 함께 들어가게 글자를 조금 줄인다 (.dense보다 뒤에) */
+  .crowd .tName {
+    padding: 0 3px;
+    font-size: 11px;
+    letter-spacing: -0.03em;
   }
 }
 
