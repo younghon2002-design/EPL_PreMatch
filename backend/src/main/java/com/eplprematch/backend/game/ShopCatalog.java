@@ -10,7 +10,8 @@ import java.util.stream.Collectors;
  * 치장(꾸미기 상점) 아이템 목록. frontend/src/api/local/shopItems.js(C1, 12-09 팀원 시안)를 순서·값 그대로 옮겼다. 바꿀 때는 두 곳을
  * 같이 바꾼다. 프론트(lib/cosmetics.js)는 이 값의 id·shape·color로 모양을 고른다.
  * 업적 아이템(price null, achievement 있음)은 아직 지급하지 않고 사지도 못한다(409 item: achievement only). 조건은 팀원 확인 전.
- * 구단 로고를 쓰지 않은 자체 디자인이다.
+ * 목록에서 뺀 아이템(12-09 e-hex·t-over)은 V19가 산 값을 돌려주고(refund, retire:아이템 id) 보유 행을 지웠고, DB가 다시 못 갖게
+ * 막는다. 구단 로고를 쓰지 않은 자체 디자인이다.
  */
 final class ShopCatalog {
 

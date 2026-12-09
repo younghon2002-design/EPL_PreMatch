@@ -10,7 +10,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** V11 게임 테이블의 제약(V12·V13에서 바뀐 것 포함): 코드가 틀려도 DB가 마지막으로 막는 것들 */
+/** V11 게임 테이블의 제약(V12·V13·V18·V19에서 바뀐 것 포함): 코드가 틀려도 DB가 마지막으로 막는 것들 */
 @GameTest
 class GameSchemaTests {
 
@@ -99,7 +99,12 @@ class GameSchemaTests {
 		jdbc.update(insert, p, "f-silver", "frame", true);
 		jdbc.update(insert, p, "f-blue", "frame", false);
 		assertThatThrownBy(() -> jdbc.update(insert, p, "f-gold", "frame", true)).isInstanceOf(DuplicateKeyException.class);
-		jdbc.update(insert, p, "e-hex", "emblem", true);
+		jdbc.update(insert, p, "e-shield", "emblem", true);
+		// 12-09 목록에서 빠진 두 아이템은 V19 뒤로 아무도 가질 수 없다
+		assertThatThrownBy(() -> jdbc.update(insert, p, "e-hex", "emblem", false))
+			.isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update(insert, p, "t-over", "title", false))
+			.isInstanceOf(DataIntegrityViolationException.class);
 		ledger(p, "join", 1000, "join");
 		jdbc.update("INSERT INTO game_picks (profile_id, match_id, choice, stake, multiplier, picked_at) "
 				+ "VALUES (?, 990005, 'HOME', 100, 3.07, now())", p);

@@ -14,7 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 치장(꾸미기 상점, C1 /api/shop·구매·장착과 같은 규칙). 포인트로만 사고 환불·선물·현금화는 없다. 사면 바로 장착한다.
+ * 치장(꾸미기 상점, C1 /api/shop·구매·장착과 같은 규칙). 포인트로만 사고 환불·선물·현금화는 없다(판매 종료 아이템의 한 번뿐인
+ * 환불은 V19). 사면 바로 장착한다.
  * 구매 거래 내역 문구는 C1과 같다('치장 · 방패 휘장 구매', 12-09). 업적 아이템은 아직 지급하지 않고 사지도 못한다.
  */
 @Service
