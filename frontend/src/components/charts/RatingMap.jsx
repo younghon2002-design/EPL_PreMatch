@@ -70,15 +70,13 @@ function RatingMap({ items }) {
 
   return (
     <figure className={styles.figure} ref={ref}>
-      <svg width={W} height={H} className={styles.svg} role="img" aria-label="팀별 공격력과 수비력 지도">
+      <svg width={W} height={H} className={styles.svg} role="img" aria-label="팀별 공수 밸런스 지도 (오른쪽은 공격, 위쪽은 수비가 강한 팀)">
         <rect x={pad.l} y={pad.t} width={W - pad.l - pad.r} height={H - pad.t - pad.b} rx="10" className={styles.plotBg} />
         <line x1={x(midA)} x2={x(midA)} y1={pad.t} y2={H - pad.b} className={styles.diag} />
         <line x1={pad.l} x2={W - pad.r} y1={y(midD)} y2={y(midD)} className={styles.diag} />
-        <text x={W - pad.r - 8} y={pad.t + 16} textAnchor="end" className={styles.axisLabel}>공격·수비 모두 강함</text>
-        <text x={pad.l + 8} y={H - pad.b - 8} className={styles.axisLabel}>둘 다 약함</text>
-        <text x={(W + pad.l) / 2} y={H - 8} textAnchor="middle" className={styles.axisLabel}>공격력 (상대 보정 xG 득점) →</text>
+        <text x={(W + pad.l) / 2} y={H - 8} textAnchor="middle" className={styles.axisLabel}>공격력 →</text>
         <text transform={`translate(14 ${(H - pad.b + pad.t) / 2}) rotate(-90)`} textAnchor="middle" className={styles.axisLabel}>
-          수비력 (실점 적을수록 위) →
+          수비력 →
         </text>
         {items.map((t) => {
           const p = pos.get(t.team.id)
@@ -140,7 +138,7 @@ function RatingMap({ items }) {
             <span className={styles.mapPickGo}>팀 정보 →</span>
           </Link>
         ) : (
-          <span className="muted">엠블럼에 마우스를 올리거나 누르면 팀 이름이 나옵니다</span>
+          <span className="muted">엠블럼을 누르면 팀이 나옵니다</span>
         )}
       </figcaption>
     </figure>

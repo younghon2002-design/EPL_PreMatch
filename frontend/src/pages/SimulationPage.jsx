@@ -53,9 +53,9 @@ function SimulationPage() {
                   <th>팀</th>
                   <th className="num">현재 승점</th>
                   <th className="num">예상 최종</th>
-                  <th className="num">우승</th>
-                  <th className="num">챔스권 (4위 이내)</th>
-                  <th className="num">강등</th>
+                  <th className={styles.heatCol}>우승</th>
+                  <th className={styles.heatCol}>챔스권 (4위 이내)</th>
+                  <th className={styles.heatCol}>강등</th>
                 </tr>
               </thead>
               <tbody>
@@ -130,7 +130,7 @@ function SimulationPage() {
 function Heat({ p, warm }) {
   const a = Math.min(1, Math.sqrt(p))
   return (
-    <td className="num">
+    <td className={styles.heatCol}>
       <span className={`${styles.heat} ${warm ? styles.warm : ''}`} style={{ '--a': `${Math.round(a * 85)}%` }}>
         {fmtPct(p)}
       </span>

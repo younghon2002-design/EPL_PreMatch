@@ -11,9 +11,17 @@
   text-decoration: none;
 }
 
+/* 우승·챔스권·강등: 제목과 칸을 같은 가운데 축에 두고, 칸은 열 너비를 꽉 채운다 (12-09) */
+.table .heatCol {
+  width: 17%;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .heat {
-  display: inline-block;
+  display: block;
   min-width: 84px;
+  box-sizing: border-box;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   text-align: center;

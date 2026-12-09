@@ -38,6 +38,32 @@
   font-weight: 800;
 }
 
+/* 상단 칸: 순위 + "N팀 중", 그 아래 값 + 변화 (12-09) */
+.statRank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
+.statOf {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.statLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.statNum {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
 .good,
 .bad {
   font-size: 12px;
@@ -218,6 +244,9 @@
   .statValue {
     font-size: 20px;
   }
+  .statNum {
+    font-size: 13px;
+  }
   .good,
   .bad {
     font-size: 11px;
@@ -379,6 +408,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* 결장 선수 이름 옆 포지션 (12-09) */
+.outName {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.outPos {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .outNews {

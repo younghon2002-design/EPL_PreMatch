@@ -47,6 +47,7 @@ function TeamPage() {
   const rating = ratings.data?.items?.find((r) => r.team.id === team.id) ?? null
   const trend = rating?.trend ?? []
   const first = trend[0]
+  const teamCount = ratings.data?.items?.length || 20
   const players = (data.keyPlayers ?? []).map(normalizePlayer)
   const unavailable = (data.unavailable ?? []).map(normalizePlayer)
   const out = unavailable.filter((p) => p.status === 'out' && (p.attShare || p.dfnShare))
@@ -68,18 +69,13 @@ function TeamPage() {
           <TeamBadge team={team} size={72} />
           <div>
             <h1 className={styles.name}>{team.nameKo}</h1>
-            {rating && (
-              <p className="muted small">
-                Elo {rating.eloRank}위 · 공격력 {rating.attRank}위 · 수비력 {rating.dfnRank}위
-              </p>
-            )}
           </div>
         </div>
         {rating && (
           <div className={styles.stats}>
-            <Stat since={trend.length - 1} label="공격력" value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
-            <Stat since={trend.length - 1} label="수비력" value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
-            <Stat since={trend.length - 1} label="Elo" value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
+            <Stat label="공격력" rank={rating.attRank} total={teamCount} value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
+            <Stat label="수비력" rank={rating.dfnRank} total={teamCount} value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
+            <Stat label="Elo" rank={rating.eloRank} total={teamCount} value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
           </div>
         )}
       </section>
@@ -238,8 +234,7 @@ function Squad({ squad }) {
   if (!squad) return null
   return (
     <section className="panel" aria-labelledby="squad-title">
-      <h2 className="panel-title" id="squad-title">1군 스쿼드</h2>
-      <p className="panel-sub">포지션별 출전 시간 순 · 이적·임대(FPL u)와 미등록(n) 선수는 빠져 있습니다</p>
+      <h2 className="panel-title" id="squad-title">스쿼드</h2>
       <div className={styles.squad}>
         {SQUAD_GROUPS.map(([key, label]) => (
           <div key={key}>
@@ -274,7 +269,6 @@ function Transfers({ transfers }) {
   return (
     <section className="panel" aria-labelledby="transfers-title">
       <h2 className="panel-title" id="transfers-title">이적 · {windowLabel(transfers.window)}</h2>
-      <p className="panel-sub">가장 최근 이적 시장에 들어오고 나간 선수입니다</p>
       <div className={styles.squad}>
         {groups.map(([key, label, arrow]) => {
           const list = transfers[key] ?? []
@@ -326,16 +320,14 @@ function Unavailable({ list }) {
               <PlayerAvatar player={p} size={32} />
               <div className={styles.outBody}>
                 <div className={styles.outHead}>
-                  <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                  <span className={styles.outName}>
+                    <Link to={`/players/${p.id}`} className={styles.squadName}>{p.name}</Link>
+                    {p.position && <span className={styles.outPos}>{p.position}</span>}
+                  </span>
                   <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
                 </div>
                 {p.note && <p className={styles.outNews}>{p.note}</p>}
-                <p className={styles.outMeta}>
-                  {p.position}
-                  {p.attShare ? ` · 공격 기여 ${sharePct(p.attShare)}` : ''}
-                  {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
-                  {p.newsAddedAt ? ` · ${formatShortDate(p.newsAddedAt)} 소식` : ''}
-                </p>
+                {p.newsAddedAt && <p className={styles.outMeta}>{formatShortDate(p.newsAddedAt)} 소식</p>}
               </div>
             </li>
           ))}
@@ -346,18 +338,25 @@ function Unavailable({ list }) {
   )
 }
 
-function Stat({ label, value, delta, good, fmt, since }) {
+// 상단 칸 (12-09 시안): 큰 글씨는 순위(N팀 중), 아래 줄에 값과 추이 처음 대비 변화
+function Stat({ label, rank, total, value, delta, good, fmt }) {
   const better = delta === null ? null : good === 'up' ? delta > 0 : delta < 0
   return (
     <div className={styles.stat}>
       <span className="tile-label">{label}</span>
-      <span className={styles.statValue}>{value}</span>
-      {delta !== null && Math.abs(delta) > 0.004 && (
-        <span className={better ? styles.good : styles.bad}>
-          {delta > 0 ? '▲' : '▼'}
-          {fmt(Math.abs(delta))} · {since}경기 전 대비
-        </span>
-      )}
+      <span className={styles.statRank}>
+        <strong className={styles.statValue}>{rank != null ? `${rank}위` : '—'}</strong>
+        {rank != null && <span className={styles.statOf}>{total}팀 중</span>}
+      </span>
+      <span className={styles.statLine}>
+        <span className={styles.statNum}>{value}</span>
+        {delta !== null && Math.abs(delta) > 0.004 && (
+          <span className={better ? styles.good : styles.bad}>
+            {delta > 0 ? '▲' : '▼'}
+            {fmt(Math.abs(delta))}
+          </span>
+        )}
+      </span>
     </div>
   )
 }
