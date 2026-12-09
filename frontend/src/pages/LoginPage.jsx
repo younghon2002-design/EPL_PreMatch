@@ -68,7 +68,7 @@ function LoginPage() {
     <div className={`page ${styles.narrow}`}>
       <div>
         <h1 className="page-title">시작하기</h1>
-        <p className="page-sub">비밀번호 없이 닉네임만 정하면 됩니다. 예측 게임 포인트와 꾸미기 아이템이 프로필에 저장됩니다</p>
+        <p className="page-sub">비밀번호 없이 닉네임만 정하면 됩니다. 예측 게임 포인트와 치장 아이템이 프로필에 저장됩니다</p>
       </div>
 
       {list.length > 0 && (

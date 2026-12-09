@@ -22,7 +22,8 @@ export function readFeatures(f) {
 }
 
 /** 예상 득점 "1.32 : 1.13" (없으면 null) */
-export const xgText = (f) => (f?.hasXg ? `${f.xgHome.toFixed(2)} : ${f.xgAway.toFixed(2)}` : null)
+// 예상 득점은 소수 첫째 자리까지 (12-09 시안)
+export const xgText = (f) => (f?.hasXg ? `${f.xgHome.toFixed(1)} : ${f.xgAway.toFixed(1)}` : null)
 
 /** 예상 득점으로 스코어 확률을 다시 계산 (xG가 없으면 null) */
 export const scoreSummary = (f) => (f?.hasXg ? summarize(f.xgHome, f.xgAway) : null)

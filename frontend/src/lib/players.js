@@ -72,11 +72,15 @@ export function statusLabel(p) {
   return STATUS_LABEL[p.status] ?? STATUS_LABEL.available
 }
 
-/** "MF · 공격 기여 18%" (결장 보정은 아직 모델에 없어서 '반영됨'은 붙이지 않는다, 11-26) */
-export function absenceLine(p) {
-  const parts = [p.position]
-  if (p.attShare) parts.push(`공격 기여 ${Math.round(p.attShare * 100)}%`)
-  if (p.dfnShare) parts.push(`수비 기여 ${Math.round(p.dfnShare * 100)}%`)
+/** 결장 목록 아이콘 종류 (12-09 시안): injury 적십자 · doubt 노란 ? · suspension 레드카드 · unavailable 회색 줄 */
+export const absenceIcon = (p) => (p.status === 'doubt' ? 'doubt' : p.reason === 'suspension' ? 'suspension' : p.reason === 'unavailable' ? 'unavailable' : 'injury')
+
+/** 결장 아이콘에 마우스를 올렸을 때 짧은 설명: "치료 중 · 햄스트링 부상" · "출전 불투명 · 출전 가능성 75%" */
+export function absenceWhy(p) {
+  const kind = absenceIcon(p)
+  const head = { injury: '치료 중', doubt: '출전 불투명', suspension: '출장 정지', unavailable: '스쿼드 제외' }[kind]
+  const parts = [head]
+  if (kind === 'doubt' && p.chanceOfPlayingNext != null) parts.push(`출전 가능성 ${p.chanceOfPlayingNext}%`)
   if (p.note) parts.push(p.note)
   return parts.join(' · ')
 }

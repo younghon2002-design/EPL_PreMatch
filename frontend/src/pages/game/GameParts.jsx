@@ -84,16 +84,3 @@ export function SeasonOptions({ options, value, onPick, disabled }) {
     </div>
   )
 }
-
-/** 참여 포인트 칩 */
-export function StakeChips({ stakes, value, onPick, disabled, label = '참여 포인트' }) {
-  return (
-    <div className={styles.chips} role="group" aria-label={label}>
-      {stakes.map((a) => (
-        <button key={a} type="button" className={styles.chip} aria-pressed={value === a} disabled={disabled} onClick={() => onPick(a)}>
-          {a.toLocaleString()}P
-        </button>
-      ))}
-    </div>
-  )
-}

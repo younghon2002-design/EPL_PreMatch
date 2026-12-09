@@ -7,11 +7,10 @@ import { daysLeft, daysUntil, formatShortDateTime } from '../lib/time.js'
 import { historyReason, predictionPercents, toPercents } from '../lib/prob.js'
 import { readFeatures, scoreSummary, xgText } from '../lib/features.js'
 import { isFinished, isOpen, outcome } from '../lib/rounds.js'
-import { STATUS_BADGE, absenceLine, normalizePlayer, statusLabel } from '../lib/players.js'
+import { normalizePlayer } from '../lib/players.js'
 import { josa } from '../lib/teams.js'
 import { modelName } from '../lib/model.js'
 import TeamBadge from '../components/common/TeamBadge.jsx'
-import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import ProbBar from '../components/common/ProbBar.jsx'
 import ProbCards from '../components/common/ProbCards.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
@@ -77,11 +76,10 @@ function MatchDetailPage() {
           <a key={key} href={`#${key}`}>{label}</a>
         ))}
       </nav>
-      <Lineups match={m} />
+      <Lineups match={m} unavailable={data.unavailable} />
       <HeadToHead match={m} h2h={data.headToHead} />
       {pred ? <Overview match={m} features={f} unavailable={data.unavailable} /> : <NoPrediction match={m} />}
       {rows.length > 0 && <Factors rows={rows} names={names} />}
-      <Absences unavailable={data.unavailable} names={names} finished={isFinished(m)} />
       <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
       {f.hasXg && <ScoreTable features={f} names={names} />}
       <ProbHistory history={history} names={names} />
@@ -449,38 +447,6 @@ function ProbHistory({ history, names }) {
           )
         })}
       </ol>
-    </section>
-  )
-}
-
-function Absences({ unavailable, names, finished }) {
-  if (finished) return null
-  const home = (unavailable?.home ?? []).map(normalizePlayer)
-  const away = (unavailable?.away ?? []).map(normalizePlayer)
-  return (
-    <section className="panel" id="absences" aria-labelledby="abs-title">
-      <h2 className="panel-title" id="abs-title">결장·부상</h2>
-      <p className="panel-sub">확정 결장과 출전 의심 선수입니다 · 결장은 아직 확률 계산에 넣지 않았습니다</p>
-      <div className={styles.absCols}>
-        {[[names.home, home, styles.homeVal], [names.away, away, styles.awayVal]].map(([name, list, cls]) => (
-          <div key={name}>
-            <p className={`${styles.absTeam} ${cls}`}>{name}</p>
-            {list.length === 0 && <p className="note">알려진 결장이 없습니다</p>}
-            <ul className="list-plain">
-              {list.map((p) => (
-                <li key={p.id} className={styles.absItem}>
-                  <PlayerAvatar player={p} size={32} className={styles.absAvatar} />
-                  <div className={styles.absWho}>
-                    {p.id ? <Link to={`/players/${p.id}`} className={styles.absName}>{p.name}</Link> : <span className={styles.absName}>{p.name}</span>}
-                    <span className={styles.absLine}>{absenceLine(p)}</span>
-                  </div>
-                  <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
     </section>
   )
 }
