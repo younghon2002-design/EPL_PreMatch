@@ -115,10 +115,10 @@
   color: var(--gold);
 }
 
-/* 선수: left·top(사진 가운데)은 lib/bestXi.js layoutXi. 너비 18%는 TOKEN_WIDTH와 같게 */
+/* 선수: left·top(사진 가운데)은 lib/bestXi.js layoutXi, 너비는 그 줄 선수 간격(XiToken style). 16%는 style이 없을 때 (한 줄 5명 간격 1/6보다 좁게) */
 .token {
   position: absolute;
-  width: 18%;
+  width: 16%;
   transform: translate(-50%, calc(var(--face) / -2));
   display: flex;
   flex-direction: column;
@@ -175,38 +175,24 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
-/* 좁은 피치(모바일): 줄 사이가 좁아 이름·점수 간격과 글자를 줄인다 (이웃 줄 평점 배지와 겹치지 않게) */
-@container (max-width: 420px) {
-  .rate {
-    top: -8px;
-  }
-  .rate .chip {
-    padding: 1px 6px;
-    font-size: 11.5px;
-  }
-  .tName {
-    margin-top: 3px;
-    font-size: 12px;
-  }
-  .tPts {
-    margin-top: 1px;
-    font-size: 10.5px;
-  }
-}
-
 .chipNone {
   background: #3a4250;
   color: #d5dae2;
 }
 
 .tName {
+  box-sizing: border-box;
   margin-top: 7px;
   max-width: 100%;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(8, 20, 12, 0.6);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.25;
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tPts {
@@ -223,6 +209,58 @@
 .token:hover .tName,
 .token:focus-visible .tName {
   text-decoration: underline;
+}
+
+/* 좁은 피치(모바일): 줄 사이가 좁아 이름·점수 간격과 글자를 줄인다 (이웃 줄 평점 배지와 겹치지 않게).
+   .tName·.tPts 기본 규칙보다 뒤에 둬야 이긴다(같은 우선순위) */
+@container (max-width: 420px) {
+  .rate {
+    top: -8px;
+  }
+  .rate .chip {
+    padding: 1px 6px;
+    font-size: 11.5px;
+  }
+  .tName {
+    margin-top: 3px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .tPts {
+    margin-top: 1px;
+    font-size: 10.5px;
+  }
+  /* 다섯 줄(MID를 두 줄로 나눈 라운드): 줄 간격이 약 76px이라 사진·배지·글자를 조금 더 줄인다 */
+  .dense .token {
+    --face: 38px;
+  }
+  .dense .rate {
+    top: -6px;
+  }
+  .dense .rate .chip {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .dense .crest {
+    right: -5px;
+    bottom: -2px;
+    width: 20px;
+    height: 20px;
+  }
+  .dense .tName {
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+  .dense .tPts {
+    line-height: 14px;
+  }
+  /* 한 줄 5명: 간격이 약 57px이라 5글자 이름(12px ≈ 55px)이 배경과 함께 들어가게 글자를 조금 줄인다 (.dense보다 뒤에) */
+  .crowd .tName {
+    padding: 0 3px;
+    font-size: 11px;
+    letter-spacing: -0.03em;
+  }
 }
 
 .legend {
