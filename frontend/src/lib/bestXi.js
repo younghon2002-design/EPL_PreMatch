@@ -47,9 +47,9 @@ export function spread(xs, gap, lo, hi) {
  * [{...선수, left, top}] (피치 너비·높이 대비 0~1, 사진 가운데).
  * - 줄 안 좌우: usualX(0 = 그 팀 왼쪽)가 있으면 margin..1-margin으로 옮긴 자리, 없으면 지금처럼 고르게((i+1)/(n+1), slot 순). 둘을 섞어
  *   좌우 순서대로 놓고 minGap보다 가까우면 벌린다(spread)
- * - 줄 안 위아래: usualY가 그 줄 평균보다 앞이면 위로, 뒤면 아래로 (차이 × lift, ±maxLift까지). 없으면 줄 높이 그대로
+ * - 줄 안 위아래: usualY가 그 줄 평균보다 앞이면 위로, 뒤면 아래로 (차이 × lift, ±maxLift까지. 모바일에서 이웃 줄과 겹치지 않는 정도). 없으면 줄 높이 그대로
  */
-export function layoutXi(players, { margin = 0.09, minGap = 0.18, lift = 0.25, maxLift = 0.04 } = {}) {
+export function layoutXi(players, { margin = 0.09, minGap = 0.18, lift = 0.25, maxLift = 0.03 } = {}) {
   const placed = new Map()
   LINE_ORDER.forEach((line) => {
     const row = players.filter((p) => p.position === line)

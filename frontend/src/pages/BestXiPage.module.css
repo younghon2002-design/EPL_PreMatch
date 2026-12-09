@@ -1,21 +1,26 @@
+/* 시안: 피치 560px │ 오른쪽 패널. 좁으면 피치 → 최고 평점 카드 → 통계 카드 순으로 한 줄 */
 .layout {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
 }
 
-.layout > section {
-  flex: 999 1 560px;
-  min-width: 0;
-}
-
-.aside {
-  flex: 1 1 320px;
+.side {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@media (max-width: 920px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pitch,
+  .legend {
+    margin-inline: auto;
+  }
 }
 
 .pitchCol {
@@ -155,10 +160,11 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
+/* 평점: 사진 오른쪽 위. 오른쪽 끝을 사진 밖 1/4 지름에 맞춰 길어지면(★) 왼쪽(자기 사진 위)으로 늘어난다 → 이웃 사진과 겹치지 않는다 */
 .rate {
   position: absolute;
   top: -10px;
-  left: calc(var(--face) * 0.62);
+  right: calc(var(--face) * -0.25);
   white-space: nowrap;
 }
 
@@ -167,6 +173,25 @@
   padding: 2px 8px;
   border-radius: 999px;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+/* 좁은 피치(모바일): 줄 사이가 좁아 이름·점수 간격과 글자를 줄인다 (이웃 줄 평점 배지와 겹치지 않게) */
+@container (max-width: 420px) {
+  .rate {
+    top: -8px;
+  }
+  .rate .chip {
+    padding: 1px 6px;
+    font-size: 11.5px;
+  }
+  .tName {
+    margin-top: 3px;
+    font-size: 12px;
+  }
+  .tPts {
+    margin-top: 1px;
+    font-size: 10.5px;
+  }
 }
 
 .chipNone {
@@ -179,6 +204,7 @@
   max-width: 100%;
   font-size: 14px;
   font-weight: 800;
+  line-height: 1.25;
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
@@ -190,6 +216,7 @@
   background: rgba(8, 20, 12, 0.6);
   font-size: 11px;
   font-weight: 700;
+  line-height: 15px;
   color: var(--gold);
 }
 
@@ -215,39 +242,48 @@
   gap: 6px 8px;
 }
 
-/* 라운드 최고 선수 */
-.mvp {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  background: var(--warm-panel);
-  border: 1px solid var(--warm-border);
+/* 오른쪽 패널의 얼굴: 팀 색 테두리 */
+.ringFace {
+  flex: none;
+  display: block;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--ring);
+  background: #e9edf2;
+  overflow: hidden;
 }
 
-.mvpTitle {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--gold-muted);
+.ringFace .faceImg {
+  width: 100%;
+  height: 100%;
+  background: #e9edf2;
+  color: #1b1f27;
+  font-size: 12px;
+  font-weight: 800;
 }
 
-.mvpRow {
+/* ★ 라운드 최고 평점 카드 */
+.top {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--warm-border);
+  background: var(--warm-panel);
   color: var(--text);
   text-decoration: none;
 }
 
-.mvpRow .mvpFace {
-  flex: none;
-  border: 2px solid var(--gold);
-  background: #2b3340;
+.top .ringFace {
+  border-width: 3px;
 }
 
-.mvpWho {
+.top .ringFace .faceImg {
+  font-size: 20px;
+}
+
+.topWho {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -255,26 +291,158 @@
   gap: 3px;
 }
 
-.mvpWho strong {
-  font-size: 18px;
-}
-
-.mvpPts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.mvpPts strong {
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1;
+.topKicker {
+  font-size: 12px;
+  font-weight: 700;
   color: var(--gold);
 }
 
-.mvpPts span {
-  font-size: 12px;
+.topWho strong {
+  font-size: 20px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.topMeta {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.top .topRate {
+  flex: none;
+  padding: 6px 14px;
+  border-radius: 10px;
+  font-size: 26px;
+}
+
+.topPts {
+  flex: none;
+  font-size: 13px;
   color: var(--gold-muted);
+}
+
+.topPts strong {
+  margin-right: 2px;
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.top:hover strong,
+.top:focus-visible strong {
+  text-decoration: underline;
+}
+
+/* 통계 카드: 탭 두 개 (높이 44px) */
+.stats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.tabs button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  background: #232a35;
+  color: var(--text);
+  font-weight: 800;
+}
+
+.stats [role='tabpanel']:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rankList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rankRow {
+  display: grid;
+  grid-template-columns: 22px 30px minmax(0, 1fr) 28px auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.rankNo {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.rankWho {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rankWho strong {
+  overflow: hidden;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rankWho span {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.rankPos {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.rankRow .rankRate {
+  justify-self: end;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.rankRow:hover strong,
+.rankRow:focus-visible strong {
+  text-decoration: underline;
+}
+
+.selSub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* 많이 뽑힌 선수 */
@@ -282,11 +450,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 12px 0 4px;
+  margin: 0;
 }
 
 .posTabs button {
-  height: 32px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -366,9 +534,6 @@
 }
 
 @media (max-width: 600px) {
-  .tName {
-    font-size: 12px;
-  }
   .formation {
     font-size: 13px;
   }
