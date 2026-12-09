@@ -1,0 +1,311 @@
+/* 예측 게임 규칙 Q&A (12-10 시안 GameRules) */
+.wrap {
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.head :global(.page-title) {
+  margin: 0;
+}
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  align-items: flex-start;
+}
+
+/* 왼쪽 질문 묶음: 넓은 화면에서는 따라 내려오고, 좁은 화면에서는 가로 칩 */
+.nav {
+  flex: 1 1 180px;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: calc(var(--header-h, 64px) + 24px);
+}
+
+.nav a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  color: var(--text-3);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+.nav a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.nav a span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.groups {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.groupTitle {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 800;
+  scroll-margin-top: calc(var(--header-h, 64px) + 24px);
+}
+
+.item {
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.itemOpen {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.q {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.q strong {
+  flex: 1 1 auto;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.qMark,
+.aMark {
+  flex: none;
+  font-family: var(--font-logo);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.qMark {
+  color: var(--accent);
+}
+
+.aMark {
+  color: var(--success);
+}
+
+.sign {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.itemOpen .sign {
+  background: var(--surface-3);
+}
+
+.a {
+  display: flex;
+  gap: 14px;
+  padding: 0 20px 20px;
+}
+
+.aBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 1px;
+  font-size: 15px;
+  line-height: 1.85;
+  color: var(--text-2);
+}
+
+.aBody p {
+  margin: 0;
+}
+
+.aBody strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.aBody :global(.link-btn) {
+  align-self: flex-start;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.steps li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stepNo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stepText {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chips > span {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.aBody .plus {
+  color: var(--success);
+}
+
+.aBody .minus {
+  color: var(--danger);
+}
+
+.formula {
+  align-self: flex-start;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-bg);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--accent-text);
+}
+
+.aBody .note {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: var(--accent-bg);
+}
+
+.cta > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cta strong {
+  font-size: 17px;
+}
+
+.cta > span > span {
+  font-size: 14px;
+  color: var(--accent-text);
+}
+
+@media (max-width: 760px) {
+  .nav {
+    position: static;
+    max-width: none;
+    flex: 1 1 100%;
+    flex-direction: row;
+    gap: 8px;
+    overflow-x: auto;
+  }
+  .nav a {
+    flex: none;
+    gap: 6px;
+    min-height: 38px;
+    border: 1px solid var(--border);
+  }
+  .layout {
+    gap: 20px;
+  }
+  .q {
+    padding: 12px 16px;
+    gap: 12px;
+  }
+  .a {
+    padding: 0 16px 16px;
+    gap: 12px;
+  }
+}
