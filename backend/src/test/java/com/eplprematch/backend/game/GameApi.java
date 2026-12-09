@@ -97,6 +97,18 @@ final class GameApi {
 		return out;
 	}
 
+	/**
+	 * 테스트용 포인트 더하기: 잔액과 거래 내역 한 줄(refill '테스트 지급', 유일 키 test:…)을 같이 (잔액 = 내역 합이 그대로).
+	 * 12-09 치장 가격이 시작 보상 1,000P보다 비싸져 상점 테스트가 쓴다
+	 */
+	static void topUp(JdbcTemplate jdbc, String nickname, int amount) {
+		jdbc.update("""
+				WITH p AS (UPDATE game_profiles SET balance = balance + ? WHERE nickname = ? RETURNING profile_id, balance)
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after, ref_key)
+				SELECT profile_id, now(), 'refill', '테스트 지급', ?, balance, 'test:' || md5(random()::text) FROM p
+				""", amount, nickname, amount);
+	}
+
 	/** 잔액 = 거래 내역 delta 합 = 마지막 balance_after (프로필마다) */
 	static void assertLedgerMatchesBalance(JdbcTemplate jdbc) {
 		List<String> broken = jdbc.queryForList("""
