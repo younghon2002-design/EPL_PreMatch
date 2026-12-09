@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
+import { pickXiRound } from '../lib/bestXi.js'
 import { POS_KO, normalizePlayer } from '../lib/players.js'
 import { shortName } from '../lib/teams.js'
 import StateMessage from '../components/common/StateMessage.jsx'
+import RoundPicker from '../components/common/RoundPicker.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import styles from './BestXiPage.module.css'
 
@@ -13,22 +15,25 @@ const LINES = ['GKP', 'DEF', 'MID', 'FWD']
 const POS_TABS = [['', '전체'], ['gkp', '골키퍼'], ['def', '수비수'], ['mid', '미드필더'], ['fwd', '공격수']]
 const STAR = 'M12 2.5 L14.9 8.6 L21.5 9.3 L16.5 13.8 L17.9 20.4 L12 17 L6.1 20.4 L7.5 13.8 L2.5 9.3 L9.1 8.6 Z'
 
-// 팀 › 베스트 11 (시안 BestXI 12-09): FPL 라운드 점수 상위 11명 (GET /api/best-xi · /rounds/{n} · /selections).
+// 리그 › 베스트 11 (12-09 팀 탭에서 옮김, 시안 bestxi 12-09): FPL 라운드 점수 상위 11명 (GET /api/best-xi · /rounds/{n} · /selections).
 // 라운드는 FPL 게임위크라 경기 일정의 라운드와 다를 수 있다. 팀은 선정 당시 소속, 이름·사진은 지금 값
 function BestXiPage() {
   const index = useApi((signal) => api.bestXi(signal), [])
-  const [picked, setPicked] = useState(null) // null = 최신 라운드
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
   const rounds = index.data?.rounds ?? []
   const latest = index.data?.latest ?? null
-  const round = picked ?? latest?.round ?? null
+  const round = pickXiRound(params.get('round'), latest?.round ?? null)
   const detail = useApi((signal) => (round && round !== latest?.round ? api.bestXiRound(round, signal) : Promise.resolve(null)), [round, latest?.round])
   const xi = round === latest?.round ? latest : detail.data?.round === round ? detail.data : null
 
   if (index.loading && !index.data) return <div className="page"><StateMessage kind="loading">베스트 11을 불러오는 중입니다</StateMessage></div>
   if (index.error) return <div className="page"><StateMessage kind="error" onRetry={index.reload}>{errorMessage(index.error)}</StateMessage></div>
 
-  const at = rounds.indexOf(round)
-  const go = (r) => setPicked(r)
+  // 화살표·select는 홈 일정처럼 히스토리를 늘리지 않게 replace. 다른 화면에서 ?round=N 주소로 들어올 수 있다
+  const go = (n) => navigate({ search: `?round=${n}` }, { replace: true })
+  const pickerRounds = rounds.map((r) => ({ matchday: r, dots: r === latest?.round ? '최신' : undefined }))
+  const missing = detail.error?.status === 404
 
   return (
     <div className="page">
@@ -37,19 +42,8 @@ function BestXiPage() {
           <h1 className="page-title">베스트 11</h1>
           <p className="page-sub">라운드마다 FPL 점수가 가장 높은 11명 · 라운드 점수가 확정되면 올라옵니다</p>
         </div>
-        {rounds.length > 0 && (
-          <div className={styles.picker}>
-            <button type="button" className={styles.arrow} aria-label="이전 라운드" disabled={at <= 0} onClick={() => go(rounds[at - 1])}>‹</button>
-            <label>
-              <span className="sr-only">라운드</span>
-              <select value={round ?? ''} onChange={(e) => go(Number(e.target.value))}>
-                {[...rounds].reverse().map((r) => (
-                  <option key={r} value={r}>{r}라운드{r === latest?.round ? ' (최신)' : ''}</option>
-                ))}
-              </select>
-            </label>
-            <button type="button" className={styles.arrow} aria-label="다음 라운드" disabled={at < 0 || at >= rounds.length - 1} onClick={() => go(rounds[at + 1])}>›</button>
-          </div>
+        {rounds.length > 0 && round != null && (
+          <RoundPicker rounds={pickerRounds} value={round} total={latest.round} onChange={go} />
         )}
       </div>
 
@@ -59,7 +53,8 @@ function BestXiPage() {
         <div className={styles.layout}>
           <section className="panel" aria-labelledby="xi-title">
             {detail.loading && !xi && <StateMessage kind="loading">{round}라운드를 불러오는 중입니다</StateMessage>}
-            {detail.error && <StateMessage kind="error" onRetry={detail.reload}>{errorMessage(detail.error)}</StateMessage>}
+            {missing && <StateMessage>{round}라운드 베스트 11은 저장되지 않았습니다</StateMessage>}
+            {detail.error && !missing && <StateMessage kind="error" onRetry={detail.reload}>{errorMessage(detail.error)}</StateMessage>}
             {xi && <RoundXi xi={xi} />}
           </section>
           <aside className={styles.aside}>
