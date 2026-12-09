@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/endpoints.js'
 import { useApi } from '../../hooks/useApi.js'
+import { matchTeams } from '../../lib/search.js'
 import TeamBadge from '../common/TeamBadge.jsx'
 import Icon from '../common/Icon.jsx'
 import styles from './SearchDialog.module.css'
@@ -20,10 +21,7 @@ function SearchDialog({ onClose }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const term = q.trim().toLowerCase()
-  const hits = (data?.items ?? []).filter(
-    (t) => !term || [t.nameKo, t.name, t.shortName, t.tla].some((s) => s?.toLowerCase().includes(term)),
-  )
+  const hits = matchTeams(data?.items ?? [], q)
 
   const go = (id) => {
     onClose()
