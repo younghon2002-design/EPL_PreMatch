@@ -11,6 +11,8 @@ import TeamsPage from './pages/TeamsPage.jsx'
 import MatchupPage from './pages/MatchupPage.jsx'
 import TeamPage from './pages/TeamPage.jsx'
 import PlayerPage from './pages/PlayerPage.jsx'
+import PlayersPage from './pages/PlayersPage.jsx'
+import BestXiPage from './pages/BestXiPage.jsx'
 import GamePage from './pages/game/GamePage.jsx'
 import SeasonPickPage from './pages/game/SeasonPickPage.jsx'
 import RankingPage from './pages/game/RankingPage.jsx'
@@ -45,6 +47,8 @@ function App() {
         <Route path="teams" element={<TeamsPage />} />
         <Route path="matchup" element={<MatchupPage />} />
         <Route path="teams/:id" element={<TeamPage />} />
+        <Route path="players" element={<PlayersPage />} />
+        <Route path="best-xi" element={<BestXiPage />} />
         <Route path="players/:id" element={<PlayerPage />} />
         {/* 예측 게임 */}
         <Route path="game" element={<GamePage />} />

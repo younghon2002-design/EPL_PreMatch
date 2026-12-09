@@ -103,6 +103,8 @@ function ModelPage() {
         </section>
       </div>
 
+      <FansRecord state={live} />
+
       <section className="panel" aria-labelledby="wf-title">
         <h2 className="panel-title" id="wf-title">공개 전 검증 기록</h2>
         <p className="panel-sub">지난 시즌까지로만 학습하고 다음 시즌을 채점 · log loss (괄호는 RPS)</p>
@@ -146,6 +148,46 @@ function ModelPage() {
         <p className="note">2024/25는 설정을 고른 시즌이라 점수가 조금 낙관적일 수 있습니다 · "구분 안 됨" = 1만 번 재표본 95% 구간이 0을 포함 · Dixon-Coles 등 다른 모델 비교는 docs/progress 문서에</p>
       </section>
     </div>
+  )
+}
+
+/** PLUS xG vs 사용자들 (accuracy.vsFans: 팬 투표가 있던 끝난 경기, 팬은 가장 많이 고른 결과로 채점, 12-09 시안) */
+function FansRecord({ state }) {
+  const v = state.data?.vsFans
+  if (!v?.matchCount) return null
+  const pct = (r) => (r == null ? '—' : `${fx(r * 100, 1)}%`)
+  const diff = v.aiHits - v.fanHits
+  const cards = [
+    { key: 'model', label: MODEL_NAME, rate: v.aiRate, hits: v.aiHits, lead: diff > 0 },
+    { key: 'fans', label: '사용자들 (다수 픽)', rate: v.fanRate, hits: v.fanHits, lead: diff < 0 },
+  ]
+  return (
+    <section className="panel" aria-labelledby="fans-title">
+      <div className="panel-head">
+        <div>
+          <h2 className="panel-title" id="fans-title">{MODEL_NAME} vs 사용자들</h2>
+          <p className="panel-sub">이번 시즌 팬 투표가 있던 끝난 경기 {v.matchCount}개 · 사용자는 가장 많이 고른 결과로 채점합니다</p>
+        </div>
+        <Link to="/game" className="link-btn">예측 게임 참여하기</Link>
+      </div>
+      <div className={styles.fans}>
+        {cards.map((c) => (
+          <div key={c.key} className={`${styles.fanCard} ${c.lead ? styles.fanLead : ''}`}>
+            <span className={styles.fanHead}>
+              <strong>{c.label}</strong>
+              {c.lead && <span className="badge badge-accent">앞섬</span>}
+            </span>
+            <span className={`${styles.fanRate} ${styles[`fan_${c.key}`]}`}>{pct(c.rate)}</span>
+            <span className={styles.fanTrack} aria-hidden="true"><span className={styles[`fanFill_${c.key}`]} style={{ width: `${(c.rate ?? 0) * 100}%` }} /></span>
+            <span className="small muted">{v.matchCount}경기 중 {c.hits}경기 적중</span>
+          </div>
+        ))}
+      </div>
+      <p className={styles.fanNote}>
+        {diff === 0 ? `같은 ${v.matchCount}경기에서 둘이 맞힌 경기 수가 같습니다.` : `같은 ${v.matchCount}경기에서 ${diff > 0 ? MODEL_NAME : '사용자들'}이 ${Math.abs(diff)}경기 더 맞혔습니다.`}
+        {v.matchCount < 100 ? ' 경기 수가 적어서 아직은 차이를 크게 볼 수 없습니다.' : ''}
+      </p>
+    </section>
   )
 }
 

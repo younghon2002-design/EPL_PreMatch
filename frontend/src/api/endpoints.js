@@ -33,6 +33,12 @@ export const api = {
   matchPlayer: (id, playerId, signal) => request(`/api/matches/${id}/players/${playerId}`, { signal }),
   /** 선수 페이지 {player, seasonStats, upcoming, matchLog(오름차순)} */
   player: (id, signal) => request(`/api/players/${id}`, { signal }),
+  /** 선수 순위 {items: [{rank, id, webName, nameKo, position, team, goals, assists, points, minutes, photoUrl}]}. sort = goals·assists·points(골+도움) */
+  playerRanking: (params = {}, signal) => request(`/api/players${qs(params)}`, { signal }),
+  /** 베스트 11 (FPL 라운드 점수): {season, basis, rounds, latest} · 라운드 하나 · 시즌 선정 횟수 순위 (12-05) */
+  bestXi: (signal) => request('/api/best-xi', { signal }),
+  bestXiRound: (round, signal) => request(`/api/best-xi/rounds/${round}`, { signal }),
+  bestXiSelections: (params = {}, signal) => request(`/api/best-xi/selections${qs(params)}`, { signal }),
   accuracy: (signal) => request('/api/predictions/accuracy', { signal }),
   freshness: (signal) => request('/api/meta/freshness', { signal }),
 

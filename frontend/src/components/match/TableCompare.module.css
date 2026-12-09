@@ -1,0 +1,84 @@
+.heads {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.right {
+  justify-content: flex-end;
+}
+
+.home {
+  color: var(--prob-home-text);
+}
+
+.away {
+  color: var(--prob-away-text);
+}
+
+.rows {
+  margin: 8px 0 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr);
+  grid-template-areas: 'h label a';
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  border-top: 1px solid var(--surface-3);
+}
+
+.row dt {
+  grid-area: label;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.val {
+  grid-area: h;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.valAway {
+  grid-area: a;
+  text-align: right;
+}
+
+.leadHome {
+  font-weight: 800;
+  color: var(--prob-home-text);
+}
+
+.leadAway {
+  font-weight: 800;
+  color: var(--prob-away-text);
+}
+
+.form {
+  display: inline-flex;
+  gap: 4px;
+}
+
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .val {
+    font-size: 15px;
+  }
+}

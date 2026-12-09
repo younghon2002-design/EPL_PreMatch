@@ -17,7 +17,7 @@ import ratings from './ratings.json'
 import simulation from './simulation.json'
 import performance from './performance.json'
 import { ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, seeded } from './samples.js'
-import { lineupsFor, matchPlayer, playerPage, scorersFor, teamPlayers } from './players.js'
+import { bestXiIndex, bestXiRound, bestXiSelections, lineupsFor, matchPlayer, playerPage, playerRanking, scorersFor, teamPlayers } from './players.js'
 import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
 import { store } from '../local/store.js'
@@ -91,12 +91,27 @@ function matchDetail(m) {
     [x.home.id, x.away.id].sort().join() === [m.home.id, m.away.id].sort().join()).slice(-5).reverse()
   const homeWins = h2h.filter((x) => (x.homeScore > x.awayScore ? x.home.id : x.homeScore < x.awayScore ? x.away.id : null) === m.home.id).length
   const awayWins = h2h.filter((x) => (x.homeScore > x.awayScore ? x.home.id : x.homeScore < x.awayScore ? x.away.id : null) === m.away.id).length
+  // 경기 기록: API-Football 원본 19개 항목 모양 그대로 (값이 null인 항목도 있다, 점유율·패스 %는 문자열)
   const stat = (k) => {
     const rnd = seeded(m.id * 3 + k)
     const shots = 6 + Math.round(rnd() * 12)
-    return [{ type: 'Shots on Goal', value: Math.round(shots * (0.25 + rnd() * 0.25)) }, { type: 'Total Shots', value: shots },
-      { type: 'Ball Possession', value: `${k ? 100 - (40 + (m.id % 21)) : 40 + (m.id % 21)}%` },
-      { type: 'expected_goals', value: (0.4 + rnd() * 2).toFixed(2) }]
+    const on = Math.round(shots * (0.25 + rnd() * 0.25))
+    const blocked = Math.round((shots - on) * rnd() * 0.4)
+    const inside = Math.round(shots * (0.55 + rnd() * 0.25))
+    const poss = k ? 100 - (40 + (m.id % 21)) : 40 + (m.id % 21)
+    const passes = 280 + poss * 4 + Math.round(rnd() * 60)
+    const acc = Math.round(passes * (0.74 + rnd() * 0.16))
+    const yellow = Math.round(rnd() * 3)
+    return [
+      { type: 'Shots on Goal', value: on }, { type: 'Shots off Goal', value: shots - on - blocked }, { type: 'Total Shots', value: shots },
+      { type: 'Blocked Shots', value: blocked }, { type: 'Shots insidebox', value: inside }, { type: 'Shots outsidebox', value: shots - inside },
+      { type: 'Fouls', value: 6 + Math.round(rnd() * 9) }, { type: 'Corner Kicks', value: Math.round(rnd() * 9) },
+      { type: 'Offsides', value: Math.round(rnd() * 4) || null }, { type: 'Ball Possession', value: `${poss}%` },
+      { type: 'Yellow Cards', value: yellow || null }, { type: 'Red Cards', value: null },
+      { type: 'Goalkeeper Saves', value: Math.round(rnd() * 5) }, { type: 'Total passes', value: passes },
+      { type: 'Passes accurate', value: acc }, { type: 'Passes %', value: `${Math.round((acc / passes) * 100)}%` },
+      { type: 'expected_goals', value: (0.4 + rnd() * 2).toFixed(2) }, { type: 'goals_prevented', value: Math.round((rnd() - 0.5) * 100) / 100 },
+    ]
   }
   return {
     ...base,
@@ -171,6 +186,23 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     if (!team) return notFound(p)
     const upcoming = matches.items.filter((x) => !isFinished(x) && (x.home.id === team.id || x.away.id === team.id)).slice(0, 5)
     return ok({ team, ...teamPlayers(team, matches.items), upcomingMatches: upcoming })
+  }
+  if (p === '/api/players') {
+    const sort = q.get('sort') ?? 'goals'
+    if (!['goals', 'assists', 'points'].includes(sort)) return fail(400, 'Bad Request', 'sort must be one of goals, assists, points')
+    return ok(playerRanking(teams.items, matches.items, sort, Number(q.get('limit') ?? 20)))
+  }
+  if (p === '/api/best-xi') return ok(bestXiIndex(teams.items, matches.items))
+  if ((m = p.match(/^\/api\/best-xi\/rounds\/(\d+)$/))) {
+    const r = Number(m[1])
+    if (r < 1 || r > 38) return fail(400, 'Bad Request', 'round must be between 1 and 38')
+    const body = bestXiRound(teams.items, matches.items, r)
+    return body ? ok(body) : fail(404, 'Not Found', `Best XI for round ${r} not found`)
+  }
+  if (p === '/api/best-xi/selections') {
+    const pos = q.get('position')
+    if (pos && !['gkp', 'def', 'mid', 'fwd'].includes(pos)) return fail(400, 'Bad Request', 'position must be one of gkp, def, mid, fwd')
+    return ok(bestXiSelections(teams.items, matches.items, pos, Number(q.get('limit') ?? 20)))
   }
   if ((m = p.match(/^\/api\/players\/(\d+)$/))) {
     const body = playerPage(Number(m[1]), TEAM_BY_ID, matches.items)

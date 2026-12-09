@@ -19,6 +19,10 @@ import Icon from '../components/common/Icon.jsx'
 import ShareDialog from '../components/match/ShareDialog.jsx'
 import Lineups from '../components/match/Lineups.jsx'
 import HeadToHead from '../components/match/HeadToHead.jsx'
+import MatchStats from '../components/match/MatchStats.jsx'
+import TableCompare from '../components/match/TableCompare.jsx'
+import SeasonVsFans from '../components/match/SeasonVsFans.jsx'
+import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import styles from './MatchDetailPage.module.css'
 
 // 경기 상세 (시안 Detail · MobileDetail). 확률은 표시용 예측(match.prediction) 하나만 쓴다
@@ -47,9 +51,15 @@ function MatchDetailPage() {
   const history = pred ? data.predictionHistory ?? [] : []
   const names = { home: m.home.nameKo, away: m.away.nameKo }
   // 순서 (12-01): 라인업(예상 선발)을 맨 앞에 → 최근 맞대결 → 결론(개요) → 이유(근거) → 결장 → 참여(사용자 픽) → 세부 숫자(스코어표·변화 기록)
+  // 12-09 시안: 끝난 경기는 맨 앞에 경기 기록(stats), 맞대결 다음에 리그 순위 비교(comparison)
+  const done = isFinished(m)
+  const hasStats = done && Boolean(data.stats?.home?.length || data.stats?.away?.length)
+  const hasTable = Boolean(data.comparison?.home && data.comparison?.away)
   const sections = [
+    ['stats', '경기 기록', hasStats],
     ['lineups', '라인업', true],
     ['h2h', '맞대결', true],
+    ['table', '순위 비교', hasTable],
     ['overview', '개요', true],
     ['factors', '확률의 근거', rows.length > 0],
     ['absences', '결장·부상', !isFinished(m)],
@@ -69,18 +79,20 @@ function MatchDetailPage() {
         )}
       </div>
 
-      <Header match={m} result={data.result} features={f} />
+      <Header match={m} result={data.result} features={f} scorers={data.scorers} />
 
       <nav className={styles.sections} aria-label="경기 상세 바로가기">
         {sections.map(([key, label]) => (
           <a key={key} href={`#${key}`}>{label}</a>
         ))}
       </nav>
-      <Lineups match={m} unavailable={data.unavailable} />
+      {hasStats && <MatchStats stats={data.stats} names={names} />}
+      <Lineups match={m} unavailable={data.unavailable} scorers={data.scorers} />
       <HeadToHead match={m} h2h={data.headToHead} />
+      {hasTable && <TableCompare comparison={data.comparison} match={m} />}
       {pred ? <Overview match={m} features={f} unavailable={data.unavailable} /> : <NoPrediction match={m} />}
       {rows.length > 0 && <Factors rows={rows} names={names} />}
-      <FansVsModel match={m} vote={data.vote} result={data.result} names={names} />
+      <FansVsModel match={m} vote={data.vote} result={data.result} names={names} season={data.modelScore?.vsFans} />
       {f.hasXg && <ScoreTable features={f} names={names} />}
       <ProbHistory history={history} names={names} />
 
@@ -95,7 +107,7 @@ function MatchDetailPage() {
   )
 }
 
-function Header({ match: m, result, features: f }) {
+function Header({ match: m, result, features: f, scorers }) {
   const pred = m.prediction
   const xg = xgText(f)
   const done = isFinished(m)
@@ -111,9 +123,15 @@ function Header({ match: m, result, features: f }) {
         {done && typeof result?.aiHit === 'boolean' && (
           <span className={`badge ${result.aiHit ? 'badge-accent' : ''} ${styles.hit}`}>{result.aiHit ? 'AI 적중' : 'AI 빗나감'}</span>
         )}
+        {done && typeof result?.fanHit === 'boolean' && (
+          <span className={`badge ${result.fanHit ? 'badge-success' : ''} ${styles.hit}`}>{result.fanHit ? '사용자 다수 픽 적중' : '사용자 다수 픽 빗나감'}</span>
+        )}
       </p>
       <div className={styles.teams}>
-        <TeamSide team={m.home} side="홈" />
+        <div className={styles.sideCol}>
+          <TeamSide team={m.home} side="홈" />
+          {done && <Scorers list={scorers?.home} label={`${m.home.nameKo} 득점자`} />}
+        </div>
         <div className={styles.center}>
           {done ? (
             <>
@@ -132,7 +150,10 @@ function Header({ match: m, result, features: f }) {
             <span className={styles.score}>VS</span>
           )}
         </div>
-        <TeamSide team={m.away} side="원정" />
+        <div className={styles.sideCol}>
+          <TeamSide team={m.away} side="원정" />
+          {done && <Scorers list={scorers?.away} label={`${m.away.nameKo} 득점자`} />}
+        </div>
       </div>
       {pred && (
         <>
@@ -142,6 +163,39 @@ function Header({ match: m, result, features: f }) {
         </>
       )}
     </section>
+  )
+}
+
+/** 끝난 경기 득점자 (경기 상세 scorers: 골 많은 순, 시간은 없다). 두 골 이상이면 ×2 (12-09 시안) */
+function Scorers({ list, label }) {
+  const items = (list ?? []).map(normalizePlayer)
+  if (!items.length) return null
+  return (
+    <ul className={styles.scorers} aria-label={label}>
+      {items.map((p, i) => (
+        <li key={p.id ?? i}>
+          {p.id ? (
+            <Link to={`/players/${p.id}`} className={styles.scorer}><ScorerBody p={p} /></Link>
+          ) : (
+            <span className={styles.scorer}><ScorerBody p={p} /></span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ScorerBody({ p }) {
+  return (
+    <>
+      <PlayerAvatar player={p} size={22} className={styles.scorerFace} />
+      <span className={styles.scorerName}>{p.name}</span>
+      <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" className={styles.ball}>
+        <path d="M12 2 A10 10 0 1 0 12.001 2 Z M12 7.2 L15.6 9.8 L14.2 14 H9.8 L8.4 9.8 Z" fill="currentColor" fillRule="evenodd" />
+      </svg>
+      {p.goals > 1 ? <b>×{p.goals}</b> : null}
+      <span className="sr-only">{p.goals}골</span>
+    </>
   )
 }
 
@@ -306,7 +360,7 @@ function Factors({ rows, names }) {
 }
 
 // 모델 vs 사용자(팬 투표). PLAN 6절: 로그인 없이 1클릭, 이 브라우저에서 투표하면 버튼을 막고 비율을 공개한다
-function FansVsModel({ match: m, vote: initial, result, names }) {
+function FansVsModel({ match: m, vote: initial, result, names, season }) {
   const key = `voted:${m.id}`
   const [vote, setVote] = useState(initial)
   const [mine, setMine] = useState(() => {
@@ -381,6 +435,7 @@ function FansVsModel({ match: m, vote: initial, result, names }) {
         {reveal && fans && <CompareRow label="사용자들" pct={fans} soft />}
       </div>
       {insight && <p className={styles.insight}>{insight}</p>}
+      <SeasonVsFans season={season} model={modelName(m.prediction?.modelVersion)} />
     </section>
   )
 }

@@ -381,3 +381,59 @@
     font-size: 12.5px;
   }
 }
+
+/* 끝난 경기 득점자 (12-09 시안): 팀 이름 아래 */
+.sideCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scorers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.scorer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13.5px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+a.scorer:hover .scorerName {
+  text-decoration: underline;
+}
+
+.scorer .scorerFace {
+  flex: none;
+  background: var(--surface-3);
+}
+
+.scorerName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ball {
+  flex: none;
+  color: var(--text-3);
+}
+
+.scorer b {
+  font-size: 13px;
+  color: var(--text);
+}

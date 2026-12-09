@@ -36,7 +36,7 @@ export function rowsByGrid(players) {
 export const lineupSlot = (p, i, names) => ({
   key: p.id ?? `x${i}`, id: p.id, name: names?.get(p) ?? p.nameKo ?? p.webName, fullName: p.nameKo ?? p.webName,
   photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null, badge: p.badge,
-  changed: p.inPredicted === false, unknown: p.id == null,
+  changed: p.inPredicted === false, unknown: p.id == null, rating: p.rating ?? null,
 })
 
 /**

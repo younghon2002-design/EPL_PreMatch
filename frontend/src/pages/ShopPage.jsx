@@ -147,7 +147,12 @@ function ShopPage() {
               <div className={styles.buy}>
                 <div><span>고른 아이템</span><strong>{sel.name}</strong></div>
                 <div><span>가격</span><strong className={styles.price}>{sel.achievement ? '업적' : fmtP(sel.price)}</strong></div>
-                {user && <div><span>구매 후 잔액</span><strong>{fmtP(sel.owned || sel.achievement ? balance : balance - sel.price)}</strong></div>}
+                {/* 살 수 있는 아이템만: 모자라면 음수 잔액 대신 '부족 N P' (12-09 리뷰) */}
+                {user && !sel.owned && !sel.achievement && (balance >= sel.price ? (
+                  <div><span>구매 후 잔액</span><strong>{fmtP(balance - sel.price)}</strong></div>
+                ) : (
+                  <div><span>부족한 포인트</span><strong className={styles.short}>{fmtP(sel.price - balance)}</strong></div>
+                ))}
                 <button type="button" className="btn btn-primary" disabled={btn.disabled || busy} onClick={act}>{btn.label}</button>
                 <p className="note">{btn.note}</p>
                 {msg && <p className={msg.ok ? styles.ok : styles.err} role="status">{msg.text}</p>}

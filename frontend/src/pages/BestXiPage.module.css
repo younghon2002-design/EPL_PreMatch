@@ -1,0 +1,399 @@
+.picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arrow {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.arrow:disabled {
+  color: #4a5363;
+  cursor: default;
+}
+
+.picker select {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.layout > section {
+  flex: 999 1 560px;
+  min-width: 0;
+}
+
+.aside {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.xiHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.xiHead :global(.panel-title) {
+  margin: 0;
+}
+
+.formation {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.total {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.total strong {
+  font-size: 18px;
+  color: var(--gold);
+}
+
+/* 세로 피치 (아래가 골키퍼) */
+.pitch {
+  position: relative;
+  margin-top: 14px;
+  border-radius: 12px;
+  border: 1px solid #23402f;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 52px, transparent 52px 104px), #13291f;
+  overflow: hidden;
+}
+
+.arc {
+  position: absolute;
+  top: -64px;
+  left: 50%;
+  width: 128px;
+  height: 128px;
+  margin-left: -64px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.box {
+  position: absolute;
+  bottom: -1px;
+  left: 27%;
+  width: 46%;
+  height: 64px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-bottom: 0;
+}
+
+.lines {
+  position: relative;
+  min-height: 540px;
+  box-sizing: border-box;
+  padding: 24px 6px 18px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: space-around;
+  gap: 14px;
+}
+
+.line {
+  display: flex;
+  justify-content: space-evenly;
+}
+
+.token {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 92px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.disc {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  background: #2b3340;
+}
+
+.mvpDisc {
+  border-color: var(--gold);
+}
+
+.disc .discFace {
+  width: 100%;
+  height: 100%;
+  font-size: 13px;
+  background: #2b3340;
+}
+
+.pts {
+  position: absolute;
+  top: -6px;
+  right: -12px;
+  min-width: 22px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--gold);
+  color: #2b1d05;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 20px;
+  text-align: center;
+}
+
+.star {
+  position: absolute;
+  bottom: -5px;
+  left: -8px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #0e1116;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  display: grid;
+  place-items: center;
+}
+
+.tName {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tTeam {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.legend svg {
+  color: var(--gold);
+}
+
+.ptsSample {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #2b1d05;
+  font-weight: 900;
+}
+
+/* 라운드 최고 선수 */
+.mvp {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--warm-panel);
+  border: 1px solid var(--warm-border);
+}
+
+.mvpTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gold-muted);
+}
+
+.mvpRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.mvpRow .mvpFace {
+  flex: none;
+  border: 2px solid var(--gold);
+  background: #2b3340;
+}
+
+.mvpWho {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mvpWho strong {
+  font-size: 18px;
+}
+
+.mvpPts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.mvpPts strong {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold);
+}
+
+.mvpPts span {
+  font-size: 12px;
+  color: var(--gold-muted);
+}
+
+/* 많이 뽑힌 선수 */
+.posTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.posTabs button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.posTabs button[aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+.selList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.selList li {
+  border-top: 1px solid var(--surface-3);
+}
+
+.selRow {
+  display: grid;
+  grid-template-columns: 26px 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.selRank {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.selRow .selFace {
+  background: var(--surface-3);
+}
+
+.selWho {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.selWho strong {
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.selNum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.m1 {
+  color: var(--gold);
+}
+
+.m2 {
+  color: #c3cad5;
+}
+
+.m3 {
+  color: #e0a070;
+}
+
+@media (max-width: 600px) {
+  .lines {
+    min-height: 460px;
+    padding: 20px 2px 14px;
+  }
+  .token {
+    width: 68px;
+  }
+  .disc {
+    width: 40px;
+    height: 40px;
+  }
+  .tName {
+    font-size: 11px;
+  }
+}

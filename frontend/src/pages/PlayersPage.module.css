@@ -1,0 +1,116 @@
+.podium {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+.first {
+  background: var(--warm-panel);
+  border-color: var(--warm-border);
+}
+
+.rank {
+  flex: none;
+  width: 28px;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.card .face {
+  flex: none;
+  background: var(--surface-3);
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.who strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card .who strong {
+  font-size: 16px;
+}
+
+.big {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.big strong {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.m1 {
+  color: var(--gold);
+}
+
+.m2 {
+  color: #c3cad5;
+}
+
+.m3 {
+  color: #e0a070;
+}
+
+.rankCell {
+  font-weight: 700;
+}
+
+.player,
+.team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.team {
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.player .face {
+  flex: none;
+  background: var(--surface-3);
+}
+
+.on {
+  color: var(--text) !important;
+  font-weight: 700;
+}
+
+.onCell {
+  font-size: 15px;
+  font-weight: 800;
+}

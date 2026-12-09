@@ -12,6 +12,8 @@ import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
+import RatingChip from '../components/common/RatingChip.jsx'
+import { fmtRating, ratingTone } from '../lib/ratings.js'
 import WikiSource from '../components/player/WikiSource.jsx'
 import styles from './PlayerPage.module.css'
 
@@ -68,7 +70,7 @@ function PlayerPage() {
         {p.note && <p className={styles.news}>{p.note}</p>}
       </section>
 
-      <div className="tiles">
+      <div className={`tiles ${styles.tiles5}`}>
         <div className="tile">
           <p className="tile-label">출전</p>
           <p className="tile-value">{st.appearances ?? 0}경기</p>
@@ -92,6 +94,7 @@ function PlayerPage() {
             {p.dfnShare ? ` · 수비 기여 ${sharePct(p.dfnShare)}` : ''}
           </p>
         </div>
+        <RatingTile avg={st.averageRating} count={st.ratedMatches} />
       </div>
 
       <ul className={`list-plain ${styles.season}`} aria-label="시즌 기록">
@@ -121,6 +124,7 @@ function PlayerPage() {
                     <th className="num">골·도움</th>
                     <th className="num">xG</th>
                     <th className="num">xA</th>
+                    <th className="num">평점</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -134,13 +138,14 @@ function PlayerPage() {
                       <td className="num">{g.stats?.goals ?? 0}·{g.stats?.assists ?? 0}</td>
                       <td className="num strong">{num(g.stats?.xg)}</td>
                       <td className="num strong">{num(g.stats?.xa)}</td>
+                      <td className="num"><RatingChip rating={g.rating} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-          <p className="note">선수 기록·부상 정보: FPL</p>
+          <p className="note">선수 기록·부상 정보: FPL · 평점: API-Football (짧게 뛰어 평점이 없는 경기는 —)</p>
         </section>
       </div>
 
@@ -291,6 +296,22 @@ function Impact({ player: p, team, next, ratings }) {
         {next.home.nameKo} vs {next.away.nameKo} 예측 보기
       </Link>
     </section>
+  )
+}
+
+
+/** 평균 평점 (seasonStats.averageRating·ratedMatches, 12-05). 평점 있는 경기가 없으면 — (12-09 시안) */
+function RatingTile({ avg, count }) {
+  const tone = ratingTone(avg)
+  return (
+    <div className="tile">
+      <p className="tile-label">평균 평점</p>
+      <p className={`tile-value ${styles.rating}`}>
+        <span className={tone ? styles[`r_${tone.key}`] : ''}>{avg == null ? fmtRating(avg) : Number(avg).toFixed(2)}</span>
+        {tone && <span className={`${styles.ratingTag} ${styles[`t_${tone.key}`]}`}>{tone.label}</span>}
+      </p>
+      <p className="tile-note">{count ? `평점 있는 ${count}경기 평균 · API-Football` : '아직 평점이 없습니다'}</p>
+    </div>
   )
 }
 
