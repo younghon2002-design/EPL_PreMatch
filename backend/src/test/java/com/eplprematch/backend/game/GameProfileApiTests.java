@@ -1,6 +1,7 @@
 package com.eplprematch.backend.game;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -65,6 +66,8 @@ class GameProfileApiTests {
 			.andExpect(jsonPath("$.equipped.emblem").value(nullValue()))
 			.andExpect(jsonPath("$.equipped.title").value(nullValue()))
 			.andExpect(jsonPath("$.equipped.name").value(nullValue()))
+			.andExpect(jsonPath("$.equipped", hasKey("bg")))
+			.andExpect(jsonPath("$.equipped.bg").value(nullValue()))
 			.andExpect(jsonPath("$.stats.picks").value(0))
 			.andExpect(jsonPath("$.stats.hits").value(0))
 			.andExpect(jsonPath("$.stats.settled").value(0))

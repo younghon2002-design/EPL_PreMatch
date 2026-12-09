@@ -76,7 +76,7 @@ class GameShopApiTests {
 	void buyingTakesPointsAndPutsTheItemOn() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "쇼핑");
 		buy(a, "f-silver").andExpect(status().isOk()).andExpect(content().json(
-				"{\"balance\":700,\"owned\":[\"f-silver\"],\"equipped\":{\"frame\":\"f-silver\",\"emblem\":null,\"title\":null,\"name\":null}}",
+				"{\"balance\":700,\"owned\":[\"f-silver\"],\"equipped\":{\"frame\":\"f-silver\",\"emblem\":null,\"title\":null,\"name\":null,\"bg\":null}}",
 				JsonCompareMode.STRICT));
 		buy(a, "f-blue").andExpect(jsonPath("$.balance").value(200))
 			.andExpect(jsonPath("$.owned[1]").value("f-blue"))
@@ -115,8 +115,11 @@ class GameShopApiTests {
 		buy(a, "f-silver");
 		buy(a, "e-hex");
 		equip(a, "{\"category\":\"frame\",\"itemId\":null}").andExpect(status().isOk()).andExpect(content().json(
-				"{\"equipped\":{\"frame\":null,\"emblem\":\"e-hex\",\"title\":null,\"name\":null}}", JsonCompareMode.STRICT));
+				"{\"equipped\":{\"frame\":null,\"emblem\":\"e-hex\",\"title\":null,\"name\":null,\"bg\":null}}", JsonCompareMode.STRICT));
 		equip(a, "{\"category\":\"frame\",\"itemId\":\"f-silver\"}").andExpect(jsonPath("$.equipped.frame").value("f-silver"));
+		// 프로필 배경(bg, 12-09)도 분류다: 벗기는 늘 된다
+		equip(a, "{\"category\":\"bg\",\"itemId\":null}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.equipped.bg").value(nullValue()));
 		equip(a, "{\"category\":\"hat\",\"itemId\":\"f-silver\"}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.detail").value("category: invalid"));
 		equip(a, "{\"category\":\"frame\",\"itemId\":\"f-gold\"}").andExpect(status().isConflict())

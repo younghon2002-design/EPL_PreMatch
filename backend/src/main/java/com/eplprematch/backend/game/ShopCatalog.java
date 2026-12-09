@@ -13,7 +13,8 @@ import java.util.stream.Collectors;
  */
 final class ShopCatalog {
 
-	static final List<String> CATEGORIES = List.of("frame", "emblem", "title", "name");
+	/** 분류 (DB CHECK V18과 같다). bg = 프로필 배경 (12-09) */
+	static final List<String> CATEGORIES = List.of("frame", "emblem", "title", "name", "bg");
 
 	/** C1 아이템 모양. 없는 값은 null (conventions: 키를 빼지 않는다) */
 	record ShopItem(String id, String category, String name, Integer price, String color, String shape, String tag,
@@ -47,7 +48,7 @@ final class ShopCatalog {
 	private ShopCatalog() {
 	}
 
-	/** 분류 → 장착한 아이템(없으면 null). 네 분류 키를 늘 둔다 */
+	/** 분류 → 장착한 아이템(없으면 null). 모든 분류 키를 늘 둔다 */
 	static Map<String, ShopItem> equippedItems(Map<String, String> categoryToItemId) {
 		Map<String, ShopItem> out = new LinkedHashMap<>();
 		for (String c : CATEGORIES) {

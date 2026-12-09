@@ -111,4 +111,19 @@ class GameSchemaTests {
 		}
 	}
 
+	@Test
+	void ownedItemCategoryIsOneOfTheFiveShopCategories() {
+		// V18: 프로필 배경 bg가 더해졌다(ShopCatalog.CATEGORIES와 같다)
+		long p = profile("가나", 1000);
+		String insert = """
+				INSERT INTO game_owned_items (profile_id, item_id, category, equipped, acquired_at) VALUES (?, ?, ?, true, now())
+				""";
+		for (String category : ShopCatalog.CATEGORIES) {
+			jdbc.update(insert, p, "x-" + category, category);
+		}
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM game_owned_items WHERE category = 'bg'", Integer.class)).isOne();
+		assertThatThrownBy(() -> jdbc.update(insert, p, "x-hat", "hat")).isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update(insert, p, "x-bgx", "BG")).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
 }
