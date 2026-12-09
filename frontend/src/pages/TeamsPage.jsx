@@ -40,7 +40,7 @@ function TeamsPage() {
         <div>
           <h1 className="page-title">팀 레이팅</h1>
           <p className="page-sub">
-            각 경기 전까지의 기록으로 계산한 공격력·수비력·Elo · {formatShortDate(data.asOf)} 기준 ·{' '}
+            {formatShortDate(data.asOf)} 기준 ·{' '}
             <Link to="/matchup">가상 매치업 해보기</Link>
           </p>
         </div>
@@ -50,8 +50,8 @@ function TeamsPage() {
 
       <div className={styles.layout}>
         <section className="panel" aria-labelledby="map-title">
-          <h2 className="panel-title" id="map-title">공격력 × 수비력 지도</h2>
-          <p className="panel-sub">오른쪽일수록 공격이, 위쪽일수록 수비가 강합니다 · 엠블럼에 마우스를 올리거나 한 번 누르면 아래에 팀이 나오고, 클릭하거나 한 번 더 누르면 팀 정보로 갑니다</p>
+          <h2 className="panel-title" id="map-title">공수 밸런스</h2>
+          <p className="panel-sub">오른쪽은 공격, 위쪽은 수비가 강한 팀</p>
           <RatingMap items={data.items} />
         </section>
 
@@ -92,7 +92,7 @@ function TeamsPage() {
             </table>
           </div>
           <div className={styles.foot}>
-            <span className="note">공격력은 높을수록, 수비력은 낮을수록 강합니다</span>
+            <span className="note">수비력은 낮을수록 강합니다</span>
             <button type="button" className="btn btn-sm" onClick={() => setAll((v) => !v)}>
               {all ? '10팀만 보기' : '20팀 전체 보기'}
             </button>
