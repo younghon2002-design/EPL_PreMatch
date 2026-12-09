@@ -3,17 +3,29 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
-import { pickXiRound } from '../lib/bestXi.js'
-import { POS_KO, normalizePlayer } from '../lib/players.js'
+import { bestRated, layoutXi, pickXiRound } from '../lib/bestXi.js'
+import { POS_KO, normalizePlayer, pitchNames } from '../lib/players.js'
+import { RATING_TONES, fmtRating } from '../lib/ratings.js'
 import { shortName } from '../lib/teams.js'
 import StateMessage from '../components/common/StateMessage.jsx'
 import RoundPicker from '../components/common/RoundPicker.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
+import RatingChip from '../components/common/RatingChip.jsx'
+import TeamBadge from '../components/common/TeamBadge.jsx'
+import { ringColor } from '../config/teamColors.js'
 import styles from './BestXiPage.module.css'
 
-const LINES = ['GKP', 'DEF', 'MID', 'FWD']
+// 피치 위 선수 한 명의 너비(피치 너비 대비). 줄 안 최소 간격도 이 값이라 이웃 선수와 겹치지 않는다 (CSS .token width와 같게)
+const TOKEN_WIDTH = 0.18
+
+/** 응답 players → 화면 선수. 이름은 normalizePlayer, position은 FPL 값(GKP·DEF·MID·FWD) 그대로(배치·골키퍼 테두리), posKo는 표시용 */
+function toPlayers(xi) {
+  return (xi.players ?? []).map((p) => {
+    const n = normalizePlayer(p)
+    return { ...n, position: p.position, posKo: POS_KO[n.position] ?? p.position }
+  })
+}
 const POS_TABS = [['', '전체'], ['gkp', '골키퍼'], ['def', '수비수'], ['mid', '미드필더'], ['fwd', '공격수']]
-const STAR = 'M12 2.5 L14.9 8.6 L21.5 9.3 L16.5 13.8 L17.9 20.4 L12 17 L6.1 20.4 L7.5 13.8 L2.5 9.3 L9.1 8.6 Z'
 
 // 리그 › 베스트 11 (12-09 팀 탭에서 옮김, 시안 bestxi 12-09): FPL 라운드 점수 상위 11명 (GET /api/best-xi · /rounds/{n} · /selections).
 // 라운드는 FPL 게임위크라 경기 일정의 라운드와 다를 수 있다. 팀은 선정 당시 소속, 이름·사진은 지금 값
@@ -34,13 +46,15 @@ function BestXiPage() {
   const go = (n) => navigate({ search: `?round=${n}` }, { replace: true })
   const pickerRounds = rounds.map((r) => ({ matchday: r, dots: r === latest?.round ? '최신' : undefined }))
   const missing = detail.error?.status === 404
+  const players = xi ? toPlayers(xi) : []
+  const best = bestRated(players)
 
   return (
     <div className="page">
       <div className="head-row">
         <div>
           <h1 className="page-title">베스트 11</h1>
-          <p className="page-sub">라운드마다 FPL 점수가 가장 높은 11명 · 라운드 점수가 확정되면 올라옵니다</p>
+          <p className="page-sub">라운드마다 FPL 점수가 가장 높은 11명 · 배지는 그 라운드 경기 평점</p>
         </div>
         {rounds.length > 0 && round != null && (
           <RoundPicker rounds={pickerRounds} value={round} total={latest.round} onChange={go} />
@@ -51,11 +65,12 @@ function BestXiPage() {
         <StateMessage>아직 확정된 라운드가 없습니다. 라운드 점수가 확정되면 나옵니다</StateMessage>
       ) : (
         <div className={styles.layout}>
-          <section className="panel" aria-labelledby="xi-title">
+          <section className={styles.pitchCol} aria-labelledby="xi-title">
+            <h2 className="sr-only" id="xi-title">{round}라운드 베스트 11</h2>
             {detail.loading && !xi && <StateMessage kind="loading">{round}라운드를 불러오는 중입니다</StateMessage>}
             {missing && <StateMessage>{round}라운드 베스트 11은 저장되지 않았습니다</StateMessage>}
             {detail.error && !missing && <StateMessage kind="error" onRetry={detail.reload}>{errorMessage(detail.error)}</StateMessage>}
-            {xi && <RoundXi xi={xi} />}
+            {xi && <RoundXi xi={xi} players={players} best={best} />}
           </section>
           <aside className={styles.aside}>
             {xi?.topPlayer && <TopPlayer round={xi.round} p={xi.topPlayer} />}
@@ -63,64 +78,69 @@ function BestXiPage() {
           </aside>
         </div>
       )}
-      <p className="note">선정 기준: FPL(Fantasy Premier League) 라운드 점수. 라운드는 FPL 게임위크라 연기 경기가 있으면 경기 일정의 라운드와 다를 수 있습니다 · 출처: FPL</p>
+      <p className="note">선정 기준: FPL(Fantasy Premier League) 라운드 점수. 라운드는 FPL 게임위크라 연기 경기가 있으면 경기 일정의 라운드와 다를 수 있습니다. 평점은 그 라운드 경기의 API-Football 평점(두 경기를 치른 라운드는 평균)이고, 선수 자리는 이번 시즌 그 라운드까지 실제 선발 자리의 평균입니다(선발 3경기 미만이면 줄 안에 고르게) · 출처: FPL, API-Football</p>
     </div>
   )
 }
 
-/** 라운드 피치: 아래 골키퍼부터 줄마다. 선수마다 점수(금색 칩), 라운드 최고 선수는 별 */
-function RoundXi({ xi }) {
-  const top = xi.topPlayer?.id
-  const players = (xi.players ?? []).map((p) => ({ ...normalizePlayer(p), points: p.points, fpl: p.position, mvp: p.id != null && p.id === top }))
-  const lines = LINES.map((l) => players.filter((p) => p.fpl === l)).filter((l) => l.length)
+/** 라운드 피치 (시안 왼쪽): 실제 피치 선 위에 11명. 줄(앞뒤)은 FPL 포지션, 줄 안 자리는 평소 자리(lib/bestXi.js layoutXi) */
+function RoundXi({ xi, players, best }) {
+  const names = pitchNames(players)
+  const shortBySlot = new Map(players.map((p) => [p.slot, names.get(p) ?? p.name]))
+  const placed = layoutXi(players, { minGap: TOKEN_WIDTH })
   return (
     <>
-      <div className={styles.xiHead}>
-        <h2 className="panel-title" id="xi-title">{xi.round}라운드 베스트 11</h2>
+      <div className={styles.pitch} role="group" aria-label={`${xi.round}라운드 베스트 11 (${xi.formation}) · FPL 합계 ${xi.totalPoints}점`}>
+        <span className={styles.touch} aria-hidden="true" />
+        <span className={styles.half} aria-hidden="true" />
+        <span className={styles.circle} aria-hidden="true" />
+        <span className={`${styles.box} ${styles.boxTop}`} aria-hidden="true" />
+        <span className={`${styles.goalBox} ${styles.boxTop}`} aria-hidden="true" />
+        <span className={`${styles.box} ${styles.boxBottom}`} aria-hidden="true" />
+        <span className={`${styles.goalBox} ${styles.boxBottom}`} aria-hidden="true" />
         {xi.formation && <span className={styles.formation}>{xi.formation}</span>}
-        <span className={styles.total}>11명 합계 <strong>{xi.totalPoints}점</strong></span>
-      </div>
-      <div className={styles.pitch} role="group" aria-label={`${xi.round}라운드 베스트 11 (${xi.formation})`}>
-        <span className={styles.arc} aria-hidden="true" />
-        <span className={styles.box} aria-hidden="true" />
-        <div className={styles.lines}>
-          {lines.map((l, i) => (
-            <div key={i} className={styles.line}>
-              {l.map((p) => <XiToken key={p.id ?? p.name} p={p} />)}
-            </div>
-          ))}
-        </div>
+        <span className={styles.total}>FPL 합계 {xi.totalPoints}점</span>
+        {placed.map((p) => (
+          <XiToken key={p.id ?? p.slot} p={p} short={shortBySlot.get(p.slot)} best={best?.slot === p.slot} />
+        ))}
       </div>
       <div className={styles.legend}>
-        <span><span className={styles.ptsSample}>12</span> 그 라운드 FPL 점수 (두 경기를 치른 라운드는 합계)</span>
-        <span><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d={STAR} fill="currentColor" /></svg> 라운드 최고 선수</span>
-        <span>팀은 그 라운드 당시 소속</span>
+        <span className={styles.legendTones}>
+          {RATING_TONES.map((t) => (
+            <span key={t.key}><RatingChip rating={t.min === -Infinity ? 5 : t.min} small>{t.range}</RatingChip></span>
+          ))}
+          <span><RatingChip rating={null} small className={styles.chipNone} /> 평점 없음</span>
+        </span>
+        <span>★ 라운드 최고 평점 · 아래 숫자는 FPL 점수 · 팀은 그 라운드 당시 소속</span>
       </div>
     </>
   )
 }
 
-function XiToken({ p }) {
-  const label = `${p.name} · ${p.team ? shortName(p.team) : ''} · ${p.points}점${p.mvp ? ' · 라운드 최고 선수' : ''}`
+/** 피치 위 선수: 사진 테두리 = 팀 색(골키퍼 주황), 오른쪽 아래 = 그 라운드 팀 엠블럼, 오른쪽 위 = 경기 평점, 아래 = 짧은 이름 · FPL 점수 */
+function XiToken({ p, short, best }) {
+  const team = p.team ? shortName(p.team) : ''
+  const label = `${p.name} · ${team} · 평점 ${p.rating == null ? '없음' : fmtRating(p.rating)} · FPL ${p.points}점${best ? ' · 라운드 최고 평점' : ''}`
+  const style = { left: `${(p.left * 100).toFixed(2)}%`, top: `${(p.top * 100).toFixed(2)}%`, '--ring': ringColor(p.team, p.position === 'GKP') }
   const body = (
     <>
-      <span className={`${styles.disc} ${p.mvp ? styles.mvpDisc : ''}`}>
-        <PlayerAvatar player={p} size={null} className={styles.discFace} />
-        <span className={styles.pts} aria-hidden="true">{p.points}</span>
-        {p.mvp && (
-          <span className={styles.star} aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 24 24"><path d={STAR} fill="currentColor" /></svg>
-          </span>
-        )}
+      <span className={styles.face}>
+        <PlayerAvatar player={p} size={null} className={styles.faceImg} />
+        <span className={styles.crest}><TeamBadge team={p.team} size={16} /></span>
+        <span className={styles.rate}>
+          <RatingChip rating={p.rating} className={`${styles.chip} ${p.rating == null ? styles.chipNone : ''}`}>
+            {p.rating == null ? '–' : `${fmtRating(p.rating)}${best ? ' ★' : ''}`}
+          </RatingChip>
+        </span>
       </span>
-      <span className={styles.tName}>{p.name}</span>
-      <span className={styles.tTeam}>{p.team ? shortName(p.team) : ''}</span>
+      <span className={styles.tName}>{short}</span>
+      <span className={styles.tPts}>{p.points}점</span>
     </>
   )
   return p.id ? (
-    <Link to={`/players/${p.id}`} className={styles.token} aria-label={`${label} 기록 보기`}>{body}</Link>
+    <Link to={`/players/${p.id}`} className={styles.token} style={style} title={p.name} aria-label={`${label} 기록 보기`}>{body}</Link>
   ) : (
-    <span className={styles.token} role="img" aria-label={label}>{body}</span>
+    <span className={styles.token} style={style} title={p.name} role="img" aria-label={label}>{body}</span>
   )
 }
 

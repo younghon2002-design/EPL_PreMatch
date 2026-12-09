@@ -405,6 +405,25 @@ const CS_PTS = { GKP: 4, DEF: 4, MID: 1, FWD: 0 }
 const fplPoints = (pos, s) => (s.minutes >= 60 ? 2 : 1) + s.goals * GOAL_PTS[pos] + s.assists * 3 + (s.cleanSheet ? CS_PTS[pos] : 0) +
   Math.floor((s.saves ?? 0) / 3) - s.yellowCards
 
+// 평소 자리 흉내 (12-09 usualX·usualY): 로스터 번호 n → 4-4-2 실제 grid를 정규화한 값 (x 0 = 그 팀 왼쪽, y 0 = 골키퍼).
+// 3번이 미드필더인 팀(홀수 id)은 공격형 미드필더 자리. 그 라운드까지 선발 3경기 미만이면 null (백엔드와 같다)
+const USUAL = {
+  1: [0.75, 1], 3: [0.25, 1], 2: [0.875, 0.667], 4: [0.375, 0.5], 7: [0.625, 0.5], 11: [0.125, 0.667],
+  5: [0.125, 0.333], 6: [0.375, 0.333], 9: [0.625, 0.333], 10: [0.875, 0.333], 8: [0.5, 0],
+}
+function usualFor(p, logs, round) {
+  const starts = logs.filter(({ match, rows }) => match.matchday <= round && rows.get(p.id)?.started).length
+  const at = p.n === 3 && p.position === 'MID' ? [0.5, 0.75] : USUAL[p.n]
+  return starts >= 3 && at ? { usualX: at[0], usualY: at[1] } : { usualX: null, usualY: null }
+}
+
+/** 평점 흉내 (12-09 rating): 그 라운드 경기 평점 평균(소수 첫째 자리), 25분 미만만 뛰었거나 짝 없는 선수(팀 id + n이 9의 배수)는 null */
+function roundRating(p, team, rows) {
+  if ((team.id + p.n) % 9 === 0) return null
+  const rs = rows.map((r) => r.rating).filter((r) => r != null)
+  return rs.length ? Math.round((rs.reduce((a, r) => a + r, 0) / rs.length) * 10) / 10 : null
+}
+
 /** 라운드마다 FPL 점수 상위로 GKP 1 · DEF 3~5 · MID 2~5 · FWD 1~3 (11명) */
 function bestXiRounds(teamList, allMatches) {
   const done = [...new Set(allMatches.map((m) => m.matchday))]
@@ -412,7 +431,8 @@ function bestXiRounds(teamList, allMatches) {
   const logsByTeam = teamList.map((team) => ({ team, roster: rosterFor(team), logs: teamLogs(team, allMatches) }))
   return done.map((round) => {
     const cands = logsByTeam.flatMap(({ team, roster, logs }) => logs.filter(({ match }) => match.matchday === round)
-      .flatMap(({ rows }) => roster.filter((p) => rows.has(p.id)).map((p) => ({ p, team, points: fplPoints(p.position, rows.get(p.id)) }))))
+      .flatMap(({ rows }) => roster.filter((p) => rows.has(p.id)).map((p) => ({ p, team, points: fplPoints(p.position, rows.get(p.id)),
+        rating: roundRating(p, team, [rows.get(p.id)]), ...usualFor(p, logs, round) }))))
       .sort((a, b) => b.points - a.points || a.p.id - b.p.id)
     const MIN = { GKP: 1, DEF: 3, MID: 2, FWD: 1 }
     const MAX = { GKP: 1, DEF: 5, MID: 5, FWD: 3 }
@@ -427,10 +447,11 @@ function bestXiRounds(teamList, allMatches) {
     const c = (l) => xi.filter((x) => x.p.position === l).length
     const row = (x) => ({ points: x.points, id: x.p.id, webName: x.p.webName, nameKo: x.p.nameKo, position: x.p.position, team: x.team,
       photoUrl: x.p.photoUrl, shirtNumber: x.p.shirtNumber })
+    const pick = (x) => ({ ...row(x), rating: x.rating, usualX: x.usualX, usualY: x.usualY })
     const top = [...xi].sort((a, b) => b.points - a.points)[0]
     const firstKick = allMatches.filter((m) => m.matchday === round).map((m) => m.kickoffAt).sort()[0]
     return { season: '2026/27', round, basis: 'fpl-round-points', deadlineAt: firstKick, formation: `${c('DEF')}-${c('MID')}-${c('FWD')}`,
-      totalPoints: xi.reduce((a, x) => a + x.points, 0), topPlayer: row(top), players: xi.map((x, i) => ({ slot: i + 1, ...row(x) })) }
+      totalPoints: xi.reduce((a, x) => a + x.points, 0), topPlayer: row(top), players: xi.map((x, i) => ({ slot: i + 1, ...pick(x) })) }
   })
 }
 
