@@ -35,6 +35,8 @@ export const api = {
   player: (id, signal) => request(`/api/players/${id}`, { signal }),
   /** 선수 순위 {items: [{rank, id, webName, nameKo, position, team, goals, assists, points, minutes, photoUrl}]}. sort = goals·assists·points(골+도움) */
   playerRanking: (params = {}, signal) => request(`/api/players${qs(params)}`, { signal }),
+  /** 선수 검색 {items: [{id, webName, nameKo, position, team, photoUrl}]} 최대 8명. q는 1~50자 (12-09, conventions '선수 검색') */
+  searchPlayers: (q, signal) => request(`/api/players/search${qs({ q })}`, { signal }),
   /** 베스트 11 (FPL 라운드 점수): {season, basis, rounds, latest} · 라운드 하나 · 시즌 선정 횟수 순위 (12-05) */
   bestXi: (signal) => request('/api/best-xi', { signal }),
   bestXiRound: (round, signal) => request(`/api/best-xi/rounds/${round}`, { signal }),

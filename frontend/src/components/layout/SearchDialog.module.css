@@ -52,14 +52,30 @@
 }
 
 .list {
-  list-style: none;
   margin: 0;
   padding: 6px;
   overflow-y: auto;
 }
 
+/* 묶음(팀·선수). 두 번째 묶음부터 위에 간격 */
+.group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.group + .group {
+  margin-top: 6px;
+}
+
+.groupLabel {
+  padding: 8px 10px 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .item {
-  width: 100%;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -74,18 +90,41 @@
   cursor: pointer;
 }
 
-.item:hover {
+/* 엠블럼·얼굴은 줄어들지 않는다 */
+.item > :first-child {
+  flex-shrink: 0;
+}
+
+/* 마우스를 올린 줄과 ↑↓로 고른 줄 */
+.item:hover,
+.active {
   background: var(--surface-2);
 }
 
+/* 좁은 화면(390px)에서 가로 스크롤 없이: 오른쪽 정보가 먼저 줄어들며 말줄임, 이름은 줄 너비(엠블럼·간격 뺀)를 넘을 때만 말줄임 */
+.name {
+  flex: 0 0 auto;
+  max-width: calc(100% - 38px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .en {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
+  padding-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 400;
 }
 
 .empty {
+  margin: 0;
   padding: 16px;
   color: var(--text-3);
   font-size: 14px;

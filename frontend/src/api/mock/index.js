@@ -18,6 +18,7 @@ import simulation from './simulation.json'
 import performance from './performance.json'
 import { ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, seeded } from './samples.js'
 import { bestXiIndex, bestXiRound, bestXiSelections, lineupsFor, matchPlayer, playerPage, playerRanking, scorersFor, teamPlayers } from './players.js'
+import { searchPlayers } from './playerSearch.js'
 import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
 import { store } from '../local/store.js'
@@ -191,6 +192,10 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     const sort = q.get('sort') ?? 'goals'
     if (!['goals', 'assists', 'points'].includes(sort)) return fail(400, 'Bad Request', 'sort must be one of goals, assists, points')
     return ok(playerRanking(teams.items, matches.items, sort, Number(q.get('limit') ?? 20)))
+  }
+  if (p === '/api/players/search') {
+    const found = searchPlayers(q.get('q'), teams.items)
+    return found.error ? fail(400, 'Bad Request', found.error) : ok({ items: found.items })
   }
   if (p === '/api/best-xi') return ok(bestXiIndex(teams.items, matches.items))
   if ((m = p.match(/^\/api\/best-xi\/rounds\/(\d+)$/))) {
