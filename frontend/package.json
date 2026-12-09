@@ -8,7 +8,8 @@
     "dev:mock": "vite --mode mock",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:best-xi": "node scripts/check-best-xi.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
-import { useWidth } from '../hooks/useWidth.js'
 import { bestRated, byRating, layoutXi, pickXiRound } from '../lib/bestXi.js'
 import { POS_KO, normalizePlayer, pitchNames } from '../lib/players.js'
 import { RATING_TONES, fmtRating } from '../lib/ratings.js'
@@ -15,11 +14,6 @@ import RatingChip from '../components/common/RatingChip.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import { ringColor } from '../config/teamColors.js'
 import styles from './BestXiPage.module.css'
-
-// 피치 위 선수 한 명의 너비(피치 너비 대비). 줄 안 최소 간격도 이 값이라 이웃 선수와 겹치지 않는다 (CSS .token width와 같게)
-const TOKEN_WIDTH = 0.18
-// 줄 안 위아래 최대 이동 (피치 높이 대비). 좁은 피치는 줄 사이가 좁아 이웃 줄 이름·평점과 겹치지 않게 작게
-const maxLiftFor = (width) => (width < 420 ? 0.018 : 0.035)
 
 /** 응답 players → 화면 선수. 이름은 normalizePlayer, position은 FPL 값(GKP·DEF·MID·FWD) 그대로(배치·골키퍼 테두리), posKo는 표시용 */
 function toPlayers(xi) {
@@ -81,20 +75,23 @@ function BestXiPage() {
           </div>
         </div>
       )}
-      <p className="note">선정 기준: FPL(Fantasy Premier League) 라운드 점수. 라운드는 FPL 게임위크라 연기 경기가 있으면 경기 일정의 라운드와 다를 수 있습니다. 평점은 그 라운드 경기의 API-Football 평점(두 경기를 치른 라운드는 평균)이고, 선수 자리는 이번 시즌 그 라운드까지 실제 선발 자리의 평균입니다(선발 3경기 미만이면 줄 안에 고르게) · 출처: FPL, API-Football</p>
+      <p className="note">선정 기준: FPL(Fantasy Premier League) 라운드 점수. 라운드는 FPL 게임위크라 연기 경기가 있으면 경기 일정의 라운드와 다를 수 있습니다. 평점은 그 라운드 경기의 API-Football 평점(두 경기를 치른 라운드는 평균)이고, 선수 자리는 이번 시즌 그 라운드까지 실제 선발 자리의 평균으로 정합니다. 미드필더는 그 평균으로 두 줄로 나눌 수 있고(피치 왼쪽 위 포메이션은 그린 줄 기준), 줄 안에서는 평소 좌우 순서대로 고르게 놓습니다(선발 3경기 미만이면 FPL 순서) · 출처: FPL, API-Football</p>
     </div>
   )
 }
 
-/** 라운드 피치 (시안 왼쪽): 실제 피치 선 위에 11명. 줄(앞뒤)은 FPL 포지션, 줄 안 자리는 평소 자리(lib/bestXi.js layoutXi) */
+/**
+ * 라운드 피치 (시안 왼쪽): 실제 피치 선 위에 11명 (lib/bestXi.js layoutXi). 줄은 FPL 포지션(MID만 평소 자리 usualY로 두 줄이 될 수 있다),
+ * 줄 안은 평소 좌우 순서(usualX)대로 고르게. 표시 포메이션은 줄별 인원(예: 4-2-3-1), FPL 포메이션(예: 4-5-1)은 title·aria-label에
+ */
 function RoundXi({ xi, players, best }) {
   const names = pitchNames(players)
   const shortBySlot = new Map(players.map((p) => [p.slot, names.get(p) ?? p.name]))
-  const [ref, width] = useWidth(560)
-  const placed = layoutXi(players, { minGap: TOKEN_WIDTH, maxLift: maxLiftFor(width) })
+  const { players: placed, formation, rows } = layoutXi(players)
+  const fplFormation = xi.formation ? `FPL 포메이션 ${xi.formation}` : null
   return (
     <>
-      <div ref={ref} className={styles.pitch} role="group" aria-label={`${xi.round}라운드 베스트 11 (${xi.formation}) · FPL 합계 ${xi.totalPoints}점`}>
+      <div className={`${styles.pitch} ${rows >= 5 ? styles.dense : ''}`} role="group" aria-label={`${xi.round}라운드 베스트 11 (${[formation, fplFormation].filter(Boolean).join(' · ')}) · FPL 합계 ${xi.totalPoints}점`}>
         <span className={styles.touch} aria-hidden="true" />
         <span className={styles.half} aria-hidden="true" />
         <span className={styles.circle} aria-hidden="true" />
@@ -102,7 +99,7 @@ function RoundXi({ xi, players, best }) {
         <span className={`${styles.goalBox} ${styles.boxTop}`} aria-hidden="true" />
         <span className={`${styles.box} ${styles.boxBottom}`} aria-hidden="true" />
         <span className={`${styles.goalBox} ${styles.boxBottom}`} aria-hidden="true" />
-        {xi.formation && <span className={styles.formation}>{xi.formation}</span>}
+        {formation && <span className={styles.formation} title={fplFormation ?? undefined}>{formation}</span>}
         <span className={styles.total}>FPL 합계 {xi.totalPoints}점</span>
         {placed.map((p) => (
           <XiToken key={p.id ?? p.slot} p={p} short={shortBySlot.get(p.slot)} best={best?.slot === p.slot} />
