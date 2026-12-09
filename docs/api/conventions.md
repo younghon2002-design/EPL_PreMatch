@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 선수 검색(2026-12-09, 아래 '선수 검색')에서 검색창용 `GET /api/players/search`를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md)에 있다.
 
 ## 형식
 
@@ -26,7 +26,7 @@ Spring Boot ProblemDetail(RFC 9457) 형식이고 `Content-Type`은 `application/
 | 상황 | 상태 |
 | --- | --- |
 | 없는 리소스 (없는 팀·경기·선수 id, 그 경기 두 팀 소속이 아닌 선수의 서랍, 저장되지 않은 베스트 11 라운드, `/api` 아래 없는 경로) | 404 |
-| 잘못된 파라미터 (형식이 틀린 날짜, 숫자 자리에 문자, 허용 범위 밖 값, 허용되지 않은 `sort`, 투표 `choice`가 `HOME`·`DRAW`·`AWAY`가 아님, 본문이 JSON이 아님, 뉴스 `q`가 2~50자가 아님, 클릭 id가 64자 16진수가 아님) | 400 |
+| 잘못된 파라미터 (형식이 틀린 날짜, 숫자 자리에 문자, 허용 범위 밖 값, 허용되지 않은 `sort`, 투표 `choice`가 `HOME`·`DRAW`·`AWAY`가 아님, 본문이 JSON이 아님, 뉴스 `q`가 2~50자가 아님, 선수 검색 `q`가 없거나 공백·구분 기호만 있거나 50자를 넘음, 클릭 id가 64자 16진수가 아님) | 400 |
 | 다른 사이트의 `Origin`으로 온 뉴스 클릭, C2 게임 쓰기(POST·PUT·DELETE) | 403 |
 | 뉴스 클릭이 IP·기사당 분당 10번 또는 IP당 분당 300번을 넘음, C2 프로필 만들기 IP당 분당 30번·복구 코드 입력 IP당 분당 10번·복구 코드 새로 받기 IP당 분당 10번·예측 저장 프로필당 분당 30번을 넘음 (모두 서버마다 센다) | 429 |
 | C2: 프로필이 필요한 API에 쿠키가 없거나 세션이 없음·만료 (`profile required`) | 401 |
@@ -224,6 +224,7 @@ intent [stage-player-info.md](../intent/stage-player-info.md), 예시 [player-in
 | 라인업 `players[]` (`GET /api/matches/{id}/lineups`), 팀 상세 `startingXI.lines.*[]` | `nameKo`, `photoUrl`, `shirtNumber` |
 | 결장 `unavailable[]`(팀 상세·경기 상세) | `nameKo`, `photoUrl`, `shirtNumber`(12-09: 화면 결장 목록이 있으면 사진 대신 쓴다) |
 | 득점자 `scorers.*[]`, 선수 순위 `items[]` (`GET /api/players`) | `nameKo`, `photoUrl` |
+| 선수 검색 `items[]` (`GET /api/players/search`, 12-09) | `nameKo`, `photoUrl` (처음부터 있다) |
 | 핵심 선수 `keyPlayers[]` | `nameKo` (`photoUrl`은 5단계부터) |
 
 **생년월일**: 출처 세 곳(FPL·football-data·위키데이터)의 값을 따로 저장하고 서버(`PlayerInfo`)가 하나를 고른다. 기본은 FPL 값이다. FPL 값이 1월 1일(임시값일 수 있다)이고 위키데이터·football-data가 같은 해의 다른 날이면 그 값(위키데이터 먼저), FPL과 football-data가 다른데 위키데이터가 football-data와 같으면 football-data 값, FPL 값이 없으면 football-data → 위키데이터 순이다. 위키데이터 값은 위키데이터와 짝지어진 선수만 있다(일 정밀도이고 값이 하나일 때).
@@ -317,6 +318,20 @@ intent [stage-best-xi-ratings.md](../intent/stage-best-xi-ratings.md), 예시 [b
 | 라인업 `players[]` (`GET /api/matches/{id}/lineups`) | `rating`: 그 경기 평점. 보이는 단계(`actual`·`official`·`predicted`)와 관계없이 선수 짝으로 찾는다(`predicted`는 보통 경기 전이라 `null`) |
 | 선수 페이지 `matchLog[]`, 서랍 `recent[]` (같은 레코드) | `rating`: 그 경기 평점 |
 | 선수 페이지 `seasonStats` | `averageRating`: `matchLog`(이번 시즌) 평점 중 `null`이 아닌 것의 단순 평균(출전 시간 가중 없음), 소수 둘째 자리 HALF_UP. 하나도 없으면 `null`. `ratedMatches`: 그 평균에 쓴 경기 수(정수, 0일 수 있다). 최소 경기 수는 없다(화면이 `ratedMatches`로 정한다) |
+
+## 선수 검색 (12-09, 검색창)
+
+| API | 응답 | 세부 |
+| --- | --- | --- |
+| `GET /api/players/search?q=` | `{items: [{id, webName, nameKo, position, team, photoUrl}]}` | 최대 8명. `team`은 팀 요약, `nameKo`·`photoUrl`은 없으면 `null`. 맞는 선수가 없으면 `items: []`(200) |
+
+- **대상**: 리그에 남은 선수만. 스쿼드와 같은 기준으로 status `u`·`n`은 빼고 `a`·`d`·`i`·`s`(와 status 없음)는 넣는다
+- **`q`**: 앞뒤 공백을 뺀 1~50자(code point). `q`가 없거나, 50자를 넘거나, 아래 정규화 뒤 빈 값(공백·구분 기호만)이면 400. 뉴스 `q`(2~50자)와 달리 한 글자도 받는다. 오류 `detail`에는 검색어를 넣지 않고 길이만 넣으며, 서버는 검색어를 로그에 남기지 않는다
+- **정규화**(검색어와 이름 모두): 소문자 → NFKD로 나눠 결합 문자 삭제(é→e, ö→o) → 나뉘지 않는 글자 바꾸기(ø→o, đ·ð→d, ı→i, ł→l, ß→ss, æ→ae, œ→oe, þ→th) → 공백·`.`·`-`·`'`·`’`·`·` 삭제 → NFC(한글 음절 복원). DB 확장(unaccent) 없이 서버(`SearchText`)가 한다. 그래서 `반다이크`·`van dijk`, `odegaard`·`Ødegaard`, `SAKA`·`saka`는 같은 검색어다
+- **찾는 이름**: `nameKo`, FPL 표시 이름(`known_name`), `webName`, 이름+성(`first_name second_name`). 이름마다 단어가 시작하는 자리부터 끝까지 이어 붙인 값을 키로 쓴다(`버질 반 다이크` → `버질반다이크`·`반다이크`·`다이크`)
+- **순서**: 정확히 일치(키와 같음) → 앞부분 일치(키가 검색어로 시작) → 중간 일치(키가 검색어를 포함), 같으면 이번 시즌 출전 시간(`players.minutes`) 많은 순 → `webName` → `id`. 예: `사카`는 부카요 사카(정확) → 사카모토(앞부분) → 이름 중간에 '사카'가 있는 선수 순
+- 팀은 이 API에 없다. 검색창이 `GET /api/teams`를 브라우저에서 같은 정규화로 거르고, 자주 갈리는 표기(`아스날`→아스널 등)는 프론트 `frontend/src/lib/search.js`의 별칭으로 맞춘다
+- 예: `GET /api/players/search?q=사카` → `{"items": [{"id": 4, "webName": "Saka", "nameKo": "부카요 사카", "position": "MID", "team": {"id": 57, "name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "nameKo": "아스널", "crestUrl": "https://crests.football-data.org/57.png"}, "photoUrl": "https://media.api-sports.io/football/players/1460.png"}, ...]}` (id·사진 번호는 예시)
 
 ## C2 예측 게임 (닉네임 프로필·포인트·예측·정산·랭킹, 2026-11-27)
 
