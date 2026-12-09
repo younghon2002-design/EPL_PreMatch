@@ -72,8 +72,8 @@ class GameSchemaTests {
 				""";
 		jdbc.update(insert, p, 990005, "HOME", 100, 3.07);
 		assertThatThrownBy(() -> jdbc.update(insert, p, 990005, "AWAY", 50, 2.21)).isInstanceOf(DuplicateKeyException.class);
-		// 참여 포인트는 10~500의 10 단위 (V12)
-		for (int stake : new int[] { 0, 5, 15, 75, 505, 510, -10 }) {
+		// 참여 포인트는 10~50,000의 10 단위 (V12 10~500 → V20)
+		for (int stake : new int[] { 0, 5, 15, 75, 505, 49_995, 50_010, 60_000, -10 }) {
 			assertThatThrownBy(() -> jdbc.update(insert, p, 990006, "HOME", stake, 2.27)).as("stake " + stake)
 				.isInstanceOf(DataIntegrityViolationException.class);
 		}
@@ -86,8 +86,28 @@ class GameSchemaTests {
 			.isInstanceOf(DataIntegrityViolationException.class);
 		jdbc.update("UPDATE game_picks SET status = 'won', payout = 307, settled_at = now() WHERE profile_id = ?", p);
 		jdbc.update(insert, p, 990006, "HOME", 10, 2.27);
-		jdbc.update(insert, p, 990007, "HOME", 250, 2.51);
-		jdbc.update(insert, p, 990008, "HOME", 500, 3.28);
+		jdbc.update(insert, p, 990007, "HOME", 510, 2.51);
+		jdbc.update(insert, p, 990008, "HOME", 50_000, 3.28);
+	}
+
+	@Test
+	void seasonPickStakeIsTheSameRangeAsMatchPicks() {
+		// V20: 시즌 예측도 10~50,000의 10 단위 (전에는 100·300·500·1000만)
+		String insert = """
+				INSERT INTO game_season_picks (profile_id, season, team_id, name, stake, multiplier, picked_at)
+				VALUES (?, 2026, 57, '아스널', ?, 2.38, now())
+				""";
+		for (int stake : new int[] { 0, 5, 15, 75, 50_010, 60_000, -10 }) {
+			long p = profile("거절" + stake, 1000);
+			assertThatThrownBy(() -> jdbc.update(insert, p, stake)).as("stake " + stake)
+				.isInstanceOf(DataIntegrityViolationException.class);
+		}
+		int i = 0;
+		for (int stake : new int[] { 10, 20, 100, 1000, 1010, 50_000 }) {
+			jdbc.update(insert, profile("허용" + i++, 1000), stake);
+		}
+		assertThat(jdbc.queryForList("SELECT stake FROM game_season_picks ORDER BY stake", Integer.class))
+			.containsExactly(10, 20, 100, 1000, 1010, 50_000);
 	}
 
 	@Test
