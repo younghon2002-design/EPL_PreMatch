@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { errorMessage } from '../api/client.js'
 import { useSeason } from '../hooks/useSeason.js'
 import { derbyName, pickFeatured, rankedByElo } from '../lib/featured.js'
-import { groupByKstDate, isOpen, pickRound, roundCount } from '../lib/rounds.js'
+import { groupByKstDate, pickRound, roundCount } from '../lib/rounds.js'
 import { formatKstDate, formatKstTime } from '../lib/time.js'
 import MatchCard from '../components/common/MatchCard.jsx'
 import RoundPicker from '../components/common/RoundPicker.jsx'
@@ -64,9 +64,7 @@ function HomePage() {
       <div id="schedule" className={styles.scheduleHead}>
         <div className={styles.scheduleText}>
           <h1 className="page-title">일정 · 결과</h1>
-          <p className={styles.sub}>
-            한국 시간 기준{round?.matches.some((m) => isOpen(m) && m.prediction) ? ' · 숫자는 AI 승리 확률' : ''}
-          </p>
+          <p className={styles.sub}>한국 시간 기준</p>
         </div>
         {rounds.length > 0 && (
           <RoundPicker rounds={rounds} value={matchday} current={current?.matchday} total={total} onChange={goRound} />
