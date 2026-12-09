@@ -79,6 +79,9 @@ export function lastFinishedRound(rounds) {
   return [...rounds].reverse().find((r) => r.matches.some(isFinished) && r.matches.every((m) => isFinished(m) || isVoid(m))) ?? null
 }
 
+/** 결과 보기 주소 = 그 라운드의 홈 일정 · 결과 (예전 /results, 모델 성적의 '라운드별 결과 보기'). 라운드가 없으면 일정 위치만 */
+export const resultsPath = (round) => (round ? `/?round=${round.matchday}#schedule` : '/#schedule')
+
 /** 가장 최근 예측 계산 시각 */
 export function latestPredictedAt(items) {
   return items.map((m) => m.prediction?.predictedAt).filter(Boolean).sort().at(-1) ?? null

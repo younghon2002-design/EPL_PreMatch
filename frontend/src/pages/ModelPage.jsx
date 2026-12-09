@@ -2,8 +2,10 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
+import { useSeason } from '../hooks/useSeason.js'
 import { useWidth } from '../hooks/useWidth.js'
 import { MODEL_NAME } from '../lib/model.js'
+import { resultsPath } from '../lib/rounds.js'
 import StateMessage from '../components/common/StateMessage.jsx'
 import ModelPending from '../components/common/ModelPending.jsx'
 import LineChart from '../components/charts/LineChart.jsx'
@@ -24,6 +26,7 @@ const BASIS = {
 function ModelPage() {
   const { data, error, loading, reload } = useApi((signal) => api.performance(signal), [])
   const live = useApi((signal) => api.accuracy(signal), [])
+  const { lastFinished } = useSeason() // '라운드별 결과 보기' → 마지막으로 끝난 라운드의 홈 일정 (경기 목록은 client 캐시를 같이 쓴다)
 
   if (loading) return <div className="page"><StateMessage kind="loading">모델 성적을 불러오는 중입니다</StateMessage></div>
   if (isNotReady(error)) return <div className="page"><ModelPending what="모델 성적" /></div>
@@ -40,7 +43,7 @@ function ModelPage() {
           <h1 className="page-title">{MODEL_NAME} 성적</h1>
           <p className="page-sub">모든 예측은 킥오프 전에 공개되고, 결과와 함께 그대로 남깁니다 · 모델 버전 {data.modelVersion}</p>
         </div>
-        <Link to="/results" className="btn">라운드별 결과 보기</Link>
+        <Link to={resultsPath(lastFinished)} className="btn">라운드별 결과 보기</Link>
       </div>
 
       <p className={styles.basis}>
