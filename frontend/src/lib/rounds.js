@@ -1,5 +1,8 @@
 // 경기 목록 → 라운드 묶음, 지금 라운드 찾기
-import { formatKstDate, formatShortDate } from './time.js'
+import { formatDotDate, formatKstDate, formatKstDay, formatShortDate, kstDateKey } from './time.js'
+
+/** 프리미어리그 한 시즌 라운드 수 (20팀 × 2) */
+export const SEASON_ROUNDS = 38
 
 // 끝난 경기: FINISHED와 AWARDED(몰수·판정승, 점수 있음). 서버 게임 정산과 같은 규칙 (C2, 11-29)
 export const isFinished = (m) => m.status === 'FINISHED' || m.status === 'AWARDED'
@@ -9,7 +12,10 @@ export const isOpen = (m) => m.status === 'SCHEDULED' || m.status === 'TIMED'
 
 const byKickoff = (a, b) => a.kickoffAt.localeCompare(b.kickoffAt) || a.id - b.id
 
-/** [{matchday, matches(킥오프 순), range: '11월 21일 (토) – 11월 24일 (화)', short: '11/21(토) – 11/23(월)'}] */
+/** 첫 날짜와 끝 날짜가 같으면 하나만, 다르면 'A – B' */
+const span = (fmt, first, last) => (fmt(first) === fmt(last) ? fmt(first) : `${fmt(first)} – ${fmt(last)}`)
+
+/** [{matchday, matches(킥오프 순), range: '11월 21일 (토) – 11월 24일 (화)', short: '11/21(토) – 11/23(월)', dots: '11.21 – 11.24'}] */
 export function groupByMatchday(items) {
   const map = new Map()
   for (const m of items) {
@@ -22,10 +28,42 @@ export function groupByMatchday(items) {
       const sorted = [...matches].sort(byKickoff)
       const first = sorted[0].kickoffAt
       const last = sorted.at(-1).kickoffAt
-      const range = formatKstDate(first) === formatKstDate(last) ? formatKstDate(first) : `${formatKstDate(first)} – ${formatKstDate(last)}`
-      const short = formatShortDate(first) === formatShortDate(last) ? formatShortDate(first) : `${formatShortDate(first)} – ${formatShortDate(last)}`
-      return { matchday, matches: sorted, range, short }
+      return {
+        matchday,
+        matches: sorted,
+        range: span(formatKstDate, first, last),
+        short: span(formatShortDate, first, last),
+        dots: span(formatDotDate, first, last),
+      }
     })
+}
+
+/** 고를 수 있는 라운드 수: 보통 38, 데이터에 더 큰 라운드 번호가 있으면 그것까지 */
+export function roundCount(rounds) {
+  return Math.max(SEASON_ROUNDS, rounds.at(-1)?.matchday ?? 0)
+}
+
+/**
+ * 주소의 ?round 값 → 보여 줄 라운드 번호. 1..roundCount 안의 정수가 아니면(없음·'99'·'0'·'abc'·'1.5') 지금 라운드
+ * 데이터가 없는 라운드 번호도 범위 안이면 그대로 돌려준다 (화면이 '아직 없음'을 보여 준다)
+ */
+export function pickRound(param, rounds, current) {
+  if (typeof param === 'string' && /^\d+$/.test(param)) {
+    const n = Number(param)
+    if (n >= 1 && n <= roundCount(rounds)) return n
+  }
+  return current?.matchday ?? 1
+}
+
+/** 한 라운드 경기(킥오프 순) → 한국 시간 날짜별 묶음 [{key: '2026-12-13', date: '12월 13일', weekday: '일요일', matches}] */
+export function groupByKstDate(matches) {
+  const days = new Map()
+  for (const m of matches) {
+    const key = kstDateKey(m.kickoffAt)
+    if (!days.has(key)) days.set(key, { key, ...formatKstDay(m.kickoffAt), matches: [] })
+    days.get(key).matches.push(m)
+  }
+  return [...days.values()]
 }
 
 /**
