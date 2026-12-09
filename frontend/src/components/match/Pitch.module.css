@@ -140,6 +140,48 @@ button.token:focus-visible .disc {
   font-weight: 900;
 }
 
+/* 평점 칩 (오른쪽 위) · 최고 평점 별 (오른쪽 아래) · 골 (왼쪽 위), 12-09 */
+.rate {
+  position: absolute;
+  top: -7px;
+  right: -16px;
+  z-index: 1;
+}
+
+.best {
+  position: absolute;
+  bottom: -5px;
+  right: -8px;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #0e1116;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  display: grid;
+  place-items: center;
+}
+
+.goal {
+  position: absolute;
+  top: -6px;
+  left: -9px;
+  min-width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  padding: 0 2px;
+  border-radius: 9px;
+  background: var(--text);
+  color: #0e1116;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
 .name {
   max-width: 100%;
   overflow: hidden;

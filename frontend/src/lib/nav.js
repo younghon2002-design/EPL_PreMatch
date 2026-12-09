@@ -23,11 +23,13 @@ export const MAIN_MENU = [
     short: '팀',
     icon: 'shield',
     to: '/teams',
-    paths: ['/teams', '/matchup', '/players'],
+    paths: ['/teams', '/matchup', '/players', '/best-xi'],
     hero: { title: '팀', kicker: '20개 구단 · 상대 수준을 보정한 공격력·수비력과 Elo' },
     tabs: [
       { label: '팀 레이팅', to: '/teams' },
       { label: '가상 매치업', to: '/matchup' },
+      { label: '선수 순위', to: '/players' },   // 12-09 시안
+      { label: '베스트 11', to: '/best-xi' },
     ],
   },
   {

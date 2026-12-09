@@ -1,0 +1,46 @@
+/* 평점 칩: 8.0+ 파랑 · 7점대 민트 · 6점대 노랑 · 6.0 미만 빨강 */
+.chip {
+  display: inline-block;
+  min-width: 40px;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.small {
+  min-width: 26px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 18px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.great {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+.good {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.ok {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.poor {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.none {
+  color: var(--text-muted);
+}

@@ -1,0 +1,65 @@
+.season {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--surface-3);
+}
+
+.seasonHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.seasonTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.seasonRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 120px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.seasonLabel {
+  font-weight: 700;
+}
+
+.seasonTrack {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.seasonModel {
+  background: var(--accent);
+}
+
+.seasonFans {
+  background: #f0b184;
+}
+
+.seasonVal {
+  text-align: right;
+}
+
+.seasonVal strong {
+  font-size: 16px;
+}
+
+@media (max-width: 600px) {
+  .seasonRow {
+    grid-template-columns: 72px minmax(0, 1fr) 96px;
+    gap: 8px;
+  }
+}

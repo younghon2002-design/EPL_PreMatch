@@ -103,6 +103,12 @@ function teamLogs(team, allMatches) {
       rows.get(scorer.id).goals += 1
       if (rnd() < 0.7) rows.get(pick(scorer.id).id).assists += 1
     }
+    // 평점 (12-05 API-Football games.rating 흉내): 25분 미만은 평점 없음(null). 다른 난수라 위 기록은 그대로
+    const rr = seeded(m.id * 53 + team.id)
+    rows.forEach((x) => {
+      const v = 5.9 + rr() * 1.8 + x.goals * 0.7 + x.assists * 0.4 + (x.cleanSheet ? 0.3 : 0)
+      x.rating = x.minutes < 25 ? null : Math.min(10, Math.round(v * 100) / 100)
+    })
     return { match: m, rows }
   })
 }
@@ -123,10 +129,10 @@ export function scorersFor(m, allMatches) {
 const logRow = (m, teamId, s) => ({
   matchId: m.id, matchday: m.matchday, kickoffAt: m.kickoffAt, status: m.status,
   opponent: m.home.id === teamId ? m.away : m.home, homeAway: m.home.id === teamId ? 'HOME' : 'AWAY',
-  homeScore: m.homeScore, awayScore: m.awayScore, stats: publicStats(s),
+  homeScore: m.homeScore, awayScore: m.awayScore, stats: publicStats(s), rating: s.rating ?? null,
 })
 // eslint-disable-next-line no-unused-vars
-const publicStats = ({ cleanSheet, ...s }) => s
+const publicStats = ({ cleanSheet, rating, ...s }) => s
 
 /**
  * 선수별 합계와 비중 (팀원 정의 11-26, docs/api/conventions.md '핵심 선수와 기여 비중'을 따른다)
@@ -259,6 +265,12 @@ function historyOf(p, team) {
   return { transfers, career }
 }
 
+/** seasonStats 끝의 averageRating(평점 있는 경기 단순 평균, 소수 둘째 자리)·ratedMatches (12-05) */
+function ratingSummary(matchLog) {
+  const rs = matchLog.map((g) => g.rating).filter((r) => r != null)
+  return { averageRating: rs.length ? Math.round((rs.reduce((a, b) => a + b, 0) / rs.length) * 100) / 100 : null, ratedMatches: rs.length }
+}
+
 /** 선수 페이지 {player, seasonStats, upcoming, matchLog} 또는 null */
 export function playerPage(id, teamsById, allMatches) {
   const team = teamsById[Math.floor(id / 100)]
@@ -273,7 +285,7 @@ export function playerPage(id, teamsById, allMatches) {
   return {
     player: { id: p.id, webName: p.webName, position: p.position, team, status: p.status, news: p.news, newsAddedAt: p.newsAddedAt,
       chanceOfPlayingNext: p.chanceOfPlayingNext, photoUrl: p.photoUrl, attShare: p.attShare, dfnShare: p.dfnShare, shareRank, ...full(p) },
-    seasonStats: { ...p.totals },
+    seasonStats: { ...p.totals, ...ratingSummary(matchLog) },
     upcoming,
     matchLog,
     ...historyOf(p, team),
@@ -346,11 +358,14 @@ export function lineupsFor(m, allMatches) {
     if (isFin(m) || (firstNext && m.id === firstNext.id && team.id === m.home.id)) {
       const kind = isFin(m) ? 'actual' : 'official'
       const c = confirmedXi(team, predicted, split)
+      // 평점: 그 경기 기록이 있는 선수만 (끝난 경기), 나머지 null (12-05)
+      const rows = isFin(m) ? teamLogs(team, allMatches).find(({ match }) => match.id === m.id)?.rows : null
       return { team, kind, formation: c.formation, method: 'api-football', hitCount: c.hitCount,
-        available: ['predicted', kind], players: c.players }
+        available: ['predicted', kind], players: c.players.map((x) => ({ ...x, rating: rows?.get(x.id)?.rating ?? null })) }
     }
     if (m.matchday !== nextRound) return null
-    return { team, kind: 'predicted', formation: null, method: 'rule-v1', hitCount: null, available: ['predicted'], players: predicted }
+    return { team, kind: 'predicted', formation: null, method: 'rule-v1', hitCount: null, available: ['predicted'],
+      players: predicted.map((x) => ({ ...x, rating: null })) }
   }
   return { home: side(m.home), away: side(m.away) }
 }
@@ -370,4 +385,79 @@ export function matchPlayer(m, playerId, teamsById, allMatches) {
     thisMatch: own ? publicStats(own) : null,
     recent,
   }
+}
+
+// ── 선수 순위 (GET /api/players?sort=goals|assists|points&limit=) ──
+/** {items: [{rank, id, webName, position, team, goals, assists, points, minutes, nameKo, photoUrl}]}. points = 골 + 도움.
+ * 기준값 큰 순 → 출전 시간 적은 순 → webName. rank는 공동 순위 (1, 1, 3) */
+export function playerRanking(teamList, allMatches, sort = 'goals', limit = 20) {
+  const all = teamList.flatMap((team) => teamTotals(team, allMatches).players.filter((p) => p.totals.minutes > 0).map((p) => ({
+    id: p.id, webName: p.webName, position: p.position, team, goals: p.totals.goals, assists: p.totals.assists,
+    points: p.totals.goals + p.totals.assists, minutes: p.totals.minutes, nameKo: p.nameKo, photoUrl: p.photoUrl,
+  })))
+  all.sort((a, b) => b[sort] - a[sort] || a.minutes - b.minutes || a.webName.localeCompare(b.webName))
+  return { items: all.slice(0, limit).map((x, i, list) => ({ rank: list.findIndex((y) => y[sort] === x[sort]) + 1, ...x })) }
+}
+
+// ── 베스트 11 (FPL 라운드 드림팀 흉내, 12-05) ──
+const GOAL_PTS = { GKP: 6, DEF: 6, MID: 5, FWD: 4 }
+const CS_PTS = { GKP: 4, DEF: 4, MID: 1, FWD: 0 }
+const fplPoints = (pos, s) => (s.minutes >= 60 ? 2 : 1) + s.goals * GOAL_PTS[pos] + s.assists * 3 + (s.cleanSheet ? CS_PTS[pos] : 0) +
+  Math.floor((s.saves ?? 0) / 3) - s.yellowCards
+
+/** 라운드마다 FPL 점수 상위로 GKP 1 · DEF 3~5 · MID 2~5 · FWD 1~3 (11명) */
+function bestXiRounds(teamList, allMatches) {
+  const done = [...new Set(allMatches.map((m) => m.matchday))]
+    .filter((r) => allMatches.filter((m) => m.matchday === r).every(isFin)).sort((a, b) => a - b)
+  const logsByTeam = teamList.map((team) => ({ team, roster: rosterFor(team), logs: teamLogs(team, allMatches) }))
+  return done.map((round) => {
+    const cands = logsByTeam.flatMap(({ team, roster, logs }) => logs.filter(({ match }) => match.matchday === round)
+      .flatMap(({ rows }) => roster.filter((p) => rows.has(p.id)).map((p) => ({ p, team, points: fplPoints(p.position, rows.get(p.id)) }))))
+      .sort((a, b) => b.points - a.points || a.p.id - b.p.id)
+    const MIN = { GKP: 1, DEF: 3, MID: 2, FWD: 1 }
+    const MAX = { GKP: 1, DEF: 5, MID: 5, FWD: 3 }
+    const pickN = (pos, n) => cands.filter((c) => c.p.position === pos).slice(0, n)
+    const xi = LINES.flatMap((l) => pickN(l, MIN[l]))
+    const rest = cands.filter((c) => !xi.includes(c))
+    for (const c of rest) {
+      if (xi.length >= 11) break
+      if (xi.filter((x) => x.p.position === c.p.position).length < MAX[c.p.position]) xi.push(c)
+    }
+    xi.sort((a, b) => LINES.indexOf(a.p.position) - LINES.indexOf(b.p.position) || b.points - a.points)
+    const c = (l) => xi.filter((x) => x.p.position === l).length
+    const row = (x) => ({ points: x.points, id: x.p.id, webName: x.p.webName, nameKo: x.p.nameKo, position: x.p.position, team: x.team,
+      photoUrl: x.p.photoUrl, shirtNumber: x.p.shirtNumber })
+    const top = [...xi].sort((a, b) => b.points - a.points)[0]
+    const firstKick = allMatches.filter((m) => m.matchday === round).map((m) => m.kickoffAt).sort()[0]
+    return { season: '2026/27', round, basis: 'fpl-round-points', deadlineAt: firstKick, formation: `${c('DEF')}-${c('MID')}-${c('FWD')}`,
+      totalPoints: xi.reduce((a, x) => a + x.points, 0), topPlayer: row(top), players: xi.map((x, i) => ({ slot: i + 1, ...row(x) })) }
+  })
+}
+
+/** GET /api/best-xi → {season, basis, rounds, latest} */
+export function bestXiIndex(teamList, allMatches) {
+  const rounds = bestXiRounds(teamList, allMatches)
+  return { season: '2026/27', basis: 'fpl-round-points', rounds: rounds.map((r) => r.round), latest: rounds[rounds.length - 1] ?? null }
+}
+
+/** GET /api/best-xi/rounds/{round} → 그 라운드 또는 null(404) */
+export const bestXiRound = (teamList, allMatches, round) => bestXiRounds(teamList, allMatches).find((r) => r.round === round) ?? null
+
+/** GET /api/best-xi/selections?position=&limit= → {items: [{rank, selections, points, lastRound, ...선수}]} */
+export function bestXiSelections(teamList, allMatches, position, limit = 20) {
+  const by = new Map()
+  bestXiRounds(teamList, allMatches).forEach((r) => r.players.forEach((x) => {
+    if (position && LINE_KEY[x.position] !== position) return
+    const o = by.get(x.id) ?? { selections: 0, points: 0, lastRound: 0, x }
+    o.selections += 1
+    o.points += x.points
+    o.lastRound = r.round
+    o.x = x
+    by.set(x.id, o)
+  }))
+  const list = [...by.values()].sort((a, b) => b.selections - a.selections || b.points - a.points || a.x.webName.localeCompare(b.x.webName) || a.x.id - b.x.id)
+    .slice(0, limit)
+  return { items: list.map((o) => ({ rank: list.findIndex((y) => y.selections === o.selections) + 1, selections: o.selections, points: o.points,
+    lastRound: o.lastRound, id: o.x.id, webName: o.x.webName, nameKo: o.x.nameKo, position: o.x.position, team: o.x.team,
+    photoUrl: o.x.photoUrl, shirtNumber: o.x.shirtNumber })) }
 }

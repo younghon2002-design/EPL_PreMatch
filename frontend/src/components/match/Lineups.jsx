@@ -7,6 +7,8 @@ import { isFinished } from '../../lib/rounds.js'
 import { kindLabel, lineupRows } from '../../lib/lineup.js'
 import { absenceIcon, absenceWhy, normalizePlayer } from '../../lib/players.js'
 import PlayerAvatar from '../common/PlayerAvatar.jsx'
+import RatingChip from '../common/RatingChip.jsx'
+import { RATING_TONES } from '../../lib/ratings.js'
 import TeamBadge from '../common/TeamBadge.jsx'
 import StateMessage from '../common/StateMessage.jsx'
 import Segmented from '../common/Segmented.jsx'
@@ -33,7 +35,7 @@ function savedWide() {
   }
 }
 
-function Lineups({ match, unavailable }) {
+function Lineups({ match, unavailable, scorers }) {
   const { data, error, loading, reload } = useApi((signal) => api.lineups(match.id, signal), [match.id])
   // 결장·출전 불투명 (경기 상세 unavailable): 목록 + 피치 ? 표시의 이유를 id로 찾는다
   const outs = useMemo(() => ({
@@ -41,6 +43,12 @@ function Lineups({ match, unavailable }) {
     away: (unavailable?.away ?? []).map(normalizePlayer),
   }), [unavailable])
   const why = useMemo(() => new Map([...outs.home, ...outs.away].filter((p) => p.id).map((p) => [p.id, absenceWhy(p)])), [outs])
+  // 끝난 경기 표시 (12-09 시안): 골 수(경기 상세 scorers), 두 팀 통틀어 가장 높은 평점
+  const marks = useMemo(() => {
+    const goals = new Map([...(scorers?.home ?? []), ...(scorers?.away ?? [])].filter((s) => s.id).map((s) => [s.id, s.goals]))
+    const rs = [...(data?.home?.players ?? []), ...(data?.away?.players ?? [])].map((p) => p.rating).filter((r) => r != null)
+    return { why, goals, best: rs.length ? Math.max(...rs) : null }
+  }, [why, scorers, data])
   const [picked, setPicked] = useState(null)
   const [wide, setWide] = useState(savedWide)
   const close = useCallback(() => setPicked(null), [])
@@ -65,12 +73,12 @@ function Lineups({ match, unavailable }) {
       </p>
     )
   } else if (wide) {
-    body = <WideLineups data={data} match={match} onPick={setPicked} why={why} />
+    body = <WideLineups data={data} match={match} onPick={setPicked} marks={marks} />
   } else {
     body = (
       <div className={styles.cols}>
-        <TeamLineup lineup={data.home} team={match.home} side="홈" onPick={setPicked} why={why} />
-        <TeamLineup lineup={data.away} team={match.away} side="원정" onPick={setPicked} why={why} />
+        <TeamLineup lineup={data.home} team={match.home} side="홈" onPick={setPicked} marks={marks} />
+        <TeamLineup lineup={data.away} team={match.away} side="원정" onPick={setPicked} marks={marks} />
       </div>
     )
   }
@@ -84,6 +92,7 @@ function Lineups({ match, unavailable }) {
         )}
       </div>
       {body}
+      {hasLineup && marks.best != null && <RatingLegend />}
       {!finished && <AbsenceList outs={outs} match={match} />}
       {picked && <PlayerDrawer key={picked} matchId={match.id} playerId={picked} onClose={close} />}
     </section>
@@ -91,10 +100,10 @@ function Lineups({ match, unavailable }) {
 }
 
 /** 한눈에: 위에 두 팀 이름(넓은 화면은 홈 왼쪽·원정 오른쪽, 좁은 화면은 원정 위·홈 아래) + 피치 하나 */
-function WideLineups({ data, match, onPick, why }) {
+function WideLineups({ data, match, onPick, marks }) {
   const side = (l, team) => l && {
     label: `${l.team?.nameKo ?? team.nameKo} ${kindLabel(l.kind)}`,
-    rows: withWhy(lineupRows(l), why),
+    rows: withMarks(lineupRows(l), marks),
   }
   return (
     <div className={styles.wide}>
@@ -123,7 +132,7 @@ function KindInfo({ lineup: l }) {
   )
 }
 
-function TeamLineup({ lineup: l, team, side, onPick, why }) {
+function TeamLineup({ lineup: l, team, side, onPick, marks }) {
   if (!l) {
     return (
       <div className={styles.team}>
@@ -133,7 +142,7 @@ function TeamLineup({ lineup: l, team, side, onPick, why }) {
     )
   }
   const predicted = l.kind === 'predicted'
-  const rows = withWhy(lineupRows(l), why)
+  const rows = withMarks(lineupRows(l), marks)
   return (
     <div className={styles.team}>
       <TeamHead team={l.team ?? team} side={side}>
@@ -150,8 +159,27 @@ function TeamLineup({ lineup: l, team, side, onPick, why }) {
   )
 }
 
-/** 피치 자리에 출전 불투명 이유를 붙인다 (마우스를 올리면 보인다) */
-const withWhy = (rows, why) => rows.map((row) => row.map((s) => (s.badge === 'doubtful' && why.has(s.id) ? { ...s, why: why.get(s.id) } : s)))
+/** 피치 자리에 출전 불투명 이유(마우스를 올리면 보인다)·골 수·최고 평점 표시를 붙인다 */
+const withMarks = (rows, { why, goals, best }) => rows.map((row) => row.map((s) => ({
+  ...s,
+  why: s.badge === 'doubtful' && why.has(s.id) ? why.get(s.id) : s.why,
+  goals: s.id ? goals.get(s.id) ?? 0 : 0,
+  best: best != null && s.rating === best,
+})))
+
+/** 평점 색 구간 안내 (평점이 있는 라인업 아래) */
+function RatingLegend() {
+  return (
+    <div className={styles.legend}>
+      <span>평점 (API-Football)</span>
+      {RATING_TONES.map((t) => (
+        <span key={t.key} className={styles.legendItem}><RatingChip rating={t.min === -Infinity ? 0 : t.min} small>{t.range}</RatingChip>{t.label}</span>
+      ))}
+      <span className={styles.legendItem}><span className={styles.legendStar} aria-hidden="true">★</span>이 경기 최고 평점</span>
+      <span>짧게 뛰어 평점이 없는 선수는 숫자가 없습니다</span>
+    </div>
+  )
+}
 
 /** 결장 · 출전 불투명 (12-09 시안): 팀별로 등번호(없으면 사진) · 이름 · 포지션 · 상태 아이콘(마우스를 올리거나 누르면 이유) */
 function AbsenceList({ outs, match }) {

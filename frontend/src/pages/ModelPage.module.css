@@ -32,3 +32,74 @@
   font-size: 14px;
   color: var(--text-2);
 }
+
+/* PLUS xG vs 사용자들 (12-09) */
+.fans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.fanCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.fanLead {
+  background: var(--prob-home-bg);
+  border-color: #2a3a5e;
+}
+
+.fanHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.fanRate {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.fan_model {
+  color: var(--prob-home-text);
+}
+
+.fan_fans {
+  color: var(--prob-away-text);
+}
+
+.fanTrack {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.fanFill_model {
+  background: var(--accent);
+}
+
+.fanFill_fans {
+  background: #f0b184;
+}
+
+.fanNote {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
