@@ -84,10 +84,13 @@ class GameController {
 	}
 
 	/**
-	 * stakes는 빠른 선택, 고를 수 있는 값은 minStake~maxStake의 stakeStep 단위 (11-30에 minStake·stakeStep 추가).
-	 * seasonMaxMultiplier는 시즌 예측 배수 상한(SeasonOptions.MAX_MULTIPLIER, 12-1 팀원 화면 요청)
+	 * 고를 수 있는 값은 경기 minStake~maxStake의 stakeStep 단위, 시즌 seasonMinStake~seasonMaxStake의 seasonStakeStep 단위(12-09:
+	 * 둘 다 10~50,000P, 10P 단위. 화면은 seasonStakeStep이 있으면 범위로 검사한다). defaultStake는 화면의 처음 값(C1과 같다).
+	 * stakes·seasonStakes는 12-09 전 화면이 읽는 빠른 선택 목록(PickService.STAKES 주석). seasonMaxMultiplier는 시즌 예측 배수
+	 * 상한(SeasonOptions.MAX_MULTIPLIER, 12-1 팀원 화면 요청)
 	 */
-	record Rules(List<Integer> stakes, int minStake, int maxStake, int stakeStep, List<Integer> seasonStakes,
+	record Rules(List<Integer> stakes, int defaultStake, int minStake, int maxStake, int stakeStep,
+			List<Integer> seasonStakes, int seasonMinStake, int seasonMaxStake, int seasonStakeStep,
 			BigDecimal seasonMaxMultiplier) {
 	}
 
@@ -96,8 +99,9 @@ class GameController {
 			LeaderboardService.Board leaderboard, Object stats) {
 	}
 
-	static final Rules RULES = new Rules(PickService.STAKES, PickService.STAKE.min(), PickService.STAKE.max(),
-			PickService.STAKE.step(), PickService.SEASON_STAKES, SeasonOptions.MAX_MULTIPLIER);
+	static final Rules RULES = new Rules(PickService.STAKES, PickService.DEFAULT_STAKE, PickService.STAKE.min(),
+			PickService.STAKE.max(), PickService.STAKE.step(), PickService.SEASON_STAKES, PickService.STAKE.min(),
+			PickService.STAKE.max(), PickService.STAKE.step(), SeasonOptions.MAX_MULTIPLIER);
 
 	record User(String nickname) {
 	}

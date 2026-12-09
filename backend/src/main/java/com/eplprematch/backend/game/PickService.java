@@ -26,8 +26,8 @@ import com.eplprematch.backend.match.Outcome;
  * 예측 저장 (C1 PUT /api/game/picks·/api/game/season-pick과 같은 규칙). 보상 배수는 서버가 저장하는 순간의 표시용 예측 확률로
  * 계산해 예측에 고정한다(브라우저 값은 믿지 않는다).
  * <ul>
- * <li>참여 포인트는 10~500P, 10P 단위(11-30 새 게임 화면, 전에는 50·100·300·500. 시즌은 100·300·500·1000 그대로). 저장하는 순간
- * 잔액에서 빠진다. 화면의 빠른 선택은 STAKES(rules.stakes)</li>
+ * <li>참여 포인트는 경기·시즌 모두 10~50,000P, 10P 단위(12-09 팀원 화면. 11-30부터 경기 10~500P, 그 전 50·100·300·500, 시즌은
+ * 100·300·500·1000이었다). 저장하는 순간 잔액에서 빠진다</li>
  * <li>킥오프 전에 바꾸면 이전 참여 포인트를 돌려준 뒤(refund) 새로 참여한다(pick). 배수도 그때 값으로 다시 고정된다</li>
  * <li>예측할 수 있는 경기: 지금 주요 매치(FeaturedRound)에 있고 SCHEDULED·TIMED이고 킥오프 전. 아니면 409 match N: closed. 상태·킥오프와
  * 시각은 프로필을 잠근 뒤 트랜잭션 안에서 다시 읽은 값이다(잠금을 기다리는 동안 킥오프가 지나거나 연기된 경기는 마감)</li>
@@ -56,10 +56,16 @@ class PickService {
 
 	}
 
-	/** 경기 예측 참여 포인트 (DB CHECK V12와 같다) */
-	static final StakeRule STAKE = new StakeRule(10, 500, 10);
+	/** 경기·시즌 예측 참여 포인트 (DB CHECK V20과 같다, 화면 frontend/src/lib/points.js와 같다) */
+	static final StakeRule STAKE = new StakeRule(10, 50_000, 10);
 
-	/** 화면의 빠른 선택(rules.stakes). 고를 수 있는 값은 위 범위 전부 */
+	/** 화면의 참여 포인트 처음 값(rules.defaultStake, C1과 같다) */
+	static final int DEFAULT_STAKE = 100;
+
+	/**
+	 * rules.stakes·rules.seasonStakes: 12-09 전 화면(배포 전에 열어 둔 탭)이 바로 읽는 빠른 선택 목록이라 그대로 보낸다(없으면 그 화면이
+	 * 깨진다). 고를 수 있는 값은 STAKE 범위 전부이고 두 목록 값도 그 안이다. 지금 화면은 seasonStakeStep이 있으면 목록을 읽지 않는다
+	 */
 	static final List<Integer> STAKES = List.of(50, 100, 300, 500);
 
 	static final List<Integer> SEASON_STAKES = List.of(100, 300, 500, 1000);
@@ -231,7 +237,8 @@ class PickService {
 		if (n.isIntegralNumber() && n.canConvertToInt()) {
 			return n.intValue();
 		}
-		if (n.isString() && n.stringValue().matches("[0-9]{1,4}")) {
+		// 다섯 자리까지(50,000P). 범위는 STAKE가 본다
+		if (n.isString() && n.stringValue().matches("[0-9]{1,5}")) {
 			return Integer.valueOf(n.stringValue());
 		}
 		return null;
@@ -298,12 +305,12 @@ class PickService {
 			.filter((o) -> o.teamId() == teamId)
 			.findFirst()
 			.orElse(null);
-		// 저장된 참여 포인트는 늘 SEASON_STAKES 안이라, 틀린 stake는 '같은 것'이 아니다(teamId 400이 stake 400보다 먼저, 그대로)
+		// 저장된 참여 포인트는 늘 STAKE 안이라(옛 목록 값도), 틀린 stake는 '같은 것'이 아니다(teamId 400이 stake 400보다 먼저, 그대로)
 		if (option == null && (stake == null || !same(seasonPick(profileId), teamId, stake))) {
 			throw ProfileService.bad("teamId: invalid");
 		}
-		if (stake == null || !SEASON_STAKES.contains(stake)) {
-			throw ProfileService.bad("stake must be one of 100,300,500,1000");
+		if (stake == null || !STAKE.allows(stake)) {
+			throw ProfileService.bad(STAKE.message());
 		}
 		return upkeep.withAccount(profileId, (account) -> {
 			// 마감은 잠근 뒤의 시각으로 본다(리뷰 ⑦). 마감 409면 upkeep도 함께 되돌린다

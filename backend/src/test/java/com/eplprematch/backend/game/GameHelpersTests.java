@@ -47,14 +47,17 @@ class GameHelpersTests {
 
 	@ParameterizedTest
 	@CsvSource({ "100, 1.13, 113", "300, 1.13, 339", "50, 1.14, 57", "300, 1.15, 345", "100, 2.35, 235", "50, 3.07, 153",
-			"500, 0.95, 475", "500, 9523.81, 4761905" })
+			"500, 0.95, 475", "500, 9523.81, 4761905",
+			// 12-09 최대 50,000P: 확률 0.0001(numeric(5,4) 최소)의 배수 9523.81, 배수 열 최대 9999.99, 시즌 상한 50.00 모두 int 안
+			"50000, 9523.81, 476190500", "50000, 9999.99, 499999500", "50000, 50.00, 2500000", "49990, 3.53, 176464" })
 	void payoutIsTheExactFloor(int stake, String multiplier, int expected) {
 		assertThat(RewardMultiplier.payout(stake, new BigDecimal(multiplier))).isEqualTo(expected);
 	}
 
 	/**
-	 * 정수 지급 전수 (11-30 참여 포인트 10~500P): 경기 참여 포인트 전부 × 배수 0.95~100.00 전부(+ 큰 값 표본), 시즌 참여 포인트 ×
-	 * 0.01~50.00(상한) 전부에서 payout = 정확한 floor(참여 × 배수). 같은 조합을 소수(double)로 계산하면 틀리는 경우가 실제로 있다
+	 * 정수 지급 전수·표본: 10~500P 전부 × 배수 0.95~100.00 전부(+ 큰 값 표본, 11-30 전수). 12-09에 참여 포인트가 50,000P까지 넓어져
+	 * 510~50,000P 전부는 배수 표본(0.95부터 0.97 간격 + 큰 값), 시즌은 참여 포인트 표본 × 0.01~50.00(상한) 전부. 모두 payout = 정확한
+	 * floor(참여 × 배수). 같은 조합을 소수(double)로 계산하면 틀리는 경우가 실제로 있다
 	 */
 	@Test
 	void payoutIsTheExactFloorForEveryStakeAndMultiplier() {
@@ -63,7 +66,7 @@ class GameHelpersTests {
 		String firstDoubleWrong = null;
 		List<String> wrong = new ArrayList<>();
 		List<long[]> cases = new ArrayList<>();
-		for (int stake = PickService.STAKE.min(); stake <= PickService.STAKE.max(); stake += PickService.STAKE.step()) {
+		for (int stake = 10; stake <= 500; stake += 10) {
 			for (long cents = 95; cents <= 10_000; cents++) {
 				cases.add(new long[] { stake, cents });
 			}
@@ -71,7 +74,15 @@ class GameHelpersTests {
 				cases.add(new long[] { stake, cents });
 			}
 		}
-		for (int stake : PickService.SEASON_STAKES) {
+		for (int stake = 510; stake <= PickService.STAKE.max(); stake += PickService.STAKE.step()) {
+			for (long cents = 95; cents <= 10_000; cents += 97) {
+				cases.add(new long[] { stake, cents });
+			}
+			for (long cents : new long[] { 52_381, 95_238, 952_381, 999_999 }) {
+				cases.add(new long[] { stake, cents });
+			}
+		}
+		for (int stake : new int[] { 10, 100, 1000, 9_990, 10_000, 49_990, 50_000 }) {
 			for (long cents = 1; cents <= 5_000; cents++) {
 				cases.add(new long[] { stake, cents });
 			}
@@ -90,7 +101,7 @@ class GameHelpersTests {
 			checked++;
 		}
 		assertThat(wrong).as("payout != exact floor").isEmpty();
-		assertThat(checked).isEqualTo(50 * (9_906 + 4) + 4 * 5_000);
+		assertThat(checked).isEqualTo(50 * (9_906 + 4) + 4_950 * (103 + 4) + 7 * 5_000);
 		// 소수 계산(프론트 C1의 Math.floor(stake * m))이면 틀리는 조합이 있다: 정수 계산이 필요한 이유
 		assertThat(doubleWrong).as("double floor wrong, e.g. " + firstDoubleWrong).isPositive();
 		System.out.println("payout exhaustive: " + checked + " cases, double floor wrong " + doubleWrong + " (e.g. "

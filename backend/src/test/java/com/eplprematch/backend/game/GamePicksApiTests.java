@@ -25,9 +25,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.json.JsonAssert;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 예측 게임 GET /api/game, 예측 저장, 시즌 예측 (C2, C1과 같은 모양·문구).
@@ -114,6 +118,16 @@ class GamePicksApiTests {
 		return jdbc.queryForObject("SELECT balance FROM game_profiles", Integer.class);
 	}
 
+	/** 큰 참여 포인트를 시험하려고 하나뿐인 프로필에 포인트를 준다: 거래 내역 한 줄과 잔액을 함께(잔액 = 거래 합 그대로) */
+	private void grant(int points) {
+		int after = jdbc.queryForObject("UPDATE game_profiles SET balance = balance + ? RETURNING balance", Integer.class,
+				points);
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after)
+				SELECT profile_id, now(), 'win', '테스트 지급', ?, ? FROM game_profiles
+				""", points, after);
+	}
+
 	/**
 	 * 확률 0 초과 8팀 + 0인 팀: 상위 7팀이 선택지. 58(0.0191 → ×49.86)은 상한 밑, 66(0.019 → ×50.13)과 63(0.001 → ×952.38)은
 	 * ×50.00으로 깎인다. 8번째 61(0.0005)과 확률 0인 62는 빠진다
@@ -151,17 +165,30 @@ class GamePicksApiTests {
 			.andExpect(jsonPath("$.seasonOptions", hasSize(0)))
 			.andExpect(jsonPath("$.seasonDeadline").value("2027-01-31T23:59:00Z"))
 			.andExpect(jsonPath("$.balance").value(nullValue()))
-			// 빠른 선택은 그대로, 고를 수 있는 값은 10~500의 10 단위 (11-30)
-			.andExpect(jsonPath("$.rules.stakes", contains(50, 100, 300, 500)))
-			.andExpect(jsonPath("$.rules.minStake").value(10))
-			.andExpect(jsonPath("$.rules.maxStake").value(500))
-			.andExpect(jsonPath("$.rules.stakeStep").value(10))
-			.andExpect(jsonPath("$.rules.seasonStakes", contains(100, 300, 500, 1000)))
-			// 시즌 예측 배수 상한 (12-1 팀원 화면 요청, SeasonOptions.MAX_MULTIPLIER)
-			.andExpect(jsonPath("$.rules.seasonMaxMultiplier").value(50.00))
+			// rules는 아래 theRulesAreExactlyWhatTheScreensRead
 			.andExpect(jsonPath("$.leaderboard.scope").value("server"))
 			.andExpect(jsonPath("$.leaderboard.model.profit").value(57))
 			.andExpect(jsonPath("$.stats").value(nullValue()));
+	}
+
+	/**
+	 * rules 전체(STRICT: 빠지거나 더한 필드가 없다). 화면이 읽는 이름 그대로(12-09, GamePage.jsx·RulesPage.jsx): 경기
+	 * minStake·maxStake·stakeStep, 시즌 seasonMinStake·seasonMaxStake·seasonStakeStep(있으면 화면이 범위로 검사), 처음 값
+	 * defaultStake. stakes·seasonStakes는 12-09 전 화면(배포 전에 열어 둔 탭)이 바로 읽는 목록이라 남긴다. seasonMaxMultiplier는
+	 * 시즌 예측 배수 상한(12-1)
+	 */
+	@Test
+	void theRulesAreExactlyWhatTheScreensRead() throws Exception {
+		String body = mvc.perform(get("/api/game")).andExpect(status().isOk()).andReturn().getResponse()
+			.getContentAsString();
+		String rules = JsonMapper.builder().build().readTree(body).get("rules").toString();
+		JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("""
+				{"stakes": [50, 100, 300, 500], "defaultStake": 100, "minStake": 10, "maxStake": 50000, "stakeStep": 10,
+				 "seasonStakes": [100, 300, 500, 1000], "seasonMinStake": 10, "seasonMaxStake": 50000, "seasonStakeStep": 10,
+				 "seasonMaxMultiplier": 50.00}""", rules);
+		// 목록 값도 고를 수 있는 범위 안이다(옛 탭이 보내도 저장된다)
+		assertThat(PickService.STAKES).allMatch(PickService.STAKE::allows);
+		assertThat(PickService.SEASON_STAKES).allMatch(PickService.STAKE::allows);
 	}
 
 	@Test
@@ -216,6 +243,37 @@ class GamePicksApiTests {
 	}
 
 	@Test
+	void stakesUpTo50000AreSavedAsNumbersOrStringsAndPaidExactly() throws Exception {
+		// 12-09: 경기 참여 포인트 10~50,000P(전에는 500P까지). 문자열 숫자도 다섯 자리까지 받는다
+		GameApi.Created a = GameApi.create(mvc, "오만");
+		grant(149_000);
+		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":50000},\"990006\":{\"choice\":\"DRAW\",\"stake\":\"49990\"}}")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(50_010))
+			.andExpect(jsonPath("$.picks['990005'].stake").value(50_000))
+			.andExpect(jsonPath("$.picks['990006'].stake").value(49_990));
+		// 경계 밖은 400이고 아무것도 바뀌지 않는다
+		for (String stake : new String[] { "50010", "\"50010\"", "60000", "\"500000\"", "2147483647", "49995" }) {
+			save(a, "{\"990008\":{\"choice\":\"AWAY\",\"stake\":" + stake + "}}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("stake must be 10-50000 in steps of 10"));
+		}
+		// 잔액 50,010에 50,000 두 개는 409, 하나는 된다
+		save(a, "{\"990007\":{\"choice\":\"HOME\",\"stake\":50000},\"990008\":{\"choice\":\"AWAY\",\"stake\":50000}}")
+			.andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("balance: insufficient"));
+		save(a, "{\"990008\":{\"choice\":\"AWAY\",\"stake\":50000}}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(10));
+		// 맞히면: 50,000 × 3.07 = 153,500, 49,990 × 3.53 = 176,464.7 → 176,464, 50,000 × 2.16 = 108,000
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(149_990))
+			.andExpect(jsonPath("$.potential").value(153_500 + 176_464 + 108_000));
+		jdbc.update("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE match_id = 990005");
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.balance").value(153_510))
+			.andExpect(jsonPath("$.history[0].text").value("적중 · 브라이턴 vs 리버풀 (50000P × 3.07)"))
+			.andExpect(jsonPath("$.profit").value(103_500));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "win 149000", "pick -50000", "pick -49990", "pick -50000", "win 153500");
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
 	void changingBeforeKickoffRefundsThenTakesTheNewStake() throws Exception {
 		GameApi.Created a = GameApi.create(mvc, "변경");
 		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(jsonPath("$.balance").value(900));
@@ -240,9 +298,10 @@ class GamePicksApiTests {
 		GameApi.Created a = GameApi.create(mvc, "오류들");
 		save(a, "{\"990005\":{\"choice\":\"home\",\"stake\":100}}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.detail").value("choice must be HOME, DRAW or AWAY"));
-		for (String stake : new String[] { "75", "0", "5", "15", "505", "510", "-10", "\"15\"", "10.5", "null" }) {
+		for (String stake : new String[] { "75", "0", "5", "15", "505", "50010", "100000", "-10", "\"15\"", "\"-10\"",
+				"10.5", "null", "\"\"" }) {
 			save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":" + stake + "}}").andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value("stake must be 10-500 in steps of 10"));
+				.andExpect(jsonPath("$.detail").value("stake must be 10-50000 in steps of 10"));
 		}
 		save(a, "{\"abc\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
 		save(a, "{\"0990005\":{\"choice\":\"HOME\",\"stake\":100}}").andExpect(status().isBadRequest());
@@ -373,8 +432,8 @@ class GamePicksApiTests {
 			saveSeason(a, "{\"teamId\":" + teamId + ",\"stake\":100}").andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value("teamId: invalid"));
 		}
-		saveSeason(a, "{\"teamId\":57,\"stake\":50}").andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.detail").value("stake must be one of 100,300,500,1000"));
+		saveSeason(a, "{\"teamId\":57,\"stake\":55}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("stake must be 10-50000 in steps of 10"));
 		// 잔액 700 + 돌려받을 300 = 1,000까지는 된다. 경기 예측 500P를 하면 200 + 300 < 1,000
 		save(a, "{\"990005\":{\"choice\":\"HOME\",\"stake\":500}}").andExpect(jsonPath("$.balance").value(200));
 		saveSeason(a, "{\"teamId\":57,\"stake\":1000}").andExpect(status().isConflict())
@@ -408,13 +467,60 @@ class GamePicksApiTests {
 			saveSeason(a, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("teamId: invalid"));
 		}
 		saveSeason(a, "{\"teamId\":57,\"stake\":7}").andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.detail").value("stake must be one of 100,300,500,1000"));
+			.andExpect(jsonPath("$.detail").value("stake must be 10-50000 in steps of 10"));
 		assertThat(balance()).isEqualTo(700);
 		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
 			.containsExactly("join 1000", "pick -300");
 		// 선택지 안의 팀으로는 바꿀 수 있다: 환불 후 새로, 배수는 그때 값
 		saveSeason(a, "{\"teamId\":57,\"stake\":100}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(900))
 			.andExpect(jsonPath("$.seasonPick.multiplier").value(1.90));
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void seasonStakesAreTheSameRangeAsMatchStakes() throws Exception {
+		// 12-09: 시즌 예측도 10~50,000P, 10P 단위(전에는 100·300·500·1000만)
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "시즌범위");
+		grant(99_000);
+		for (String stake : new String[] { "5", "15", "50010", "\"50010\"", "0", "-10", "55" }) {
+			saveSeason(a, "{\"teamId\":57,\"stake\":" + stake + "}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("stake must be 10-50000 in steps of 10"));
+		}
+		saveSeason(a, "{\"teamId\":57,\"stake\":10}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(99_990))
+			.andExpect(jsonPath("$.seasonPick.stake").value(10));
+		saveSeason(a, "{\"teamId\":63,\"stake\":\"50000\"}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.balance").value(50_000)).andExpect(jsonPath("$.seasonPick.stake").value(50_000))
+			.andExpect(jsonPath("$.seasonPick.multiplier").value(50.00));
+		// 맞히면 50,000 × 50.00 = 2,500,000 (시즌 배수 상한, int 안)
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.inPlay").value(50_000))
+			.andExpect(jsonPath("$.potential").value(2_500_000));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "win 99000", "pick -10", "refund 10", "pick -50000");
+		GameApi.assertLedgerMatchesBalance(jdbc);
+	}
+
+	@Test
+	void aSeasonPickSavedFromTheOldListStaysAndCanMoveToAnyStake() throws Exception {
+		// 12-09 전 서버가 목록 값(300P)으로 저장한 시즌 예측(배수 1.11은 지금 선택지와 다른 저장 때 값): 같은 내용 재전송은 그대로,
+		// 목록에 없던 값으로도 바꿀 수 있다
+		simulation();
+		GameApi.Created a = GameApi.create(mvc, "옛목록");
+		jdbc.update("""
+				INSERT INTO game_season_picks (profile_id, season, team_id, name, stake, multiplier, picked_at)
+				SELECT profile_id, 2026, 57, '아스널', 300, 1.11, now() FROM game_profiles
+				""");
+		jdbc.update("UPDATE game_profiles SET balance = 700");
+		jdbc.update("""
+				INSERT INTO game_ledger (profile_id, created_at, type, text, delta, balance_after)
+				SELECT profile_id, now(), 'pick', '시즌 특별 예측 · 아스널 우승', -300, 700 FROM game_profiles
+				""");
+		saveSeason(a, "{\"teamId\":57,\"stake\":300}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(700))
+			.andExpect(jsonPath("$.seasonPick.stake").value(300)).andExpect(jsonPath("$.seasonPick.multiplier").value(1.11));
+		saveSeason(a, "{\"teamId\":57,\"stake\":750}").andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(250))
+			.andExpect(jsonPath("$.seasonPick.stake").value(750)).andExpect(jsonPath("$.seasonPick.multiplier").value(2.38));
+		assertThat(jdbc.queryForList("SELECT type || ' ' || delta FROM game_ledger ORDER BY entry_id", String.class))
+			.containsExactly("join 1000", "pick -300", "refund 300", "pick -750");
 		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 
