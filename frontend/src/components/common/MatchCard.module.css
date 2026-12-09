@@ -1,82 +1,138 @@
+/* 경기 카드 (홈 일정 · 결과, 시안 E). 색은 tokens.css 변수만 */
 .card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 124px;
-  min-height: 108px;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  min-height: 88px;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text);
   text-decoration: none;
 }
 
 .card:hover {
+  border-color: var(--border-strong);
   background: var(--surface-hover);
   color: var(--text);
 }
 
 .teams {
   min-width: 0;
-  padding: 16px 18px;
+  padding: 14px 16px 14px 20px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
+  gap: 11px;
 }
 
+/* 팀 줄: [엠블럼][이름 …][홈][오른쪽 끝 값]. 이름만 줄어들고 홈 칩·값은 그대로 */
 .row {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 .name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 15px;
   font-weight: 700;
+  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.score {
-  font-size: 17px;
-  font-weight: 800;
+.home {
+  flex: none;
+  margin-left: -4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
 }
 
-.prob {
-  padding-top: 2px;
+.score {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* 예정 경기의 그 팀 AI 승리 확률 (홈 파랑 · 원정 주황, 둘 중 높은 쪽 굵게) */
+.pct {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.pctHome {
+  color: var(--prob-home-text);
+}
+
+.pctAway {
+  color: var(--prob-away-text);
+}
+
+.pctStrong {
+  font-weight: 700;
+}
+
+.draw {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* 끝난 경기에서 진 팀 */
+.lost .name {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.lost .score {
+  color: var(--text-muted);
 }
 
 .when {
   margin: 14px 0;
   padding: 0 8px;
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   text-align: center;
 }
 
-.date {
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
+.time {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
-.time {
-  font-size: 14px;
-  font-weight: 700;
+.timeSmall {
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .ended {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
 
 .live {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--success);
 }
@@ -92,11 +148,20 @@
 
 @media (max-width: 600px) {
   .card {
-    grid-template-columns: minmax(0, 1fr) 112px;
-    min-height: 92px;
+    grid-template-columns: minmax(0, 1fr) 88px;
+    min-height: 84px;
   }
   .teams {
-    padding: 14px;
-    gap: 12px;
+    padding: 12px 12px 12px 14px;
+    gap: 10px;
+  }
+  .row {
+    gap: 10px;
+  }
+  .home {
+    margin-left: -3px;
+  }
+  .when {
+    padding: 0 6px;
   }
 }

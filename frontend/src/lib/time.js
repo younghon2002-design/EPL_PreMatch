@@ -41,6 +41,18 @@ export function kstDateKey(iso) {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 
+/** { date: "12월 13일", weekday: "일요일" } (일정의 날짜 제목) */
+export function formatKstDay(iso) {
+  const p = kstParts(iso)
+  return { date: `${p.month}월 ${p.day}일`, weekday: `${p.weekday}요일` }
+}
+
+/** "12.13" (라운드 선택기의 짧은 날짜) */
+export function formatDotDate(iso) {
+  const p = kstParts(iso)
+  return `${p.month}.${String(p.day).padStart(2, '0')}`
+}
+
 /** "방금" · "12분 전" · "3시간 전" · "2일 전" */
 export function formatRelative(iso, now = new Date()) {
   const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000)
