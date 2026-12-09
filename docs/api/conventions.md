@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 선수 검색(2026-12-09, 아래 '선수 검색')에서 검색창용 `GET /api/players/search`를 더했다. 베스트 11 개편(2026-12-09, 아래 '베스트 11과 선수 평점'의 '라운드 평점과 평소 자리')에서 베스트 11 라운드 상세 `players`에 그 라운드 경기 평점 `rating`과 이번 시즌 평소 자리 `usualX`·`usualY`를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 선수 검색(2026-12-09, 아래 '선수 검색')에서 검색창용 `GET /api/players/search`를 더했다. 베스트 11 개편(2026-12-09, 아래 '베스트 11과 선수 평점'의 '라운드 평점과 평소 자리')에서 베스트 11 라운드 상세 `players`에 그 라운드 경기 평점 `rating`과 이번 시즌 평소 자리 `usualX`·`usualY`를 더했다. 팀 시즌 기록(2026-12-10, 아래 '팀 시즌 기록')에서 팀 상세용 `GET /api/teams/{id}/season-stats`(성적·경기 통계·팀 평점과 20팀 중 순위·리그 평균)를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md), [team-season-stats-examples.md](team-season-stats-examples.md)에 있다.
 
 ## 형식
 
@@ -348,6 +348,71 @@ intent [stage-best-xi-ratings.md](../intent/stage-best-xi-ratings.md), 예시 [b
 - **순서**: 정확히 일치(키와 같음) → 앞부분 일치(키가 검색어로 시작) → 중간 일치(키가 검색어를 포함), 같으면 이번 시즌 출전 시간(`players.minutes`) 많은 순 → `webName` → `id`. 예: `사카`는 부카요 사카(정확) → 사카모토(앞부분) → 이름 중간에 '사카'가 있는 선수 순
 - 팀은 이 API에 없다. 검색창이 `GET /api/teams`를 브라우저에서 같은 정규화로 거르고, 자주 갈리는 표기(`아스날`→아스널 등)는 프론트 `frontend/src/lib/search.js`의 별칭으로 맞춘다
 - 예: `GET /api/players/search?q=사카` → `{"items": [{"id": 4, "webName": "Saka", "nameKo": "부카요 사카", "position": "MID", "team": {"id": 57, "name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "nameKo": "아스널", "crestUrl": "https://crests.football-data.org/57.png"}, "photoUrl": "https://media.api-sports.io/football/players/1460.png"}, ...]}` (id·사진 번호는 예시)
+
+## 팀 시즌 기록 (12-10, 팀 상세)
+
+예시 [team-season-stats-examples.md](team-season-stats-examples.md)(테스트 시드의 가짜 데이터 응답). 화면은 팀원이 붙인다.
+
+| API | 응답 | 세부 |
+| --- | --- | --- |
+| `GET /api/teams/{id}/season-stats` | `{team, asOf, record, metrics, home, away, recent, rating}` | 현재 시즌(`app.season`). 없는 팀은 404(`Team {id} not found`, 팀 상세와 같다). 경기가 없는 팀도 200이고 값은 아래 `null`·0 규칙을 따른다. 요청마다 리그 전체를 계산한다(캐시 없음, 쿼리 4번) |
+
+- **대상 경기**: 이번 시즌 `FINISHED`·`AWARDED`이고 두 점수가 다 있는 경기(게임 정산과 같은 조건)
+- **`asOf`**: 리그 전체 대상 경기 중 가장 늦은 `kickoffAt`(없으면 `null`). "이 경기까지의 기록"이라는 뜻이다. 순위·리그 평균이 다른 팀 경기에도 기대므로 그 팀 경기가 아니라 리그 기준이다
+- **`record`** `{played, won, draw, lost, points}`, **`home`·`away`** `{played, won, draw, lost, points, goalsFor, goalsAgainst, xg, xgMatches}`
+  - 경기 결과(점수)로 센다. 이름은 순위표(`/api/standings`)와 같다
+  - `points` = 3 × `won` + `draw`. 승점 삭감은 반영하지 않는다. 순위표는 football-data 표 그대로라 삭감이 있으면 `points`만 다를 수 있다
+  - `xg`: 그쪽 경기 중 통계가 있는 경기의 xG 합(소수 둘째 자리, 그런 경기가 없으면 `null`)
+  - `xgMatches`: `xg`를 낸 경기 수
+- **`recent`**: 대상 경기 최대 5개. 최신순(킥오프 → id). 모양은 `{matchId, opponent(팀 요약), venue: HOME|AWAY, goalsFor, goalsAgainst, result: W|D|L, kickoffAt}`
+- **`metrics`**: 항목 14개. 각 항목 모양은 `{value, perMatch, leagueAvg, rank, lowerIsBetter, matches}`
+
+| 항목 | 출처 | `value` | `lowerIsBetter` |
+| --- | --- | --- | --- |
+| `goalsFor` | 점수 | 득점 합 | false |
+| `goalsAgainst` | 점수 | 실점 합 | true |
+| `xg` | 통계 `expected_goals` | xG 합 | false |
+| `xga` | 상대 쪽 `expected_goals` | 상대 xG 합 | true |
+| `shots` | `Total Shots` | 슈팅 합 | false |
+| `shotsOnTarget` | `Shots on Goal` | 유효 슈팅 합 | false |
+| `shotsAgainst` | 상대 쪽 `Total Shots` | 허용 슈팅 합 | true |
+| `possession` | `Ball Possession` (`"64%"`) | 경기 점유율의 평균 % | false |
+| `passAccuracy` | `Passes accurate`·`Total passes` | 100 × Σ성공 패스 ÷ Σ전체 패스 % | false |
+| `corners` | `Corner Kicks` | 코너킥 합 | false |
+| `fouls` | `Fouls` | 파울 합 | true |
+| `yellowCards` | `Yellow Cards` | 경고 합 | true |
+| `redCards` | `Red Cards` | 퇴장 합 | true |
+| `cleanSheets` | 점수 | 무실점 경기 수 | false |
+
+- **`perMatch`**: 합계 항목은 `value` ÷ `matches`. 비율 항목(`possession`·`passAccuracy`)은 `value`와 같은 시즌 %다
+- **`passAccuracy`**: 원본 `Passes %`는 쓰지 않는다. 원본 형식 B에는 `Passes %`가 없어서다
+- **`matches`**: 그 항목에 실제로 쓴 경기 수
+  - 점수 항목(`goalsFor`·`goalsAgainst`·`cleanSheets`)은 `record.played`와 같다
+  - 통계 항목은 `match_stats`가 있고 그 값이 있는 경기만 센다. 막 끝나 통계를 아직 수집하지 않은 경기나 원본 값이 `null`인 경기는 그 항목에서만 빠진다
+- **통계 원본 해석** (`MatchStatValues`)
+  - `[{type, value}]`에서 type 이름으로 찾는다
+  - 문자열은 끝의 `%`를 떼고 숫자로 바꾼다(`"64%"`→64, `"1.88"`→1.88). 숫자로 바꿀 수 없으면 값이 없는 것으로 본다
+  - `Yellow Cards`·`Red Cards`는 항목이 있고 값이 `null`이면 0이다. 로컬 원본 100경기의 null 114건이 모두 경기 이벤트상 0장이었다. 항목 자체가 없으면 값이 없는 것으로 본다
+  - 원본 형식 두 가지를 똑같이 읽는다. 형식 A는 `Passes %`·`goals_prevented`가 있고, 형식 B는 `Free Kicks`가 있다
+  - xG는 경기 상세 통계·모델과 같은 API-Football 값이다. `matches.home_xg`(football-data.co.uk)는 쓰지 않는다
+- **반올림** (HALF_UP): `perMatch`·`leagueAvg`·xG 합은 소수 둘째 자리, 비율 항목은 첫째 자리, 개수 합은 정수
+- **`rank`**: 대상 경기가 있는 팀들 사이에서 매긴다
+  - 기준은 보이는 값(반올림한 `perMatch`, 비율 항목은 %)이다
+  - 공동 순위(1, 1, 3)를 쓴다
+  - `lowerIsBetter`가 `true`면 값이 작을수록 1위다
+- **`leagueAvg`**: 그 팀들의 보이는 값을 단순 평균한 뒤 다시 반올림한다
+- **`matches`가 0일 때**: `value`·`perMatch`·`rank`가 `null`이고, 그 팀은 순위·평균에서 빠진다. `leagueAvg`는 그대로 나온다
+- **`rating`** `{value, ratedMatches, leagueAvg, rank, top}`: API-Football 선수 평점이다. 출처는 아래 '선수 평점'과 같고, 경기·팀마다 가장 새 원본만 쓴다
+  - `value`: (경기, 팀)마다 `null`이 아닌 평점을 평균하고, 그 평균들을 다시 평균한다(소수 둘째 자리)
+  - `ratedMatches`: 평점이 있는 대상 경기 수. 평점이 없는 경기는 빠진다
+  - 팀 단위로 세므로 선수 짝이 없는 선수 평점도 들어간다
+  - `leagueAvg`·`rank`는 `metrics`와 같은 규칙이고, 평점이 높을수록 1위다
+- **`rating.top`**: 최대 3명. 모양은 `{player: {id, webName, nameKo, position, team, photoUrl}, rating, ratedMatches}`이고, 선수 요약은 선수 검색과 같은 모양이다
+  - 대상: 지금 이 팀 스쿼드(status `u`·`n` 제외) 중 선수 짝(`apifootball_id`)이 있고 평점이 있는 경기가 5경기 이상인 선수
+  - `rating`·`ratedMatches`는 선수 페이지 `seasonStats`의 `averageRating`·`ratedMatches`와 같은 값이다. **그래서 시즌 중 이적한 선수는 이전 팀에서 뛴 경기의 평점도 들어간다**
+  - 짝이 없는 선수는 선수 페이지 평점도 `null`이라 넣지 않는다. 운영에서 몇 명인지는 확인 SQL의 `rating.unlinkedPlayers` 행으로 본다
+  - 순서: 평점 높은 순 → `ratedMatches` 많은 순 → `webName` → `id`
+- **운영 확인**: [`infra/sql/team-season-stats-check.sql`](../../infra/sql/team-season-stats-check.sql)을 쓴다(읽기만). API 코드와 따로 쓴 SQL이고, 백엔드 테스트가 테스트 시드에 돌려 API와 같은 숫자인지 확인한다. 돌리는 법은 `infra/runbook.md` 1-m
 
 ## C2 예측 게임 (닉네임 프로필·포인트·예측·정산·랭킹, 2026-11-27)
 

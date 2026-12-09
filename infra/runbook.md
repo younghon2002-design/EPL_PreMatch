@@ -1290,6 +1290,34 @@ git switch main
 2. 위 3과 같은 호출(`{"source": "football-data-teams"}`) → `namesKo.changed.nameKo`가 배포 때와 같은 수(12-08: 43)
 3. 위 4의 SQL: `name_ko`가 옛 값(111234 `조던 픽퍼드`, 141746 `브루누 페르난데스` 등)이다. SQL로 직접 고칠 것은 없다
 
+## 1-m. 팀 시즌 기록 API 배포 (마이그레이션 없음, 12-10)
+
+**이 절을 하는 조건**: 리포에 `feature/team-season-stats` 커밋이 들어와 있고, `.\gradlew.bat test --rerun-tasks`가 통과한다. 바뀌는 것:
+- 웹(jar): 새 API `GET /api/teams/{id}/season-stats`. 규칙은 `docs/api/conventions.md` '팀 시즌 기록', 예시는 `docs/api/team-season-stats-examples.md`. 기존 응답은 그대로다
+- DB: **마이그레이션 없음**. 기존 표(`matches`, `match_stats`, `match_player_ratings`·뷰, `players`, `player_match_stats`)를 읽기만 한다. `-AllowMigration`, 적재 예약 끄기, `loader-role.sql` 모두 필요 없다
+- Lambda·예약·알람: 없음. 외부 API 호출 추가 0
+- 캐시 없음: 요청마다 리그 전체를 쿼리 4번으로 계산한다. 테스트(Testcontainers, 한 시즌 크기 가짜 데이터 380경기·평점 1만 640행)의 서비스 계산 시간은 중앙값 36~49ms였다(두 번 잰 값, 전체 테스트와 함께 돌 때 49ms)
+
+**옛/새 조합**: 새 API만 더해지므로 어느 쪽이 먼저여도 깨지지 않는다. 옛 웹이면 이 경로가 404다(화면이 아직 부르지 않는다).
+
+**순서** (PC, 리포 루트)
+1. `set-credentials.ps1` → `session-start.ps1 -Web asg`(2절)
+2. `.\infra\aws\deploy-asg.ps1` (10절. 마이그레이션 검사에서 새 `V*.sql`이 없어야 한다)
+3. **확인** (SSM psql. 1-g 4-a의 CA 확인 → 둘째 블록(접속 줄) 뒤에 `psql`). [`infra/sql/team-season-stats-check.sql`](sql/team-season-stats-check.sql) 내용을 그대로 붙여 넣는다
+   - `BEGIN READ ONLY`로 시작해 `ROLLBACK`으로 끝나므로 아무것도 바꾸지 않는다
+   - 기본은 2026 시즌 아스널(57)이다. 다른 팀을 보려면 `params` 줄의 팀 id만 바꾼다
+   - 같은 팀을 ALB로 연다: `/api/teams/57/season-stats`
+   - 기대(행마다):
+     - `goalsFor` … `cleanSheets`: `value`·`per_match`·`rank`·`league_avg`·`matches`가 `metrics.<항목>`의 `value`·`perMatch`·`rank`·`leagueAvg`·`matches`와 같다
+     - `rating`: `rating.value`·`rank`·`leagueAvg`·`ratedMatches`와 같다
+     - `record.*`: `value`가 응답 `record`와 같고, `standings`(순위표 표의 값)와도 같다. 순위표는 football-data 표 그대로라 승점 삭감이 있거나 순위표 적재가 경기 적재보다 늦으면 다를 수 있다. 그때는 두 적재 시각(`/api/meta/freshness`)을 보고 다음 적재 뒤 다시 본다
+     - `rating.unlinkedPlayers`: 짝(`players.apifootball_id`)이 없어 top 3에 못 들어가는 선수 수와 그 평점 행 수. 숫자만 적어 둔다. 많으면 짝 보강을 따로 정한다
+   - 이 SQL은 테스트(`TeamSeasonStatsApiTests`)가 시드에 돌려 API와 같은지 이미 본 것이다. 운영에서 다르면 그 항목·팀을 적어 둔다(통계 원본에 처음 보는 형식이 있을 수 있다). 고치지 말고 보고한다
+   - 원본에 숫자로 바꿀 수 없는 문자열이 있으면 이 SQL은 형 변환 오류로 멈춘다. API는 그 값을 빼고 계산한다. 오류 메시지의 값을 적어 둔다
+4. 응답 시간: ALB로 같은 주소를 몇 번 열어 본다. 느리면(1초 이상) 캐시를 따로 정한다
+
+**되돌리기**: `.\infra\aws\deploy-asg.ps1 -JarKey artifacts/web/app-<배포 전 sha12>.jar`(10절). DB에 쓴 것이 없어 할 일은 그것뿐이다
+
 ## 2. 세션 시작
 
 ```powershell
