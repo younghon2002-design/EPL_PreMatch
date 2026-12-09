@@ -2,7 +2,7 @@
 // 실데이터 표도 보려면 라운드 응답 JSON(round-{n}.json) 폴더를 넘긴다: node scripts/check-best-xi.mjs ../data/best-xi-real
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { GK_TOP, FRONT_TOP, MID_SPLIT_GAP, layoutXi, splitMid } from '../src/lib/bestXi.js'
+import { GK_TOP, FRONT_TOP, LONE_MID_X_MAX, LONE_MID_X_MIN, MID_SPLIT_GAP, layoutXi, splitMid } from '../src/lib/bestXi.js'
 
 let pass = 0
 const fails = []
@@ -90,7 +90,8 @@ for (const f of FORMATIONS) {
   const midOrder = placedSame.filter((p) => p.position === 'MID').sort((a, b) => a.left - b.left).map((p) => p.slot)
   check(`${sameName}: MID usualX 순(slot 역순)`, midOrder.every((s, k) => k === 0 || midOrder[k - 1] > s), midOrder.join(','))
   // null 섞임: MID usualY [0.40, null, 0.75, ...], 줄마다 둘째 선수 usualX null
-  const mixMid = Array.from({ length: m }, (_, i) => ({ x: i === 1 ? null : (i + 1) / (m + 1), y: i === 0 ? 0.4 : i === 1 ? null : AM_Y }))
+  // 따로 서는 수비형(0번)은 가운데(0.5)라 측면 규칙에 걸리지 않는다
+  const mixMid = Array.from({ length: m }, (_, i) => ({ x: i === 1 ? null : i === 0 ? 0.5 : (i + 1) / (m + 1), y: i === 0 ? 0.4 : i === 1 ? null : AM_Y }))
   const mixWant = { 2: f, 3: `${d}-1-2-${fw}`, 4: `${d}-1-3-${fw}`, 5: `${d}-1-4-${fw}` }[m]
   expectFormation(`${f} null 섞임`, xi(f, { x: (line, i, n) => (i === 1 ? null : (i + 1) / (n + 1)), mid: mixMid }), mixWant)
   // 전부 null: FPL 포메이션 그대로, 줄 안은 slot 순
@@ -100,8 +101,11 @@ for (const f of FORMATIONS) {
   check(`${f} 전부 null: DEF slot 순`, slotOrder.every((s, k) => k === 0 || slotOrder[k - 1] < s), slotOrder.join(','))
 }
 
-// 2. 고정 기대값 (usualY 합성값): FPL → 표시
-const ys = (...v) => v.map((y, i) => ({ x: (i + 1) / (v.length + 1), y }))
+// 2. 고정 기대값 (usualY 합성값): FPL → 표시. usualX는 같은 usualY끼리 고르게 (혼자인 선수는 가운데 0.5)
+const ys = (...v) => v.map((y, i) => {
+  const group = v.map((w, j) => [w, j]).filter(([w]) => w === y)
+  return { x: (group.findIndex(([, j]) => j === i) + 1) / (group.length + 1), y }
+})
 const FIXED = [
   ['4-5-1', ys(0.4, 0.42, 0.75, 0.75, 0.78), '4-2-3-1'],
   ['4-5-1', ys(0.4, 0.75, 0.75, 0.75, 0.75), '4-1-4-1'],
@@ -125,10 +129,28 @@ const split = layoutXi(xi('4-3-3', { mid: ys(0.75, 0.4, 0.75) })).players
 const dmTop = split.find((p) => p.slot === 7).top
 check('경계: 수비형 줄이 공격형 줄보다 아래', dmTop > split.find((p) => p.slot === 6).top)
 
+// 4. 혼자 떨어진 측면 MID는 나누지 않는다 (LONE_MID_X_MIN·MAX, 경계값은 나눈다)
+const mx = (...v) => v.map(([x, y], i) => ({ slot: i + 1, position: 'MID', usualX: x, usualY: y }))
+const shape = (mids) => splitMid(mids).map((r) => r.length).join('-')
+const LONE = [
+  ['수비형 1명 왼쪽 0.163 (11R Lewis-Potter)', mx([0.163, 0.348], [0.25, 0.857], [0.5, 0.75], [null, null], [null, null]), '5'],
+  ['수비형 1명 0.249', mx([0.249, 0.4], [0.3, 0.75], [0.7, 0.75]), '3'],
+  ['수비형 1명 = LONE_MID_X_MIN', mx([LONE_MID_X_MIN, 0.4], [0.3, 0.75], [0.7, 0.75]), '1-2'],
+  ['수비형 1명 = LONE_MID_X_MAX (4R Groß)', mx([LONE_MID_X_MAX, 0.5], [0.167, 0.75], [0.875, 0.667]), '1-2'],
+  ['수비형 1명 0.751', mx([0.751, 0.5], [0.167, 0.75], [0.875, 0.667]), '3'],
+  ['수비형 1명 가운데 0.407 (13R Enzo)', mx([0.167, 0.75], [0.407, 0.574], [0.5, 0.75], [0.542, 0.75], [0.769, 0.806]), '1-4'],
+  ['수비형 1명 usualX null', mx([null, 0.4], [0.3, 0.75], [0.7, 0.75], [0.5, 0.75]), '1-3'],
+  ['공격형 1명 오른쪽 0.8', mx([0.3, 0.45], [0.5, 0.45], [0.7, 0.45], [0.8, 0.8]), '4'],
+  ['공격형 1명 가운데 0.5', mx([0.3, 0.45], [0.5, 0.45], [0.7, 0.45], [0.5, 0.8]), '3-1'],
+  ['두 명씩이면 측면이어도 나눔', mx([0.1, 0.4], [0.9, 0.4], [0.3, 0.75], [0.7, 0.75]), '2-2'],
+]
+LONE.forEach(([name, mids, want]) => check(`측면 규칙: ${name} → ${want}`, shape(mids) === want, `실제 ${shape(mids)}`))
+expectFormation('측면 규칙: 3-5-2 (11R 모양)', xi('3-5-2', { mid: [{ x: 0.163, y: 0.348 }, { x: 0.25, y: 0.857 }, { x: 0.5, y: 0.75 }, { x: null, y: null }, { x: null, y: null }] }), '3-5-2')
+
 console.log(`배치 확인: 통과 ${pass}, 실패 ${fails.length}`)
 fails.forEach((f) => console.log(`  실패: ${f}`))
 
-// 4. 실데이터 표 (선택)
+// 5. 실데이터 표 (선택)
 const dir = process.argv[2]
 if (dir) {
   const files = readdirSync(dir).filter((f) => /^round-\d+\.json$/.test(f)).sort((a, b) => parseInt(a.slice(6), 10) - parseInt(b.slice(6), 10))

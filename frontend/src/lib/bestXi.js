@@ -18,6 +18,11 @@ export function pickXiRound(param, latest) {
 /** MID를 두 줄로 나누는 최소 usualY 간격. 이보다 작으면 MID 한 줄 */
 export const MID_SPLIT_GAP = 0.12
 
+/** 나눈 결과 한쪽이 1명이고 그 선수의 usualX가 이 범위 밖(측면)이면 나누지 않는다. 윙백 성향 MID가 가운데 수비형 자리로 가지 않게
+ *  (11R Lewis-Potter 0.163). 경계값(0.25·0.75)은 나눈다: 두 명이 서는 중원의 한쪽(4R Groß 0.75)은 수비형 MF */
+export const LONE_MID_X_MIN = 0.25
+export const LONE_MID_X_MAX = 0.75
+
 /** 맨 앞 줄과 GK 줄의 사진 가운데 세로 위치 (피치 높이 대비, 위가 공격). 그 사이에 줄을 고르게 둔다.
  *  0.13: 맨 앞 줄 이름이 위 페널티박스 선(15.6%) 아래, 390px에서도 사진이 포메이션 표시와 겹치지 않게.
  *  0.805: GK 이름·점수가 아래 페널티박스 선(84.4%)과 골 에어리어 선(93.3%) 사이(1280·390, 다섯 줄 포함), 점수 라벨은 아래 선에서 8px 넘게 위 */
@@ -28,7 +33,8 @@ const mean = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length
 
 /**
  * MID(slot 순) → [수비형 줄, 공격형 줄] 또는 [한 줄]. usualY(0 = GK, 1 = 가장 앞 줄)로 정렬해 가장 크게 벌어진 곳에서 나눈다.
- * 나누지 않는 경우: 2명 이하, usualY가 전부 null, 가장 큰 간격이 MID_SPLIT_GAP 미만, 한쪽이 0명.
+ * 나누지 않는 경우: 2명 이하, usualY가 전부 null, 가장 큰 간격이 MID_SPLIT_GAP 미만, 한쪽이 0명,
+ * 한쪽이 1명인데 그 선수가 측면(usualX < LONE_MID_X_MIN 또는 > LONE_MID_X_MAX. usualX가 null이면 막지 않는다).
  * usualY가 null인 MID는 나머지 MID의 평균값으로 정렬한다. 가장 큰 간격이 둘 이상이면 인원이 고른 쪽, 그다음 뒤쪽 간격
  */
 export function splitMid(mids, gap = MID_SPLIT_GAP) {
@@ -47,6 +53,8 @@ export function splitMid(mids, gap = MID_SPLIT_GAP) {
     }
   }
   if (best < gap - 1e-9 || cut <= 0 || cut >= sorted.length) return [mids]
+  const wide = (w) => w.p.usualX != null && (w.p.usualX < LONE_MID_X_MIN || w.p.usualX > LONE_MID_X_MAX)
+  if ((cut === 1 && wide(sorted[0])) || (cut === sorted.length - 1 && wide(sorted[cut]))) return [mids]
   const inSlotOrder = (xs) => xs.sort((a, b) => a.i - b.i).map((w) => w.p)
   return [inSlotOrder(sorted.slice(0, cut)), inSlotOrder(sorted.slice(cut))]
 }
