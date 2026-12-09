@@ -43,19 +43,26 @@ import com.eplprematch.backend.match.Outcome;
 @Service
 class PickService {
 
-	/** 경기 예측 참여 포인트: MIN_STAKE~MAX_STAKE, STAKE_STEP 단위 (DB CHECK V12와 같다) */
-	static final int MIN_STAKE = 10;
+	/** 참여 포인트로 받는 값: min~max, step 단위. 검사·400 문구·rules 응답이 모두 이 한 곳을 쓴다 */
+	record StakeRule(int min, int max, int step) {
 
-	static final int MAX_STAKE = 500;
+		boolean allows(int stake) {
+			return stake >= min && stake <= max && stake % step == 0;
+		}
 
-	static final int STAKE_STEP = 10;
+		String message() {
+			return "stake must be " + min + "-" + max + " in steps of " + step;
+		}
+
+	}
+
+	/** 경기 예측 참여 포인트 (DB CHECK V12와 같다) */
+	static final StakeRule STAKE = new StakeRule(10, 500, 10);
 
 	/** 화면의 빠른 선택(rules.stakes). 고를 수 있는 값은 위 범위 전부 */
 	static final List<Integer> STAKES = List.of(50, 100, 300, 500);
 
 	static final List<Integer> SEASON_STAKES = List.of(100, 300, 500, 1000);
-
-	static final String STAKE_RULE = "stake must be " + MIN_STAKE + "-" + MAX_STAKE + " in steps of " + STAKE_STEP;
 
 	static final int MAX_ENTRIES = 50;
 
@@ -207,17 +214,12 @@ class PickService {
 				throw ProfileService.bad("choice must be HOME, DRAW or AWAY");
 			}
 			Integer stake = stake(e.getValue());
-			if (stake == null || !isMatchStake(stake)) {
-				throw ProfileService.bad(STAKE_RULE);
+			if (stake == null || !STAKE.allows(stake)) {
+				throw ProfileService.bad(STAKE.message());
 			}
 			out.add(new Wanted(Integer.parseInt(e.getKey()), choice, stake));
 		}
 		return out;
-	}
-
-	/** 경기 예측 참여 포인트로 받는 값: 10~500, 10 단위 */
-	static boolean isMatchStake(int stake) {
-		return stake >= MIN_STAKE && stake <= MAX_STAKE && stake % STAKE_STEP == 0;
 	}
 
 	/** C1 Number(b.stake): 숫자나 숫자 문자열 */

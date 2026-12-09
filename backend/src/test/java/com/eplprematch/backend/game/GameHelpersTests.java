@@ -63,7 +63,7 @@ class GameHelpersTests {
 		String firstDoubleWrong = null;
 		List<String> wrong = new ArrayList<>();
 		List<long[]> cases = new ArrayList<>();
-		for (int stake = PickService.MIN_STAKE; stake <= PickService.MAX_STAKE; stake += PickService.STAKE_STEP) {
+		for (int stake = PickService.STAKE.min(); stake <= PickService.STAKE.max(); stake += PickService.STAKE.step()) {
 			for (long cents = 95; cents <= 10_000; cents++) {
 				cases.add(new long[] { stake, cents });
 			}

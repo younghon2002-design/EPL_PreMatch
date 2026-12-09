@@ -96,8 +96,8 @@ class GameController {
 			LeaderboardService.Board leaderboard, Object stats) {
 	}
 
-	static final Rules RULES = new Rules(PickService.STAKES, PickService.MIN_STAKE, PickService.MAX_STAKE,
-			PickService.STAKE_STEP, PickService.SEASON_STAKES, SeasonOptions.MAX_MULTIPLIER);
+	static final Rules RULES = new Rules(PickService.STAKES, PickService.STAKE.min(), PickService.STAKE.max(),
+			PickService.STAKE.step(), PickService.SEASON_STAKES, SeasonOptions.MAX_MULTIPLIER);
 
 	record User(String nickname) {
 	}
