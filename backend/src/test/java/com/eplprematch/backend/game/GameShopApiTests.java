@@ -109,7 +109,7 @@ class GameShopApiTests {
 			.andExpect(jsonPath("$.equipped.frame.color").value("#6E9BF2"))
 			.andExpect(jsonPath("$.equipped.emblem").value(nullValue()));
 		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.history[0].type").value("shop"))
-			.andExpect(jsonPath("$.history[0].text").value("꾸미기 상점 · 블루 링 구매"))
+			.andExpect(jsonPath("$.history[0].text").value("치장 · 블루 링 구매"))
 			.andExpect(jsonPath("$.history[0].delta").value(-3000));
 		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
@@ -137,6 +137,10 @@ class GameShopApiTests {
 		equip(a, "{\"category\":\"frame\",\"itemId\":\"b-grass\"}").andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("item: not owned"));
 		assertThat(jdbc.queryForObject("SELECT category FROM game_owned_items", String.class)).isEqualTo("bg");
+		// 거래 내역 문구는 C1과 같다: 배경은 '배경' 꼬리
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie())).andExpect(jsonPath("$.history[0].type").value("shop"))
+			.andExpect(jsonPath("$.history[0].text").value("치장 · 잔디 배경 구매"))
+			.andExpect(jsonPath("$.history[0].delta").value(-2500));
 		GameApi.assertLedgerMatchesBalance(jdbc);
 	}
 
@@ -166,7 +170,11 @@ class GameShopApiTests {
 		GameApi.topUp(jdbc, "장착", 2000);
 		buy(a, "f-silver");
 		buy(a, "e-shield");
-		equip(a, "{\"category\":\"frame\",\"itemId\":null}").andExpect(status().isOk()).andExpect(content().json(
+		// 거래 내역 문구는 C1과 같다: 휘장은 '휘장' 꼬리, 그 밖은 이름 그대로
+		mvc.perform(GameApi.as(get("/api/me/wallet"), a.cookie()))
+			.andExpect(jsonPath("$.history[0].text").value("치장 · 방패 휘장 구매"))
+			.andExpect(jsonPath("$.history[1].text").value("치장 · 실버 링 구매"));
+		equip(a,"{\"category\":\"frame\",\"itemId\":null}").andExpect(status().isOk()).andExpect(content().json(
 				"{\"equipped\":{\"frame\":null,\"emblem\":\"e-shield\",\"title\":null,\"name\":null,\"bg\":null}}", JsonCompareMode.STRICT));
 		equip(a, "{\"category\":\"frame\",\"itemId\":\"f-silver\"}").andExpect(jsonPath("$.equipped.frame").value("f-silver"));
 		// 프로필 배경(bg, 12-09)도 분류다: 벗기는 늘 된다

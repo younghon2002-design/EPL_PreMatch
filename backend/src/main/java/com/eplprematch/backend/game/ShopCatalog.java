@@ -67,6 +67,15 @@ final class ShopCatalog {
 	private ShopCatalog() {
 	}
 
+	/** 거래 내역 문구용 이름 (C1 lib/cosmetics.js itemLabel과 같다): 휘장·배경은 이름만으로 뜻이 안 보여 꼬리를 붙인다(별 → 별 휘장) */
+	static String label(ShopItem item) {
+		return switch (item.category()) {
+			case "emblem" -> item.name() + " 휘장";
+			case "bg" -> item.name() + " 배경";
+			default -> item.name();
+		};
+	}
+
 	/** 분류 → 장착한 아이템(없으면 null). 모든 분류 키를 늘 둔다 */
 	static Map<String, ShopItem> equippedItems(Map<String, String> categoryToItemId) {
 		Map<String, ShopItem> out = new LinkedHashMap<>();
