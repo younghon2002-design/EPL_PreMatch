@@ -1,6 +1,6 @@
 # API 공통 응답 규칙
 
-2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 선수 검색(2026-12-09, 아래 '선수 검색')에서 검색창용 `GET /api/players/search`를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md)에 있다.
+2-2a(2026-11-05)에 확정했고 2-2b에서 경기 중심 API를, 9-a(2026-11-20)에서 팀원 모델 연동(`features`, `predictionHistory`, 모델 결과 API 3개, `basis`)을, 5단계(2026-11-26)에서 예상 선발 rule-v1·핵심 선수·선수 사진(`keyPlayers`, `attShare`·`dfnShare`, `photoUrl`, `appearances`)을 더했고 같은 날 비중을 팀원 정의(반감기 10경기 가중, `keyPlayers` 6명)로 바꿨다. C2(2026-11-27)에서 예측 게임(닉네임 프로필·쿠키 세션·포인트·예측·정산·랭킹·꾸미기 상점, 아래 'C2 예측 게임')과 모든 `prediction`의 `multiplier`를 더했다. 선수 정보(2026-12-01, 아래 '선수 정보')에서 선수가 나오는 9곳에 한글 이름·사진·등번호·생년월일·나이·국적(`nameKo`, `photoUrl`, `shirtNumber`, `birthDate`, `age`, `nationality`, `nationalityKo`)을, 선수 페이지에 위키백과 이적(`transfers`)·위키데이터 경력(`career`)을, 팀 상세에 이번 창 이적(`transfers`)을 더했다. 베스트 11·선수 평점(2026-12-05, 아래 '베스트 11과 선수 평점')에서 베스트 11 API 3개와 라인업·선수 페이지의 API-Football 평점(`rating`, `averageRating`·`ratedMatches`)을 더했다. 예상 선발 자리(2026-12-06)에서 `predicted`의 `grid`·`formation`을 기준 경기 실제 라인업에서 물려받게 했다(응답 모양 그대로, 아래 '예상 선발 rule-v1'). 치장 동기화(2026-12-09, 아래 'C2 예측 게임'의 치장)에서 상점 아이템을 팀원 시안(`shopItems.js`)과 같게 하고 분류 `bg`(프로필 배경, `equipped.bg`)를 더했다. 선수 검색(2026-12-09, 아래 '선수 검색')에서 검색창용 `GET /api/players/search`를 더했다. 베스트 11 개편(2026-12-09, 아래 '베스트 11과 선수 평점'의 '라운드 평점과 평소 자리')에서 베스트 11 라운드 상세 `players`에 그 라운드 경기 평점 `rating`과 이번 시즌 평소 자리 `usualX`·`usualY`를 더했다. 백엔드 `/api/**`의 모든 응답에 적용하고, 새 API도 이 규칙을 따른다. 실제 응답은 [2-2a-examples.md](2-2a-examples.md), [2-2b-examples.md](2-2b-examples.md), [9-a-examples.md](9-a-examples.md), [5-examples.md](5-examples.md), [c2-examples.md](c2-examples.md), [player-info-examples.md](player-info-examples.md), [best-xi-ratings-examples.md](best-xi-ratings-examples.md), [predicted-grid-examples.md](predicted-grid-examples.md)에 있다.
 
 ## 형식
 
@@ -299,8 +299,23 @@ intent [stage-best-xi-ratings.md](../intent/stage-best-xi-ratings.md), 예시 [b
 | API | 응답 | 세부 |
 | --- | --- | --- |
 | `GET /api/best-xi` | `{season, basis, rounds, latest}` | `rounds`는 저장된 라운드 번호 오름차순, `latest`는 그 마지막 라운드의 상세(아래와 같은 모양). 저장된 라운드가 없으면 `rounds: []`, `latest: null`(200) |
-| `GET /api/best-xi/rounds/{round}` | `{season, round, basis, deadlineAt, formation, totalPoints, topPlayer, players}` | `players`는 `slot` 순 11명 `{slot, points, id, webName, nameKo, position, team, photoUrl, shirtNumber}`, `topPlayer`는 `{points, id, webName, nameKo, position, team, photoUrl, shirtNumber}`. 1~38 밖이면 400 `round must be between 1 and 38`, 숫자가 아니면 400, 저장되지 않은 라운드는 404 `Best XI for round 14 not found` |
+| `GET /api/best-xi/rounds/{round}` | `{season, round, basis, deadlineAt, formation, totalPoints, topPlayer, players}` | `players`는 `slot` 순 11명 `{slot, points, id, webName, nameKo, position, team, photoUrl, shirtNumber, rating, usualX, usualY}`(끝의 셋은 12-09, 아래 '라운드 평점과 평소 자리'. `GET /api/best-xi`의 `latest`도 같다), `topPlayer`는 `{points, id, webName, nameKo, position, team, photoUrl, shirtNumber}`. 1~38 밖이면 400 `round must be between 1 and 38`, 숫자가 아니면 400, 저장되지 않은 라운드는 404 `Best XI for round 14 not found` |
 | `GET /api/best-xi/selections?position=&limit=` | `{items: [{rank, selections, points, lastRound, id, webName, nameKo, position, team, photoUrl, shirtNumber}]}` | 이번 시즌 베스트 11에 든 횟수 순위. `position`은 `gkp`·`def`·`mid`·`fwd`(소문자만, 그 밖은 400 `position must be one of gkp, def, mid, fwd`), 생략하면 전체. 필터는 **선정 당시 포지션**으로 센다. `limit`은 기본 20, 1~50(400 `limit must be between 1 and 50`). 정렬은 `selections` → `points`(든 라운드들의 점수 합) → `webName` → `id`. `rank`는 `selections`만 보는 공동 순위(1, 1, 3). `lastRound`는 마지막으로 든 라운드. 행의 `position`은 (필터 안에서) 마지막으로 뽑혔을 때 포지션이고, `team`은 지금 소속이다(시즌 누적 순위라) |
+
+#### 라운드 평점과 평소 자리 (12-09)
+
+화면 표시용 필드다. FPL이 고른 11명·`formation`·`points`는 그대로이고, `players` 원소 **끝에만** 더했다(`topPlayer`·`selections`는 그대로). DB 변경은 없다.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 그 라운드 경기 | DB에 경기별 FPL 라운드가 없어 FPL 마감 시각으로 정한다. 이번 시즌 끝난(`FINISHED`) 경기 중 다음 라운드가 저장돼 있으면 `deadlineAt(N) ≤ kickoffAt < deadlineAt(N+1)`, N이 최신 라운드면 `kickoffAt ≥ deadlineAt(N)`이고 `matchday ≤ N`(진행 중인 다음 라운드 경기가 섞이지 않게). 12-09 기준 380경기 모두 `matchday`와 FPL 라운드가 같다. 더블 게임위크가 생기면 N+1이 저장되기 전과 뒤의 결과가 다를 수 있다 |
+| `rating` | 그 라운드 경기의 API-Football 평점(위 '선수 평점'과 같은 `current_match_player_ratings`, 짝은 `players.apifootball_id`). 두 경기면 `null`이 아닌 평점의 단순 평균. 원래 값(소수 둘째 자리)으로 평균한 뒤 **한 번만** 소수 첫째 자리 HALF_UP(예: 8.10·7.65 → 7.875 → `7.9`). 짝이 없거나, 그 라운드 평점 행이 없거나, 모두 `null`이면 `null` |
+| `usualX`·`usualY` | 이번 시즌 실제 선발(`lineups.kind = 'actual'`)의 `grid` 평균 자리, 0~1, 소수 셋째 자리 HALF_UP. 경기마다 `x = (열 − 0.5) / 그 행 인원`(0이 그 팀의 왼쪽), `y = (행 − 1) / (마지막 행 − 1)`(0이 골키퍼, 1이 가장 앞 줄. 행이 하나면 0)로 바꾼 뒤 단순 평균한다. lambda `load_to_rds/lineup_grid.py`의 `normalize`·`usual_positions`와 같은 정의다(같은 결과인지 `UsualPositionTests`의 golden 파일로 확인) |
+| 평소 자리 경기 범위 | `kickoffAt < deadlineAt(N)`인 이번 시즌 끝난 경기와 그 라운드 경기. 그 뒤 경기는 넣지 않아 지난 라운드 화면이 나중에 바뀌지 않는다. 팀은 가리지 않는다(이적 전 팀 경기도 넣는다) |
+| 슬롯 → 선수 | 슬롯의 `player_id`, 없으면 `apifootball_id`로 `players`를 찾는다. 한 경기에서 두 슬롯이 같은 선수로 풀리면 그 경기는 그 선수 평균에서 뺀다. `grid`를 해석할 수 없는 슬롯은 자리 계산에서 뺀다 |
+| `usualX`·`usualY`의 `null` | 위 범위의 선발이 **3경기 미만**이면 둘 다 `null` |
+
+[best-xi-ratings-examples.md](best-xi-ratings-examples.md)는 12-05에 실제로 호출한 응답 기록이라 이 세 필드가 없다.
 
 ### 선수 평점 (API-Football `games.rating`)
 
