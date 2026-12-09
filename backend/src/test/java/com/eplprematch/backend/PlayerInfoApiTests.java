@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -35,6 +36,9 @@ class PlayerInfoApiTests {
 
 	@Autowired
 	private MockMvc mvc;
+
+	@Autowired
+	private JdbcTemplate jdbc;
 
 	private ResultActions call(String url) throws Exception {
 		return mvc.perform(get(url));
@@ -117,6 +121,34 @@ class PlayerInfoApiTests {
 			.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].photoUrl", contains((Object) null)))
 			.andExpect(jsonPath("$.keyPlayers[0].webName").value("Carter"))
 			.andExpect(jsonPath("$.keyPlayers[0].nameKo").value("카터"));
+	}
+
+	// 결장 등번호 (12-09, 화면 결장 목록이 사진 대신 쓴다): 팀 상세·경기 상세 같은 레코드. 라인업·스쿼드처럼 players 값 그대로
+
+	@Test
+	void unavailablePlayersCarryTheirShirtNumberAsIsEvenWhenTwoShareOne() throws Exception {
+		// 잠깐 바꾼다(이 클래스는 dev-seed를 한 번만 넣는다): 아스널 Novak(d)을 9번(같은 팀 Adams와 같은 번호),
+		// 브라이턴 결장 Ndiaye(s)·Lopez(i) 둘 다 4번. Moreau·Yilmaz는 등번호 없음(null) 그대로
+		jdbc.update("UPDATE players SET shirt_number = 9 WHERE player_id = 99009");
+		jdbc.update("UPDATE players SET shirt_number = 4 WHERE player_id IN (99105, 99113)");
+		try {
+			call("/api/matches/990001").andExpect(status().isOk())
+				.andExpect(jsonPath("$.unavailable.home[?(@.webName == 'Novak')].shirtNumber", contains(9)))
+				.andExpect(jsonPath("$.unavailable.home[?(@.webName == 'Moreau')].shirtNumber", contains((Object) null)))
+				.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Ndiaye')].shirtNumber", contains(4)))
+				.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Lopez')].shirtNumber", contains(4)))
+				.andExpect(jsonPath("$.unavailable.away[?(@.webName == 'Yilmaz')].shirtNumber", contains((Object) null)));
+			call("/api/teams/57").andExpect(status().isOk())
+				.andExpect(jsonPath("$.unavailable[?(@.webName == 'Novak')].shirtNumber", contains(9)))
+				.andExpect(jsonPath("$.unavailable[?(@.webName == 'Moreau')].shirtNumber", contains((Object) null)))
+				// 같은 번호인 Adams도 스쿼드에 그대로
+				.andExpect(jsonPath("$.squad.fwd[?(@.webName == 'Adams')].shirtNumber", contains(9)));
+			call("/api/teams/397").andExpect(status().isOk())
+				.andExpect(jsonPath("$.unavailable[?(@.shirtNumber == 4)].webName", contains("Ndiaye", "Lopez")));
+		}
+		finally {
+			jdbc.update("UPDATE players SET shirt_number = NULL WHERE player_id IN (99009, 99105, 99113)");
+		}
 	}
 
 	// 경기: 라인업(3개), 득점자(2개)
