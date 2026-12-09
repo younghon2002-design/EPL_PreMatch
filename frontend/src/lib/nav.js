@@ -11,9 +11,8 @@ export const MAIN_MENU = [
     paths: ['/', '/news', '/results', '/standings', '/simulation', '/matches'],
     hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true }, // 알림 받기 버튼은 발송이 생길 때까지 숨김
     tabs: [
-      { label: '일정', to: '/' },   // 홈 = 주요 매치 + 시즌 일정 (예전 일정 탭을 합침, 11-29)
+      { label: '일정 · 결과', to: '/' },   // 홈 = 주요 매치 + 시즌 일정·결과 (일정 탭 11-29, 결과 탭 12-09에 합침)
       { label: '뉴스', to: '/news' },
-      { label: '결과', to: '/results' },
       { label: '순위', to: '/standings' },
       { label: '시즌 예측', to: '/simulation' },
     ],
@@ -43,7 +42,7 @@ export const MAIN_MENU = [
       { label: '예측 참여', to: '/game' },   // 이번 라운드 + 시즌 특별 예측 (11-30)
       { label: '랭킹', to: '/game/ranking' },
       { label: '규칙', to: '/game/rules' },
-      { label: '꾸미기 상점', to: '/shop' },
+      { label: '치장', to: '/shop' },
       { label: '내 기록', to: '/game/me' },
     ],
   },

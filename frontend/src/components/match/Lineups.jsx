@@ -1,9 +1,12 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../../api/endpoints.js'
 import { errorMessage } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
 import { isFinished } from '../../lib/rounds.js'
 import { kindLabel, lineupRows } from '../../lib/lineup.js'
+import { absenceIcon, absenceWhy, normalizePlayer } from '../../lib/players.js'
+import PlayerAvatar from '../common/PlayerAvatar.jsx'
 import TeamBadge from '../common/TeamBadge.jsx'
 import StateMessage from '../common/StateMessage.jsx'
 import Segmented from '../common/Segmented.jsx'
@@ -17,6 +20,8 @@ import styles from './Lineups.module.css'
 // - 예상: 줄(GK→FWD) 균등 배치, 포메이션 이름 없음 · 공식·실제: grid 배치 + 포메이션 이름 + 예상 적중 수
 // - 선수를 누르면 서랍 (경기 전: 상태 + 최근 5경기, 경기 후: 그 경기 스탯)
 // - 오른쪽 위 한눈에 | 팀별로: 한눈에 = 두 팀을 피치 하나에 (PitchFull). 고른 보기는 이 브라우저에 기억한다
+// - 12-09 시안: 피치의 출전 불투명 표시는 ?(이유는 마우스를 올리면), 맨 아래에 결장·출전 불투명 목록(경기 상세 unavailable).
+//   교체 후보는 라인업 응답에 아직 없어 넣지 않았다
 const VIEW_KEY = 'lineupView'
 const VIEWS = [{ value: 'wide', label: '한눈에' }, { value: 'split', label: '팀별로' }]
 
@@ -28,8 +33,14 @@ function savedWide() {
   }
 }
 
-function Lineups({ match }) {
+function Lineups({ match, unavailable }) {
   const { data, error, loading, reload } = useApi((signal) => api.lineups(match.id, signal), [match.id])
+  // 결장·출전 불투명 (경기 상세 unavailable): 목록 + 피치 ? 표시의 이유를 id로 찾는다
+  const outs = useMemo(() => ({
+    home: (unavailable?.home ?? []).map(normalizePlayer),
+    away: (unavailable?.away ?? []).map(normalizePlayer),
+  }), [unavailable])
+  const why = useMemo(() => new Map([...outs.home, ...outs.away].filter((p) => p.id).map((p) => [p.id, absenceWhy(p)])), [outs])
   const [picked, setPicked] = useState(null)
   const [wide, setWide] = useState(savedWide)
   const close = useCallback(() => setPicked(null), [])
@@ -54,12 +65,12 @@ function Lineups({ match }) {
       </p>
     )
   } else if (wide) {
-    body = <WideLineups data={data} match={match} onPick={setPicked} />
+    body = <WideLineups data={data} match={match} onPick={setPicked} why={why} />
   } else {
     body = (
       <div className={styles.cols}>
-        <TeamLineup lineup={data.home} team={match.home} side="홈" onPick={setPicked} />
-        <TeamLineup lineup={data.away} team={match.away} side="원정" onPick={setPicked} />
+        <TeamLineup lineup={data.home} team={match.home} side="홈" onPick={setPicked} why={why} />
+        <TeamLineup lineup={data.away} team={match.away} side="원정" onPick={setPicked} why={why} />
       </div>
     )
   }
@@ -73,16 +84,17 @@ function Lineups({ match }) {
         )}
       </div>
       {body}
+      {!finished && <AbsenceList outs={outs} match={match} />}
       {picked && <PlayerDrawer key={picked} matchId={match.id} playerId={picked} onClose={close} />}
     </section>
   )
 }
 
 /** 한눈에: 위에 두 팀 이름(넓은 화면은 홈 왼쪽·원정 오른쪽, 좁은 화면은 원정 위·홈 아래) + 피치 하나 */
-function WideLineups({ data, match, onPick }) {
+function WideLineups({ data, match, onPick, why }) {
   const side = (l, team) => l && {
     label: `${l.team?.nameKo ?? team.nameKo} ${kindLabel(l.kind)}`,
-    rows: lineupRows(l),
+    rows: withWhy(lineupRows(l), why),
   }
   return (
     <div className={styles.wide}>
@@ -111,7 +123,7 @@ function KindInfo({ lineup: l }) {
   )
 }
 
-function TeamLineup({ lineup: l, team, side, onPick }) {
+function TeamLineup({ lineup: l, team, side, onPick, why }) {
   if (!l) {
     return (
       <div className={styles.team}>
@@ -121,7 +133,7 @@ function TeamLineup({ lineup: l, team, side, onPick }) {
     )
   }
   const predicted = l.kind === 'predicted'
-  const rows = lineupRows(l)
+  const rows = withWhy(lineupRows(l), why)
   return (
     <div className={styles.team}>
       <TeamHead team={l.team ?? team} side={side}>
@@ -136,6 +148,56 @@ function TeamLineup({ lineup: l, team, side, onPick }) {
       <Pitch rows={rows} onPick={onPick} label={`${l.team?.nameKo ?? team.nameKo} ${kindLabel(l.kind)}`} />
     </div>
   )
+}
+
+/** 피치 자리에 출전 불투명 이유를 붙인다 (마우스를 올리면 보인다) */
+const withWhy = (rows, why) => rows.map((row) => row.map((s) => (s.badge === 'doubtful' && why.has(s.id) ? { ...s, why: why.get(s.id) } : s)))
+
+/** 결장 · 출전 불투명 (12-09 시안): 팀별로 등번호(없으면 사진) · 이름 · 포지션 · 상태 아이콘(마우스를 올리거나 누르면 이유) */
+function AbsenceList({ outs, match }) {
+  return (
+    <div className={styles.outs} id="absences">
+      <h3 className={styles.outsTitle}>결장 · 출전 불투명</h3>
+      <p className={styles.outsNote}>결장은 아직 확률 계산에 넣지 않았습니다</p>
+      <div className={styles.outCols}>
+        {[[match.home, outs.home, styles.homeName], [match.away, outs.away, styles.awayName]].map(([team, list, cls]) => (
+          <div key={team.id ?? team.nameKo} className={styles.outCol}>
+            <span className={cls}>{team.nameKo}</span>
+            {list.length === 0 && <p className="note">알려진 결장이 없습니다</p>}
+            {list.length > 0 && (
+              <ul className="list-plain">
+                {list.map((p, i) => {
+                  const icon = absenceIcon(p)
+                  const text = absenceWhy(p)
+                  return (
+                    <li key={p.id ?? i} className={styles.outItem}>
+                      {p.shirtNumber != null
+                        ? <span className={styles.outNum} aria-hidden="true">{p.shirtNumber}</span>
+                        : <PlayerAvatar player={p} size={26} className={styles.outFace} />}
+                      {p.id ? <Link to={`/players/${p.id}`} className={styles.outName}>{p.name}</Link> : <span className={styles.outName}>{p.name}</span>}
+                      <span className={styles.outPos}>{p.position}</span>
+                      <span className={`${styles.tip} ${styles[`ic_${icon}`]}`} tabIndex={0} aria-label={text}>
+                        <OutIcon kind={icon} />
+                        <span className={styles.tipBox} role="tooltip">{text}</span>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** 치료 중 = 적십자, 출전 불투명 = 노란 ?, 출장 정지 = 레드카드, 스쿼드 제외 = 회색 줄 */
+function OutIcon({ kind }) {
+  if (kind === 'injury') return <svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 0h4v4h4v4H8v4H4V8H0V4h4z" fill="#F0524A" /></svg>
+  if (kind === 'doubt') return <span className={styles.icDoubt} aria-hidden="true">?</span>
+  if (kind === 'suspension') return <span className={styles.icCard} aria-hidden="true" />
+  return <span className={styles.icDash} aria-hidden="true" />
 }
 
 // flip: 한눈에 보기의 원정팀 (넓은 화면에서 오른쪽 끝부터 거꾸로 놓는다)

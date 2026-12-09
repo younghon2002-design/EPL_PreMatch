@@ -216,35 +216,6 @@
   cursor: default;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-
-.chip:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 /* ── 이번 라운드 주요 매치 ── */
 .roundBand {
   display: flex;
@@ -428,17 +399,6 @@
   background: #171c26;
 }
 
-.seasonItem .chips {
-  margin-top: 6px;
-  gap: 4px;
-}
-
-.seasonItem .chip {
-  min-height: 28px;
-  padding: 0 9px;
-  font-size: 12px;
-}
-
 .aside {
   min-width: 0;
 }
@@ -549,11 +509,6 @@
   background: #1b2029;
 }
 
-.slipBody .chips {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .slipLine {
   display: flex;
   align-items: center;
@@ -576,15 +531,15 @@
 
 .amount {
   width: 88px;
-  height: 40px;
+  height: 36px;
   box-sizing: border-box;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   text-align: right;
 }
@@ -593,16 +548,8 @@
   border-color: var(--danger);
 }
 
-.amountHint,
 .amountBad {
   font-size: 12px;
-}
-
-.amountHint {
-  color: var(--text-muted);
-}
-
-.amountBad {
   color: var(--danger);
 }
 

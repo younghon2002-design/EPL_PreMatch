@@ -29,7 +29,7 @@ function Pitch({ rows, onPick, label }) {
 export function Token({ slot: s, onPick }) {
   const name = s.unknown ? '미확인' : s.name
   const full = s.unknown ? name : s.fullName ?? s.name
-  const marks = [s.badge === 'doubtful' && '출전 불투명', s.changed && '예상과 다른 선수', s.unknown && '선수 정보를 찾지 못한 자리']
+  const marks = [s.badge === 'doubtful' && (s.why ?? '출전 불투명'), s.changed && '예상과 다른 선수', s.unknown && '선수 정보를 찾지 못한 자리']
     .filter(Boolean)
     .join(', ')
   const body = (
@@ -37,14 +37,15 @@ export function Token({ slot: s, onPick }) {
       <span className={`${styles.disc} ${s.changed ? styles.changed : ''} ${s.unknown ? styles.unknown : ''}`}>
         {s.unknown ? '?' : <PlayerAvatar player={{ photoUrl: s.photoUrl, name: full }} size={null} className={styles.face} />}
         {s.shirtNumber != null && !s.unknown && <span className={styles.num} aria-hidden="true">{s.shirtNumber}</span>}
-        {s.badge === 'doubtful' && <span className={styles.warn} aria-hidden="true">!</span>}
+        {s.badge === 'doubtful' && <span className={styles.warn} aria-hidden="true">?</span>}
       </span>
       <span className={styles.name}>{name}</span>
       {s.changed && <span className={styles.tag}>바뀜</span>}
     </>
   )
   const aria = marks ? `${full} (${marks})` : full
-  const title = s.unknown ? undefined : full
+  // 마우스를 올리면 이름과 출전 불투명 이유 (12-09 시안: ? 표시)
+  const title = s.unknown ? undefined : s.badge === 'doubtful' ? `${full} · ${s.why ?? '출전 불투명'}` : full
   if (s.id && onPick) {
     return (
       <button type="button" className={styles.token} onClick={() => onPick(s.id)} aria-label={`${aria} 기록 보기`} title={title}>

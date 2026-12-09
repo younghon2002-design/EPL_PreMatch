@@ -1,12 +1,13 @@
-// C1: 프로필(닉네임) · 보유 포인트 · 예측 게임 · 꾸미기 상점 · 알림 설정을 이 브라우저(localStorage)에서 처리한다
+// C1: 프로필(닉네임) · 보유 포인트 · 예측 게임 · 치장 · 알림 설정을 이 브라우저(localStorage)에서 처리한다
 // 백엔드 없이 동작하고, 응답 모양은 C2 서버 API와 같다 (frontend/API_PROPOSAL.md 4절).
 // C2가 열리면(VITE_GAME_SERVER=on) 이 파일 대신 서버가 같은 규칙으로 계산한다: 예측·정산·순위는 서버만 믿는다
 import { store } from './store.js'
-import { ITEM_BY_ID, SHOP_ITEMS } from './shopItems.js'
+import { ITEM_BY_ID, SHOP_CATEGORIES, SHOP_ITEMS } from './shopItems.js'
+import { itemLabel } from '../../lib/cosmetics.js'
 import { isFinished, isOpen, outcome } from '../../lib/rounds.js'
 import { probOf, topOutcome } from '../../lib/prob.js'
 import {
-  CHECKIN_BONUS, MATCH_STAKES, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL,
+  CHECKIN_BONUS, DEFAULT_STAKE, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, REFILL_BELOW, SEASON_MAX_MULTIPLIER, SIGNUP_BONUS, WEEKLY_REFILL,
   isMatchStake, multiplierOf, payout, seasonMultiplierOf,
 } from '../../lib/points.js'
 import { MODEL_NAME } from '../../lib/model.js'
@@ -64,7 +65,7 @@ function settle(ctx, nick) {
   }
   const pending = Object.values(d.picks).some((b) => b.status === 'pending')
   const week = mondayKey(new Date())
-  if (d.balance < MATCH_STAKES[0] && !pending && d.refillWeek !== week && d.history.length) {
+  if (d.balance < REFILL_BELOW && !pending && d.refillWeek !== week && d.history.length) {
     addHistory(d, 'refill', '주간 기본 지급 (0P 회복)', WEEKLY_REFILL)
     d.refillWeek = week
     changed = true
@@ -90,6 +91,7 @@ function publicMe(ctx) {
   const u = currentProfile(ctx)
   if (!u) return null
   const d = settle(ctx, u.nickname)
+  // 목록에서 빠진 아이템(12-09 e-hex·t-over 등)을 장착하고 있었으면 장착 없음으로 본다
   const equipped = Object.fromEntries(Object.entries(d.equipped).map(([cat, id]) => [cat, ITEM_BY_ID[id] ?? null]))
   const settled = Object.values(d.picks).filter((b) => b.status !== 'pending')
   const won = settled.filter((b) => b.status === 'won')
@@ -224,7 +226,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     return ok(store.get(`alerts:${u.nickname}`, { teamIds: u.teamId ? [u.teamId] : [], lineup: true, bigChange: true, result: false, gameDeadline: true }))
   }
 
-  // 꾸미기 상점
+  // 치장
   if (p === '/api/shop' && method === 'GET') {
     const d = u ? settle(ctx, u.nickname) : null
     return ok({
@@ -241,7 +243,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     if (item.achievement) return fail(409, 'Conflict', 'item: achievement only')
     if (d.owned.includes(item.id)) return fail(409, 'Conflict', 'item: already owned')
     if (d.balance < item.price) return fail(409, 'Conflict', 'balance: insufficient')
-    addHistory(d, 'shop', `꾸미기 상점 · ${item.name} 구매`, -item.price)
+    addHistory(d, 'shop', `치장 · ${itemLabel(item)} 구매`, -item.price)
     d.owned.push(item.id)
     d.equipped[item.category] = item.id
     saveUser(u.nickname, d)
@@ -251,7 +253,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     if (!u) return need()
     const d = settle(ctx, u.nickname)
     const { category, itemId } = body ?? {}
-    if (!['frame', 'emblem', 'title', 'name'].includes(category)) return fail(400, 'Bad Request', 'category: invalid')
+    if (!SHOP_CATEGORIES.includes(category)) return fail(400, 'Bad Request', 'category: invalid')
     if (itemId && (!d.owned.includes(itemId) || ITEM_BY_ID[itemId]?.category !== category)) return fail(409, 'Conflict', 'item: not owned')
     if (itemId) d.equipped[category] = itemId
     else delete d.equipped[category]
@@ -271,7 +273,9 @@ export function gameRoutes(p, q, method, body, ctx) {
       seasonOptions: seasonOptions(ctx),
       seasonDeadline: '2027-01-31T23:59:00Z',
       balance: d?.balance ?? null,
-      rules: { stakes: MATCH_STAKES, minStake: MIN_MATCH_STAKE, stakeStep: MATCH_STAKE_STEP, maxStake: MAX_MATCH_STAKE, seasonStakes: SEASON_STAKES, seasonMaxMultiplier: SEASON_MAX_MULTIPLIER },
+      // 시즌 예측도 예측당 참여 포인트와 같은 범위 (12-09). seasonStakeStep이 있으면 프론트가 범위로 검사한다
+      rules: { defaultStake: DEFAULT_STAKE, minStake: MIN_MATCH_STAKE, stakeStep: MATCH_STAKE_STEP, maxStake: MAX_MATCH_STAKE,
+        seasonMinStake: MIN_MATCH_STAKE, seasonStakeStep: MATCH_STAKE_STEP, seasonMaxStake: MAX_MATCH_STAKE, seasonMaxMultiplier: SEASON_MAX_MULTIPLIER },
       leaderboard: leaderboard(ctx),
     })
   }
@@ -307,7 +311,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     const opt = seasonOptions(ctx).find((o) => o.teamId === Number(body?.teamId))
     const stake = Number(body?.stake)
     if (!opt) return fail(400, 'Bad Request', 'teamId: invalid')
-    if (!SEASON_STAKES.includes(stake)) return fail(400, 'Bad Request', `stake must be one of ${SEASON_STAKES.join(',')}`)
+    if (!isMatchStake(stake)) return fail(400, 'Bad Request', `stake must be a multiple of ${MATCH_STAKE_STEP} between ${MIN_MATCH_STAKE} and ${MAX_MATCH_STAKE}`)
     const refund = d.seasonPick?.status === 'pending' ? d.seasonPick.stake : 0
     if (stake - refund > d.balance) return fail(409, 'Conflict', 'balance: insufficient')
     const name = opt.team?.nameKo ?? opt.label

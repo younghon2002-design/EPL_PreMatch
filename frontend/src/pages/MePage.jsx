@@ -12,13 +12,14 @@ import LoginGate from '../components/common/LoginGate.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ProfileAvatar from '../components/profile/ProfileAvatar.jsx'
 import ProfileName from '../components/profile/ProfileName.jsx'
+import { CATEGORY_LABEL, bgOf } from '../lib/cosmetics.js'
 import RecoveryCode from '../components/profile/RecoveryCode.jsx'
 import styles from './Account.module.css'
 
-const CAT = { frame: '프로필 테두리', emblem: '휘장', title: '칭호', name: '닉네임 색' }
+const CAT = CATEGORY_LABEL
 const CHOICE = (b) => ({ HOME: `${shortName(b.match.home)} 승`, DRAW: '무승부', AWAY: `${shortName(b.match.away)} 승` })[b.choice]
 
-// 마이페이지 (시안 MyPage): 프로필(꾸미기) · 보유 포인트(Deposit) · 진행 중인 예측 · 포인트 내역 · 내 꾸미기 · 프로필 정보
+// 마이페이지 (시안 MyPage): 프로필(치장) · 보유 포인트(Deposit) · 진행 중인 예측 · 포인트 내역 · 내 치장 · 프로필 정보
 function MePage() {
   const { user, ready } = useAuth()
   if (!ready) return <div className="page"><StateMessage kind="loading">불러오는 중입니다</StateMessage></div>
@@ -26,7 +27,7 @@ function MePage() {
     return (
       <div className={`page ${styles.narrow}`}>
         <h1 className="page-title">마이</h1>
-        <LoginGate>프로필을 만들면 보유 포인트와 꾸미기 아이템을 볼 수 있습니다</LoginGate>
+        <LoginGate>프로필을 만들면 보유 포인트와 치장 아이템을 볼 수 있습니다</LoginGate>
         <p className="small muted">
           처음이십니까? <Link to="/signup">닉네임을 정하면</Link> {fmtP(SIGNUP_BONUS)}를 드립니다
         </p>
@@ -34,6 +35,12 @@ function MePage() {
     )
   }
   return <MyPage user={user} />
+}
+
+// 장착한 프로필 배경: 글씨가 읽히게 아래쪽을 살짝 어둡게 덮는다
+const profileBg = (item) => {
+  const bg = bgOf(item)
+  return bg ? { background: `linear-gradient(rgba(14, 17, 22, 0.15), rgba(14, 17, 22, 0.45)), ${bg}` } : undefined
 }
 
 function MyPage({ user }) {
@@ -87,7 +94,7 @@ function MyPage({ user }) {
 
   return (
     <div className="page">
-      <section className={`panel ${styles.profileCard}`} aria-label="내 프로필">
+      <section className={`panel ${styles.profileCard}`} aria-label="내 프로필" style={profileBg(user.equipped?.bg)}>
         <ProfileAvatar frame={user.equipped?.frame} size={96} />
         <div className={styles.profileText}>
           <h1 className="sr-only">{user.nickname} 님의 마이페이지</h1>
@@ -102,7 +109,7 @@ function MyPage({ user }) {
             <span>최고 보상 배수 적중 <strong>{fmtX(s.bestMultiplier)}</strong></span>
           </span>
         </div>
-        <Link to="/shop" className="btn btn-light">꾸미기 상점</Link>
+        <Link to="/shop" className="btn btn-light">치장</Link>
       </section>
 
       <div className="split">
@@ -201,7 +208,7 @@ function MyPage({ user }) {
         <aside>
           <section className="panel" aria-labelledby="inv-title">
             <div className="panel-head">
-              <h2 className="panel-title" id="inv-title">내 꾸미기</h2>
+              <h2 className="panel-title" id="inv-title">내 치장</h2>
               <span className="small muted">눌러서 장착</span>
             </div>
             {owned.length === 0 && <p className="note">아직 산 아이템이 없습니다</p>}
@@ -214,7 +221,7 @@ function MyPage({ user }) {
                   <div className={styles.invItems} role="group" aria-label={label}>
                     {list.map((i) => (
                       <button key={i.id} type="button" className={styles.invItem} aria-pressed={i.equipped} onClick={() => equip(cat, i.equipped ? null : i.id)}>
-                        <span className={styles.swatch} style={{ background: i.color ?? 'var(--accent-text)' }} aria-hidden="true" />
+                        <span className={styles.swatch} style={{ background: bgOf(i) ?? 'var(--accent-text)' }} aria-hidden="true" />
                         {i.name}
                       </button>
                     ))}
@@ -355,7 +362,7 @@ function DeleteRow({ nickname, onDelete }) {
       {open && (
         <div className={styles.acctPanel} role="group" aria-label="프로필 삭제 확인">
           <p>
-            <strong>{nickname}</strong> 프로필을 삭제하면 포인트·예측 기록·꾸미기 아이템이 모두 지워집니다.{' '}
+            <strong>{nickname}</strong> 프로필을 삭제하면 포인트·예측 기록·치장 아이템이 모두 지워집니다.{' '}
             <span className={styles.dangerText}>삭제는 되돌릴 수 없고, 복구 코드로도 다시 불러올 수 없습니다.</span>
           </p>
           <div className={styles.acctBtns}>

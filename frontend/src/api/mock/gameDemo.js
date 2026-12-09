@@ -5,6 +5,7 @@ import { isFinished, outcome } from '../../lib/rounds.js'
 import { probOf, topOutcome } from '../../lib/prob.js'
 import { CHECKIN_BONUS, SIGNUP_BONUS, multiplierOf, payout } from '../../lib/points.js'
 import { addHistory } from '../local/game.js'
+import { itemLabel } from '../../lib/cosmetics.js'
 
 export const PARTICIPANTS = 1203
 const SAMPLE_NAMES = Array.from({ length: 50 }, (_, i) => `[닉네임 ${i + 1}]`)
@@ -62,10 +63,10 @@ function seedDemo(ctx, { store, profiles, saveUser, emptyData, ITEM_BY_ID }) {
     d.picks[m.id] = { choice, stake, multiplier, status: won ? 'won' : 'lost', at: m.kickoffAt }
   })
   for (const day of ['2026-11-17', '2026-11-18', '2026-11-19']) addHistory(d, 'checkin', '출석 보상', CHECKIN_BONUS, `${day}T00:30:00Z`)
-  for (const id of ['e-hex', 'f-silver']) {
+  for (const id of ['e-shield', 'f-silver']) {
     const item = ITEM_BY_ID[id]
     if (d.balance >= item.price) {
-      addHistory(d, 'shop', `꾸미기 상점 · ${item.name} 구매`, -item.price, '2026-11-19T10:00:00Z')
+      addHistory(d, 'shop', `치장 · ${itemLabel(item)} 구매`, -item.price, '2026-11-19T10:00:00Z')
       d.owned.push(id)
       d.equipped[item.category] = id
     }

@@ -44,7 +44,7 @@ export const api = {
   /** 모델 성적 {matchCount, accuracy, logLoss, bootstrap, cumulative, calibration, walkForward, rounds} */
   performance: (signal) => request('/api/predictions/performance', { signal }),
 
-  // ── 프로필 · 포인트 · 예측 게임 · 꾸미기 (C1: src/api/local이 브라우저에서 처리, C2: 서버) ──
+  // ── 프로필 · 포인트 · 예측 게임 · 치장 (C1: src/api/local이 브라우저에서 처리, C2: 서버) ──
   // 프로필 me = {nickname, admin, teamId, team, createdAt, storage, equipped, stats{picks, hits, settled, bestMultiplier, profit}}
   me: (signal) => request('/api/profile', { signal }),
   createProfile: (body) => request('/api/profile', { method: 'POST', body }),
@@ -57,7 +57,7 @@ export const api = {
   restoreProfile: (recoveryCode) => request('/api/profile/restore', { method: 'POST', body: { recoveryCode } }),
   /** C2: 복구 코드 새로 받기 → {recoveryCode}. 예전 코드·다른 기기 로그인이 끊긴다. 429(IP당 분당 10번) */
   newRecoveryCode: () => request('/api/profile/recovery-code', { method: 'POST' }),
-  /** C2: 프로필과 포인트·예측·꾸미기 기록을 모두 지운다 → {}. 쿠키도 지운다. 403(Origin), 401(세션 없음) */
+  /** C2: 프로필과 포인트·예측·치장 기록을 모두 지운다 → {}. 쿠키도 지운다. 403(Origin), 401(세션 없음) */
   deleteProfile: () => request('/api/profile', { method: 'DELETE' }),
   nicknameAvailable: (nickname) => request(`/api/profile/nicknames/check${qs({ nickname })}`, { fresh: true }),
 
@@ -65,7 +65,7 @@ export const api = {
   wallet: (signal) => request('/api/me/wallet', { signal }),
   checkIn: () => request('/api/me/check-in', { method: 'POST' }),
 
-  // 꾸미기 상점: {balance, items[{id, category, name, price, color, shape, tag, achievement, owned, equipped}]}
+  // 치장: {balance, items[{id, category, name, price, color, shape, tag, achievement, owned, equipped}]}
   shop: (signal) => request('/api/shop', { signal }),
   purchase: (itemId) => request(`/api/shop/${itemId}/purchase`, { method: 'POST' }),
   equip: (category, itemId) => request('/api/me/equipped', { method: 'PUT', body: { category, itemId } }),

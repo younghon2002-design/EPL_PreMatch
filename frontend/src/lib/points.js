@@ -1,15 +1,15 @@
-// 예측 게임 포인트 규칙 (가상 포인트: 무료로만 받고 충전·환전·선물 불가, 꾸미기 상점에서만 사용)
+// 예측 게임 포인트 규칙 (가상 포인트: 무료로만 받고 충전·환전·선물 불가, 치장에서만 사용)
 // 용어: 참여 포인트(예측에 쓰는 포인트) × 보상 배수 = 맞혔을 때 받는 포인트
 import { toMultiplier } from './prob.js'
 
 export const SIGNUP_BONUS = 1000
 export const CHECKIN_BONUS = 50
 export const WEEKLY_REFILL = 300 // 0P가 되면 매주 월요일 다시 지급
-export const MATCH_STAKES = [50, 100, 300, 500] // 빠른 선택 칩
+export const REFILL_BELOW = 50 // 이보다 적고 결과를 기다리는 경기 예측이 없으면 매주 다시 지급
+export const DEFAULT_STAKE = 100 // 예측당 참여 포인트 처음 값
 export const MIN_MATCH_STAKE = 10
-export const MATCH_STAKE_STEP = 10 // 경기 예측은 10P 단위로 10~500P (11-30 규칙 변경)
-export const MAX_MATCH_STAKE = 500
-export const SEASON_STAKES = [100, 300, 500, 1000]
+export const MATCH_STAKE_STEP = 10 // 예측당 참여 포인트: 10P 단위로 10~50,000P, 직접 입력 (12-09 시안. 시즌 예측도 같은 범위)
+export const MAX_MATCH_STAKE = 50000
 export const SEASON_MAX_MULTIPLIER = 50 // 시즌 특별 예측 보상 배수 상한 (11-30 규칙 변경)
 
 /** 맞혔을 때 받는 포인트 = 참여 포인트 × 보상 배수 (참여 포인트 포함, 소수점 버림) */
@@ -22,7 +22,7 @@ export const multiplierOf = (p) => toMultiplier(p)
 /** 시즌 특별 예측 배수: 확률이 아주 낮은 팀도 최대 ×50 */
 export const seasonMultiplierOf = (p) => Math.min(multiplierOf(p), SEASON_MAX_MULTIPLIER)
 
-/** 경기 예측 참여 포인트가 규칙에 맞는지 (10P 단위, 10~500P) */
+/** 예측당 참여 포인트가 규칙에 맞는지 (10P 단위, 10~50,000P) */
 export const isMatchStake = (n) => Number.isInteger(n) && n >= MIN_MATCH_STAKE && n <= MAX_MATCH_STAKE && n % MATCH_STAKE_STEP === 0
 
 /** 2.354 → '×2.35' */

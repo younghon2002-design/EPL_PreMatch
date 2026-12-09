@@ -3,14 +3,14 @@ import { api } from '../../api/endpoints.js'
 import { useApi } from '../../hooks/useApi.js'
 import { MODEL_NAME } from '../../lib/model.js'
 import {
-  CHECKIN_BONUS, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout,
+  CHECKIN_BONUS, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, REFILL_BELOW, SEASON_MAX_MULTIPLIER, SIGNUP_BONUS, WEEKLY_REFILL, multiplierOf, payout,
 } from '../../lib/points.js'
 import styles from './Game.module.css'
 
 const steps = (r) => [
-  ['경기 고르기', '예측 참여에서 이번 라운드 주요 매치의 승·무·패 중 하나를 누릅니다. 새로 고른 걸 다시 누르면 빠집니다'],
-  ['포인트 정하기', `오른쪽 내 예측에서 경기당 참여 포인트를 정합니다 (${r.step}P 단위로 ${r.min}~${r.max}P). 새로 고르거나 결과를 바꾼 경기에만 적용됩니다`],
-  ['저장하기', '저장 버튼을 눌러야 예측이 확정됩니다. 킥오프 전까지는 결과를 바꿀 수 있습니다'],
+  ['경기 고르기', '이번 라운드 주요 매치에서 승·무·패 중 하나를 누릅니다. 같은 걸 다시 누르면 빠집니다'],
+  ['포인트 정하기', `오른쪽 아래 내 예측에서 예측당 참여 포인트를 직접 입력합니다. ${r.step}P 단위로 최대 ${r.max.toLocaleString()}P까지 걸 수 있습니다`],
+  ['저장하기', '저장 버튼을 눌러야 예측이 확정됩니다. 킥오프 전까지는 언제든 바꿀 수 있습니다'],
   ['결과 확인', '경기가 끝나면 결과에 따라 포인트가 들어옵니다. 지난 예측은 내 기록에서 볼 수 있습니다'],
 ]
 
@@ -18,7 +18,6 @@ const steps = (r) => [
 const EX_P = 0.58
 const EX_X = multiplierOf(EX_P)
 const EX_WIN = payout(100, EX_X)
-const fmt = (a) => a.map((n) => `${n.toLocaleString()}P`).join(' · ')
 
 // 예측 게임 › 규칙 (시안 GameRules, 11-30): 예측 참여 화면 옆에 있던 포인트 규칙을 따로 풀어 쓴 화면
 function RulesPage() {
@@ -30,7 +29,8 @@ function RulesPage() {
     max: rules.maxStake ?? MAX_MATCH_STAKE,
     step: rules.stakeStep ?? MATCH_STAKE_STEP,
     seasonMax: rules.seasonMaxMultiplier ?? SEASON_MAX_MULTIPLIER,
-    seasonStakes: rules.seasonStakes ?? SEASON_STAKES,
+    // 시즌 참여 포인트를 범위로 받는 서버(seasonStakeStep, 12-09)면 예측당 참여 포인트를 그대로 쓴다. 아니면 서버가 주는 고정 값 목록
+    seasonStakes: rules.seasonStakeStep ? null : rules.seasonStakes ?? null,
   }
   const seasonMax = Number(Number(r.seasonMax).toFixed(2)) // 서버는 50.00(BigDecimal) → ×50으로
   return (
@@ -78,7 +78,11 @@ function RulesPage() {
           <ul className={styles.ruleList}>
             <li>우승 확률 상위 7팀 중 한 팀을 고릅니다. 4팀 아래 '그 외 팀'을 펼치면 3팀이 더 나옵니다</li>
             <li>보상 배수는 <strong>최대 ×{seasonMax}</strong>입니다. 확률이 아주 낮은 팀도 ×{seasonMax}을 넘지 않습니다</li>
-            <li>참여 포인트는 {fmt(r.seasonStakes)} 중에 고르고, 오른쪽 내 예측에서 경기 예측과 함께 저장합니다</li>
+            <li>
+              {r.seasonStakes
+                ? `참여 포인트는 ${r.seasonStakes.map((n) => `${n.toLocaleString()}P`).join(' · ')} 중 하나여야 하고, 경기 예측과 함께 저장합니다`
+                : '참여 포인트는 내 예측의 예측당 참여 포인트를 그대로 쓰고, 경기 예측과 함께 저장합니다'}
+            </li>
             <li>마감 전까지 바꿀 수 있고, 시즌이 끝나면 참여 포인트 × 보상 배수로 정산됩니다</li>
           </ul>
         </section>
@@ -95,11 +99,11 @@ function RulesPage() {
           <h2 id="rules-points">포인트</h2>
           <ul className={styles.ruleList}>
             <li>시작 보상 {SIGNUP_BONUS.toLocaleString()}P · 매일 출석 {CHECKIN_BONUS}P · 예측 적중으로 받습니다</li>
-            <li>50P보다 적고 결과를 기다리는 경기 예측이 없으면(시즌 특별 예측은 상관없습니다) 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다</li>
+            <li>{REFILL_BELOW}P보다 적고 결과를 기다리는 경기 예측이 없으면(시즌 특별 예측은 상관없습니다) 그 주(월요일 시작)에 처음 들어올 때 {WEEKLY_REFILL}P를 다시 드립니다</li>
             <li>돈으로 충전하거나 현금·상품으로 바꿀 수 없고, 다른 사람에게 보낼 수 없습니다</li>
-            <li>꾸미기 상점에서만 씁니다</li>
+            <li>치장에서만 씁니다</li>
           </ul>
-          <Link to="/shop" className="link-btn">꾸미기 상점 가기</Link>
+          <Link to="/shop" className="link-btn">치장하러 가기</Link>
         </section>
 
         <Link to="/game" className={`btn btn-primary ${styles.cta}`}>예측 참여하러 가기</Link>

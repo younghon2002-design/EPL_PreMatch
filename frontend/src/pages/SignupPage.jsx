@@ -154,7 +154,7 @@ function SignupPage() {
           {requiredOk ? `시작하고 ${fmtP(SIGNUP_BONUS)} 받기` : '필수 항목에 동의해 주세요'}
         </button>
       </form>
-      <p className="note">{POINTS_NOTICE}. 꾸미기 상점에서만 씁니다.</p>
+      <p className="note">{POINTS_NOTICE}. 치장에서만 씁니다.</p>
       <p className="note">
         {GAME_SERVER
           ? '닉네임·약관 동의·응원 팀·알림 설정은 서버에 저장됩니다. 가입하면 받는 복구 코드로 다른 기기에서도 다시 불러올 수 있습니다.'

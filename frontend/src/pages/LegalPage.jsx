@@ -1,6 +1,6 @@
 import { GAME_SERVER } from '../api/local/index.js'
 import { formatDate } from '../lib/time.js'
-import { MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER, SEASON_STAKES } from '../lib/points.js'
+import { MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, SEASON_MAX_MULTIPLIER } from '../lib/points.js'
 import styles from './LegalPage.module.css'
 
 const NAV = [
@@ -80,7 +80,7 @@ function LegalPage() {
               <span className="small muted">시행일 {formatDate(EFFECTIVE_DATE)}</span>
             </div>
             <ul className={styles.rules}>
-              <li>EPLPLUS는 프리미어리그 경기의 승무패 확률(통계 모델)과 경기·팀·선수 정보를 보여 주는 비상업 학습 목적의 수업 프로젝트입니다. 예측 게임 참여·꾸미기·알림 설정에는 프로필이 필요합니다</li>
+              <li>EPLPLUS는 프리미어리그 경기의 승무패 확률(통계 모델)과 경기·팀·선수 정보를 보여 주는 비상업 학습 목적의 수업 프로젝트입니다. 예측 게임 참여·치장·알림 설정에는 프로필이 필요합니다</li>
               <li>
                 프로필은 만 14세 이상이 이 약관과 포인트 규칙에 동의하고 닉네임으로 만듭니다.{' '}
                 {GAME_SERVER
@@ -94,11 +94,11 @@ function LegalPage() {
             <h3 className={styles.h3}>예측 게임 포인트 규칙</h3>
             <ul className={styles.rules}>
               <li>포인트는 시작 보상 1,000P, 매일 출석 50P, 예측 적중으로만 받습니다. 50P보다 적고 결과를 기다리는 경기 예측이 없으면(시즌 특별 예측은 상관없습니다) 그 주(월요일 시작)에 처음 들어올 때 300P를 드립니다</li>
-              <li>경기마다 {MATCH_STAKE_STEP}P 단위로 {MIN_MATCH_STAKE}~{MAX_MATCH_STAKE}P를 정해 참여합니다. 맞히면 참여 포인트 × 보상 배수(소수점 버림)를 받고, 틀리면 참여 포인트는 사라집니다</li>
-              <li>시즌 특별 예측은 우승 확률 상위 7팀 중 한 팀을 {SEASON_STAKES.map((n) => `${n.toLocaleString()}P`).join('·')} 중 하나로 고릅니다. 보상 배수는 최대 ×{SEASON_MAX_MULTIPLIER}입니다</li>
+              <li>예측마다 {MATCH_STAKE_STEP}P 단위로 {MIN_MATCH_STAKE}~{MAX_MATCH_STAKE.toLocaleString()}P를 정해 참여합니다. 맞히면 참여 포인트 × 보상 배수(소수점 버림)를 받고, 틀리면 참여 포인트는 사라집니다</li>
+              <li>시즌 특별 예측은 우승 확률 상위 7팀 중 한 팀을 고르고, 경기 예측과 같은 예측당 참여 포인트를 겁니다. 보상 배수는 최대 ×{SEASON_MAX_MULTIPLIER}입니다</li>
               <li>보상 배수 = 1 ÷ (모델 확률 × 1.05)이고, 예측한 시점 값으로 고정됩니다. 킥오프 전까지 바꿀 수 있습니다</li>
               <li>랭킹은 예측 순이익(받은 포인트 − 참여 포인트) 순입니다. 출석·시작 보상은 랭킹에 들어가지 않습니다</li>
-              <li>포인트는 꾸미기 상점에서만 씁니다. 충전·환불·현금화·선물은 없습니다</li>
+              <li>포인트는 치장에서만 씁니다. 충전·환불·현금화·선물은 없습니다</li>
             </ul>
           </section>
           <section id="privacy" className="panel">
@@ -138,7 +138,7 @@ function LegalPage() {
               <li>
                 파기:{' '}
                 {GAME_SERVER
-                  ? '프로필을 삭제하면 닉네임·동의 여부·응원 팀·알림 설정·예측 기록·포인트 내역·꾸미기 아이템·로그인 세션을 데이터베이스에서 바로 함께 지웁니다. 데이터베이스 자동 백업(1일 보관)에는 하루가량 더 남을 수 있습니다'
+                  ? '프로필을 삭제하면 닉네임·동의 여부·응원 팀·알림 설정·예측 기록·포인트 내역·치장 아이템·로그인 세션을 데이터베이스에서 바로 함께 지웁니다. 데이터베이스 자동 백업(1일 보관)에는 하루가량 더 남을 수 있습니다'
                   : '브라우저의 사이트 데이터를 지우면 프로필·포인트·예측 기록이 함께 사라집니다'}
               </li>
               <li>

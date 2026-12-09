@@ -37,7 +37,7 @@ function App() {
         <Route path="news" element={<NewsPage />} />
         {/* 일정 탭은 홈으로 합침 (11-29). 예전 주소·즐겨찾기는 홈 시즌 일정으로 */}
         <Route path="fixtures" element={<Navigate to="/#schedule" replace />} />
-        <Route path="results" element={<ResultsPage />} />
+        <Route path="results" element={<ResultsPage />} /> {/* 결과 탭은 홈 일정으로 합침 (12-09) */}
         <Route path="standings" element={<StandingsPage />} />
         <Route path="simulation" element={<SimulationPage />} />
         <Route path="matches/:id" element={<MatchDetailPage />} />
