@@ -8,10 +8,11 @@ export const MAIN_MENU = [
     icon: 'trophy',
     to: '/',
     // 이 주소들에 있으면 '리그'가 켜진다
-    paths: ['/', '/news', '/results', '/standings', '/simulation', '/matches'],
+    paths: ['/', '/best-xi', '/news', '/results', '/standings', '/simulation', '/matches'],
     hero: { title: 'Premier League', kicker: 'season', titleFont: 'league', logo: true }, // 알림 받기 버튼은 발송이 생길 때까지 숨김
     tabs: [
       { label: '일정 · 결과', to: '/' },   // 홈 = 주요 매치 + 시즌 일정·결과 (일정 탭 11-29, 결과 탭 12-09에 합침)
+      { label: '베스트 11', to: '/best-xi' },   // 12-09 팀 탭에서 옮김 (주소 그대로)
       { label: '뉴스', to: '/news' },
       { label: '순위', to: '/standings' },
       { label: '시즌 예측', to: '/simulation' },
@@ -23,13 +24,12 @@ export const MAIN_MENU = [
     short: '팀',
     icon: 'shield',
     to: '/teams',
-    paths: ['/teams', '/matchup', '/players', '/best-xi'],
+    paths: ['/teams', '/matchup', '/players'],
     hero: { title: '팀', kicker: '20개 구단 · 상대 수준을 보정한 공격력·수비력과 Elo' },
     tabs: [
       { label: '팀 레이팅', to: '/teams' },
       { label: '가상 매치업', to: '/matchup' },
       { label: '선수 순위', to: '/players' },   // 12-09 시안
-      { label: '베스트 11', to: '/best-xi' },
     ],
   },
   {

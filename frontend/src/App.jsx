@@ -36,6 +36,7 @@ function App() {
       <Route element={<AppLayout />}>
         {/* 리그 */}
         <Route index element={<HomePage />} />
+        <Route path="best-xi" element={<BestXiPage />} /> {/* 12-09 팀 탭에서 리그 탭으로 옮김 (주소 그대로) */}
         <Route path="news" element={<NewsPage />} />
         {/* 일정 탭은 홈으로 합침 (11-29). 예전 주소·즐겨찾기는 홈 시즌 일정으로 */}
         <Route path="fixtures" element={<Navigate to="/#schedule" replace />} />
@@ -48,7 +49,6 @@ function App() {
         <Route path="matchup" element={<MatchupPage />} />
         <Route path="teams/:id" element={<TeamPage />} />
         <Route path="players" element={<PlayersPage />} />
-        <Route path="best-xi" element={<BestXiPage />} />
         <Route path="players/:id" element={<PlayerPage />} />
         {/* 예측 게임 */}
         <Route path="game" element={<GamePage />} />
