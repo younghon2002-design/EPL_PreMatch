@@ -23,3 +23,10 @@
   font-weight: 700;
   border-bottom-color: var(--text);
 }
+
+/* 좁은 화면: 탭 5개(리그 · 예측 게임)가 잘리지 않게 간격만 줄인다. 그래도 넘치면 위의 가로 스크롤 */
+@media (max-width: 420px) {
+  .tabs {
+    gap: 20px;
+  }
+}
