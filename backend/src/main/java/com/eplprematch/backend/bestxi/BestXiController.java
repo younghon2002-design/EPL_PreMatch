@@ -1,9 +1,12 @@
 package com.eplprematch.backend.bestxi;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
@@ -16,12 +19,15 @@ import org.springframework.web.server.ResponseStatusException;
 import com.eplprematch.backend.bestxi.BestXiQuery.Header;
 import com.eplprematch.backend.bestxi.BestXiQuery.PickRow;
 import com.eplprematch.backend.bestxi.BestXiQuery.PlayerRow;
+import com.eplprematch.backend.bestxi.BestXiQuery.RoundWindow;
 import com.eplprematch.backend.bestxi.BestXiQuery.SelectionRow;
 import com.eplprematch.backend.bestxi.BestXiViews.Overview;
 import com.eplprematch.backend.bestxi.BestXiViews.Pick;
 import com.eplprematch.backend.bestxi.BestXiViews.RoundDetail;
 import com.eplprematch.backend.bestxi.BestXiViews.Selection;
 import com.eplprematch.backend.bestxi.BestXiViews.TopPlayer;
+import com.eplprematch.backend.bestxi.UsualPosition.Slot;
+import com.eplprematch.backend.bestxi.UsualPosition.Spot;
 import com.eplprematch.backend.common.ItemsResponse;
 import com.eplprematch.backend.config.AppProperties;
 import com.eplprematch.backend.player.PlayerPhoto;
@@ -105,14 +111,25 @@ class BestXiController {
 		if (header.isEmpty()) {
 			return Optional.empty();
 		}
+		Header h = header.get();
 		Map<Integer, TeamSummary> teamById = teams.byId();
 		List<PickRow> rows = query.picks(season, round);
+		RoundWindow window = new RoundWindow(round, h.deadlineAt(),
+				query.deadline(season, round + 1).orElse(null));
+		List<Integer> ids = rows.stream().map((r) -> r.player().id()).toList();
+		List<Integer> apiIds = rows.stream().map((r) -> r.player().apifootballId()).filter(Objects::nonNull).toList();
+		Map<Integer, List<BigDecimal>> ratings = query.ratings(season, window, apiIds);
+		List<List<Slot>> lineups = query.actualLineups(season, window, ids, apiIds);
 		List<Pick> picks = rows.stream().map((r) -> {
 			PlayerRow p = r.player();
+			BigDecimal rating = (p.apifootballId() != null) ? rating(ratings.getOrDefault(p.apifootballId(), List.of()))
+					: null;
+			Optional<Spot> usual = UsualPosition.usual(lineups, p.id(), p.apifootballId())
+				.flatMap(UsualPosition.Usual::forApi);
 			return new Pick(r.slot(), r.points(), p.id(), p.webName(), p.nameKo(), p.position(),
-					teamById.get(p.teamId()), PlayerPhoto.url(p.apifootballId()), p.shirtNumber());
+					teamById.get(p.teamId()), PlayerPhoto.url(p.apifootballId()), p.shirtNumber(), rating,
+					usual.map(Spot::x).orElse(null), usual.map(Spot::y).orElse(null));
 		}).toList();
-		Header h = header.get();
 		PlayerRow top = rows.stream()
 			.map(PickRow::player)
 			.filter((p) -> p.id() == h.topPlayerId())
@@ -123,6 +140,20 @@ class BestXiController {
 		int total = rows.stream().mapToInt(PickRow::points).sum();
 		return Optional.of(new RoundDetail(season, round, BASIS, h.deadlineAt(), formation(picks), total, topPlayer,
 				picks));
+	}
+
+	/**
+	 * 그 라운드 경기 평점 → 한 값. null(뛰었지만 평점 없음)은 빼고 원래 값(소수 둘째 자리)을 평균한 뒤 한 번만 소수 첫째 자리 HALF_UP으로
+	 * 반올림한다(7.35 → 7.4, 7.35·8.10 → 7.725 → 7.7). 하나도 없으면 null
+	 */
+	static BigDecimal rating(List<BigDecimal> ratings) {
+		List<BigDecimal> rated = ratings.stream().filter(Objects::nonNull).toList();
+		if (rated.isEmpty()) {
+			return null;
+		}
+		return rated.stream()
+			.reduce(BigDecimal.ZERO, BigDecimal::add)
+			.divide(BigDecimal.valueOf(rated.size()), 1, RoundingMode.HALF_UP);
 	}
 
 	/** 선정 당시 포지션을 센 DEF-MID-FWD (예: 4-5-1). position은 화면 자리 순서일 뿐이라 쓰지 않는다 */

@@ -1,5 +1,6 @@
 package com.eplprematch.backend.bestxi;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -29,9 +30,14 @@ public final class BestXiViews {
 
 	}
 
-	/** 베스트 11 한 자리. points·position·team은 선정 당시 값(스냅숏), 이름·사진·등번호는 지금 players 값 */
+	/**
+	 * 베스트 11 한 자리. points·position·team은 선정 당시 값(스냅숏), 이름·사진·등번호는 지금 players 값. 12-09부터 끝에 셋:
+	 * rating은 그 라운드에 뛴 경기의 API-Football 평점(두 경기면 평균, 소수 첫째 자리 HALF_UP, 평점이 없거나 짝이 없으면 null),
+	 * usualX·usualY는 그 라운드까지 이번 시즌 실제 선발 grid로 구한 평소 자리(0~1, x 0 = 그 팀 왼쪽, y 0 = 골키퍼, 소수 셋째 자리,
+	 * 선발 3경기 미만이면 null. 정의는 UsualPosition)
+	 */
 	public record Pick(int slot, int points, Integer id, String webName, String nameKo, String position,
-			TeamSummary team, String photoUrl, Short shirtNumber) {
+			TeamSummary team, String photoUrl, Short shirtNumber, BigDecimal rating, Double usualX, Double usualY) {
 
 	}
 
