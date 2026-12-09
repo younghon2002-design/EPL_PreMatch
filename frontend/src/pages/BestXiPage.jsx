@@ -133,7 +133,7 @@ function XiToken({ p, short, best }) {
         <span className={styles.crest}><TeamBadge team={p.team} size={16} /></span>
         <span className={styles.rate}>
           <RatingChip rating={p.rating} className={`${styles.chip} ${p.rating == null ? styles.chipNone : ''}`}>
-            {p.rating == null ? '–' : `${fmtRating(p.rating)}${best ? ' ★' : ''}`}
+            {fmtRating(p.rating)}{p.rating != null && best ? ' ★' : ''}
           </RatingChip>
         </span>
       </span>
@@ -231,7 +231,7 @@ function RatingRanks({ players, best }) {
             </span>
             <span className={styles.rankPos}>{p.posShort}</span>
             <RatingChip rating={p.rating} className={`${styles.rankRate} ${p.rating == null ? styles.chipNone : ''}`}>
-              {p.rating == null ? '–' : `${fmtRating(p.rating)}${best?.slot === p.slot ? ' ★' : ''}`}
+              {fmtRating(p.rating)}{p.rating != null && best?.slot === p.slot ? ' ★' : ''}
             </RatingChip>
           </>
         )
