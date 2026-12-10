@@ -383,6 +383,8 @@ Baker. FPL 생년월일만 있다. 선수 정보 필드는 빼지 않고 `null`�
 
 스쿼드·주요 선발·결장·핵심 선수는 한두 명씩만 보였다.
 
+> 주요 선발 선수의 `usualX`·`usualY`(평소 자리)는 12-11에 더한 필드라 이 호출에는 없었다. 값은 [2-2b-examples.md](2-2b-examples.md) 1절과 같은 설명용 값이다(3경기 미만이면 `null`).
+
 ```json
 {
   "team": …,
@@ -400,7 +402,9 @@ Baker. FPL 생년월일만 있다. 선수 정보 필드는 빼지 않고 `null`�
           "minutes": 270,
           "nameKo": "애덤스",
           "photoUrl": "https://media.api-sports.io/football/players/910013.png",
-          "shirtNumber": 9
+          "shirtNumber": 9,
+          "usualX": 0.417,
+          "usualY": 1.0
         }
       ]
     }
