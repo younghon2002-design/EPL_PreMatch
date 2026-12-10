@@ -332,7 +332,7 @@
 
 .fee_free {
   background: #ecfdf5;
-  color: #059669;
+  color: var(--accent);
 }
 
 .fee_other {

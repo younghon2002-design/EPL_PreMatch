@@ -20,10 +20,10 @@
   --text: #0f172a;
   --text-2: #334155;
   --text-3: #475569;
-  --text-muted: #64748b;
+  --text-muted: #475569;   /* 12-11 대비: 작은 회색 설명도 4.5:1 이상 (#64748b → #475569) */
 
   /* 강조 (에메랄드) */
-  --accent: #059669;
+  --accent: #047857;        /* 12-11 대비: 초록 글씨·링크·평점 칩 바탕 4.5:1 이상 (#059669 → #047857) */
   --accent-strong: #047857;
   --accent-bg: #ecfdf5;
   --accent-text: #047857;
@@ -41,12 +41,12 @@
   /* 상태 */
   --success: #047857;
   --success-bg: #ecfdf5;
-  --danger: #dc2626;
+  --danger: #b91c1c;        /* 12-11 대비 (#dc2626 → #b91c1c) */
   --danger-bg: #fef2f2;
-  --warning: #b45309;
+  --warning: #92400e;       /* 12-11 대비 (#b45309 → #92400e) */
   --warning-bg: #fffbeb;
   --warm-panel: #fffbeb;
-  --gold: #b45309;
+  --gold: #92400e;          /* 12-11 대비: 보상 배수·포인트 글씨 (#b45309 → #92400e) */
   --gold-bg: #fef3c7;
   --gold-muted: #92400e;
   --warm-border: #fde68a;
