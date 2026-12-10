@@ -87,7 +87,7 @@
 .groupTitle span {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .grid {
@@ -218,7 +218,7 @@
 }
 
 .buy > div span {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .ok,

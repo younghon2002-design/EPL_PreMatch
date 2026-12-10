@@ -3,7 +3,17 @@
   min-width: 26px;
   padding-left: 8px;
   border-left: 3px solid transparent;
-  font-weight: 700;
+  font-weight: 800;
+}
+
+/* 순위표 글씨: 숫자를 한 단계 굵고 진하게 (12-11 가독성) */
+.table {
+  font-weight: 600;
+  color: var(--text);
+}
+
+:global(.tbl).table th {
+  font-size: 13px;
 }
 
 .zCl {
@@ -11,7 +21,7 @@
 }
 
 .zUel {
-  border-left-color: var(--text-muted);
+  border-left-color: var(--zone-uel);
 }
 
 .zRel {
@@ -23,7 +33,7 @@
   align-items: center;
   gap: 10px;
   color: var(--text);
-  font-weight: 700;
+  font-weight: 800;
   text-decoration: none;
 }
 
@@ -37,7 +47,8 @@
   gap: 16px;
   margin: 14px 0 0;
   font-size: 12.5px;
-  color: var(--text-3);
+  font-weight: 600;
+  color: var(--text-2);
 }
 
 .legend span {
@@ -50,7 +61,7 @@
 }
 
 .uel {
-  border-color: var(--text-muted);
+  border-color: var(--zone-uel);
 }
 
 .rel {

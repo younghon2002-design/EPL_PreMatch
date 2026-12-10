@@ -127,7 +127,7 @@ function ShopPage() {
                       <span className={i.achievement ? styles.ach : i.owned ? 'muted' : styles.price}>
                         {i.achievement ? '업적' : i.owned ? '보유 중' : fmtP(i.price)}
                       </span>
-                      <span className="muted">{i.achievement ?? i.tag ?? ''}</span>
+                      <span className="sub">{i.achievement ?? i.tag ?? ''}</span>
                     </span>
                   </button>
                 ))}

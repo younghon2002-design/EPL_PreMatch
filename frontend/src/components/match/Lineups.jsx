@@ -235,7 +235,7 @@ function TeamHead({ team, side, flip, children }) {
     <div className={`${styles.head} ${flip ? styles.headFlip : ''}`}>
       <TeamBadge team={team} size={26} />
       <strong className={styles.teamName}>{team.nameKo}</strong>
-      <span className="small muted">{side}</span>
+      <span className="small sub">{side}</span>
       <span className={styles.headRight}>{children}</span>
     </div>
   )

@@ -16,7 +16,7 @@
 
 .label {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -46,7 +46,7 @@
 }
 
 .draw .pct {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .away .pct {

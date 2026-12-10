@@ -37,7 +37,7 @@ function ModelPage() {
       <h1 className="sr-only">{MODEL_NAME} 모델</h1>
       <div className="head-row">
         <Segmented label="보기" value={view} onChange={setView} options={VIEWS} />
-        <span className="small muted">2026/27 시즌{lastFinished ? ` · ${lastFinished.matchday}라운드까지` : ''}</span>
+        <span className="small sub">2026/27 시즌{lastFinished ? ` · ${lastFinished.matchday}라운드까지` : ''}</span>
       </div>
       {/* 오른쪽(작동 원리)은 오른쪽에서, 왼쪽(성적)은 왼쪽에서 들어온다 */}
       {view === 'how' ? (

@@ -1,15 +1,14 @@
 /* 두 팀 피치 (가로). 760px 이하에서는 세로로 */
 .pitch {
-  --line: rgb(5 150 105 / 0.25);
+  --line: var(--pitch-line);
   position: relative;
   display: flex;
   min-height: 440px;
   padding: 10px 4px;
   border-radius: var(--radius);
-  background:
-    repeating-linear-gradient(90deg, rgb(5 150 105 / 0.04) 0 56px, transparent 56px 112px),
-    #e3f1e8;
-  border: 1px solid #bfdccb;
+  background: repeating-linear-gradient(90deg, var(--pitch-a) 0 56px, var(--pitch-b) 56px 112px);
+  border: 2px solid var(--pitch-edge);
+  box-shadow: var(--pitch-shade);
   overflow: hidden;
 }
 
@@ -18,7 +17,7 @@
 .circle,
 .box {
   position: absolute;
-  border: 1px solid var(--line);
+  border: 2px solid var(--line);
   pointer-events: none;
 }
 
@@ -26,7 +25,7 @@
   top: 0;
   bottom: 0;
   left: 50%;
-  border-width: 0 0 0 1px;
+  border-width: 0 0 0 2px;
 }
 
 .circle {
@@ -101,9 +100,7 @@
     flex-direction: column-reverse; /* 홈이 아래 */
     min-height: 640px;
     padding: 6px 2px;
-    background:
-      repeating-linear-gradient(180deg, rgb(5 150 105 / 0.04) 0 40px, transparent 40px 80px),
-      #e3f1e8;
+    background: repeating-linear-gradient(180deg, var(--pitch-a) 0 40px, var(--pitch-b) 40px 80px);
   }
 
   .mid {
@@ -111,7 +108,7 @@
     bottom: auto;
     left: 0;
     right: 0;
-    border-width: 1px 0 0;
+    border-width: 2px 0 0;
   }
 
   .circle {
@@ -129,14 +126,14 @@
 
   .boxHome {
     bottom: -1px;
-    border: 1px solid var(--line);
+    border: 2px solid var(--line);
     border-bottom: 0;
   }
 
   .boxAway {
     top: -1px;
     right: auto;
-    border: 1px solid var(--line);
+    border: 2px solid var(--line);
     border-top: 0;
   }
 

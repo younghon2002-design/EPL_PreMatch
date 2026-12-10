@@ -96,7 +96,7 @@ function TeamStatsPage() {
           <section className="panel" aria-labelledby="form-title">
             <div className={styles.cardHead}>
               <h2 className="panel-title" id="form-title">최근 {recent.length}경기</h2>
-              <span className="small muted">승점 <strong>{recent.reduce((s, g) => s + (g.result === 'W' ? 3 : g.result === 'D' ? 1 : 0), 0)}</strong> / {recent.length * 3} · 오른쪽이 최근</span>
+              <span className="small sub">승점 <strong>{recent.reduce((s, g) => s + (g.result === 'W' ? 3 : g.result === 'D' ? 1 : 0), 0)}</strong> / {recent.length * 3} · 오른쪽이 최근</span>
             </div>
             <div className={styles.form5}>
               {[...recent].reverse().map((g) => (
@@ -123,7 +123,7 @@ function TeamStatsPage() {
               </div>
               {rating.top?.length > 0 && (
                 <>
-                  <span className="small muted">평점 상위 선수</span>
+                  <span className="small sub">평점 상위 선수</span>
                   <ol className={styles.topList}>
                     {rating.top.map((t, i) => {
                       const p = normalizePlayer(t.player)

@@ -49,11 +49,11 @@ function PlayersPage() {
                 <PlayerAvatar player={p} size={52} className={styles.face} />
                 <span className={styles.who}>
                   <strong>{p.name}</strong>
-                  <span className="small muted">{p.team ? shortName(p.team) : ''} · {POS_KO[p.position] ?? p.position}</span>
+                  <span className="small sub">{p.team ? shortName(p.team) : ''} · {POS_KO[p.position] ?? p.position}</span>
                 </span>
                 <span className={styles.big}>
                   <strong>{p.value}</strong>
-                  <span className="small muted">{unit}</span>
+                  <span className="small sub">{unit}</span>
                 </span>
               </Link>
             ))}
@@ -92,9 +92,9 @@ function PlayersPage() {
                         )}
                       </td>
                       {COLS.map(([k]) => (
-                        <td key={k} className={`num ${k === sort ? styles.onCell : 'muted'}`}>{p[k]}</td>
+                        <td key={k} className={`num ${k === sort ? styles.onCell : 'sub'}`}>{p[k]}</td>
                       ))}
-                      <td className="num muted">{(p.minutes ?? 0).toLocaleString()}분</td>
+                      <td className="num sub">{(p.minutes ?? 0).toLocaleString()}분</td>
                     </tr>
                   ))}
                 </tbody>
@@ -114,7 +114,7 @@ function PlayerCell({ p }) {
       <PlayerAvatar player={p} size={32} className={styles.face} />
       <span className={styles.who}>
         <strong>{p.name}</strong>
-        <span className="small muted">{POS_KO[p.position] ?? p.position}</span>
+        <span className="small sub">{POS_KO[p.position] ?? p.position}</span>
       </span>
     </>
   )

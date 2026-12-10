@@ -99,7 +99,7 @@ function MyPage({ user }) {
         <div className={styles.profileText}>
           <h1 className="sr-only">{user.nickname} 님의 마이페이지</h1>
           <ProfileName nickname={user.nickname} equipped={user.equipped} />
-          <span className="small muted">
+          <span className="small sub">
             {formatShortDate(user.createdAt)} 시작
             {user.team ? ` · 응원 팀 ${user.team.nameKo}` : ''}
           </span>
@@ -156,7 +156,7 @@ function MyPage({ user }) {
                     <Link to={`/matches/${b.match.id}`} className={styles.openMatch}>{b.match.home.nameKo} vs {b.match.away.nameKo}</Link>
                     <span>내 예측 <strong>{CHOICE(b)}</strong> · 보상 {fmtX(b.multiplier)}</span>
                     <span>{fmtP(b.stake)} → <strong className={styles.accent}>{fmtP(b.payout)}</strong></span>
-                    <span className="small muted">{formatShortDateTime(b.match.kickoffAt)}</span>
+                    <span className="small sub">{formatShortDateTime(b.match.kickoffAt)}</span>
                   </li>
                 ))}
                 {seasonPick && (
@@ -164,7 +164,7 @@ function MyPage({ user }) {
                     <Link to="/game" className={styles.openMatch}>시즌 특별 예측 · 우승팀</Link>
                     <span>내 예측 <strong>{seasonPick.name}</strong> · 보상 {fmtX(seasonPick.multiplier)}</span>
                     <span>{fmtP(seasonPick.stake)} → <strong className={styles.accent}>{fmtP(payout(seasonPick.stake, seasonPick.multiplier))}</strong></span>
-                    <span className="small muted">시즌 종료 후</span>
+                    <span className="small sub">시즌 종료 후</span>
                   </li>
                 )}
               </ul>
@@ -189,13 +189,13 @@ function MyPage({ user }) {
                   <tbody>
                     {w.history.map((h, i) => (
                       <tr key={i}>
-                        <td className="muted">{formatShortDate(h.at)}</td>
+                        <td className="sub">{formatShortDate(h.at)}</td>
                         <td className={styles.histText}>{h.text}</td>
                         <td className={`num strong ${h.delta > 0 ? styles.plus : h.delta < 0 ? styles.minus : 'muted'}`}>
                           {h.delta > 0 ? '+' : h.delta < 0 ? '−' : ''}
                           {fmtP(Math.abs(h.delta))}
                         </td>
-                        <td className="num muted">{fmtP(h.balance)}</td>
+                        <td className="num sub">{fmtP(h.balance)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -235,8 +235,8 @@ function MyPage({ user }) {
           <section className="panel" aria-labelledby="acct-title">
             <h2 className="panel-title" id="acct-title">프로필 정보</h2>
             <ul className={`list-plain ${styles.acct}`}>
-              <li><span>닉네임</span><span className="muted">{user.nickname}</span></li>
-              <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
+              <li><span>닉네임</span><span className="sub">{user.nickname}</span></li>
+              <li><span>응원 팀</span><span className="sub">{user.team?.nameKo ?? '없음'}</span></li>
               <li><Link to="/game/me">내 예측 게임 기록 <Icon name="chevron" size={16} /></Link></li>
               {/* 알림 설정은 발송 기능이 생길 때까지 숨김 (12-10 메뉴 개편) */}
               {user.storage === 'server' && (

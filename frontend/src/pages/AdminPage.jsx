@@ -80,7 +80,7 @@ function Admin() {
               <tbody>
                 {data.runs.map((r) => (
                   <tr key={r.at + r.job}>
-                    <td className="muted">{formatShortDateTime(r.at)}</td>
+                    <td className="sub">{formatShortDateTime(r.at)}</td>
                     <td className="strong">{r.job}</td>
                     <td>
                       <span className={`badge ${RESULT[r.result][1]}`}>{RESULT[r.result][0]}</span> <span className="small muted">{r.note}</span>
@@ -145,7 +145,7 @@ function Admin() {
                       {a.status === 'out' ? '확정 · 반영됨' : '의심 · 확정 대기'}
                     </span>
                   </td>
-                  <td className="muted">{a.source || '—'}</td>
+                  <td className="sub">{a.source || '—'}</td>
                 </tr>
               ))}
             </tbody>

@@ -79,7 +79,7 @@ function LoginPage() {
               <li key={p.nickname}>
                 <span>
                   <strong>{p.nickname}</strong>
-                  <span className="small muted"> · {formatShortDate(p.createdAt)} 시작</span>
+                  <span className="small sub"> · {formatShortDate(p.createdAt)} 시작</span>
                 </span>
                 {user?.nickname === p.nickname ? (
                   <span className="badge badge-accent">사용 중</span>

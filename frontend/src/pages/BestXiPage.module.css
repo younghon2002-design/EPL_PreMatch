@@ -37,8 +37,9 @@
   aspect-ratio: 560 / 740;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background: repeating-linear-gradient(180deg, #e3f1e8 0 10%, #d9ecdf 10% 20%);
-  border: 1px solid #bfdccb;
+  background: repeating-linear-gradient(180deg, var(--pitch-a) 0 10%, var(--pitch-b) 10% 20%);
+  border: 2px solid var(--pitch-edge);
+  box-shadow: var(--pitch-shade);
 }
 
 .touch,
@@ -48,7 +49,7 @@
 .goalBox {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid rgb(5 150 105 / 0.35);
+  border: 2px solid var(--pitch-line);
 }
 
 .touch {
@@ -282,7 +283,7 @@
   margin-top: 12px;
   max-width: 560px;
   font-size: 12.5px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .legendTones {
@@ -355,7 +356,7 @@
 
 .topMeta {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .top .topRate {
@@ -469,7 +470,7 @@
 .rankNo {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-2);
   text-align: right;
 }
 
@@ -490,13 +491,13 @@
 .rankWho span {
   flex: none;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .rankPos {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .rankRow .rankRate {

@@ -163,7 +163,7 @@ function Squad({ squad }) {
       <div className={styles.squad}>
         {SQUAD_GROUPS.map(([key, label]) => (
           <div key={key}>
-            <h3 className={styles.squadTitle}>{label} <span className="muted">{squad[key]?.length ?? 0}</span></h3>
+            <h3 className={styles.squadTitle}>{label} <span className="sub">{squad[key]?.length ?? 0}</span></h3>
             <ul className="list-plain">
               {(squad[key] ?? []).map(normalizePlayer).map((p) => (
                 <li key={p.id} className={styles.squadItem}>
@@ -199,7 +199,7 @@ function Transfers({ transfers }) {
           const list = transfers[key] ?? []
           return (
             <div key={key}>
-              <h3 className={`${styles.squadTitle} ${styles[`tr_${key}`]}`}>{label} <span className="muted">{list.length}</span></h3>
+              <h3 className={`${styles.squadTitle} ${styles[`tr_${key}`]}`}>{label} <span className="sub">{list.length}</span></h3>
               {list.length === 0 ? (
                 <p className="note">없습니다</p>
               ) : (
@@ -294,7 +294,7 @@ function NextMatch({ match: m, team }) {
   const theirs = pct ? (home ? pct[2] : pct[0]) : null
   return (
     <Link to={`/matches/${m.id}`} className={`panel fx-card ${styles.next}`}>
-      <span className="small muted">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
+      <span className="small sub">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
       <strong className={styles.nextTitle}>
         <span className={styles.vs}>vs</span>
         <TeamBadge team={opp} size={40} />

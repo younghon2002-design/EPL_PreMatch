@@ -29,7 +29,7 @@ function RankingPage() {
           <div>
             <h1 className="page-title">랭킹</h1>
           </div>
-          {data.participants !== null && <span className="small muted">참여자 {data.participants.toLocaleString()}명</span>}
+          {data.participants !== null && <span className="small sub">참여자 {data.participants.toLocaleString()}명</span>}
         </div>
 
         <section className={styles.summary} aria-label="내 순위와 기준선">

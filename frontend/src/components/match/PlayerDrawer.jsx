@@ -31,7 +31,7 @@ function PlayerDrawer({ matchId, playerId, onClose }) {
       <aside className={styles.drawer} role="dialog" aria-modal="true" aria-label={p ? `${p.name} 경기 기록` : '선수 기록'}
         onClick={(e) => e.stopPropagation()}>
         <div className={styles.bar}>
-          <span className="small muted">선수 기록</span>
+          <span className="small sub">선수 기록</span>
           <button ref={closeBtn} type="button" className={styles.close} onClick={onClose} aria-label="닫기">
             <Icon name="close" size={18} />
           </button>
@@ -52,8 +52,8 @@ function PlayerDrawer({ matchId, playerId, onClose }) {
                     {p.name}
                     {p.nameEn && <span className={styles.nameEn} lang="en">{p.nameEn}</span>}
                   </h2>
-                  <p className="small muted">{p.team?.nameKo} · {POS_KO[p.position] ?? p.position ?? '포지션 정보 없음'}</p>
-                  {profileLine(p) && <p className="small muted">{profileLine(p)}</p>}
+                  <p className="small sub">{p.team?.nameKo} · {POS_KO[p.position] ?? p.position ?? '포지션 정보 없음'}</p>
+                  {profileLine(p) && <p className="small sub">{profileLine(p)}</p>}
                 </div>
               </div>
               <div className={styles.status}>
@@ -119,7 +119,7 @@ function Recent({ rows }) {
               {rows.map((g) => (
                 <tr key={g.matchId}>
                   <td>
-                    <strong>{shortName(g.opponent)}</strong> <span className="muted">{g.homeAway === 'HOME' ? '홈' : '원정'}</span>
+                    <strong>{shortName(g.opponent)}</strong> <span className="sub">{g.homeAway === 'HOME' ? '홈' : '원정'}</span>
                     <span className={styles.date}>{formatShortDate(g.kickoffAt)}</span>
                   </td>
                   <td className="num">{g.stats.minutes}분</td>
