@@ -19,6 +19,7 @@ import performance from './performance.json'
 import { ABSENCES, ADMIN_CHECKS, ADMIN_RUNS, newsSample, seeded } from './samples.js'
 import { bestXiIndex, bestXiRound, bestXiSelections, lineupsFor, matchPlayer, playerPage, playerRanking, scorersFor, teamPlayers } from './players.js'
 import { searchPlayers } from './playerSearch.js'
+import { teamSeasonStats } from './teamSeason.js'
 import { isFinished, isOpen } from '../../lib/rounds.js'
 import { topOutcome } from '../../lib/prob.js'
 import { store } from '../local/store.js'
@@ -187,6 +188,10 @@ export async function mockFetch(path, { method = 'GET', body } = {}) {
     if (!team) return notFound(p)
     const upcoming = matches.items.filter((x) => !isFinished(x) && (x.home.id === team.id || x.away.id === team.id)).slice(0, 5)
     return ok({ team, ...teamPlayers(team, matches.items), upcomingMatches: upcoming })
+  }
+  if ((m = p.match(/^\/api\/teams\/(\d+)\/season-stats$/))) {
+    const team = TEAM_BY_ID[Number(m[1])]
+    return team ? ok(teamSeasonStats(team, teams.items, matches.items)) : fail(404, 'Not Found', `Team ${m[1]} not found`)
   }
   if (p === '/api/players') {
     const sort = q.get('sort') ?? 'goals'

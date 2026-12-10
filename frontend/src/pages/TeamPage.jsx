@@ -6,7 +6,7 @@ import { useSeason } from '../hooks/useSeason.js'
 import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
 import { formatDate, formatShortDate, formatShortDateTime } from '../lib/time.js'
-import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, sharePct, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
+import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
 import { rowsByLine } from '../lib/lineup.js'
 import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
@@ -15,21 +15,21 @@ import WikiSource from '../components/player/WikiSource.jsx'
 import { teamHeroImage } from '../config/images.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
-import LineChart from '../components/charts/LineChart.jsx'
+import SeasonTiles from '../components/team/SeasonTiles.jsx'
+import KeyPlayers from '../components/team/KeyPlayers.jsx'
 import styles from './TeamPage.module.css'
-
-const ABSENCE_ALPHA = 0.5 // 결장 선수 몫 중 대체 선수가 메우지 못하는 비율 (모델 가정값)
 
 const SQUAD_GROUPS = [['gkp', '골키퍼'], ['def', '수비수'], ['mid', '미드필더'], ['fwd', '공격수']]
 const LINE_OF = { gkp: 'GKP', def: 'DEF', mid: 'MID', fwd: 'FWD' }
 
-// 팀 상세 (시안 Team, 기획서 팀 페이지): 레이팅 · 지표 추이 · 시즌 주요 선발 · 주요 선수 · 스쿼드 · 이적(이번 창) · 다음·최근 경기(상대는 엠블럼) · 부상·결장
+// 팀 상세 (시안 Team, 기획서 팀 페이지): 레이팅 · 시즌 지표(→ 상세 지표) · 시즌 주요 선발 · 스쿼드 · 이적(이번 창) · 다음·최근 경기(상대는 엠블럼) · 부상·결장 · 키플레이어 (12-10)
 // 레이팅은 팀 상세 응답이 아니라 /api/ratings(팀원 모델 결과)에서 이 팀을 찾는다
 function TeamPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { data, error, loading, reload } = useApi((signal) => api.team(id, signal), [id])
   const ratings = useApi((signal) => api.ratings(signal), [])
+  const season = useApi((signal) => api.teamSeasonStats(id, signal), [id])
   const { items: matches } = useSeason()
 
   if (loading && !data) return <div className="page"><StateMessage kind="loading">팀 정보를 불러오는 중입니다</StateMessage></div>
@@ -50,9 +50,6 @@ function TeamPage() {
   const teamCount = ratings.data?.items?.length || 20
   const players = (data.keyPlayers ?? []).map(normalizePlayer)
   const unavailable = (data.unavailable ?? []).map(normalizePlayer)
-  const out = unavailable.filter((p) => p.status === 'out' && (p.attShare || p.dfnShare))
-  const lostAtt = Math.min(1, out.reduce((s, p) => s + (p.attShare ?? 0), 0))
-  const lostDfn = Math.min(1, out.reduce((s, p) => s + (p.dfnShare ?? 0), 0))
   const next = data.upcomingMatches?.[0] ?? nextMatch(matches, team.id)
   const recent = matches
     .filter((m) => isFinished(m) && (m.home.id === team.id || m.away.id === team.id))
@@ -76,89 +73,16 @@ function TeamPage() {
             <Stat label="공격력" rank={rating.attRank} total={teamCount} value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
             <Stat label="수비력" rank={rating.dfnRank} total={teamCount} value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
             <Stat label="Elo" rank={rating.eloRank} total={teamCount} value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
+            {trend.length > 1 && <p className={styles.deltaNote}>▲▼ 최근 {trend.length - 1}경기 동안의 변화</p>}
           </div>
         )}
       </section>
 
       <div className="split">
         <div className={styles.col}>
-          {trend.length > 1 && (
-            <section className="panel" aria-labelledby="trend-title">
-              <h2 className="panel-title" id="trend-title">지표 추이</h2>
-              <p className="panel-sub">최근 {trend.length - 1}경기, 각 경기 직전 값 + 지금</p>
-              <LineChart
-                label={`${team.nameKo} 공격력·수비력 추이`}
-                height={220}
-                series={[
-                  { name: '공격력', color: 'var(--accent)', values: trend.map((t) => t.att) },
-                  { name: '수비력', color: 'var(--prob-away)', values: trend.map((t) => t.dfn) },
-                ]}
-                xLabels={trend.map((t, i) => (i === trend.length - 1 || t.date === 'now' ? '지금' : formatShortDate(`${t.date}T12:00:00Z`)))}
-                format={(v) => String(Math.round(v * 100) / 100)}
-              />
-            </section>
-          )}
+          <SeasonTiles stats={season.data} teamId={team.id} />
 
           <StartingXI xi={data.startingXI} team={team} onPick={(pid) => navigate(`/players/${pid}`)} />
-
-          <section className="panel" aria-labelledby="players-title">
-            <h2 className="panel-title" id="players-title">주요 선수</h2>
-            <p className="panel-sub">공격 기여 = 팀 xG + xA 중 이 선수 몫 · 수비 기여 = 수비 쪽 출전 시간 몫 · 선수가 빠질 때 예측 보정에 쓰는 비중입니다 (정의 확정 전)</p>
-            {out.length > 0 && rating && (
-              <p className={styles.alert}>
-                결장 중: <strong>{out.map((p) => p.name).join(', ')}</strong> → 다음 경기 공격력 {rating.att.toFixed(2)} →{' '}
-                <strong>{(rating.att * (1 - ABSENCE_ALPHA * lostAtt)).toFixed(2)}</strong>
-                {lostDfn > 0 && (
-                  <>
-                    {' '}· 수비력(실점) {rating.dfn.toFixed(2)} → <strong>{(rating.dfn * (1 + ABSENCE_ALPHA * lostDfn)).toFixed(2)}</strong>
-                  </>
-                )}
-              </p>
-            )}
-            {players.length === 0 ? (
-              <StateMessage>선수 기록이 아직 없습니다</StateMessage>
-            ) : (
-              <div className="table-wrap">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>선수</th>
-                      <th>상태</th>
-                      <th className="num">xG</th>
-                      <th className="num">xA</th>
-                      <th>공격 기여</th>
-                      <th className="num">수비 기여</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {players.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <div className={styles.playerCell}>
-                            <PlayerAvatar player={p} size={32} />
-                            <div>
-                              <Link to={`/players/${p.id}`} className={styles.player}>{p.name}</Link>
-                              <span className={styles.pos}>{p.position}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span></td>
-                        <td className="num strong">{p.xg?.toFixed(1) ?? '—'}</td>
-                        <td className="num strong">{p.xa?.toFixed(1) ?? '—'}</td>
-                        <td>
-                          <span className={styles.share}>
-                            <span className={styles.shareTrack}><i style={{ width: `${Math.min(100, (p.attShare ?? 0) * 330)}%` }} /></span>
-                            <strong>{sharePct(p.attShare)}</strong>
-                          </span>
-                        </td>
-                        <td className="num">{p.dfnShare ? sharePct(p.dfnShare) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
 
           <Squad squad={data.squad} />
           <Transfers transfers={data.transfers} />
@@ -193,6 +117,7 @@ function TeamPage() {
             </ul>
           </section>
           <Unavailable list={unavailable} />
+          <KeyPlayers next={data.upcomingMatches?.[0] ?? null} team={team} model={ratings.data?.model} candidates={[...players, ...unavailable]} />
         </aside>
       </div>
     </div>
