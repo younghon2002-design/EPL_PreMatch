@@ -116,7 +116,7 @@ function Header({ match: m, result, features: f, scorers }) {
     m.status === 'POSTPONED' ? '연기' : m.status === 'CANCELLED' ? '취소' : done ? '종료' : ['IN_PLAY', 'PAUSED'].includes(m.status) ? '경기 중' : left
 
   return (
-    <section className={`panel ${styles.header}`} id="overview">
+    <section className={`panel panel-hero ${styles.header}`} id="overview">
       <p className={styles.meta}>
         프리미어리그 · {formatShortDateTime(m.kickoffAt)}
         {status ? ` · ${status}` : ''}

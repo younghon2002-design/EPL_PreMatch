@@ -191,8 +191,8 @@
   height: 26px;
   box-sizing: border-box;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: #0e1a14;
+  border: 1.5px solid var(--border-strong);
+  background: #ffffff;
   display: grid;
   place-items: center;
   font-size: 11px;
@@ -246,12 +246,12 @@ a.outName:hover {
   max-width: 240px;
   padding: 6px 9px;
   border-radius: 8px;
-  background: #2b3340;
-  color: var(--text);
+  background: var(--text);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-pop);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -273,7 +273,7 @@ a.outName:hover {
 }
 
 .ic_suspension {
-  background: #2a1a1c;
+  background: #fef2f2;
 }
 
 .ic_unavailable {
@@ -285,7 +285,7 @@ a.outName:hover {
   height: 18px;
   border-radius: 50%;
   background: var(--warning);
-  color: #1d1406;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 900;
   display: grid;
@@ -297,7 +297,7 @@ a.outName:hover {
   height: 15px;
   border-radius: 2px;
   background: #e5484d;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.15);
 }
 
 .icDash {

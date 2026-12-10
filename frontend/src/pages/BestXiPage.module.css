@@ -27,7 +27,7 @@
   min-width: 0;
 }
 
-/* 피치 (시안 560×740, 위가 공격). 선 위치는 시안 px를 피치 크기 대비 %로. 잔디 줄무늬는 흰 이름 글자 대비 4.5:1이 되게 시안보다 조금 어둡게 */
+/* 피치 (시안 560×740, 위가 공격). 선 위치는 시안 px를 피치 크기 대비 %로. 라이트 테마(12-10): 연한 잔디 + 흰 이름표 */
 .pitch {
   --face: clamp(44px, 11.4cqw, 64px);
   container-type: inline-size;
@@ -37,7 +37,8 @@
   aspect-ratio: 560 / 740;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background: repeating-linear-gradient(180deg, #2f7441 0 10%, #357a46 10% 20%);
+  background: repeating-linear-gradient(180deg, #e3f1e8 0 10%, #d9ecdf 10% 20%);
+  border: 1px solid #bfdccb;
 }
 
 .touch,
@@ -47,7 +48,7 @@
 .goalBox {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid rgba(255, 255, 255, 0.75);
+  border: 2px solid rgb(5 150 105 / 0.35);
 }
 
 .touch {
@@ -99,14 +100,15 @@
   top: 3.2%;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(8, 20, 12, 0.6);
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
   font-weight: 800;
 }
 
 .formation {
   left: 4.6%;
   font-size: 15px;
-  color: #fff;
+  color: var(--text);
 }
 
 .total {
@@ -123,8 +125,16 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  color: #fff;
+  color: var(--text);
   text-decoration: none;
+  /* 마우스를 올리면 커지고, 라운드를 바꾸면 새 자리로 미끄러진다 (시안 인터랙션 12-10) */
+  transition: scale 0.2s ease, left 0.45s cubic-bezier(0.22, 1, 0.36, 1), top 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.token:hover,
+.token:focus-visible {
+  scale: 1.09;
+  z-index: 2;
 }
 
 .face {
@@ -157,7 +167,7 @@
   height: 24px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.2);
 }
 
 /* 평점: 사진 오른쪽 위. 오른쪽 끝을 사진 밖 1/4 지름에 맞춰 길어지면(★) 왼쪽(자기 사진 위)으로 늘어난다 → 이웃 사진과 겹치지 않는다 */
@@ -172,12 +182,12 @@
   min-width: 0;
   padding: 2px 8px;
   border-radius: 999px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.9);
 }
 
 .chipNone {
-  background: #3a4250;
-  color: #d5dae2;
+  background: var(--surface-3);
+  color: var(--text-3);
 }
 
 .tName {
@@ -186,7 +196,8 @@
   max-width: 100%;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(8, 20, 12, 0.6);
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.25;
@@ -199,7 +210,7 @@
   margin-top: 3px;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(8, 20, 12, 0.6);
+  background: rgb(255 255 255 / 0.92);
   font-size: 11px;
   font-weight: 700;
   line-height: 15px;
@@ -208,7 +219,8 @@
 
 .token:hover .tName,
 .token:focus-visible .tName {
-  text-decoration: underline;
+  background: var(--accent);
+  color: #ffffff;
 }
 
 /* 좁은 피치(모바일): 줄 사이가 좁아 이름·점수 간격과 글자를 줄인다 (이웃 줄 평점 배지와 겹치지 않게).
@@ -380,17 +392,39 @@
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .tabs {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 4px;
   border-radius: 12px;
-  background: var(--bg);
+  background: var(--border);
+}
+
+/* 고른 탭 뒤의 흰 알약이 옆 칸으로 스프링처럼 미끄러진다 (시안 인터랙션 12-10) */
+.tabs::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.12);
+  transition: translate 0.5s var(--ease-spring);
+}
+
+.tabs[data-tab='picks']::before {
+  translate: 100% 0;
 }
 
 .tabs button {
+  position: relative;
+  z-index: 1;
   min-height: 44px;
   border: 0;
   border-radius: 9px;
@@ -403,7 +437,6 @@
 }
 
 .tabs button[aria-selected='true'] {
-  background: #232a35;
   color: var(--text);
   font-weight: 800;
 }
@@ -564,11 +597,11 @@
 }
 
 .m2 {
-  color: #c3cad5;
+  color: #334155;
 }
 
 .m3 {
-  color: #e0a070;
+  color: #c2561a;
 }
 
 @media (max-width: 600px) {

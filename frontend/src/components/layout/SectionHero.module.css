@@ -1,5 +1,5 @@
 .hero {
-  background: var(--surface);
+  background: var(--grad-band);
   border-bottom: 1px solid var(--border);
 }
 
@@ -23,6 +23,9 @@
   height: 64px;
   object-fit: contain;
   flex: none;
+  /* 흰 사자 로고를 라이트 테마에서는 진한 실루엣으로 */
+  filter: brightness(0);
+  opacity: 0.88;
 }
 
 .icon {

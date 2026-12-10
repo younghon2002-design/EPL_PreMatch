@@ -199,16 +199,16 @@ function StatsCard({ players, best }) {
   }
   return (
     <section className={styles.stats} aria-label="베스트 11 통계">
-      <div className={styles.tabs} role="tablist" aria-label="통계" onKeyDown={onKey}>
+      <div className={styles.tabs} role="tablist" aria-label="통계" data-tab={tab} onKeyDown={onKey}>
         {STAT_TABS.map(([k, label]) => (
           <button key={k} id={`xi-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`xi-panel-${k}`}
             tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
-      <div id="xi-panel-rating" role="tabpanel" aria-labelledby="xi-tab-rating" hidden={tab !== 'rating'}>
+      <div id="xi-panel-rating" className="fx-in-l" role="tabpanel" aria-labelledby="xi-tab-rating" hidden={tab !== 'rating'}>
         <RatingRanks players={players} best={best} />
       </div>
-      <div id="xi-panel-picks" role="tabpanel" aria-labelledby="xi-tab-picks" hidden={tab !== 'picks'}>
+      <div id="xi-panel-picks" className="fx-in-r" role="tabpanel" aria-labelledby="xi-tab-picks" hidden={tab !== 'picks'}>
         <Selections />
       </div>
     </section>
@@ -237,7 +237,7 @@ function RatingRanks({ players, best }) {
         )
         return (
           <li key={p.id ?? p.slot}>
-            {p.id ? <Link to={`/players/${p.id}`} className={styles.rankRow}>{inner}</Link> : <div className={styles.rankRow}>{inner}</div>}
+            {p.id ? <Link to={`/players/${p.id}`} className={`${styles.rankRow} fx-row`}>{inner}</Link> : <div className={styles.rankRow}>{inner}</div>}
           </li>
         )
       })}
@@ -276,7 +276,7 @@ function Selections() {
           )
           return (
             <li key={p.id ?? i}>
-              {p.id ? <Link to={`/players/${p.id}`} className={styles.selRow}>{inner}</Link> : <div className={styles.selRow}>{inner}</div>}
+              {p.id ? <Link to={`/players/${p.id}`} className={`${styles.selRow} fx-row`}>{inner}</Link> : <div className={styles.selRow}>{inner}</div>}
             </li>
           )
         })}

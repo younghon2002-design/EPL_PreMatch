@@ -8,6 +8,7 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   overflow: hidden;
+  box-shadow: var(--shadow-card);
 }
 
 .arrow {
@@ -115,5 +116,6 @@
   .picker {
     width: 100%;
     grid-template-columns: 52px minmax(0, 1fr) 52px;
-  }
+  box-shadow: var(--shadow-card);
+}
 }

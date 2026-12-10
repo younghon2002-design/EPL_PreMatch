@@ -12,7 +12,7 @@ const RING = {
   'f-holo': { g: 'conic-gradient(#FF6B6B, #FFD93D, #6BCB77, #4D96FF, #B983FF, #FF6B6B)', spd: '2s', sparkle: true },
   'f-roundwin': { g: 'conic-gradient(#5DCAA5, #E6FBF3, #F2C46D, #FFF6D6, #5DCAA5)', spd: '3s', sparkle: true },
 }
-const RING_NONE = { g: 'conic-gradient(#4A5363, #4A5363)', spd: '0s' }
+const RING_NONE = { g: 'conic-gradient(#CBD8D2, #CBD8D2)', spd: '0s' }
 
 export function ringOf(frame) {
   if (!frame) return RING_NONE
@@ -67,18 +67,18 @@ const TTL = {
   't-attend': { g: 'linear-gradient(135deg, #0F2E29, #1E7A62 60%, #2E9C7E)', c: '#D6FAEC', spd: '3.6s' },
   't-multi': { g: 'linear-gradient(135deg, #102A2E, #1E7A62 55%, #E0A83E)', c: '#F0FFF8', spd: '3s', sparkle: true },
 }
-const TTL_PLAIN = { g: '#1F2B45', c: '#A9C2F8', spd: '0s' }
+const TTL_PLAIN = { g: '#ECFDF5', c: '#047857', spd: '0s' }
 export const titleOf = (item) => (item ? TTL[item.id] ?? TTL_PLAIN : null)
 
-/** 닉네임 색: 글자 그라데이션이 흐른다 */
+/** 닉네임 색: 글자 그라데이션이 흐른다. 라이트 테마(12-10)라 흰 바탕에서 읽히는 진한 쪽 색으로 */
 const NICK = {
-  'n-blue': 'linear-gradient(90deg, #8FB0F5, #E3ECFF, #6E9BF2, #8FB0F5)',
-  'n-mint': 'linear-gradient(90deg, #7FD9BC, #E6FBF3, #5DCAA5, #7FD9BC)',
-  'n-orange': 'linear-gradient(90deg, #F2A46A, #FFE6B0, #FF8A3D, #F2A46A)',
-  'n-lavender': 'linear-gradient(90deg, #B9A6F2, #FFD6F5, #9F86EE, #B9A6F2)',
-  'n-red': 'linear-gradient(90deg, #FF7A7A, #FFE3E5, #E5484D, #FF7A7A)',
-  'n-gold': 'linear-gradient(90deg, #F2C46D, #FFF6D6, #E0A83E, #F2C46D)',
-  'n-rainbow': 'linear-gradient(90deg, #FF6B6B, #FFD93D, #6BCB77, #4D96FF, #B983FF, #FF6B6B)',
+  'n-blue': 'linear-gradient(90deg, #2453C9, #6E9BF2, #1F4FB8, #2453C9)',
+  'n-mint': 'linear-gradient(90deg, #047857, #10B981, #059669, #047857)',
+  'n-orange': 'linear-gradient(90deg, #C2561A, #E8772E, #A8460F, #C2561A)',
+  'n-lavender': 'linear-gradient(90deg, #5B3FB5, #B983FF, #7058CC, #5B3FB5)',
+  'n-red': 'linear-gradient(90deg, #C9302C, #F0524A, #B3202A, #C9302C)',
+  'n-gold': 'linear-gradient(90deg, #A8741F, #E0A83E, #8A5A12, #A8741F)',
+  'n-rainbow': 'linear-gradient(90deg, #E5484D, #E0A83E, #2E9C55, #2F5FD0, #7058CC, #E5484D)',
 }
 /** 장착한 닉네임 색 → 그라데이션 (없으면 null = 기본 글자색) */
 export const nickOf = (item) => (item ? NICK[item.id] ?? (item.color ? `linear-gradient(90deg, ${item.color}, ${item.color})` : null) : null)

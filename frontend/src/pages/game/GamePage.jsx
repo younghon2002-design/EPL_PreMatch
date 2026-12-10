@@ -206,7 +206,7 @@ function GamePage() {
               const saved = data.myPicks?.[m.id]
               const row = slip.find((r) => r.m.id === m.id)
               return (
-                <article key={m.id} className={styles.card} data-picked={Boolean(choice) || undefined} aria-label={`${m.home.nameKo} vs ${m.away.nameKo}`}>
+                <article key={m.id} className={`${styles.card} fx-card`} data-picked={Boolean(choice) || undefined} aria-label={`${m.home.nameKo} vs ${m.away.nameKo}`}>
                   <div className={styles.cardTop}>
                     <span>{formatShortDate(m.kickoffAt)}</span>
                     <span className={styles.left}>{open ? timeLeft(m.kickoffAt, now) : '마감'}</span>

@@ -321,18 +321,18 @@
 }
 
 .fee_amount {
-  background: #1f2b45;
-  color: #a9c2f8;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 .fee_loan {
-  background: #2a2440;
-  color: #c9b8f5;
+  background: #f5f3ff;
+  color: #7c3aed;
 }
 
 .fee_free {
-  background: #10302c;
-  color: #5dcaa5;
+  background: #ecfdf5;
+  color: #059669;
 }
 
 .fee_other {

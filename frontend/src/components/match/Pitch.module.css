@@ -4,9 +4,9 @@
   padding: 14px 6px;
   border-radius: var(--radius);
   background:
-    repeating-linear-gradient(180deg, rgb(255 255 255 / 0.025) 0 38px, transparent 38px 76px),
-    #13291f;
-  border: 1px solid #23402f;
+    repeating-linear-gradient(180deg, rgb(5 150 105 / 0.04) 0 38px, transparent 38px 76px),
+    #e3f1e8;
+  border: 1px solid #bfdccb;
   overflow: hidden;
 }
 
@@ -16,7 +16,7 @@
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  border: 1px solid rgb(255 255 255 / 0.13);
+  border: 1px solid rgb(5 150 105 / 0.25);
   pointer-events: none;
 }
 
@@ -68,6 +68,17 @@
 
 button.token {
   cursor: pointer;
+  transition: scale 0.2s ease;
+}
+
+/* 마우스를 올리면 토큰이 커지고 이름이 에메랄드로 (시안 인터랙션 12-10) */
+button.token:hover {
+  scale: 1.09;
+  z-index: 2;
+}
+
+button.token:hover .name {
+  color: var(--accent-text);
 }
 
 button.token:hover .disc,
@@ -82,8 +93,9 @@ button.token:focus-visible .disc {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  border: 2px solid rgb(255 255 255 / 0.55);
-  background: #0e1a14;
+  border: 2px solid #ffffff;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.14);
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -94,7 +106,7 @@ button.token:focus-visible .disc {
   width: 100%;
   height: 100%;
   font-size: inherit;
-  background: #222831;
+  background: #eef2f0;
 }
 
 /* 등번호 (왼쪽 아래) */
@@ -106,8 +118,8 @@ button.token:focus-visible .disc {
   height: 17px;
   padding: 0 4px;
   border-radius: 9px;
-  background: #0e1116;
-  border: 1px solid #3a4352;
+  background: #f5f7fb;
+  border: 1px solid #b9c7c0;
   color: var(--text);
   font-size: 10px;
   font-weight: 800;
@@ -135,7 +147,7 @@ button.token:focus-visible .disc {
   height: 17px;
   border-radius: 50%;
   background: var(--warning);
-  color: #1d1406;
+  color: #ffffff;
   font-size: 11px;
   font-weight: 900;
 }
@@ -156,7 +168,7 @@ button.token:focus-visible .disc {
   height: 17px;
   box-sizing: border-box;
   border-radius: 50%;
-  background: #0e1116;
+  background: #f5f7fb;
   border: 1px solid var(--gold);
   color: var(--gold);
   display: grid;
@@ -173,7 +185,7 @@ button.token:focus-visible .disc {
   padding: 0 2px;
   border-radius: 9px;
   background: var(--text);
-  color: #0e1116;
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
