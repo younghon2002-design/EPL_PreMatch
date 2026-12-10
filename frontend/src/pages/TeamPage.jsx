@@ -7,7 +7,7 @@ import { isFinished, nextMatch, outcome } from '../lib/rounds.js'
 import { predictionPercents } from '../lib/prob.js'
 import { formatDate, formatShortDate, formatShortDateTime } from '../lib/time.js'
 import { STATUS_BADGE, normalizePlayer, pitchNames, playerName, profileLine, statusLabel, transferFee, transferKind, transferSideName, windowLabel } from '../lib/players.js'
-import { rowsByLine } from '../lib/lineup.js'
+import { startingXiRows } from '../lib/startingXi.js'
 import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
@@ -125,12 +125,13 @@ function TeamPage() {
 }
 
 // 시즌 주요 선발: 줄 구성(lineConfig)은 화면 배치용이라 포메이션 이름으로 쓰지 않는다 (conventions '시즌 주요 선발')
+// 줄 모양은 FPL 포지션 그대로, 누가 어느 줄·좌우에 서는지만 usualX·usualY(이번 시즌 실제 선발 위치 평균)로 정한다 (lib/startingXi.js)
 function StartingXI({ xi, team, onPick }) {
   if (!xi) return null
   const players = Object.entries(xi.lines ?? {}).flatMap(([k, list]) => list.map((p, i) => ({ ...p, line: LINE_OF[k], order: i + 1 })))
   if (!players.length) return null
   const names = pitchNames(players)
-  const rows = rowsByLine(players).map((row) =>
+  const rows = startingXiRows(players).map((row) =>
     row.map((p) => ({
       key: p.id, id: p.id, name: names.get(p) ?? playerName(p), fullName: playerName(p), photoUrl: p.photoUrl ?? null, shirtNumber: p.shirtNumber ?? null,
       badge: p.status === 'd' ? 'doubtful' : null, changed: false, unknown: false,
@@ -148,7 +149,7 @@ function StartingXI({ xi, team, onPick }) {
         <Pitch rows={rows} onPick={onPick} label={`${team.nameKo} 시즌 주요 선발`} />
       </div>
       <p className="note">
-        줄은 FPL 포지션 기준이라 실제 포메이션과 다를 수 있습니다 · 선수를 누르면 선수 페이지로 갑니다
+        줄은 FPL 포지션, 앞뒤·좌우 자리는 이번 시즌 실제 선발 위치 평균입니다 · 선수를 누르면 선수 페이지로 갑니다
         {out.length > 0 && ` · 지금 결장: ${out.map(playerName).join(', ')}`}
       </p>
     </section>

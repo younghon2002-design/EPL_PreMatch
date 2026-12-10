@@ -190,6 +190,18 @@ const byShare = (a, b) =>
 const inSquad = (p) => p.status !== 'u' && p.status !== 'n'
 const byMinutes = (a, b) => b.totals.minutes - a.totals.minutes || a.webName.localeCompare(b.webName)
 
+// 시즌 주요 선발 평소 자리 샘플 (12-11, conventions '시즌 주요 선발' usualX·usualY): 줄별 기본 높이 + 흔들림, 선발 3경기 미만은 null.
+// MID는 공격 기여 가중치가 크면 앞쪽(공격형 줄). 좌우는 팀·선수마다 섞어 선발 수 순서와 다르게 나오게 한다
+const MID_ATTACK_WEIGHT = 0.1
+function usualSample(team, p) {
+  if ((p.totals.starts ?? 0) < 3) return { usualX: null, usualY: null }
+  if (p.position === 'GKP') return { usualX: 0.5, usualY: 0 }
+  const rnd = seeded(team.id * 97 + p.n * 13)
+  const base = { DEF: 0.25, MID: p.weight >= MID_ATTACK_WEIGHT ? 0.75 : 0.5, FWD: 0.98 }[p.position]
+  const r3 = (v) => Math.round(v * 1000) / 1000
+  return { usualX: r3(0.1 + rnd() * 0.8), usualY: r3(Math.min(1, base - 0.03 + rnd() * 0.05)) }
+}
+
 /** 팀 상세의 선수 부분 {startingXI, squad, unavailable, keyPlayers} */
 export function teamPlayers(team, allMatches) {
   const { players, logs } = teamTotals(team, allMatches)
@@ -217,7 +229,8 @@ export function teamPlayers(team, allMatches) {
   const need = { GKP: 1, ...Object.fromEntries(['DEF', 'MID', 'FWD'].map((l, i) => [l, Number(lineConfig.split('-')[i])])) }
   const lines = Object.fromEntries(LINES.map((l) => [LINE_KEY[l], squadList.filter((p) => p.position === l)
     .sort((a, b) => b.totals.starts - a.totals.starts || byMinutes(a, b)).slice(0, need[l])
-    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, starts: p.totals.starts, minutes: p.totals.minutes, ...lite(p) }))]))
+    .map((p) => ({ id: p.id, webName: p.webName, position: p.position, status: p.status, starts: p.totals.starts, minutes: p.totals.minutes, ...lite(p),
+      ...usualSample(team, p) }))]))
   const startingXI = { basis: best ? 'fpl-starts' : 'default', formation: null, lineConfig,
     configMatches: best ? counts[best] : 0, matchCount: configs.length, lines }
   return { startingXI, squad, unavailable, keyPlayers, transfers: transfersOfTeam(team, players) }
