@@ -64,7 +64,7 @@
 
 .tagAccent {
   background: var(--accent-bg);
-  color: #059669;
+  color: var(--accent);
 }
 
 .seasonTitle {
@@ -674,7 +674,7 @@
   width: 64px;
   font-size: 13px;
   font-weight: 700;
-  color: #059669;
+  color: var(--accent);
 }
 
 .sumCard[data-kind='model'] .sumLabel {
@@ -696,7 +696,7 @@
 }
 
 .minus {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .podium {
@@ -912,7 +912,7 @@
   height: 28px;
   border-radius: 50%;
   background: var(--accent-bg);
-  color: #059669;
+  color: var(--accent);
   font-size: 14px;
   font-weight: 800;
   display: flex;
