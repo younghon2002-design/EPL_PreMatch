@@ -134,6 +134,93 @@
   border-color: var(--surface-3);
 }
 
+/* 프로필 메뉴 (팝오버) */
+.menuWrap {
+  position: relative;
+}
+
+.user {
+  gap: 6px;
+}
+
+.caret {
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.2s ease;
+}
+
+.caretUp {
+  transform: rotate(-90deg);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  width: 220px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.menuMuted {
+  color: var(--text-3);
+}
+
+.menuSep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.menuConfirm {
+  padding: 8px 10px 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.menuConfirm p {
+  margin: 0 0 10px;
+}
+
+.menuConfirm strong {
+  color: var(--gold);
+}
+
+.menuBtns {
+  display: flex;
+  gap: 6px;
+}
+
 @media (max-width: 760px) {
   .nav,
   .account {

@@ -238,7 +238,7 @@ function MyPage({ user }) {
               <li><span>닉네임</span><span className="muted">{user.nickname}</span></li>
               <li><span>응원 팀</span><span className="muted">{user.team?.nameKo ?? '없음'}</span></li>
               <li><Link to="/game/me">내 예측 게임 기록 <Icon name="chevron" size={16} /></Link></li>
-              <li><Link to="/alerts">알림 설정 <span className="badge">준비 중</span> <Icon name="chevron" size={16} /></Link></li>
+              {/* 알림 설정은 발송 기능이 생길 때까지 숨김 (12-10 메뉴 개편) */}
               {user.storage === 'server' && (
                 <li className={styles.acctBlock}>
                   <RecoveryRow />

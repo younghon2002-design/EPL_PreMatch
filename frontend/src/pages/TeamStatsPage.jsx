@@ -31,7 +31,7 @@ function TeamStatsPage() {
   }
 
   const { team, record: rec, metrics: m, home, away, recent, rating } = data
-  const crumbs = [{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo, to: `/teams/${team.id}` }, { label: '시즌 상세 지표' }]
+  const crumbs = [{ label: '팀·선수', to: '/teams' }, { label: team.nameKo, to: `/teams/${team.id}` }, { label: '시즌 상세 지표' }]
   if (!rec || rec.played === 0) {
     return (
       <div className="page">

@@ -259,7 +259,10 @@ function GamePage() {
           <section className={styles.slip} ref={slipRef} style={{ transform: `translateY(${slipY}px)` }} aria-labelledby="slip-title">
             <div className={styles.slipHead}>
               <h2 id="slip-title">내 예측</h2>
-              <span className="small muted">{count ? `${count}개 담음` : '비어 있습니다'}</span>
+              <span className={styles.slipMeta}>
+                <span className="small muted">{count ? `${count}개 담음` : '비어 있습니다'}</span>
+                <Link to="/game/me" className={styles.allLink}>전체 기록 ›</Link>
+              </span>
             </div>
             {count === 0 && <p className={styles.slipEmpty}>시즌 우승팀이나 경기의 승·무·패를 고르면 여기에 담깁니다</p>}
             {count > 0 && (

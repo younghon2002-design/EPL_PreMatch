@@ -1,3 +1,45 @@
+/* 보기 전환 영역 (레이팅 지도) */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* 팀 목록 카드: 엠블럼 + 이름 (12-10 시안) */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 10px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.card:hover {
+  color: var(--text);
+}
+
+.cardName {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 470px) minmax(0, 1fr);

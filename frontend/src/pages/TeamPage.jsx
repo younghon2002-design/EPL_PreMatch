@@ -58,7 +58,7 @@ function TeamPage() {
 
   return (
     <div className="page">
-      <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo }]} />
+      <Breadcrumb items={[{ label: '팀·선수', to: '/teams' }, { label: team.nameKo }]} />
 
       <section className={`panel panel-hero ${styles.header}`}>
         {teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
