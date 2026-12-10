@@ -31,14 +31,14 @@
 
 /* 지도의 팀 엠블럼 (원 없이). 엠블럼을 못 불러오면 약칭을 원 안에 */
 .crest {
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+  filter: drop-shadow(0 1px 2px rgb(15 23 42 / 0.2));
 }
 
 .crestBg {
   fill: var(--bg);
   stroke: var(--border-strong);
   stroke-width: 1;
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+  filter: drop-shadow(0 1px 2px rgb(15 23 42 / 0.15));
 }
 
 .crestText {

@@ -259,6 +259,20 @@
   gap: 24px;
 }
 
+/* 프로필 배경(치장)을 끼면 바탕이 어두워서 글자를 밝게 */
+.onBg {
+  color: #ffffff;
+}
+
+.onBg :global(.muted),
+.onBg .statsLine {
+  color: rgb(255 255 255 / 0.82);
+}
+
+.onBg .statsLine strong {
+  color: #ffffff;
+}
+
 .profileText {
   flex: 1 1 260px;
   display: flex;
@@ -510,9 +524,9 @@
   gap: 4px;
   padding: 12px 14px;
   border-radius: var(--radius);
-  border: 1px solid rgb(242 196 109 / 0.35);
-  background: rgb(242 196 109 / 0.08);
-  color: var(--gold, #f2c46d);
+  border: 1px solid var(--warm-border);
+  background: var(--warm-panel);
+  color: var(--gold, #b45309);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -539,7 +553,7 @@
 }
 
 .acctPanel strong {
-  color: var(--gold, #f2c46d);
+  color: var(--gold, #b45309);
 }
 
 .acctBtns {

@@ -129,7 +129,7 @@ function NewsPage() {
           {searching ? (
             found.length > 0 ? (
               <ul className="list-plain">
-                {found.map((n) => <li key={n.id} className={styles.item}><Article n={n} /></li>)}
+                {found.map((n) => <li key={n.id} className={`${styles.item} fx-row`}><Article n={n} /></li>)}
               </ul>
             ) : (
               items.length > 0 && !tooShort && !(NEWS_V2_ON && (serverSearch.loading || q !== query.trim())) && (
@@ -142,7 +142,7 @@ function NewsPage() {
                 {label && <h2 className={styles.day}>{label}</h2>}
                 <ul className="list-plain">
                   {group.map((n, i) => (
-                    <li key={n.id} className={styles.item}>
+                    <li key={n.id} className={`${styles.item} fx-row`}>
                       <Article n={n} rank={sort === 'views' ? i + 1 : null} />
                     </li>
                   ))}
@@ -201,11 +201,11 @@ function LeadArticle({ n }) {
   const photo = v.image && !broken ? v.image : null
   const teamImg = teamHeroImage(n.teams?.[0]?.tla)
   return (
-    <NewsLink n={n} href={v.href} className={styles.hero}>
+    <NewsLink n={n} href={v.href} className={`${styles.hero} fx-card fx-zoom`}>
       {photo ? (
         <>
           <img
-            className={small ? styles.heroBlur : styles.heroImg}
+            className={small ? styles.heroBlur : `${styles.heroImg} fx-img`}
             src={photo}
             alt=""
             referrerPolicy="no-referrer"
@@ -216,13 +216,13 @@ function LeadArticle({ n }) {
           <span className={styles.heroCredit}>© {v.source}</span>
         </>
       ) : teamImg ? (
-        <img className={styles.heroImg} src={teamImg} alt="" />
+        <img className={`${styles.heroImg} fx-img`} src={teamImg} alt="" />
       ) : n.teams?.length ? (
         <span className={styles.heroCrests} aria-hidden="true">
           {n.teams.slice(0, 2).map((t) => <TeamBadge key={t.id} team={t} size={150} />)}
         </span>
       ) : (
-        <img className={styles.heroImg} src={NEWS_DEFAULT_IMAGE} alt="" />
+        <img className={`${styles.heroImg} fx-img`} src={NEWS_DEFAULT_IMAGE} alt="" />
       )}
       <span className={styles.heroShade} aria-hidden="true" />
       <span className={styles.heroBody}>

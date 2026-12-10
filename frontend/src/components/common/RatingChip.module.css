@@ -1,4 +1,4 @@
-/* 평점 칩: 8.0+ 파랑 · 7점대 민트 · 6점대 노랑 · 6.0 미만 빨강 */
+/* 평점 칩: 8.0+ 진한 에메랄드 · 7점대 연한 에메랄드 · 6점대 노랑 · 6.0 미만 빨강 */
 .chip {
   display: inline-block;
   min-width: 40px;
@@ -18,12 +18,12 @@
   font-size: 10.5px;
   font-weight: 900;
   line-height: 18px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.9);
 }
 
 .great {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .good {

@@ -94,7 +94,7 @@ function MyPage({ user }) {
 
   return (
     <div className="page">
-      <section className={`panel ${styles.profileCard}`} aria-label="내 프로필" style={profileBg(user.equipped?.bg)}>
+      <section className={`panel panel-hero ${styles.profileCard} ${bgOf(user.equipped?.bg) ? styles.onBg : ''}`} aria-label="내 프로필" style={profileBg(user.equipped?.bg)}>
         <ProfileAvatar frame={user.equipped?.frame} size={96} />
         <div className={styles.profileText}>
           <h1 className="sr-only">{user.nickname} 님의 마이페이지</h1>

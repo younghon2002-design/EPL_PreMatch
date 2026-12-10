@@ -44,7 +44,7 @@ function PlayersPage() {
         <>
           <section className={styles.podium} aria-label="1~3위">
             {rows.slice(0, 3).map((p, i) => (
-              <Link key={p.id ?? i} to={p.id ? `/players/${p.id}` : '#'} className={`${styles.card} ${i === 0 ? styles.first : ''}`}>
+              <Link key={p.id ?? i} to={p.id ? `/players/${p.id}` : '#'} className={`${styles.card} fx-card ${i === 0 ? styles.first : ''}`}>
                 <span className={`${styles.rank} ${styles[`m${p.rank}`] ?? ''}`}>{p.rank}</span>
                 <PlayerAvatar player={p} size={52} className={styles.face} />
                 <span className={styles.who}>

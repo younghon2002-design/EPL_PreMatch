@@ -23,7 +23,7 @@ function MatchCard({ match }) {
   const label = `${versus}, ${state ?? `${formatKstDate(kickoffAt)} ${formatKstTime(kickoffAt)}`}`
 
   return (
-    <Link to={`/matches/${match.id}`} className={styles.card} aria-label={label}>
+    <Link to={`/matches/${match.id}`} className={`${styles.card} fx-card`} aria-label={label}>
       <div className={styles.teams}>
         <TeamRow team={home} isHome score={scored ? match.homeScore : null} lost={result === 'AWAY'} />
         <TeamRow team={away} score={scored ? match.awayScore : null} lost={result === 'HOME'} />

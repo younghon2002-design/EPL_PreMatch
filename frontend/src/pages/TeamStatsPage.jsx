@@ -100,7 +100,7 @@ function TeamStatsPage() {
             </div>
             <div className={styles.form5}>
               {[...recent].reverse().map((g) => (
-                <Link key={g.matchId} to={`/matches/${g.matchId}`} className={styles.formItem} title={`vs ${g.opponent.nameKo} (${g.venue === 'HOME' ? '홈' : '원정'})`}>
+                <Link key={g.matchId} to={`/matches/${g.matchId}`} className={`${styles.formItem} fx-card`} title={`vs ${g.opponent.nameKo} (${g.venue === 'HOME' ? '홈' : '원정'})`}>
                   <TeamBadge team={g.opponent} size={32} />
                   <span className="sr-only">vs {g.opponent.nameKo}</span>
                   <strong>{g.goalsFor}-{g.goalsAgainst}</strong>

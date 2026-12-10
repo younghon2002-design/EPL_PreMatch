@@ -51,7 +51,7 @@ function PlayerPage() {
     <div className="page">
       <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo, to: `/teams/${team.id}` }, { label: p.name }]} />
 
-      <section className={`panel ${styles.header}`}>
+      <section className={`panel panel-hero ${styles.header}`}>
         <PlayerAvatar player={p} size={80} />
         <div className={styles.who}>
           <h1 className={styles.name}>

@@ -73,10 +73,11 @@ function Lineups({ match, unavailable, scorers }) {
       </p>
     )
   } else if (wide) {
-    body = <WideLineups data={data} match={match} onPick={setPicked} marks={marks} />
+    // 보기 전환: 왼쪽(한눈에)은 왼쪽에서, 오른쪽(팀별로)은 오른쪽에서 들어온다 (시안 12-10)
+    body = <div className="fx-in-l"><WideLineups data={data} match={match} onPick={setPicked} marks={marks} /></div>
   } else {
     body = (
-      <div className={styles.cols}>
+      <div className={`${styles.cols} fx-in-r`}>
         <TeamLineup lineup={data.home} team={match.home} side="홈" onPick={setPicked} marks={marks} />
         <TeamLineup lineup={data.away} team={match.away} side="원정" onPick={setPicked} marks={marks} />
       </div>

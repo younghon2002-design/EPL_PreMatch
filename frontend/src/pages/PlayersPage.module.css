@@ -15,6 +15,7 @@
   color: var(--text);
   text-decoration: none;
   min-width: 0;
+  box-shadow: var(--shadow-card);
 }
 
 .card:hover {
@@ -74,11 +75,11 @@
 }
 
 .m2 {
-  color: #c3cad5;
+  color: #334155;
 }
 
 .m3 {
-  color: #e0a070;
+  color: #c2561a;
 }
 
 .rankCell {

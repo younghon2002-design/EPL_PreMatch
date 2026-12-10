@@ -61,7 +61,7 @@ function HeadToHead({ match: m, h2h }) {
               return (
                 <li key={x.id ?? `${x.season}-${x.kickoffAt}-${x.home?.id}`}>
                   {x.id ? (
-                    <Link to={`/matches/${x.id}`} className={styles.row}>{body}</Link>
+                    <Link to={`/matches/${x.id}`} className={`${styles.row} fx-row`}>{body}</Link>
                   ) : (
                     <div className={`${styles.row} ${styles.static}`}>{body}</div>
                   )}

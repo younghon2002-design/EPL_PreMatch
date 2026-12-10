@@ -16,7 +16,7 @@ function KeyPlayers({ next, team, model, candidates }) {
           const out = p.status === 'out'
           return (
             <li key={p.id}>
-              <Link to={`/players/${p.id}`} className={`${styles.kpItem} ${out ? styles.kpOut : ''}`}>
+              <Link to={`/players/${p.id}`} className={`${styles.kpItem} fx-row ${out ? styles.kpOut : ''}`}>
                 <span className={styles.kpName}>
                   <strong>{p.name}</strong>
                   {p.position && <span>{p.position}</span>}

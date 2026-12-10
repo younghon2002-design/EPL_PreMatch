@@ -2,7 +2,10 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(0 0 0 / 0.5);
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: fx-fade 0.18s ease-out;
   display: flex;
   justify-content: flex-end;
 }
@@ -15,6 +18,8 @@
   background: var(--surface);
   border-left: 1px solid var(--border-strong);
   overflow: hidden;
+  box-shadow: var(--shadow-pop);
+  animation: fx-drawer 0.22s ease-out;
 }
 
 .bar {

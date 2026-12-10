@@ -60,7 +60,7 @@ function TeamPage() {
     <div className="page">
       <Breadcrumb items={[{ label: '팀 레이팅', to: '/teams' }, { label: team.nameKo }]} />
 
-      <section className={`panel ${styles.header}`}>
+      <section className={`panel panel-hero ${styles.header}`}>
         {teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
         <div className={styles.identity}>
           <TeamBadge team={team} size={72} />
@@ -100,7 +100,7 @@ function TeamPage() {
                 const res = o === 'DRAW' ? 'D' : (o === 'HOME') === home ? 'W' : 'L'
                 return (
                   <li key={m.id}>
-                    <Link to={`/matches/${m.id}`} className={styles.recentItem}>
+                    <Link to={`/matches/${m.id}`} className={`${styles.recentItem} fx-row`}>
                       <span className={`form ${styles.res}`}><span className={res}>{{ W: '승', D: '무', L: '패' }[res]}</span></span>
                       <span className={styles.recentOpp} title={`vs ${(home ? m.away : m.home).nameKo} (${home ? '홈' : '원정'})`}>
                         <TeamBadge team={home ? m.away : m.home} size={24} />
@@ -293,7 +293,7 @@ function NextMatch({ match: m, team }) {
   const mine = pct ? (home ? pct[0] : pct[2]) : null
   const theirs = pct ? (home ? pct[2] : pct[0]) : null
   return (
-    <Link to={`/matches/${m.id}`} className={`panel ${styles.next}`}>
+    <Link to={`/matches/${m.id}`} className={`panel fx-card ${styles.next}`}>
       <span className="small muted">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
       <strong className={styles.nextTitle}>
         <span className={styles.vs}>vs</span>

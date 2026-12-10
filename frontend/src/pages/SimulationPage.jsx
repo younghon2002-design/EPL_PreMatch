@@ -105,7 +105,7 @@ function SimulationPage() {
           {key && keyMatch && (
             <section className="panel">
               <h2 className="panel-title">이번 라운드 가장 중요한 경기</h2>
-              <Link to={`/matches/${key.matchId}`} className={styles.key}>
+              <Link to={`/matches/${key.matchId}`} className={`${styles.key} fx-card`}>
                 <strong className={styles.keyTeams}>
                   <TeamBadge team={keyMatch.home} size={30} />
                   <span className={styles.vs}>vs</span>

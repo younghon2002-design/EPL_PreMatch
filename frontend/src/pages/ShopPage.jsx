@@ -115,7 +115,7 @@ function ShopPage() {
                   <button
                     key={i.id}
                     type="button"
-                    className={`${styles.item} ${i.equipped ? styles.on : ''}`}
+                    className={`${styles.item} fx-card ${i.equipped ? styles.on : ''}`}
                     aria-pressed={i.id === selId}
                     aria-label={i.equipped ? `${i.name}, 장착 중` : undefined}
                     onClick={() => { setSelId(i.id); setMsg(null) }}
