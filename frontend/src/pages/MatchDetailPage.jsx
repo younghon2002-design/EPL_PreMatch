@@ -71,7 +71,7 @@ function MatchDetailPage() {
   return (
     <div className="page">
       <div className="head-row">
-        <Breadcrumb items={[{ label: `${m.matchday}라운드`, to: `/?round=${m.matchday}#schedule` }, { label: `${names.home} vs ${names.away}` }]} />
+        <Breadcrumb items={[{ label: '리그', to: '/' }, { label: `${m.matchday}라운드`, to: `/?round=${m.matchday}#schedule` }, { label: `${names.home} vs ${names.away}` }]} />
         {pred && (
           <button type="button" className="btn" onClick={() => setSharing(true)}>
             <Icon name="share" size={16} /> 예측 공유하기

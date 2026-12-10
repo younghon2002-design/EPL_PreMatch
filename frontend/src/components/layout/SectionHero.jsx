@@ -52,7 +52,7 @@ function SeasonKicker() {
 
 function GameKicker() {
   const { data } = useApi((signal) => api.leaderboard(signal), [])
-  return <>모델보다 잘 맞혀 보세요{data?.participants ? ` · 참여자 ${data.participants.toLocaleString()}명` : ''}</>
+  return <>가상 포인트로 승무패 맞히기 · 랭킹, 규칙, 치장{data?.participants ? ` · 참여자 ${data.participants.toLocaleString()}명` : ''}</>
 }
 
 export default SectionHero

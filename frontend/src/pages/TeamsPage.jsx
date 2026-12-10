@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/endpoints.js'
 import { errorMessage, isNotReady } from '../api/client.js'
 import { useApi } from '../hooks/useApi.js'
@@ -22,28 +22,24 @@ const SORTS = {
   dfn: (a, b) => a.dfn - b.dfn,
 }
 
-// 팀 › 팀 레이팅: 공격력·수비력(상대 보정 xG)과 Elo
-function TeamsPage() {
+// 레이팅 지도: 공격력·수비력(상대 보정 xG)과 Elo 지도 + 표 (12-10 메뉴 개편 전의 '팀 레이팅' 화면)
+function RatingView() {
   const { data, error, loading, reload } = useApi((signal) => api.ratings(signal), [])
   const { items: matches } = useSeason()
   const [sort, setSort] = useState('elo')
   const [all, setAll] = useState(false)
   const rows = useMemo(() => [...(data?.items ?? [])].sort(SORTS[sort]), [data, sort])
 
-  if (loading) return <div className="page"><StateMessage kind="loading">팀 레이팅을 불러오는 중입니다</StateMessage></div>
-  if (isNotReady(error)) return <div className="page"><ModelPending what="팀 레이팅" /></div>
-  if (error) return <div className="page"><StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage></div>
+  if (loading) return <StateMessage kind="loading">팀 레이팅을 불러오는 중입니다</StateMessage>
+  if (isNotReady(error)) return <ModelPending what="팀 레이팅" />
+  if (error) return <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>
 
   return (
-    <div className="page">
+    <div className={styles.view}>
       <div className="head-row">
-        <div>
-          <h1 className="page-title">팀 레이팅</h1>
-          <p className="page-sub">
-            {formatShortDate(data.asOf)} 기준 ·{' '}
-            <Link to="/matchup">가상 매치업 해보기</Link>
-          </p>
-        </div>
+        <p className="page-sub">
+          {formatShortDate(data.asOf)} 기준 · <Link to="/matchup">가상 매치업 해보기</Link>
+        </p>
         <Segmented label="정렬" value={sort} onChange={setSort}
           options={[{ value: 'elo', label: 'Elo 순' }, { value: 'att', label: '공격력 순' }, { value: 'dfn', label: '수비력 순' }]} />
       </div>
@@ -100,6 +96,54 @@ function TeamsPage() {
         </section>
       </div>
     </div>
+  )
+}
+
+const VIEWS = [{ value: 'list', label: '목록' }, { value: 'map', label: '레이팅 지도' }]
+
+/**
+ * 팀·선수 › 팀 (12-10 메뉴 개편 A안): 처음에는 20팀을 순위표 순서로 (로고 + 이름만),
+ * '레이팅 지도'를 누르면 공수 밸런스 지도와 레이팅 표. 보기는 주소(?view=map)에 남겨 새로고침·공유해도 그대로
+ */
+function TeamsPage() {
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'map' ? 'map' : 'list'
+  const setView = (v) => setParams(v === 'map' ? { view: 'map' } : {}, { replace: true })
+
+  return (
+    <div className="page">
+      <h1 className="sr-only">팀</h1>
+      <div className="head-row">
+        <Segmented label="보기" value={view} onChange={setView} options={VIEWS} />
+      </div>
+      {/* 오른쪽 버튼(지도)은 오른쪽에서, 왼쪽(목록)은 왼쪽에서 들어온다 */}
+      {view === 'map' ? (
+        <div className="fx-in-r"><RatingView /></div>
+      ) : (
+        <div className="fx-in-l"><TeamList /></div>
+      )}
+    </div>
+  )
+}
+
+/** 20팀 목록: 순위표 순서, 카드에는 엠블럼과 이름만 */
+function TeamList() {
+  const { data, error, loading, reload } = useApi((signal) => api.standings(signal), [])
+  if (loading) return <StateMessage kind="loading">팀 목록을 불러오는 중입니다</StateMessage>
+  if (error) return <StateMessage kind="error" onRetry={reload}>{errorMessage(error)}</StateMessage>
+  const rows = data?.items ?? []
+  if (rows.length === 0) return <StateMessage>아직 팀 목록이 없습니다</StateMessage>
+  return (
+    <ul className={`list-plain ${styles.grid}`} aria-label="20개 구단">
+      {rows.map((r) => (
+        <li key={r.team.id}>
+          <Link to={`/teams/${r.team.id}`} className={`${styles.card} fx-card`}>
+            <TeamBadge team={r.team} size={36} />
+            <span className={styles.cardName}>{r.team.nameKo}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 
