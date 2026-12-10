@@ -18,10 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
-
-import com.eplprematch.backend.bestxi.UsualPosition.Slot;
+import com.eplprematch.backend.lineup.UsualPosition;
+import com.eplprematch.backend.lineup.UsualPosition.Slot;
 
 /**
  * 베스트 11(V17 best_xi_rounds·best_xi_players)을 읽는다. 저장된 값은 바뀌지 않는다(적재는 한 번 넣고 고정). 이름·사진·등번호는
@@ -82,8 +80,6 @@ class BestXiQuery {
 			              WHERE s ->> 'player_id' IN (%s) %s)
 			ORDER BY m.kickoff_at, l.match_id, l.team_id
 			""";
-
-	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final JdbcTemplate jdbc;
 
@@ -200,25 +196,7 @@ class BestXiQuery {
 			apifootballIds.forEach((id) -> args.add(String.valueOf(id)));
 		}
 		String sql = ACTUAL_LINEUPS.formatted(window.sql(), marks(playerIds.size()), api);
-		return jdbc.query(sql, (rs, i) -> slots(rs.getString(1)), args.toArray());
-	}
-
-	private static List<Slot> slots(String players) {
-		JsonNode array = JSON.readTree(players);
-		if (!array.isArray()) {
-			return Collections.emptyList();
-		}
-		List<Slot> out = new ArrayList<>();
-		for (JsonNode s : array) {
-			JsonNode grid = s.get("grid");
-			out.add(new Slot(intOrNull(s.get("player_id")), intOrNull(s.get("apifootball_id")),
-					(grid != null && grid.isString()) ? grid.asString() : null));
-		}
-		return out;
-	}
-
-	private static Integer intOrNull(JsonNode node) {
-		return (node != null && node.isIntegralNumber()) ? node.asInt() : null;
+		return jdbc.query(sql, (rs, i) -> UsualPosition.slots(rs.getString(1)), args.toArray());
 	}
 
 	private static String marks(int n) {
