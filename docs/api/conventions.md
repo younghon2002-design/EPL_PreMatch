@@ -186,7 +186,7 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 
 ```
 {basis, formation, lineConfig, configMatches, matchCount, lines: {gkp, def, mid, fwd}}
-선수: {id, webName, position, status, starts, minutes, nameKo, photoUrl, shirtNumber}   (뒤의 셋은 12-01 선수 정보)
+선수: {id, webName, position, status, starts, minutes, nameKo, photoUrl, shirtNumber, usualX, usualY}   (nameKo~shirtNumber는 12-01 선수 정보, usualX·usualY는 12-11)
 ```
 
 1. 현재 시즌(`app.season`) `player_match_stats`에서 경기마다 그 팀(`team_id`) 선발(`started`) 선수를 모아 `players.position`으로 GKP·DEF·MID·FWD 수를 센다. 11명이고 GKP가 1명인 경기만 유효하다. 줄 구성은 `"DEF-MID-FWD"` (예: `4-5-1`)
@@ -203,6 +203,7 @@ C2 설정은 기본값이 코드에 있어 EC2 환경변수(`web-bootstrap.sh`�
 | `configMatches` | 대표 줄 구성이 나온 경기 수 (`default`면 0) |
 | `matchCount` | 줄 구성 계산에 쓴 유효 경기 수 (`default`면 0) |
 | 선수 `starts`·`minutes` | 후보 정렬에 쓴 값 (`fpl-starts`면 경기 기록 합, `default`면 `players` 누적) |
+| 선수 `usualX`·`usualY` | 평소 자리(12-11, 0~1, x 0 = 그 팀 왼쪽, y 0 = 골키퍼, 소수 셋째 자리). 베스트 11과 같은 정의(`UsualPosition`)지만 이번 시즌 **그 팀**의 끝난 경기 실제 라인업(`lineups` kind `actual`) grid만 쓴다. 선발 3경기 미만이면 `null`. 선수 선정·`lineConfig`에는 쓰지 않고, 화면은 줄 모양(줄 수·줄별 인원)을 그대로 둔 채 MID 아래·위 줄 나누기(usualY 낮은 쪽이 아래 줄)와 줄 안 좌우 순서에만 쓴다. 팀 상세 쿼리 +1 |
 
 ## 선수 정보 (12-01, 한글 이름·사진·등번호·생년월일·나이·국적·이적·경력)
 

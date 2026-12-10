@@ -6,12 +6,15 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
 import com.eplprematch.backend.config.AppProperties;
+import com.eplprematch.backend.lineup.UsualPosition;
+import com.eplprematch.backend.lineup.UsualPosition.Spot;
 import com.eplprematch.backend.player.Player;
 import com.eplprematch.backend.player.PlayerMatchStatRepository;
 import com.eplprematch.backend.player.PlayerMatchStatRepository.SeasonTotal;
@@ -29,8 +32,10 @@ import com.eplprematch.backend.team.StartingXi.Slot;
  * <li>후보는 지금 그 팀 소속이고 status가 u·n이 아닌 선수. 선발 수 → 출전 시간(둘 다 많은 순) → webName</li>
  * <li>GKP 1명, DEF·MID·FWD는 줄 구성 수만큼 후보 상위에서 채운다. 모자라면 있는 만큼만</li>
  * <li>유효 경기가 없으면 4-3-3과 players 시즌 누적 starts·minutes로 같은 방식</li>
+ * <li>뽑힌 선수마다 평소 자리(usualX·usualY, 12-11): 이번 시즌 이 팀 실제 라인업 grid 평균({@link UsualPosition}). 선정·줄 구성은
+ * 바꾸지 않는다</li>
  * </ol>
- * 쿼리는 팀마다 최대 2번(경기별 선발, 선수별 합)이다.
+ * 쿼리는 팀마다 최대 3번(실제 라인업, 경기별 선발, 선수별 합)이다.
  */
 @Service
 public class StartingXiCalculator {
@@ -44,10 +49,13 @@ public class StartingXiCalculator {
 
 	private final PlayerMatchStatRepository stats;
 
+	private final TeamActualLineupQuery actualLineups;
+
 	private final AppProperties app;
 
-	StartingXiCalculator(PlayerMatchStatRepository stats, AppProperties app) {
+	StartingXiCalculator(PlayerMatchStatRepository stats, TeamActualLineupQuery actualLineups, AppProperties app) {
 		this.stats = stats;
+		this.actualLineups = actualLineups;
 		this.app = app;
 	}
 
@@ -57,7 +65,8 @@ public class StartingXiCalculator {
 		Map<String, ConfigCount> configs = countConfigs(stats.findStartedPositions(teamId, season));
 		if (configs.isEmpty()) {
 			List<Slot> candidates = candidates(roster, (p) -> new int[] { p.getStarts(), p.getMinutes() });
-			return new StartingXi("default", null, DEFAULT_CONFIG, 0, 0, fill(DEFAULT_CONFIG, candidates));
+			return new StartingXi("default", null, DEFAULT_CONFIG, 0, 0,
+					withUsual(fill(DEFAULT_CONFIG, candidates), roster, actualLineups.forTeam(teamId, season)));
 		}
 		ConfigCount best = configs.values()
 			.stream()
@@ -72,7 +81,7 @@ public class StartingXiCalculator {
 			return (t != null) ? new int[] { t.starts().intValue(), t.minutes().intValue() } : new int[] { 0, 0 };
 		});
 		return new StartingXi("fpl-starts", null, best.config(), best.count(), matchCount,
-				fill(best.config(), candidates));
+				withUsual(fill(best.config(), candidates), roster, actualLineups.forTeam(teamId, season)));
 	}
 
 	// 경기별로 선발 포지션 수를 세어 유효 경기의 줄 구성만 모은다
@@ -95,7 +104,7 @@ public class StartingXiCalculator {
 		return roster.stream().filter(PlayerStatus::inSquad).map((p) -> {
 			int[] sm = startsAndMinutes.apply(p);
 			return new Slot(p.getPlayerId(), p.getWebName(), p.getPosition(), p.getStatus(), sm[0], sm[1], p.getNameKo(),
-					PlayerPhoto.url(p), p.getShirtNumber());
+					PlayerPhoto.url(p), p.getShirtNumber(), null, null);
 		}).sorted(CANDIDATE_ORDER).toList();
 	}
 
@@ -107,6 +116,19 @@ public class StartingXiCalculator {
 
 	private static List<Slot> top(List<Slot> candidates, String position, int count) {
 		return candidates.stream().filter((s) -> position.equals(s.position())).limit(count).toList();
+	}
+
+	// 뽑힌 선수에 평소 자리를 붙인다. 슬롯 player_id가 없는 자리는 그 선수 apifootball_id로 찾는다(UsualPosition)
+	private static Lines withUsual(Lines lines, List<Player> roster, List<List<UsualPosition.Slot>> lineups) {
+		Map<Integer, Integer> apifootballIds = new HashMap<>();
+		roster.forEach((p) -> apifootballIds.put(p.getPlayerId(), p.getApifootballId()));
+		Function<List<Slot>, List<Slot>> place = (list) -> list.stream().map((s) -> {
+			Optional<Spot> usual = UsualPosition.usual(lineups, s.id(), apifootballIds.get(s.id()))
+				.flatMap(UsualPosition.Usual::forApi);
+			return s.withUsual(usual.map(Spot::x).orElse(null), usual.map(Spot::y).orElse(null));
+		}).toList();
+		return new Lines(place.apply(lines.gkp()), place.apply(lines.def()), place.apply(lines.mid()),
+				place.apply(lines.fwd()));
 	}
 
 	private static final class MatchLine {

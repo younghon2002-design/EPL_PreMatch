@@ -1,4 +1,4 @@
-package com.eplprematch.backend.bestxi;
+package com.eplprematch.backend.lineup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import com.eplprematch.backend.bestxi.UsualPosition.Slot;
-import com.eplprematch.backend.bestxi.UsualPosition.Spot;
-import com.eplprematch.backend.bestxi.UsualPosition.Usual;
+import com.eplprematch.backend.lineup.UsualPosition.Slot;
+import com.eplprematch.backend.lineup.UsualPosition.Spot;
+import com.eplprematch.backend.lineup.UsualPosition.Usual;
 
 /**
  * 평소 자리 순수 함수. golden(bestxi/usual-position-golden.json)은 lambdas/load_to_rds/lineup_grid.py의

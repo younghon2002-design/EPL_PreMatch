@@ -9,7 +9,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "check:best-xi": "node scripts/check-best-xi.mjs"
+    "check:best-xi": "node scripts/check-best-xi.mjs",
+    "check:starting-xi": "node scripts/check-starting-xi.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -12,6 +12,8 @@
 
 아스널은 4-3-3이 두 경기(990001, 990011), 4-4-2가 한 경기(990012, 가장 최근)라 대표 줄 구성은 4-3-3이다. Fontaine(status `u`)은 선발 2회지만 후보와 `squad`에서 빠졌다. `unavailable`은 status `i`·`s`·`d`만이다.
 
+> 12-11부터 `startingXI` 선수마다 `usualX`·`usualY`(평소 자리, conventions '시즌 주요 선발')가 붙는다. 이 호출 때는 없던 필드라 값은 이 예시의 선발 기록(4-3-3 두 경기, 4-4-2 한 경기)에 맞춰 넣은 설명용이다. 줄이 넷이라 DEF y = 0.333, MID y = 0.667, FWD y = 1.0이고, x는 경기마다 (열 - 0.5) / 그 줄 인원의 평균이다(예: Carter 오른쪽 미드 3:3·3:3·3:4 → (0.833 + 0.833 + 0.875) / 3 = 0.847). 선발 3경기 미만인 Moreau·Tanaka·Brennan·Mensah는 `null`. 시드의 실제 라인업에는 `grid`가 없어 지금 시드로 호출하면 모두 `null`이다.
+
 ```json
 {
   "team": {
@@ -36,7 +38,9 @@
           "position": "GKP",
           "status": "a",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.5,
+          "usualY": 0.0
         }
       ],
       "def": [
@@ -46,7 +50,9 @@
           "position": "DEF",
           "status": "a",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.125,
+          "usualY": 0.333
         },
         {
           "id": 99003,
@@ -54,7 +60,9 @@
           "position": "DEF",
           "status": "a",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.375,
+          "usualY": 0.333
         },
         {
           "id": 99005,
@@ -62,7 +70,9 @@
           "position": "DEF",
           "status": "i",
           "starts": 2,
-          "minutes": 180
+          "minutes": 180,
+          "usualX": null,
+          "usualY": null
         },
         {
           "id": 99006,
@@ -70,7 +80,9 @@
           "position": "DEF",
           "status": "a",
           "starts": 1,
-          "minutes": 90
+          "minutes": 90,
+          "usualX": null,
+          "usualY": null
         }
       ],
       "mid": [
@@ -80,7 +92,9 @@
           "position": "MID",
           "status": "a",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.847,
+          "usualY": 0.667
         },
         {
           "id": 99009,
@@ -88,7 +102,9 @@
           "position": "MID",
           "status": "d",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.458,
+          "usualY": 0.667
         },
         {
           "id": 99010,
@@ -96,7 +112,9 @@
           "position": "MID",
           "status": "a",
           "starts": 2,
-          "minutes": 180
+          "minutes": 180,
+          "usualX": null,
+          "usualY": null
         }
       ],
       "fwd": [
@@ -106,7 +124,9 @@
           "position": "FWD",
           "status": "a",
           "starts": 3,
-          "minutes": 270
+          "minutes": 270,
+          "usualX": 0.417,
+          "usualY": 1.0
         },
         {
           "id": 99014,
@@ -114,7 +134,9 @@
           "position": "FWD",
           "status": "a",
           "starts": 3,
-          "minutes": 255
+          "minutes": 255,
+          "usualX": 0.806,
+          "usualY": 1.0
         },
         {
           "id": 99015,
@@ -122,7 +144,9 @@
           "position": "FWD",
           "status": "a",
           "starts": 2,
-          "minutes": 195
+          "minutes": 195,
+          "usualX": null,
+          "usualY": null
         }
       ]
     }
