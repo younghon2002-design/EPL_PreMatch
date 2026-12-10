@@ -20,10 +20,17 @@ public record StartingXi(String basis, String formation, String lineConfig, int 
 
 	/**
 	 * starts·minutes는 후보 정렬에 쓴 값: fpl-starts면 이 팀 소속 경기 기록의 합, default면 players 시즌 누적.
-	 * nameKo·photoUrl·shirtNumber는 12-1 선수 정보
+	 * nameKo·photoUrl·shirtNumber는 12-1 선수 정보. usualX·usualY는 평소 자리(12-11, 0~1, x 0 = 그 팀 왼쪽, y 0 = 골키퍼, 소수 셋째
+	 * 자리): 이번 시즌 <b>이 팀</b>의 끝난 경기 실제 라인업(lineups kind actual) grid로 구하고, 선발 3경기 미만이면 null. 정의는
+	 * {@link com.eplprematch.backend.lineup.UsualPosition}. 선수 선정·줄 구성에는 쓰지 않는다(화면이 줄 안 순서를 정하는 데만 쓴다)
 	 */
 	public record Slot(Integer id, String webName, String position, String status, int starts, int minutes,
-			String nameKo, String photoUrl, Short shirtNumber) {
+			String nameKo, String photoUrl, Short shirtNumber, Double usualX, Double usualY) {
+
+		/** 평소 자리만 바꾼 사본 */
+		Slot withUsual(Double x, Double y) {
+			return new Slot(id, webName, position, status, starts, minutes, nameKo, photoUrl, shirtNumber, x, y);
+		}
 
 	}
 
