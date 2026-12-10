@@ -237,7 +237,7 @@ function Transfers({ transfers }) {
   )
 }
 
-// 이 선수가 빠지면: 공격력 × (1 − 0.5 × 공격 기여), 실점(수비력) × (1 + 0.5 × 수비 기여)
+// 이 선수가 빠지면 (모델 가정, 12-10 영훈: 운영 예측엔 결장 보정이 없다): 공격력 × (1 − 0.5 × 공격 기여), 실점(수비력) × (1 + 0.5 × 수비 기여)
 // → 같은 모델 식으로 예상 득점·승리 확률을 다시 계산 (step3_model.apply_absences와 같은 식)
 function Impact({ player: p, team, next, ratings }) {
   const share = p.attShare ?? 0
@@ -245,8 +245,8 @@ function Impact({ player: p, team, next, ratings }) {
   if (!next || !ratings?.model || (share === 0 && dshare === 0)) {
     return (
       <section className="panel">
-        <h2 className="panel-title">결장이 예측에 미치는 영향</h2>
-        <p className="note">{share === 0 && dshare === 0 ? '공격·수비 기여 비중이 없어 예측 보정에는 영향이 없습니다' : '다음 경기와 팀 레이팅이 나오면 계산합니다'}</p>
+        <h2 className="panel-title">이 선수가 빠지면 (모델 가정)</h2>
+        <p className="note">{share === 0 && dshare === 0 ? '공격·수비 기여 비중이 없어 계산하지 않습니다' : '다음 경기와 팀 레이팅이 나오면 계산합니다'}</p>
       </section>
     )
   }
@@ -272,9 +272,9 @@ function Impact({ player: p, team, next, ratings }) {
   const oppTeam = home ? next.away : next.home
   return (
     <section className="panel" aria-labelledby="impact-title">
-      <h2 className="panel-title" id="impact-title">결장이 예측에 미치는 영향</h2>
+      <h2 className="panel-title" id="impact-title">이 선수가 빠지면 (모델 가정)</h2>
       <p className="panel-sub">
-        다음 경기 vs {oppTeam.nameKo} ({home ? '홈' : '원정'}) 기준
+        다음 경기 vs {oppTeam.nameKo} ({home ? '홈' : '원정'}) 기준 · 결장 선수 몫을 빼고 다시 계산한 값입니다
       </p>
       <ul className={`list-plain ${styles.impact}`}>
         {rows.map(([label, before, aft]) => (
@@ -290,7 +290,7 @@ function Impact({ player: p, team, next, ratings }) {
         {share > 0 && <>공격력 × (1 − {ABSENCE_ALPHA} × {sharePct(share)})</>}
         {share > 0 && dshare > 0 && ' · '}
         {dshare > 0 && <>실점 × (1 + {ABSENCE_ALPHA} × {sharePct(dshare)})</>}
-        {' '}— 빠진 몫의 절반은 대체 선수가 메운다고 가정했습니다. 이 비율은 아직 검증 전인 가정값입니다.
+        {' '}— 빠진 몫의 절반은 대체 선수가 메운다고 가정했습니다. 이 비율은 아직 검증 전인 가정값이고, 사이트의 실제 예측 확률에는 결장을 반영하지 않습니다.
       </p>
       <Link to={`/matches/${next.id}`} className="link-btn">
         {next.home.nameKo} vs {next.away.nameKo} 예측 보기

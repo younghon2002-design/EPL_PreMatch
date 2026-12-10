@@ -21,6 +21,8 @@ export const api = {
   standings: (signal) => request('/api/standings', { signal }),
   teams: (signal) => request('/api/teams', { signal }),
   team: (id, signal) => request(`/api/teams/${id}`, { signal }),
+  /** 팀 시즌 기록 {team, asOf, record, metrics{항목: {value, perMatch, leagueAvg, rank, lowerIsBetter, matches}}, home, away, recent, rating} (12-10, conventions '팀 시즌 기록') */
+  teamSeasonStats: (id, signal) => request(`/api/teams/${id}/season-stats`, { signal }),
   /** 뉴스 {items, page, size, hasNext}. 인자: team, page(0부터), size(최대 NEWS_MAX_SIZE, 넘으면 서버 400)
    *  sort=views(조회순)와 기사 imageUrl·views는 영훈에게 요청한 것 (11-26). 생기기 전에는 프론트가 쓰지 않는다 */
   news: (params = {}, signal) =>

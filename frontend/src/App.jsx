@@ -10,6 +10,7 @@ import MatchDetailPage from './pages/MatchDetailPage.jsx'
 import TeamsPage from './pages/TeamsPage.jsx'
 import MatchupPage from './pages/MatchupPage.jsx'
 import TeamPage from './pages/TeamPage.jsx'
+import TeamStatsPage from './pages/TeamStatsPage.jsx'
 import PlayerPage from './pages/PlayerPage.jsx'
 import PlayersPage from './pages/PlayersPage.jsx'
 import BestXiPage from './pages/BestXiPage.jsx'
@@ -48,6 +49,7 @@ function App() {
         <Route path="teams" element={<TeamsPage />} />
         <Route path="matchup" element={<MatchupPage />} />
         <Route path="teams/:id" element={<TeamPage />} />
+        <Route path="teams/:id/stats" element={<TeamStatsPage />} />
         <Route path="players" element={<PlayersPage />} />
         <Route path="players/:id" element={<PlayerPage />} />
         {/* 예측 게임 */}
