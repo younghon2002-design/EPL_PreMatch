@@ -61,7 +61,7 @@ function App() {
         <Route path="shop" element={<ShopPage />} />
         {/* 모델 */}
         <Route path="model" element={<ModelPage />} />
-        <Route path="model/about" element={<AboutPage />} />
+        <Route path="model/about" element={<AboutPage />} /> {/* 모델 화면의 작동 원리 보기로 넘김 (12-10) */}
         <Route path="legal" element={<LegalPage />} />
         {/* 계정 */}
         <Route path="login" element={<LoginPage />} />

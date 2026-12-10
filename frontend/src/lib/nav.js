@@ -42,8 +42,7 @@ export const MAIN_MENU = [
     tabs: [
       { label: '시즌 예측', to: '/simulation' },
       { label: '가상 매치업', to: '/matchup' },
-      { label: '모델 성적', to: '/model' },
-      { label: '작동 원리', to: '/model/about' },
+      { label: '모델', to: '/model' },   // 성적 + 작동 원리를 한 화면으로 (12-10, 작동 원리는 /model?view=how)
     ],
   },
   {

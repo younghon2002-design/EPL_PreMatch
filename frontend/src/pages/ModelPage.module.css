@@ -1,105 +1,240 @@
-.verdict {
-  margin: 8px 0 0;
-  font-size: 19px;
-  font-weight: 800;
-}
-
-.charts {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.cal {
-  margin: 14px 0 8px;
+/* AI 예측 › 모델 (12-10 시안: 성적 + 작동 원리). 칸을 적게, 한 줄 요약 + 눌러 보는 그래프 */
+.stack {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  gap: 32px;
 }
 
-.ours {
-  color: var(--accent);
-}
-
-@media (max-width: 900px) {
-  .charts {
-    grid-template-columns: 1fr;
-  }
-}
-
-.basis {
-  margin: -8px 0 0;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-/* PLUS xG vs 사용자들 (12-09) */
-.fans {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 14px;
-  margin-top: 14px;
-}
-
-.fanCard {
+.summary {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  max-width: 780px;
 }
 
-.fanLead {
-  background: var(--prob-home-bg);
-  border-color: #d1fae5;
+.big {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
 }
 
-.fanHead {
+.em {
+  color: var(--accent-text);
+}
+
+.lead {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.fine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.wide {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+
+.narrow {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.gap {
+  margin-top: 14px;
+}
+
+.verdict {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.switch {
+  align-self: flex-start;
+  min-height: 48px;
+  padding: 0 20px;
   font-size: 15px;
 }
 
-.fanRate {
-  font-size: 34px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.fan_model {
-  color: var(--prob-home-text);
-}
-
-.fan_fans {
-  color: var(--prob-away-text);
-}
-
-.fanTrack {
+/* 사용자들과 비교 (상자 없이) */
+.fans {
+  flex: 1 1 340px;
+  min-width: 0;
   display: flex;
-  height: 8px;
-  border-radius: 4px;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.fans > p:global(.panel-sub) {
+  margin-top: -8px;
+}
+
+.vs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vs li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 60px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.vs strong {
+  text-align: right;
+}
+
+.vsMain {
+  color: var(--text) !important;
+  font-weight: 700;
+}
+
+.vsTrack {
+  height: 14px;
+  border-radius: 7px;
   background: var(--surface-3);
   overflow: hidden;
 }
 
-.fanFill_model {
-  background: var(--accent);
+.vsTrack span {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
 }
 
-.fanFill_fans {
-  background: #c2561a;
+/* 작동 원리: 4단계 (위쪽 선만) */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 20px;
 }
 
-.fanNote {
-  margin: 14px 0 0;
-  padding: 12px 14px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
+.steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 3px solid var(--accent-border);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.steps li strong {
+  font-size: 17px;
+  color: var(--text);
+}
+
+.stepStrong {
+  border-top-color: var(--accent) !important;
+}
+
+.stepNum {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent-text);
+}
+
+/* 자주 나오는 말 (하나씩 펼침) */
+.words {
+  flex: 999 1 480px;
+  min-width: 0;
+}
+
+.words :global(.panel-title) {
+  margin-bottom: 8px;
+}
+
+.word {
+  border-top: 1px solid var(--border);
+}
+
+.word > button {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.word > button span {
+  font-size: 20px;
+  color: var(--text-muted);
+}
+
+.wordBody {
+  padding: 0 0 16px;
   font-size: 14px;
   line-height: 1.7;
-  color: var(--text-2);
+  color: var(--text-3);
+}
+
+.wordBody p {
+  margin: 0;
+}
+
+.ex {
+  margin-top: 6px !important;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+/* 모르는 것 */
+.limits {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.limits ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.limits strong {
+  color: var(--text);
+}
+
+@media (max-width: 600px) {
+  .big {
+    font-size: 22px;
+  }
 }
