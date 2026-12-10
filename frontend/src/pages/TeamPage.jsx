@@ -12,7 +12,7 @@ import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import WikiSource from '../components/player/WikiSource.jsx'
-import { teamHeroImage } from '../config/images.js'
+import { teamBanner, teamHeroImage } from '../config/images.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import SeasonTiles from '../components/team/SeasonTiles.jsx'
@@ -44,6 +44,7 @@ function TeamPage() {
   }
 
   const { team } = data
+  const banner = teamBanner(team.tla)
   const rating = ratings.data?.items?.find((r) => r.team.id === team.id) ?? null
   const trend = rating?.trend ?? []
   const first = trend[0]
@@ -60,9 +61,15 @@ function TeamPage() {
     <div className="page">
       <Breadcrumb items={[{ label: '팀·선수', to: '/teams' }, { label: team.nameKo }]} />
 
-      <section className={`panel panel-hero ${styles.header}`}>
-        {teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
-        <div className={styles.identity}>
+      {banner && (
+        <div className={styles.banner}>
+          <img src={banner} alt="" />
+        </div>
+      )}
+
+      <section className={`panel panel-hero ${styles.header} ${banner ? styles.withBanner : ''}`}>
+        {!banner && teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
+        <div className={banner ? 'sr-only' : styles.identity}>
           <TeamBadge team={team} size={72} />
           <div>
             <h1 className={styles.name}>{team.nameKo}</h1>
