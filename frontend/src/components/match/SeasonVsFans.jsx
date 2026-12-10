@@ -16,7 +16,7 @@ function SeasonVsFans({ season, model, heading = 'h3' }) {
         <div key={label} className={styles.seasonRow}>
           <span className={styles.seasonLabel}>{label}</span>
           <span className={styles.seasonTrack} aria-hidden="true"><span className={cls} style={{ width: `${(rate ?? 0) * 100}%` }} /></span>
-          <span className={styles.seasonVal}><strong>{pct(rate)}</strong> <span className="muted">{hits}경기</span></span>
+          <span className={styles.seasonVal}><strong>{pct(rate)}</strong> <span className="sub">{hits}경기</span></span>
         </div>
       ))}
     </div>

@@ -57,7 +57,7 @@
 .hit {
   margin: 0;
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .hit strong {
@@ -92,7 +92,7 @@
 
 .hitInline {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .hitInline strong {
@@ -222,7 +222,7 @@ a.outName:hover {
 
 .outPos {
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 /* 상태 아이콘 + 말풍선 (마우스를 올리거나 키보드로 고르면) */
@@ -315,7 +315,7 @@ a.outName:hover {
   gap: 8px 16px;
   margin-top: 12px;
   font-size: 12.5px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .legendItem {

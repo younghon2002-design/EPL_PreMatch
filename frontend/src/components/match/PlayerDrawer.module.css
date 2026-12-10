@@ -103,7 +103,7 @@
 
 .cellLabel {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .cellValue {
@@ -119,7 +119,7 @@
 .date {
   display: block;
   font-size: 11.5px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 /* 모바일: 아래에서 올라오는 시트 */
@@ -142,5 +142,5 @@
   margin-left: 8px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-2);
 }

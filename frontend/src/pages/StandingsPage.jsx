@@ -43,7 +43,7 @@ function StandingsPage() {
         {!loading && !error && rows.length === 0 && <StateMessage>아직 순위가 없습니다</StateMessage>}
         {rows.length > 0 && (
           <div className="table-wrap">
-            <table className="tbl">
+            <table className={`tbl ${styles.table}`}>
               <thead>
                 <tr>
                   <th>#</th>
@@ -73,11 +73,11 @@ function StandingsPage() {
                       </Link>
                     </td>
                     <td className={`num strong ${styles.ptsEarly}`}>{r.points}</td>
-                    <td className="num muted">{r.played}</td>
+                    <td className="num sub">{r.played}</td>
                     <td className="num">{r.won}</td>
                     <td className="num">{r.draw}</td>
                     <td className="num">{r.lost}</td>
-                    <td className="num muted">{r.goalsFor}:{r.goalsAgainst}</td>
+                    <td className="num sub">{r.goalsFor}:{r.goalsAgainst}</td>
                     <td className="num">{r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}</td>
                     <td className={`num strong ${styles.ptsLate}`}>{r.points}</td>
                     <td className={styles.formCol}><Form results={r.form} /></td>

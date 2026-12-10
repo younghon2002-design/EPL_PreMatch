@@ -90,7 +90,7 @@ function MyGame({ user }) {
                     <td>
                       <Link to={`/matches/${b.match.id}`}>{shortName(b.match.home)} vs {shortName(b.match.away)}</Link>
                     </td>
-                    <td className="muted">{formatShortDateTime(b.match.kickoffAt)}</td>
+                    <td className="sub">{formatShortDateTime(b.match.kickoffAt)}</td>
                     <td className="strong">{choice(b)}</td>
                     <td className="num">{fmtP(b.stake)}</td>
                     <td className="num">{fmtX(b.multiplier)}</td>

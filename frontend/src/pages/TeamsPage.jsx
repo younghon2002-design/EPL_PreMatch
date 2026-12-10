@@ -70,7 +70,7 @@ function RatingView() {
                   const next = nextMatch(matches, t.team.id)
                   return (
                     <tr key={t.team.id}>
-                      <td className="muted">{i + 1}</td>
+                      <td className="sub">{i + 1}</td>
                       <td>
                         <Link to={`/teams/${t.team.id}`} className={styles.team}>
                           <TeamBadge team={t.team} size={26} /> {shortName(t.team)}

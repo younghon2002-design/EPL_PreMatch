@@ -58,14 +58,14 @@ function PlayerPage() {
             {p.name}
             {p.nameEn && <span className={styles.nameEn} lang="en">{p.nameEn}</span>}
           </h1>
-          <p className="muted">
+          <p className="sub">
             <Link to={`/teams/${team.id}`}>{team.nameKo}</Link> · {POS_KO[p.position] ?? p.position}
           </p>
           <Facts player={p} />
         </div>
         <div className={styles.status}>
           <span className={`badge ${STATUS_BADGE[p.status]}`}>{statusLabel(p)}</span>
-          {p.status !== 'available' && p.newsAddedAt && <span className="small muted">{formatShortDate(p.newsAddedAt)} 소식</span>}
+          {p.status !== 'available' && p.newsAddedAt && <span className="small sub">{formatShortDate(p.newsAddedAt)} 소식</span>}
         </div>
         {p.note && <p className={styles.news}>{p.note}</p>}
       </section>
@@ -130,9 +130,9 @@ function PlayerPage() {
                 <tbody>
                   {games.map((g) => (
                     <tr key={g.matchId}>
-                      <td className="muted">{formatShortDate(g.kickoffAt).replace(/\(.\)/, '')}</td>
+                      <td className="sub">{formatShortDate(g.kickoffAt).replace(/\(.\)/, '')}</td>
                       <td>
-                        <strong>{shortName(g.opponent)}</strong> <span className="muted">{g.homeAway === 'HOME' ? '홈' : '원정'}</span>
+                        <strong>{shortName(g.opponent)}</strong> <span className="sub">{g.homeAway === 'HOME' ? '홈' : '원정'}</span>
                       </td>
                       <td className="num">{g.stats?.minutes ?? 0}분{g.stats?.started === false ? ' (교체)' : ''}</td>
                       <td className="num">{g.stats?.goals ?? 0}·{g.stats?.assists ?? 0}</td>
@@ -222,7 +222,7 @@ function Transfers({ transfers }) {
             <li key={`${t.date}-${i}`}>
               <span className={styles.trDate}>{formatDate(t.date)}</span>
               <span className={styles.trMove}>
-                <span className="muted">{transferSideName(t.from)}</span>
+                <span className="sub">{transferSideName(t.from)}</span>
                 <span aria-hidden="true"> → </span>
                 <span className="sr-only"> 에서 </span>
                 <strong>{transferSideName(t.to)}</strong>
@@ -281,7 +281,7 @@ function Impact({ player: p, team, next, ratings }) {
           <li key={label}>
             <span>{label}</span>
             <span className={styles.change}>
-              <span className="muted">{before}</span> → <strong>{aft}</strong>
+              <span className="sub">{before}</span> → <strong>{aft}</strong>
             </span>
           </li>
         ))}

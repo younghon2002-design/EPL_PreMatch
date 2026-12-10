@@ -34,7 +34,7 @@ function AlertsPage() {
       <div className={`panel ${styles.sample}`}>
         <span className={styles.sampleIcon} aria-hidden="true"><Icon name="logo" size={22} /></span>
         <div>
-          <p className="small muted">EPLPLUS · 킥오프 1시간 전</p>
+          <p className="small sub">EPLPLUS · 킥오프 1시간 전</p>
           <strong>응원 팀 라인업이 나왔습니다</strong>
           <p className="small">다음 경기 승리 확률 46% → [반영 후 확률]</p>
         </div>

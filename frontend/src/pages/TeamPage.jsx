@@ -12,7 +12,7 @@ import Pitch from '../components/match/Pitch.jsx'
 import TeamBadge from '../components/common/TeamBadge.jsx'
 import PlayerAvatar from '../components/common/PlayerAvatar.jsx'
 import WikiSource from '../components/player/WikiSource.jsx'
-import { teamHeroImage } from '../config/images.js'
+import { teamBanner, teamHeroImage } from '../config/images.js'
 import Breadcrumb from '../components/common/Breadcrumb.jsx'
 import StateMessage from '../components/common/StateMessage.jsx'
 import SeasonTiles from '../components/team/SeasonTiles.jsx'
@@ -44,6 +44,7 @@ function TeamPage() {
   }
 
   const { team } = data
+  const banner = teamBanner(team.tla)
   const rating = ratings.data?.items?.find((r) => r.team.id === team.id) ?? null
   const trend = rating?.trend ?? []
   const first = trend[0]
@@ -60,9 +61,15 @@ function TeamPage() {
     <div className="page">
       <Breadcrumb items={[{ label: '팀·선수', to: '/teams' }, { label: team.nameKo }]} />
 
-      <section className={`panel panel-hero ${styles.header}`}>
-        {teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
-        <div className={styles.identity}>
+      {banner && (
+        <div className={styles.banner}>
+          <img src={banner} alt="" />
+        </div>
+      )}
+
+      <section className={`panel panel-hero ${styles.header} ${banner ? styles.withBanner : ''}`}>
+        {!banner && teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
+        <div className={banner ? 'sr-only' : styles.identity}>
           <TeamBadge team={team} size={72} />
           <div>
             <h1 className={styles.name}>{team.nameKo}</h1>
@@ -163,7 +170,7 @@ function Squad({ squad }) {
       <div className={styles.squad}>
         {SQUAD_GROUPS.map(([key, label]) => (
           <div key={key}>
-            <h3 className={styles.squadTitle}>{label} <span className="muted">{squad[key]?.length ?? 0}</span></h3>
+            <h3 className={styles.squadTitle}>{label} <span className="sub">{squad[key]?.length ?? 0}</span></h3>
             <ul className="list-plain">
               {(squad[key] ?? []).map(normalizePlayer).map((p) => (
                 <li key={p.id} className={styles.squadItem}>
@@ -199,7 +206,7 @@ function Transfers({ transfers }) {
           const list = transfers[key] ?? []
           return (
             <div key={key}>
-              <h3 className={`${styles.squadTitle} ${styles[`tr_${key}`]}`}>{label} <span className="muted">{list.length}</span></h3>
+              <h3 className={`${styles.squadTitle} ${styles[`tr_${key}`]}`}>{label} <span className="sub">{list.length}</span></h3>
               {list.length === 0 ? (
                 <p className="note">없습니다</p>
               ) : (
@@ -294,7 +301,7 @@ function NextMatch({ match: m, team }) {
   const theirs = pct ? (home ? pct[2] : pct[0]) : null
   return (
     <Link to={`/matches/${m.id}`} className={`panel fx-card ${styles.next}`}>
-      <span className="small muted">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
+      <span className="small sub">다음 경기 · {formatShortDateTime(m.kickoffAt)}</span>
       <strong className={styles.nextTitle}>
         <span className={styles.vs}>vs</span>
         <TeamBadge team={opp} size={40} />

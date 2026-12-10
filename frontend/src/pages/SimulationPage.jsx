@@ -66,7 +66,7 @@ function SimulationPage() {
                         <TeamBadge team={r.team} size={24} /> {shortName(r.team)}
                       </Link>
                     </td>
-                    <td className="num muted">{r.points}</td>
+                    <td className="num sub">{r.points}</td>
                     <td className="num strong">{Math.round(r.expectedPoints)}</td>
                     <Heat p={r.title} />
                     <Heat p={r.top4} />

@@ -73,11 +73,11 @@ function MatchupPage() {
             <div className={styles.goals}>
               <strong className={styles.teamHead}><TeamBadge team={home.team} size={44} />{home.team.nameKo}</strong>
               <div className={styles.center}>
-                <span className="muted small">예상 득점</span>
+                <span className="sub small">예상 득점</span>
                 <span className={styles.xg}>
                   {result.lh.toFixed(2)} : {result.la.toFixed(2)}
                 </span>
-                <span className="muted small">가장 가능성 높은 스코어 {result.likelyScore}</span>
+                <span className="sub small">가장 가능성 높은 스코어 {result.likelyScore}</span>
               </div>
               <strong className={`${styles.teamHead} ${styles.right}`}>{away.team.nameKo}<TeamBadge team={away.team} size={44} /></strong>
             </div>

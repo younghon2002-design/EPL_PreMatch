@@ -51,6 +51,23 @@
   --gold-muted: #92400e;
   --warm-border: #fde68a;
 
+  /* 최근 경기 칩 (승·무·패): 진한 바탕 + 흰 글씨, 흰 글씨 대비 4.5:1 이상 */
+  --form-w: #047857;
+  --form-d: #64748b;
+  --form-l: #dc2626;
+  --form-text: #ffffff;
+
+  /* 순위 구간 막대: 유로파리그 (챔스 초록·강등 주황과 구분) */
+  --zone-uel: #2563eb;
+
+  /* 축구장: 진한 잔디 줄무늬 + 흰 라인 (12-11 시안) */
+  --pitch-a: #2f8a4c;
+  --pitch-b: #38975a;
+  --pitch-edge: #23733d;
+  --pitch-line: rgb(255 255 255 / 0.7);
+  --pitch-shade: inset 0 0 40px rgb(0 0 0 / 0.18);
+  --pitch-label: rgb(255 255 255 / 0.94);
+
   /* 그림자 · 그라데이션 (라이트 테마) */
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.06);
   --shadow-hover: 0 2px 4px rgb(15 23 42 / 0.06), 0 16px 32px rgb(15 23 42 / 0.1);

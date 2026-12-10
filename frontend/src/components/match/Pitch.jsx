@@ -13,8 +13,12 @@ import styles from './Pitch.module.css'
 function Pitch({ rows, onPick, label }) {
   return (
     <div className={styles.pitch} role="group" aria-label={label}>
+      <span className={styles.frame} aria-hidden="true" />
       <span className={styles.half} aria-hidden="true" />
+      <span className={styles.spot} aria-hidden="true" />
+      <span className={styles.arc} aria-hidden="true" />
       <span className={styles.box} aria-hidden="true" />
+      <span className={styles.six} aria-hidden="true" />
       <div className={styles.rows}>
         {rows.map((row, i) => (
           <div key={i} className={styles.row}>

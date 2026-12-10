@@ -98,7 +98,7 @@
 
 .tile-label {
   margin: 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 13px;
 }
 
@@ -113,7 +113,7 @@
 .tile-value small {
   font-size: 15px;
   font-weight: 500;
-  color: var(--text-3);
+  color: var(--text-2);
   margin-left: 4px;
 }
 
@@ -310,9 +310,9 @@
 }
 
 .tbl th {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 700;
   text-align: left;
   padding: 10px 8px;
   border-bottom: 1px solid var(--border);
@@ -379,28 +379,38 @@
 .form span {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 700;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
   background: var(--surface-3);
   color: var(--text-2);
 }
 
 .form .W {
-  background: var(--success-bg);
-  color: var(--success);
+  background: var(--form-w);
+  color: var(--form-text);
+}
+
+.form .D {
+  background: var(--form-d);
+  color: var(--form-text);
 }
 
 .form .L {
-  background: var(--danger-bg);
-  color: var(--danger);
+  background: var(--form-l);
+  color: var(--form-text);
 }
 
 /* ── 기타 ── */
 .muted {
   color: var(--text-3);
+}
+
+/* 지표·날짜·소속 같은 보조 정보 (설명 문장은 .muted, 12-11 가독성) */
+.sub {
+  color: var(--text-2);
 }
 
 .small {

@@ -29,7 +29,7 @@
 }
 
 .mid {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .bad {
@@ -86,7 +86,7 @@
   align-items: baseline;
   gap: 8px;
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .tileTop b {
@@ -108,7 +108,7 @@
 
 .tileValue span {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .tileBar {
@@ -118,7 +118,7 @@
   margin-top: auto;
   padding-top: 6px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .tileBar strong {
@@ -171,7 +171,7 @@
 
 .kpName span {
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .kpOut strong {
@@ -193,7 +193,7 @@
 }
 
 .kpZero {
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 /* ── 상세 지표 화면 ── */
@@ -248,7 +248,7 @@
 
 .sumTile span {
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .sumTile strong {
@@ -260,7 +260,7 @@
 .sumTile em {
   font-style: normal;
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .row2 {
@@ -311,7 +311,7 @@
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
-  color: var(--text-muted);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
@@ -329,7 +329,7 @@
 
 .ratingBig span {
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .topList {
@@ -352,7 +352,7 @@
   width: 18px;
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .topItem > strong {
@@ -366,7 +366,7 @@
 
 .topItem small {
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .chip {
@@ -396,7 +396,7 @@
 }
 
 .haHead span {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .haHead > div:last-child {
@@ -426,7 +426,7 @@
 
 .haRow > span:nth-child(3) {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
   text-align: center;
 }
 
@@ -468,7 +468,7 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .legend i {
@@ -501,7 +501,7 @@
 .mTop small {
   margin-left: 6px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .mTop > span:last-child {

@@ -55,7 +55,7 @@
 }
 
 .key span {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 13.5px;
 }
 
@@ -68,7 +68,7 @@
 .vs {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .key .keyText {

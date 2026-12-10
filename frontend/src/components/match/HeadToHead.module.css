@@ -43,7 +43,7 @@
 .draws {
   font-size: 15px;
   font-weight: 700;
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
@@ -103,7 +103,7 @@
 
 .date {
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--text-2);
   white-space: nowrap;
 }
 

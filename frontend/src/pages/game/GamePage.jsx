@@ -196,7 +196,7 @@ function GamePage() {
 
           <div className={styles.roundBand}>
             <h2 className={styles.roundTag}>{data.round.matchday}라운드 주요 매치</h2>
-            <span className="small muted">{matches.length}경기</span>
+            <span className="small sub">{matches.length}경기</span>
           </div>
           {matches.length === 0 && <StateMessage>이번 라운드에 예측할 경기가 아직 없습니다</StateMessage>}
           <div className={styles.cards}>
@@ -260,7 +260,7 @@ function GamePage() {
             <div className={styles.slipHead}>
               <h2 id="slip-title">내 예측</h2>
               <span className={styles.slipMeta}>
-                <span className="small muted">{count ? `${count}개 담음` : '비어 있습니다'}</span>
+                <span className="small sub">{count ? `${count}개 담음` : '비어 있습니다'}</span>
                 <Link to="/game/me" className={styles.allLink}>전체 기록 ›</Link>
               </span>
             </div>

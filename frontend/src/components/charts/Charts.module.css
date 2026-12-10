@@ -25,7 +25,7 @@
 }
 
 .tick {
-  fill: var(--text-muted);
+  fill: var(--text-2);
   font-size: 12px;
 }
 
@@ -48,7 +48,7 @@
 }
 
 .axisLabel {
-  fill: var(--text-3);
+  fill: var(--text-2);
   font-size: 12px;
 }
 

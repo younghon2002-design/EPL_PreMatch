@@ -269,9 +269,9 @@ function Selections() {
               <PlayerAvatar player={p} size={32} className={styles.selFace} />
               <span className={styles.selWho}>
                 <strong>{p.name}</strong>
-                <span className="small muted">{p.team ? shortName(p.team) : ''} · {POS_KO[p.position] ?? p.position} · 최근 {p.lastRound}R</span>
+                <span className="small sub">{p.team ? shortName(p.team) : ''} · {POS_KO[p.position] ?? p.position} · 최근 {p.lastRound}R</span>
               </span>
-              <span className={styles.selNum}><strong>{p.selections}회</strong><span className="small muted">{p.points}점</span></span>
+              <span className={styles.selNum}><strong>{p.selections}회</strong><span className="small sub">{p.points}점</span></span>
             </>
           )
           return (
