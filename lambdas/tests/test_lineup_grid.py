@@ -54,7 +54,7 @@ def ids_of(prediction_or_placement):
 
 
 def assert_unplaced(p, placement, reason):
-    """못 정하면 rule-v1 슬롯 그대로(grid 모두 None, order는 id 순)이고 formation None."""
+    """못 정하면 lineup_rule 슬롯 그대로(grid 모두 None, order는 id 순)이고 formation None."""
     assert placement.reason == reason and placement.formation is None
     assert placement.slots == p.slots and all(s["grid"] is None for s in placement.slots)
 
@@ -99,7 +99,7 @@ def test_without_history_the_first_candidate_takes_the_back_left_grid():
 def test_without_history_the_tie_follows_candidate_order_not_player_id():
     # 16(400분)이 15(300분)보다 출전 시간이 많아 후보 순은 16 → 15다(id 순과 반대). 기록이 없으면 후보 순 ↔ (행, 열) 순
     p, placed = place(squad(**BOTH_FULL_BACKS_OUT, p16=dict(team_minutes=400, minutes=400)))
-    assert [s["player_id"] for s in p.slots if s["pick"] == "filled"] == [15, 16]     # rule-v1 슬롯은 id 순
+    assert [s["player_id"] for s in p.slots if s["pick"] == "filled"] == [15, 16]     # lineup_rule 슬롯은 id 순
     assert placed.reason is None and grids_of(placed)[16] == "2:1" and grids_of(placed)[15] == "2:4"
 
 
@@ -415,7 +415,7 @@ def test_a_null_formation_still_gives_the_grids():
 
 
 def mismatched_prediction():
-    """rule-v1이 만들지 않는 예상: 12(DEF)를 뺐는데 대체 선수가 24(MID). short는 비어 있다."""
+    """lineup_rule이 만들지 않는 예상: 12(DEF)를 뺐는데 대체 선수가 24(MID). short는 비어 있다."""
     p = rule.predict(TEAM, [match()], squad(p12=dict(status="i")))
     slots = tuple(s for s in p.slots if s["player_id"] != 15) + (
         {"player_id": 24, "line": "MID", "order": 4, "badge": None, "grid": None, "pick": "filled"},)

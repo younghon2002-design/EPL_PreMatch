@@ -21,7 +21,7 @@ event (일곱 중 하나):
     {"mode": "pending", "days": 2, "entryPoint": "schedule"}     최근 days일의 밀린 원본 모두 (load_to_rds/pending.py,
                                                                 "sources": [...]를 주면 그 원본 종류만)
     {"mode": "elo"}                                             적재 없이 Elo 기준선만 다시 계산 (수동, 언제나 계산)
-    {"mode": "lineups"}                                         적재 없이 예상 선발 rule-v1만 다시 계산 (수동, 언제나 계산)
+    {"mode": "lineups"}                                         적재 없이 예상 선발(rule-v2)만 다시 계산 (수동, 언제나 계산)
     {"mode": "ratings", "after": "<키>"}                        저장된 api-football-fixtures 원본으로 선수 평점만 쓴다
                                                                 (V17 백필, load_to_rds/ratings_backfill.py, after는 선택)
     {"source": "football-data-matches"}                         그 source의 가장 최근 원본
@@ -40,7 +40,7 @@ collection_runs는 이 함수가 쓴다(수집 함수는 VPC 밖이라 DB에 닿
 
 적재 뒤 계산 (AFTER_LOAD_STEPS, 순서대로): 적재가 커밋된 뒤 같은 연결로 필요할 때만 계산해 결과에 붙인다.
     Elo 기준선 (load_to_rds/elo_baseline.py)          → "elo",     collection_runs source elo-baseline
-    예상 선발 rule-v1 (load_to_rds/predicted_lineups.py) → "lineups", collection_runs source predicted-lineups
+    예상 선발 rule-v2 (load_to_rds/predicted_lineups.py) → "lineups", collection_runs source predicted-lineups
 하나가 실패해도 다른 단계와 적재 결과·status는 그대로이고, 실패는 ERROR 로그(epl-failed-runs)와 그 source의
 collection_runs에 남는다. mode elo·lineups만 그 단계 결과의 status(success·failed)가 결과 status다.
 """

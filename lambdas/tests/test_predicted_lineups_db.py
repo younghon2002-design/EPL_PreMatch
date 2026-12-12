@@ -1,4 +1,4 @@
-"""예상 선발 rule-v1을 DB에 쓰기 (load_to_rds/predicted_lineups.py). Testcontainers PostgreSQL + V1~V9.
+"""예상 선발(rule-v2)을 DB에 쓰기 (load_to_rds/predicted_lineups.py). Testcontainers PostgreSQL + V1~V9.
 
 아스널(57)·첼시(61)·빌라(58)는 팀마다 GK x01(선발)·x02, DEF x11~x14(선발)·x15·x16, MID x21~x23(선발)·x24,
 FWD x31~x33(선발)·x34 (x = 팀 번호 앞 두 자리를 쓰지 않고 팀별 100 단위: 57 → 5701…). 시각은 모두 DB 시계 기준이다.
@@ -124,7 +124,7 @@ def test_manual_run_writes_both_teams_from_the_previous_match(seeded, connect, q
     assert set(got) == {(TARGET, ARS), (TARGET, CHE)}
     for team in (ARS, CHE):
         row = got[(TARGET, team)]
-        assert row["method"] == "rule-v1" and row["formation"] is None and row["hit"] is None
+        assert row["method"] == "rule-v2" and row["formation"] is None and row["hit"] is None
         assert row["fetched"] is not None
         assert {s["player_id"] for s in row["players"]} == xi(team)
         assert [s["line"] for s in row["players"]] == ["GKP"] + ["DEF"] * 4 + ["MID"] * 3 + ["FWD"] * 3
@@ -158,7 +158,7 @@ def test_a_new_method_rewrites_the_same_players(seeded, connect, query):
     run_lineups(connect)
     query("UPDATE lineups SET method = 'rule-v0' WHERE team_id = :t", t=ARS)
     assert run_lineups(connect)["lineups"]["written"] == 1
-    assert rows(query)[(TARGET, ARS)]["method"] == "rule-v1"
+    assert rows(query)[(TARGET, ARS)]["method"] == "rule-v2"
 
 
 def write_plan(connect, plan_rows):
@@ -385,7 +385,7 @@ def test_the_basis_actual_lineup_gives_grid_and_formation(seeded, connect, query
                               "teams": []}
     assert result["gridMissing"] == [{"matchId": TARGET, "teamId": CHE, "reason": "noActual"}]
     got = rows(query)
-    assert got[(TARGET, ARS)]["formation"] == "4-3-3" and got[(TARGET, ARS)]["method"] == "rule-v1"
+    assert got[(TARGET, ARS)]["formation"] == "4-3-3" and got[(TARGET, ARS)]["method"] == "rule-v2"
     assert grids(query, TARGET, ARS) == {pid(ARS, n): g for n, g in PAST_GRIDS.items()}
     defenders = [s["player_id"] for s in got[(TARGET, ARS)]["players"] if s["line"] == "DEF"]
     assert defenders == [pid(ARS, n) for n in (14, 12, 11, 13)]        # 줄 안 grid 순
@@ -403,6 +403,32 @@ def test_an_actual_lineup_loaded_later_fills_the_grid(seeded, store, connect, qu
     result = pending(store, connect)
     assert result["lineups"]["trigger"] == "newInputs" and result["lineups"]["lineups"]["written"] == 1
     assert rows(query)[(TARGET, ARS)]["formation"] == "4-3-3" and grids(query, TARGET, ARS)[pid(ARS, 13)] == "2:4"
+
+
+@pytest.mark.parametrize("freeze", ["official", "kickoff"])
+def test_a_frozen_rule_v1_row_is_not_rewritten_by_rule_v2(seeded, connect, query, freeze):
+    # 규칙을 바꾸기 전(rule-v1)에 쓴 행. 공식 선발이 오거나 킥오프가 지나 고정된 뒤에는 method도, 다시 고르면 바뀔 선수도
+    # (add_refill_history: 지금 계산하면 아스널 24 → 25) 그대로 둔다
+    run_lineups(connect)
+    query("UPDATE lineups SET method = 'rule-v1' WHERE kind = 'predicted'")
+    before = rows(query)
+    if freeze == "official":
+        add_lineup(query, TARGET, ARS, "official", sorted(xi(ARS)))
+    else:
+        query("UPDATE matches SET kickoff_at = now() - interval '1 minute' WHERE match_id = :m", m=TARGET)
+    add_refill_history(query)
+    result = run_lineups(connect)
+    after = rows(query)
+    assert after[(TARGET, ARS)] == before[(TARGET, ARS)] and after[(TARGET, ARS)]["method"] == "rule-v1"
+    assert pid(ARS, 25) not in picked(query, TARGET, ARS)
+    if freeze == "official":
+        # 고정되지 않은 첼시는 method가 바뀌어 한 번 다시 쓰인다(선수는 그대로)
+        che, che_before = after[(TARGET, CHE)], before[(TARGET, CHE)]
+        assert che["method"] == "rule-v2" and che["fetched"] > che_before["fetched"]
+        assert che["players"] == che_before["players"]
+        assert result["lineups"] == {"written": 1, "unchanged": 0, "notWritten": 0}
+    else:
+        assert after == before and result["targets"] == 0
 
 
 def test_a_frozen_row_keeps_its_null_grid(seeded, connect, query):

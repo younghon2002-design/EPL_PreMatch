@@ -1182,7 +1182,7 @@ $r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object 
 ```
 
    - 기대: `status` success, `lineups.written` + `lineups.unchanged` = 7일 안 예정 경기의 열린 행 수, `lineups.notWritten` 0. `written`만 보지 않는다: 4 뒤 5분 예약 실행이 새 코드로 먼저 계산했으면 이 실행은 `written` 0이고 모두 `unchanged`다(정상). 자리는 `grid.placed`로 본다: 대부분의 팀이어야 한다
-   - `grid.notPlaced`는 이유별 수다: `noActual`은 기준 경기 실제 라인업이 아직 없음(경기 통계 적재가 들어오면 다음 계산이 채운다), `unmatched`는 실제 라인업 자리를 못 찾은 선발이 있음, `seasonTop`은 기준 경기 없음(시즌 첫 경기), `short`는 11명 못 채움, `noGrid`는 그 자리 `grid`가 없음. `ruleMismatch`는 0이어야 한다(선정 규칙과 자리 코드가 어긋난 것, WARNING `rule-v1 fillers do not match the removed positions`). 그런 팀은 `formation`·`grid`가 모두 `null`이고 화면은 줄 기준이다. 예정 경기가 없으면 `targets` 0
+   - `grid.notPlaced`는 이유별 수다: `noActual`은 기준 경기 실제 라인업이 아직 없음(경기 통계 적재가 들어오면 다음 계산이 채운다), `unmatched`는 실제 라인업 자리를 못 찾은 선발이 있음, `seasonTop`은 기준 경기 없음(시즌 첫 경기), `short`는 11명 못 채움, `noGrid`는 그 자리 `grid`가 없음. `ruleMismatch`는 0이어야 한다(선정 규칙과 자리 코드가 어긋난 것, WARNING `rule-v1 fillers do not match the removed positions`, 12-12 1-n부터 `rule-v2 fillers ...`). 그런 팀은 `formation`·`grid`가 모두 `null`이고 화면은 줄 기준이다. 예정 경기가 없으면 `targets` 0
    - `grid.viaApiId`는 기준 경기 실제 라인업 자리 중 `player_id`가 비어 `players.apifootball_id`로 찾은 자리 수, `grid.unresolved`는 누구인지 못 찾은 자리 수다(대상마다 센 합). `grid.teams`는 둘 중 하나라도 있는 (경기, 팀) 목록이라 `unmatched`의 원인을 볼 때 쓴다
 6. **확인 SQL** (SSM psql). 예정 경기 예상 행마다 둘 중 하나다: 자리를 물려받은 행은 `with_grid` = `n` = 11이고 `formation`이 있다(기준 경기 `formation`이 null이었으면 null). 못 물려받은 행은 `with_grid` 0이고 `formation` null이다(`n`은 보통 11, 같은 포지션 후보가 없으면 그보다 적다). 일부만 `grid`가 있는 행은 없어야 한다
 
@@ -1317,6 +1317,55 @@ git switch main
 4. 응답 시간: ALB로 같은 주소를 몇 번 열어 본다. 느리면(1초 이상) 캐시를 따로 정한다
 
 **되돌리기**: `.\infra\aws\deploy-asg.ps1 -JarKey artifacts/web/app-<배포 전 sha12>.jar`(10절). DB에 쓴 것이 없어 할 일은 그것뿐이다
+
+## 1-n. 예상 선발 빈자리 다시 고르기 배포 (Lambda만, `rule-v2`, 12-12)
+
+**이 절을 하는 조건**: 리포에 `feature/predicted-refill` 커밋이 들어와 있고 `lambdas\.venv\Scripts\python.exe -m pytest`(폴더 `lambdas`)가 통과한다. 바뀌는 것:
+- Lambda(`epl-load-to-rds`): 예상 선발의 빈자리 대체 선수를, 기준 경기 자리를 모두 알 때 출전 시간 순 대체 선수와 다음 후보 1명 중 평소 자리가 빈 자리에 확실히 가까운 선수로 다시 고른다(`lambdas/README.md` '예상 선발 rule-v2'의 '다시 고르기'). 예상 행의 `method`가 `rule-v2`가 된다. 새 함수·예약·알람·모드는 없다
+- 웹·DB: **없음**. backend·화면은 `method`를 그대로 내려 보내기만 한다(`lineups.method` varchar(20)). 마이그레이션, `-AllowMigration`, `loader-role.sql`, `deploy-asg.ps1` 모두 필요 없다
+- 호출: 외부 API 추가 0
+- 응답·규칙: `docs/api/conventions.md` '예상 선발 rule-v1·rule-v2'의 '누구' 행. 응답 모양은 그대로다
+
+**배포 뒤 첫 계산**: `method`가 바뀌어 열린 예상 행(킥오프 전, 공식 선발 없음)이 모두 한 번 다시 쓰인다(선수는 대부분 그대로, `fetched_at`만 새로). 고정된 행(킥오프 지남·공식 선발 도착)은 `rule-v1` 그대로 남는다.
+
+**순서** (PC, 리포 루트)
+1. `set-credentials.ps1` → `session-start.ps1 -Web asg`(2절. RDS가 켜져 있어야 계산이 된다)
+2. `.\infra\aws\deploy-app.ps1`
+3. **예상 선발 다시 계산**
+
+```powershell
+. .\infra\aws\common.ps1
+$r = Invoke-Fn 'epl-load-to-rds' '{"mode": "lineups"}'; $r.Body | Select-Object status, method, targets, lineups, grid, refills
+```
+
+   - 기대: `status` success, `method` `rule-v2`, `lineups.written` + `lineups.unchanged` = 7일 안 예정 경기의 열린 행 수, `lineups.notWritten` 0. 2 뒤 5분 예약 실행이 먼저 계산했으면 `written` 0이고 모두 `unchanged`다(정상)
+   - `grid.refilled`는 다시 고른 (경기, 팀) 수, `refills`는 그 목록 `{matchId, teamId, out, in}`(선수 id)이다. 빈자리가 없거나 자리를 못 정한 팀(`grid.notPlaced`)은 고르지 않으므로 0이어도 정상이다. 로컬 백테스트(1~14R, 실제 코드로 빈자리 채우기만 재현)에서는 빈자리가 있는 (경기, 팀) 260개 가운데 11~38개가 바뀌었다(가용 가정에 따라)
+4. **확인 SQL** (SSM psql)
+
+```sql
+SELECT l.match_id, l.team_id, l.method, l.fetched_at FROM lineups l JOIN matches m USING (match_id)
+WHERE l.kind = 'predicted' AND m.kickoff_at > now() ORDER BY m.kickoff_at, l.match_id, l.team_id;
+SELECT run_id, status, details->'grid'->'refilled', details->'refills' FROM collection_runs
+WHERE source = 'predicted-lineups' ORDER BY run_id DESC LIMIT 3;
+```
+
+   - 기대: 열린 예정 행은 모두 `rule-v2`. 공식 선발이 이미 들어온 팀의 행은 `rule-v1`일 수 있다(고정, 정상)
+5. **효과 보기** (경기가 끝난 뒤 몇 라운드 모아서). `refills`에 나온 (경기, 팀)에서 들어온 선수가 실제 선발에 들었는지가 가장 직접적이다. 전체는 method별 적중 수로 본다(라운드·상대가 달라 rule-v1과 바로 비교하지는 않는다)
+
+```sql
+SELECT p.method, count(*) AS teams, round(avg(a.hit_count), 2) AS avg_hit
+FROM lineups p JOIN lineups a ON a.match_id = p.match_id AND a.team_id = p.team_id AND a.kind = 'actual'
+WHERE p.kind = 'predicted' AND a.hit_count IS NOT NULL GROUP BY p.method ORDER BY p.method;
+```
+
+**되돌리기** (Lambda만). 되돌릴 커밋은 이 브랜치를 합치기 바로 전 main 커밋이다(12-12 기준 `f2667b3`). 1-l 되돌리기와 같은 방법으로 그 커밋에서 `deploy-app.ps1`을 하고 3과 같은 호출을 하면 열린 예정 행이 `rule-v1`로 다시 쓰인다. 이미 고정된 `rule-v2` 행은 그대로 둔다(SQL로 고칠 것 없음)
+
+```powershell
+git log --oneline f2667b3..main -- lambdas infra/aws
+git switch --detach f2667b3
+.\infra\aws\deploy-app.ps1
+git switch main
+```
 
 ## 2. 세션 시작
 

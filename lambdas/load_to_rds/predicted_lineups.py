@@ -1,4 +1,4 @@
-"""예상 선발 rule-v1을 DB에 쓴다: lineups(kind = predicted, method = rule-v1), 공식·실제 행의 hit_count,
+"""예상 선발을 DB에 쓴다: lineups(kind = predicted, method = lineup_rule.METHOD rule-v2, 12-12 전 rule-v1), 공식·실제 행의 hit_count,
 collection_runs(source predicted-lineups). 누구를 뽑는지는 load_to_rds/lineup_rule.py(출전 시간 순과 예비 후보), 자리(grid·order)와
 formation은 load_to_rds/lineup_grid.py(기준 경기 실제 라인업에서 물려받기 12-06, 자리를 모두 알면 빈자리 대체 선수를 평소 자리로
 다시 고르기 12-12). 둘 다 순수 파이썬.
@@ -246,7 +246,7 @@ def compute(inputs):
             placed["notPlaced"][spot.reason] = placed["notPlaced"].get(spot.reason, 0) + 1
             grid_missing.append({**where, "reason": spot.reason})
             if spot.reason == grid.REASON_RULE_MISMATCH:
-                log.warning("predicted lineup %s: rule-v1 fillers do not match the removed positions", where)
+                log.warning("predicted lineup %s: %s fillers do not match the removed positions", where, rule.METHOD)
         if actual is not None and (actual.via_api_id or actual.unresolved):
             placed["viaApiId"] += actual.via_api_id
             placed["unresolved"] += actual.unresolved

@@ -1,4 +1,4 @@
-"""예상 선발 rule-v1 순수 함수 (load_to_rds/lineup_rule.py). DB 없음.
+"""예상 선발 순수 함수 (load_to_rds/lineup_rule.py). DB 없음.
 
 팀 1의 직전 경기 선발은 4-3-3: GK 1, DEF 11~14, MID 21~23, FWD 31~33. 벤치는 GK 2(0분), DEF 15(300분)·16(200분),
 MID 24·25, FWD 34.

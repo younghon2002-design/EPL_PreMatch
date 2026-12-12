@@ -1,4 +1,6 @@
-"""예상 선발 rule-v1 (PLAN 6-1, docs/intent/stage-5-players-lineups.md). 순수 파이썬이라 DB를 모른다.
+"""예상 선발 rule-v2 (PLAN 6-1, docs/intent/stage-5-players-lineups.md). 순수 파이썬이라 DB를 모른다.
+
+rule-v1(11-26)에 lineup_grid의 '다시 고르기'(12-12)를 더한 것이 rule-v2다. 이 모듈의 몫은 그대로이고 예비 후보만 늘었다.
 
 load_to_rds/predicted_lineups.py가 DB에서 입력을 읽어 predict()에 넘기고 결과를 lineups(kind = predicted)에 쓴다.
 
@@ -25,7 +27,7 @@ load_to_rds/lineup_grid.py가 기준 경기 실제 라인업에서 물려받고(
 from dataclasses import dataclass, field
 from datetime import datetime
 
-METHOD = "rule-v1"
+METHOD = "rule-v2"                # 12-12 다시 고르기부터. 그 전 계산(고정된 행)은 rule-v1
 LINES = ("GKP", "DEF", "MID", "FWD")
 EXCLUDED_STATUSES = frozenset("isun")
 DOUBTFUL_STATUS = "d"
@@ -33,7 +35,7 @@ MIN_CHANCE = 50
 BADGE_DOUBTFUL = "doubtful"
 STARTERS = 11
 DEFAULT_CONFIG = {"GKP": 1, "DEF": 4, "MID": 3, "FWD": 3}   # backend StartingXiCalculator.DEFAULT_CONFIG 4-3-3
-SPARES = 1                   # 빈자리가 있는 포지션마다 대체 선수 다음 후보 수 (12-12, 로컬 백테스트에서 2는 나을 게 없었다)
+SPARES = 1                   # 빈자리가 있는 포지션마다 대체 선수 다음 후보 수 (12-12, 로컬 백테스트에서 2는 적중 +1 말고는 같고 바뀌는 경우만 늘었다)
 
 PICK_KEPT = "kept"
 PICK_FILLED = "filled"
