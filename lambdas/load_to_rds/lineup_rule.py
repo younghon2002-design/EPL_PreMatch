@@ -9,14 +9,17 @@ load_to_rds/predicted_lineups.py가 DB에서 입력을 읽어 predict()에 넘�
     남기는 d    chance 50 이상이거나 null이면 남기고 badge "doubtful"
     빈자리     뺀 선수의 포지션에서 지금 그 팀·가용·아직 안 뽑힌 선수 중 출전 시간 순(아래 candidate_key).
                후보가 없으면 그 자리는 비운다(다른 포지션으로 채우지 않는다)
+    예비 후보   빈자리가 있는 포지션마다 그다음 후보 SPARES명(같은 조건·같은 순서, Prediction.spares). 여기서는 뽑지 않는다:
+               lineup_grid가 기준 경기 자리를 알 때 평소 자리가 빈자리에 훨씬 가까우면 대체 선수와 바꾼다(12-12)
     유효 경기 없음  GKP 1 + 4-3-3(StartingXiCalculator 기본 배치)을 같은 순서로. 후보 출전 시간이 모두 0이면 만들지 않는다
     notReady   가장 최근 끝난 경기에 그 팀 기록이 0행(fpl-history가 아직 안 옴). 결과는 그 전 유효 경기로 만들되 표시만 한다
                (예상 행이 이미 있으면 쓰지 않는 것은 predicted_lineups가 정한다)
 
 슬롯 {player_id, line, order, badge, grid, pick}: line = 지금 FPL 포지션, order = 줄 안 player_id 순(1부터, 뜻 없음.
 같은 11명이면 같은 목록이 되게), grid = None, pick = kept(직전 선발 유지)·filled(빈자리)·seasonTop(기록 없음).
-이 모듈은 누구를 뽑는지만 정한다. 자리(grid·order)와 formation은 load_to_rds/lineup_grid.py가 기준 경기 실제 라인업에서
-물려받는다(12-06).
+이 모듈은 출전 시간 순으로 누구를 뽑는지와 예비 후보까지만 정한다. 자리(grid·order)와 formation은
+load_to_rds/lineup_grid.py가 기준 경기 실제 라인업에서 물려받고(12-06), 자리를 모두 알 때는 빈자리 대체 선수를 예비 후보와
+평소 자리로 다시 고른다(12-12).
 """
 
 from dataclasses import dataclass, field
@@ -30,6 +33,7 @@ MIN_CHANCE = 50
 BADGE_DOUBTFUL = "doubtful"
 STARTERS = 11
 DEFAULT_CONFIG = {"GKP": 1, "DEF": 4, "MID": 3, "FWD": 3}   # backend StartingXiCalculator.DEFAULT_CONFIG 4-3-3
+SPARES = 1                   # 빈자리가 있는 포지션마다 대체 선수 다음 후보 수 (12-12, 로컬 백테스트에서 2는 나을 게 없었다)
 
 PICK_KEPT = "kept"
 PICK_FILLED = "filled"
@@ -69,6 +73,7 @@ class Prediction:
     not_ready: bool = False
     short: dict = field(default_factory=dict)   # 채우지 못한 자리 {포지션: 수}
     reason: str | None = None    # 슬롯이 없을 때 이유: noMinutes | noPlayers
+    spares: dict = field(default_factory=dict)  # 빈자리 포지션 → 대체 선수 다음 후보 player_id(candidate_key 순, SPARES명까지)
 
 
 def available(player, team_id):
@@ -129,7 +134,12 @@ def _from_previous(team_id, match, gap, not_ready, pool, players):
             short[position] = short.get(position, 0) + 1
         else:
             picked[candidate.player_id] = PICK_FILLED
-    return Prediction(_slots(picked, players), BASIS_PREVIOUS, match.match_id, gap, not_ready, short)
+    spares = {}
+    for position in dict.fromkeys(vacancies):
+        following = tuple(p.player_id for p in pool if p.position == position and p.player_id not in picked)[:SPARES]
+        if following:
+            spares[position] = following
+    return Prediction(_slots(picked, players), BASIS_PREVIOUS, match.match_id, gap, not_ready, short, spares=spares)
 
 
 def _season_top(pool, not_ready, players):

@@ -138,6 +138,46 @@ def test_a_bench_player_is_never_picked_twice():
     assert ids(p) & {15, 16} == {15} and p.short == {"DEF": 2}
 
 
+# 예비 후보 (12-12): 뽑지는 않고 lineup_grid가 자리를 알 때 다시 고르는 데 쓴다
+
+def test_a_vacancy_gives_the_next_candidate_of_that_position_as_a_spare():
+    p = rule.predict(TEAM, [match()], squad(p12=dict(status="i")))
+    assert 15 in ids(p) and 16 not in ids(p) and p.spares == {"DEF": (16,)}
+
+
+def test_spares_follow_the_candidate_order():
+    p = rule.predict(TEAM, [match()], squad(p12=dict(status="i"), p16=dict(team_minutes=400, minutes=400)))
+    assert 16 in ids(p) and p.spares == {"DEF": (15,)}
+
+
+def test_no_vacancy_means_no_spares():
+    assert rule.predict(TEAM, [match()], squad(p22=dict(status="d", chance=75))).spares == {}
+
+
+@pytest.mark.parametrize("bench", [dict(status="i"), dict(team_id=2), dict(chance=25)],
+                         ids=["injured", "transferred", "low-chance"])
+def test_an_unavailable_bench_player_is_not_a_spare(bench):
+    p = rule.predict(TEAM, [match()], squad(p21=dict(status="i"), p25=bench))
+    assert 24 in ids(p) and p.spares == {}
+
+
+def test_a_picked_player_is_never_a_spare():
+    # MID 21·22가 빠져 24·25가 다 들어가면 남은 MID가 없다. DEF는 빈자리가 없어 예비도 없다
+    p = rule.predict(TEAM, [match()], squad(p21=dict(status="i"), p22=dict(status="s")))
+    assert {24, 25} <= ids(p) and p.spares == {}
+
+
+def test_spares_for_each_line_with_a_vacancy():
+    p = rule.predict(TEAM, [match()], squad(p1=dict(status="i"), p11=dict(status="i"), p31=dict(status="i")))
+    assert p.spares == {"DEF": (16,)}      # GK 2·FWD 34가 채워 GKP·FWD에는 남은 후보가 없다
+    p = rule.predict(TEAM, [match()], squad(p11=dict(status="i"), p21=dict(status="i")))
+    assert p.spares == {"DEF": (16,), "MID": (25,)}
+
+
+def test_season_top_has_no_spares():
+    assert rule.predict(TEAM, [], squad(p21=dict(status="i"))).spares == {}
+
+
 def test_no_finished_match_uses_season_top_four_three_three():
     p = rule.predict(TEAM, [], squad(p21=dict(status="i")))
     assert p.basis == "seasonTop" and p.basis_match_id is None and p.gap is None

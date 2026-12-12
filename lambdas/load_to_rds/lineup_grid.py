@@ -1,7 +1,8 @@
-"""예상 선발 자리 물려받기 (12-06). 순수 파이썬이라 DB를 모른다.
+"""예상 선발 자리 물려받기 (12-06)와 빈자리 다시 고르기 (12-12). 순수 파이썬이라 DB를 모른다.
 
-lineup_rule.predict가 고른 선수(누구를 뽑는지)는 그대로 두고, 기준 경기(그 예상이 쓴 '가장 최근 유효 경기')의 그 팀 실제 라인업
-(lineups kind actual: API-Football grid "행:열"과 formation)에서 자리만 물려받는다. predicted_lineups.compute가 부른다.
+lineup_rule.predict가 고른 선수에게 기준 경기(그 예상이 쓴 '가장 최근 유효 경기')의 그 팀 실제 라인업(lineups kind actual:
+API-Football grid "행:열"과 formation)에서 자리를 물려준다. 그 자리를 모두 알 때만 빈자리 대체 선수를 예비 후보와 함께 평소 자리로
+다시 고른다(아래 '다시 고르기'). predicted_lineups.compute가 부른다.
 
 자리
     남은 선수(kept)      기준 경기에서 선 grid 그대로
@@ -13,8 +14,16 @@ lineup_rule.predict가 고른 선수(누구를 뽑는지)는 그대로 두고, �
                         비용 = 1·Δy² + 0.5·Δw² + 0.05·Δx²: 앞뒤(역할) > 넓이(가운데·측면) > 좌우. 좌우는 앞뒤·넓이가 같은 자리
                         (왼쪽·오른쪽 풀백 등)를 가르는 정도다. 기록이 없는 선수는 어느 자리든 비용 0이라, 같으면 후보 순
                         (candidate_key) ↔ grid (행, 열) 순의 첫 짝(기록이 없으면 먼저 뽑힌 선수가 뒤·왼쪽 자리)
+    다시 고르기(12-12)   포지션마다 대체 선수 n명(출전 시간 순)과 예비 후보(Prediction.spares, lineup_rule.SPARES명)를 놓고
+                        refill이 고른다. 평소 자리 인정은 그 팀 실제 라인업에서 grid가 있는 선발 REFILL_MIN_STARTS경기 이상.
+                        대체 선수 중 평소 자리를 모르는 선수는 그대로 두고(판단 근거가 없다), 모르는 예비 후보는 고르지 않는다.
+                        아는 선수끼리 n명을 골라 빈 자리 전체에 함께 배정한 비용(위 짝 비용, 모르는 선수 0)이 가장 작은 조합,
+                        같으면 후보 순위가 앞선 조합. 그 비용이 대체 선수 그대로의 최소 비용보다 REFILL_MIN_GAIN 이상 작을 때만
+                        바꾼다(줄이나 넓이가 어긋날 때만, 좌우 차이로는 안 바꾼다). 같은 포지션 빈 자리가 REFILL_MAX_OPEN보다
+                        많으면 고르지 않는다. 고른 뒤 자리는 위 짝짓기 그대로. 바뀐 선수 슬롯은 badge를 다시 매기고 pick filled
     전부 아니면 없음     11명이고 11명 모두 grid가 정해지고 서로 다를 때만 grid와 기준 경기 formation(실제 행의 값 그대로)을 준다.
-                        하나라도 못 정하면 grid는 모두 None, formation None(프론트가 줄 기준으로 그린다)
+                        하나라도 못 정하면 grid는 모두 None, formation None(프론트가 줄 기준으로 그린다)이고 선수도 lineup_rule이
+                        고른 그대로(출전 시간 순)다
     order               grid가 있으면 줄(FPL 포지션) 안 grid (행, 열) 순(실제 라인업 적재 api_football.slots와 같은 뜻),
                         없으면 lineup_rule대로 선수 id 순. line은 그대로 지금 FPL 포지션
 
@@ -50,6 +59,14 @@ COST_DIGITS = 9                     # 거리 합을 이 자리에서 반올림�
 ROLE_WEIGHT = 1.0
 WIDTH_WEIGHT = 0.5
 SIDE_WEIGHT = 0.05
+# 다시 고르기(12-12, 로컬 백테스트: 1~14R 실제 선발로 빈자리 채우기만 재현, data/lineup-check-1212/refill-backtest.md).
+# 선발 2경기: 3이면 리버풀 15R 뇨니(그때 선발 2경기, 둘 다 수비형)를 모르는 선수로 봐 고치지 못했다.
+# 이득 0.04: 5줄 포메이션 줄 한 칸(0.0625)·같은 줄 가운데 ↔ 3명 줄 끝(0.5·(1/3)² ≈ 0.056)보다 작고 왼쪽 ↔ 오른쪽 윙
+# (0.05·(2/3)² ≈ 0.022)보다 크다. 이득 하한이 없으면 적중이 늘지 않았고, 출전 시간 비율 조건은 이득만 깎았다.
+# 빈 자리 5개 상한: 조합 C(6, 5) × 순열 5! = 720
+REFILL_MIN_STARTS = 2
+REFILL_MIN_GAIN = 0.04
+REFILL_MAX_OPEN = 5
 
 
 @dataclass(frozen=True)
@@ -69,6 +86,8 @@ class Placement:
     slots: tuple                    # 슬롯 dict, 줄(GKP→FWD) → order 순
     formation: str | None
     reason: str | None              # None = 11명 자리를 모두 정함
+    refill_out: tuple = ()          # 다시 고르기로 빠진 대체 선수 player_id (id 순)
+    refill_in: tuple = ()           # 다시 고르기로 들어온 예비 후보 player_id (id 순)
 
 
 def parse(grid):
@@ -127,6 +146,22 @@ def usual_positions(history):
     return {pid: (acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3]) for pid, acc in sums.items()}
 
 
+def usual_starts(history):
+    """{player_id: 실제 라인업에서 grid("행:열")가 있는 경기 수}: usual_positions가 평균을 낸 경기 수."""
+    counts = {}
+    for lineup in history:
+        for pid, grid in lineup.grids.items():
+            if parse(grid) is not None:
+                counts[pid] = counts.get(pid, 0) + 1
+    return counts
+
+
+def cost(usual, target):
+    """평소 자리와 빈 자리(둘 다 spot)의 짝 비용: 항목별 차이 제곱에 ROLE·WIDTH·SIDE_WEIGHT를 곱한 합."""
+    return (ROLE_WEIGHT * (usual[0] - target[0]) ** 2 + WIDTH_WEIGHT * (usual[1] - target[1]) ** 2
+            + SIDE_WEIGHT * (usual[2] - target[2]) ** 2)
+
+
 def pair(fillers, open_grids, usual, layout):
     """같은 포지션 대체 선수(후보 순) ↔ 빈 grid((행, 열) 순). {player_id: grid}.
     평소 자리와 빈 자리(spot)의 항목별 차이 제곱에 무게(ROLE·WIDTH·SIDE_WEIGHT)를 곱한 합이 가장 작은 순열,
@@ -135,18 +170,41 @@ def pair(fillers, open_grids, usual, layout):
         return {fillers[0]: open_grids[0]}
     targets = [spot(g, layout) for g in open_grids]
 
-    def cost(perm):
-        total = 0.0
-        for pid, i in zip(fillers, perm):
-            u = usual.get(pid)
-            if u is not None:
-                t = targets[i]
-                total += (ROLE_WEIGHT * (u[0] - t[0]) ** 2 + WIDTH_WEIGHT * (u[1] - t[1]) ** 2
-                          + SIDE_WEIGHT * (u[2] - t[2]) ** 2)
-        return round(total, COST_DIGITS)
+    def total(perm):
+        return round(sum(cost(usual[pid], targets[i]) for pid, i in zip(fillers, perm) if pid in usual), COST_DIGITS)
 
-    best = min(itertools.permutations(range(len(fillers))), key=cost)
+    best = min(itertools.permutations(range(len(fillers))), key=total)
     return {pid: open_grids[i] for pid, i in zip(fillers, best)}
+
+
+def refill(fillers, spares, open_grids, usual, starts, layout):
+    """같은 포지션 대체 선수 n명(후보 순) + 예비 후보(후보 순) → 고른 n명(후보 순). 모듈 머리말 '다시 고르기'."""
+    n = len(fillers)
+    if not spares or n > REFILL_MAX_OPEN:
+        return list(fillers)
+    candidates = list(fillers) + list(spares)
+    known = {pid for pid in candidates if pid in usual and starts.get(pid, 0) >= REFILL_MIN_STARTS}
+    fixed = [pid for pid in fillers if pid not in known]
+    targets = [spot(g, layout) for g in open_grids]
+
+    def best(pool):
+        """pool(아는 선수)에서 n - len(fixed)명을 골라 fixed와 함께 배정. ((비용, 후보 순위), 고른 선수)."""
+        found = None
+        for combo in itertools.combinations(pool, n - len(fixed)):
+            chosen = fixed + list(combo)
+            least = min(round(sum(cost(usual[pid], targets[i]) for pid, i in zip(chosen, perm) if pid in known),
+                              COST_DIGITS)
+                        for perm in itertools.permutations(range(n)))
+            key = (least, tuple(sorted(candidates.index(pid) for pid in chosen)))
+            if found is None or key < found[0]:
+                found = (key, chosen)
+        return found
+
+    kept = best([pid for pid in fillers if pid in known])
+    chosen = best([pid for pid in candidates if pid in known])
+    if round(kept[0][0] - chosen[0][0], COST_DIGITS) < REFILL_MIN_GAIN:
+        return list(fillers)
+    return sorted(chosen[1], key=candidates.index)
 
 
 def place(prediction, starters, actual, history, players):
@@ -170,24 +228,33 @@ def place(prediction, starters, actual, history, players):
     grid_of = {pid: actual.grids[pid] for pid, pick in picks.items() if pick == rule.PICK_KEPT}
     removed = [pid for pid in starters if pid not in grid_of]
     fillers = [pid for pid, pick in picks.items() if pick == rule.PICK_FILLED]
-    usual = None
+    usual = starts = None
+    dropped, added = [], []
     for position in rule.LINES:
         open_grids = sorted((actual.grids[p] for p in removed if players[p].position == position), key=parse)
         group = sorted((p for p in fillers if players[p].position == position),
                        key=lambda p: rule.candidate_key(players[p]))
-        if len(open_grids) != len(group):       # rule-v1이면 같다(같은 포지션으로만 채움). 다르면 규칙과 어긋난 것
+        if len(open_grids) != len(group):       # lineup_rule이면 같다(같은 포지션으로만 채움). 다르면 규칙과 어긋난 것
             return unplaced(REASON_RULE_MISMATCH)
         if not group:
             continue
-        if usual is None and len(group) > 1:
-            usual = usual_positions(history)
+        spares = prediction.spares.get(position, ())
+        if usual is None and (len(group) > 1 or spares):
+            usual, starts = usual_positions(history), usual_starts(history)
+        if spares:
+            chosen = refill(group, spares, open_grids, usual, starts, actual.layout)
+            dropped += [p for p in group if p not in chosen]
+            added += [p for p in chosen if p not in group]
+            group = chosen
         grid_of.update(pair(group, open_grids, usual or {}, actual.layout))
     if len(grid_of) != rule.STARTERS or len(set(grid_of.values())) != rule.STARTERS:
         return unplaced(REASON_NO_GRID)
+    chosen_slots = [s for s in prediction.slots if s["player_id"] not in dropped] + [
+        {"player_id": pid, "line": players[pid].position, "order": 0, "badge": rule.badge(players[pid]),
+         "grid": None, "pick": rule.PICK_FILLED} for pid in added]
     slots = []
     for line in rule.LINES:
-        in_line = sorted((s for s in prediction.slots if s["line"] == line),
-                         key=lambda s: parse(grid_of[s["player_id"]]))
+        in_line = sorted((s for s in chosen_slots if s["line"] == line), key=lambda s: parse(grid_of[s["player_id"]]))
         for order, s in enumerate(in_line, start=1):
             slots.append({**s, "order": order, "grid": grid_of[s["player_id"]]})
-    return Placement(tuple(slots), actual.formation, None)
+    return Placement(tuple(slots), actual.formation, None, tuple(sorted(dropped)), tuple(sorted(added)))

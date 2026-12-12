@@ -381,7 +381,8 @@ def grids(query, match_id, team):
 def test_the_basis_actual_lineup_gives_grid_and_formation(seeded, connect, query):
     add_actual(query, PAST, ARS)
     result = run_lineups(connect)
-    assert result["grid"] == {"placed": 1, "notPlaced": {"noActual": 1}, "viaApiId": 0, "unresolved": 0, "teams": []}
+    assert result["grid"] == {"placed": 1, "notPlaced": {"noActual": 1}, "viaApiId": 0, "unresolved": 0, "refilled": 0,
+                              "teams": []}
     assert result["gridMissing"] == [{"matchId": TARGET, "teamId": CHE, "reason": "noActual"}]
     got = rows(query)
     assert got[(TARGET, ARS)]["formation"] == "4-3-3" and got[(TARGET, ARS)]["method"] == "rule-v1"
@@ -432,6 +433,38 @@ def test_an_unknown_slot_leaves_the_team_by_line(seeded, connect, query):
     assert result["grid"]["notPlaced"] == {"unmatched": 1, "noActual": 1}
     assert (result["grid"]["viaApiId"], result["grid"]["unresolved"]) == (0, 1)
     assert rows(query)[(TARGET, ARS)]["formation"] is None and set(grids(query, TARGET, ARS).values()) == {None}
+
+
+# 빈자리 다시 고르기 (12-12, load_to_rds/lineup_grid.py refill)
+
+def add_refill_history(query):
+    """아스널 MID 21(직전 경기 3:2)이 빠짐. 출전 시간 순 대체 선수는 24(276분), 예비 후보는 새 MID 25(200분).
+    직전 경기 9001보다 앞선 9003·9004에서 24는 왼쪽 윙 4:1, 25는 3:2에 섰다(그 팀 출전 시간은 둘 다 180분)."""
+    query("INSERT INTO players (player_id, team_id, web_name, position, status, minutes, starts) "
+          "VALUES (:p, :t, 'T57P25', 'MID', 'a', 200, 2)", p=pid(ARS, 25), t=ARS)
+    moves = {24: "4:1", 25: "3:2"}
+    grids = {n: g for n, g in PAST_GRIDS.items() if g not in moves.values()} | moves
+    for match_id, hours in ((9003, -300), (9004, -200)):
+        add_match(query, match_id, ARS, AVL, hours, status="FINISHED")
+        add_stats(query, match_id, ARS, {pid(ARS, n) for n in grids})
+        add_actual(query, match_id, ARS, grids)
+    add_actual(query, PAST, ARS)
+    set_status(query, pid(ARS, 21), "i")
+
+
+def test_a_spare_whose_usual_place_fits_replaces_the_filler(seeded, connect, query):
+    add_refill_history(query)
+    result = run_lineups(connect)
+    assert result["grid"]["placed"] == 1 and result["grid"]["refilled"] == 1
+    assert result["refills"] == [{"matchId": TARGET, "teamId": ARS, "out": [pid(ARS, 24)], "in": [pid(ARS, 25)]}]
+    got = grids(query, TARGET, ARS)
+    assert got[pid(ARS, 25)] == "3:2" and pid(ARS, 24) not in got and pid(ARS, 21) not in got and len(got) == 11
+    assert next(s for s in rows(query)[(TARGET, ARS)]["players"] if s["player_id"] == pid(ARS, 25))["pick"] == "filled"
+    assert run_lineups(connect)["lineups"]["written"] == 0       # 다시 돌려도 같다
+    # 적중 수도 다시 고른 선수로 센다
+    add_lineup(query, TARGET, ARS, "official", sorted((xi(ARS) - {pid(ARS, 21)}) | {pid(ARS, 25)}))
+    run_lineups(connect)
+    assert rows(query, "official")[(TARGET, ARS)]["hit"] == 11
 
 
 # 언제 계산하나 (적재 뒤)

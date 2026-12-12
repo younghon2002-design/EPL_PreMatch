@@ -49,6 +49,10 @@ def grids_of(placement):
     return {s["player_id"]: s["grid"] for s in placement.slots}
 
 
+def ids_of(prediction_or_placement):
+    return {s["player_id"] for s in prediction_or_placement.slots}
+
+
 def assert_unplaced(p, placement, reason):
     """못 정하면 rule-v1 슬롯 그대로(grid 모두 None, order는 id 순)이고 formation None."""
     assert placement.reason == reason and placement.formation is None
@@ -206,6 +210,143 @@ def test_width_beats_side_a_right_back_takes_the_left_back_grid(sixteen_minutes)
     assert placed.reason is None and grids_of(placed)[15] == "2:1" and grids_of(placed)[16] == "2:3"
 
 
+# 빈자리 다시 고르기 (12-12): 대체 선수 + 예비 후보 1명 중 평소 자리가 빈자리에 맞는 쪽
+
+def with_player(players, player_id, like, **fields):
+    """players에 like와 같은 포지션·소속의 선수 player_id를 더한다."""
+    return {**players, player_id: replace(players[like], player_id=player_id, web_name=f"P{player_id}", **fields)}
+
+
+def shaped(moves_by_match):
+    """{경기: {선수: grid}} → SHAPE_4231(4-2-3-1)에서 그 자리 주인만 바꾼 실제 라인업들."""
+    return [moved(m, moves, SHAPE_4231, "4-2-3-1") for m, moves in moves_by_match.items()]
+
+
+BASIS_4231 = lineup(grids=SHAPE_4231, formation="4-2-3-1")
+
+
+def liverpool_15r(nyoni_starts=2, nyoni=None, ngumoha_side="4:3"):
+    """리버풀 15R 560690(운영 12-12): 맥알리스터(21, 3:2)·바르콜라(22, 4:1) 출장정지. 출전 시간 순 후보는 24 학포(500분)·
+    25 응구모하(400분)·26 뇨니(360분). 다른 경기에서 학포는 왼쪽 윙 4:1, 응구모하는 ngumoha_side, 뇨니는 수비형 3:1."""
+    players = with_player(squad(**LIVERPOOL_OUT), 26, 25, team_minutes=360, minutes=360, starts=4, **(nyoni or {}))
+    moves = {91: {24: "4:1"}, 92: {24: "4:1"}, 93: {25: ngumoha_side}, 94: {25: ngumoha_side}}
+    for m in (95, 96)[:nyoni_starts]:
+        moves[m] = {26: "3:1"}
+    return players, shaped(moves) + [BASIS_4231]
+
+
+def test_liverpool_round_15_the_holder_comes_in_for_the_second_winger():
+    players, history = liverpool_15r()
+    p, placed = place(players, actual=BASIS_4231, history=history)
+    # lineup_rule은 출전 시간 순(24·25)이고 26은 예비 후보
+    assert {24, 25} <= ids_of(p) and 26 not in ids_of(p) and p.spares == {"MID": (26,)}
+    # 대체 선수 그대로면 응구모하가 3:2(0.066), 뇨니가 들어오면 0.0125: 이득 0.054 ≥ 0.04
+    assert placed.reason is None and placed.formation == "4-2-3-1"
+    assert grids_of(placed)[24] == "4:1" and grids_of(placed)[26] == "3:2" and 25 not in grids_of(placed)
+    assert (placed.refill_out, placed.refill_in) == ((25,), (26,))
+    assert [(s["order"], s["player_id"]) for s in placed.slots if s["line"] == "MID"] == [(1, 23), (2, 26), (3, 24)]
+    nyoni = next(s for s in placed.slots if s["player_id"] == 26)
+    assert nyoni == {"player_id": 26, "line": "MID", "order": 2, "badge": None, "grid": "3:2", "pick": "filled"}
+
+
+def test_a_spare_with_one_start_has_no_usual_place():
+    players, history = liverpool_15r(nyoni_starts=1)
+    p, placed = place(players, actual=BASIS_4231, history=history)
+    assert grids_of(placed)[24] == "4:1" and grids_of(placed)[25] == "3:2" and 26 not in grids_of(placed)
+    assert (placed.refill_out, placed.refill_in) == ((), ())
+
+
+def test_a_doubtful_spare_that_comes_in_gets_the_badge():
+    players, history = liverpool_15r(nyoni=dict(status="d", chance=75))
+    p, placed = place(players, actual=BASIS_4231, history=history)
+    assert next(s for s in placed.slots if s["player_id"] == 26)["badge"] == "doubtful"
+
+
+@pytest.mark.parametrize("ngumoha_minutes", [400, 600], ids=["gakpo-first", "ngumoha-first"])
+def test_equal_costs_keep_the_candidate_with_more_minutes(ngumoha_minutes):
+    # 학포·응구모하가 둘 다 왼쪽 윙(4:1)이면 누가 뇨니와 남든 비용이 같다 → 출전 시간이 많은 쪽이 남는다
+    players, history = liverpool_15r(ngumoha_side="4:1")
+    players[25] = replace(players[25], team_minutes=ngumoha_minutes, minutes=ngumoha_minutes)
+    p, placed = place(players, actual=BASIS_4231, history=history)
+    winger, other = (24, 25) if ngumoha_minutes < 500 else (25, 24)
+    assert grids_of(placed)[winger] == "4:1" and grids_of(placed)[26] == "3:2" and other not in grids_of(placed)
+
+
+def right_attacker_out(filler_history, spare_history):
+    """4-2-3-1 오른쪽 공격형 33(4:3)이 빠짐. 대체 선수 34(100분), 예비 35(50분). *_history = 그 선수가 선 grid 목록."""
+    players = with_player(squad(p33=dict(status="i")), 35, 34, team_minutes=50, minutes=50, starts=0)
+    moves = {90 + i: {34: g} for i, g in enumerate(filler_history)}
+    moves.update({80 + i: {35: g} for i, g in enumerate(spare_history)})
+    return place(players, actual=BASIS_4231, history=shaped(moves) + [BASIS_4231])
+
+
+@pytest.mark.parametrize(("filler_grid", "swapped"), [("4:3", False), ("4:1", False), ("4:2", True), ("5:1", True)],
+                         ids=["same-grid-0", "other-side-0.022", "centre-0.061", "row-ahead-0.124"])
+def test_the_spare_comes_in_only_when_the_gain_reaches_the_minimum(filler_grid, swapped):
+    # 예비 35는 늘 4:3. 34가 좌우만 다르면(왼쪽 윙) 그대로, 넓이(가운데)나 줄(최전방)이 다르면 바꾼다
+    p, placed = right_attacker_out([filler_grid] * 2, ["4:3"] * 2)
+    assert p.spares == {"FWD": (35,)} and placed.reason is None
+    assert grids_of(placed).get(35 if swapped else 34) == "4:3"
+    assert (34 in grids_of(placed)) is not swapped
+
+
+def test_a_filler_without_a_usual_place_stays():
+    # 34는 다른 경기 선발이 없어 판단할 수 없다 → 35가 딱 맞아도 그대로
+    p, placed = right_attacker_out([], ["4:3"] * 2)
+    assert grids_of(placed)[34] == "4:3" and placed.refill_in == ()
+
+
+def test_a_spare_without_a_usual_place_is_never_picked():
+    # 34는 늘 최전방이라 4:3과 멀지만 35는 기록이 없다(비용 0으로 유리해지지 않는다)
+    p, placed = right_attacker_out(["5:1"] * 2, [])
+    assert grids_of(placed)[34] == "4:3" and placed.refill_in == ()
+
+
+def test_only_the_next_candidate_is_a_spare():
+    # 36(20분)이 늘 4:3이어도 34·35 다음이라 보지 않는다(SPARES = 1). 35도 34와 같은 최전방이라 이득이 없다
+    players = with_player(with_player(squad(p33=dict(status="i")), 35, 34, team_minutes=50, minutes=50, starts=0),
+                          36, 34, team_minutes=20, minutes=20, starts=0)
+    history = shaped({90: {34: "5:1"}, 91: {34: "5:1"}, 92: {35: "5:1"}, 93: {35: "5:1"}, 94: {36: "4:3"},
+                      95: {36: "4:3"}}) + [BASIS_4231]
+    p, placed = place(players, actual=BASIS_4231, history=history)
+    assert p.spares == {"FWD": (35,)} and grids_of(placed)[34] == "4:3" and 36 not in grids_of(placed)
+
+
+@pytest.mark.parametrize("case", ["noActual", "unmatched"])
+def test_without_every_place_known_the_minutes_order_stays(case):
+    players, history = liverpool_15r()
+    actual = None if case == "noActual" else lineup(grids=SHAPE_4231, formation="4-2-3-1", unmapped={23})
+    p, placed = place(players, actual=actual, history=history)
+    assert_unplaced(p, placed, case)
+    assert {24, 25} <= ids_of(placed) and 26 not in ids_of(placed) and placed.refill_in == ()
+
+
+@pytest.mark.parametrize(("open_count", "changed"), [(5, True), (6, False)])
+def test_more_open_places_than_the_cap_keep_the_minutes_order(open_count, changed):
+    # 한 줄 6명. 대체 선수는 모두 평소 뒷줄(3:1)이라 2:x와 멀고, 예비 99는 늘 2:1
+    layout = ("1:1",) + tuple(f"2:{c}" for c in range(1, 7)) + ("3:1", "3:2", "3:3", "3:4")
+    fillers = list(range(1, open_count + 1))
+    usual = {pid: grid.spot("3:1", layout) for pid in fillers} | {99: grid.spot("2:1", layout)}
+    starts = {pid: 2 for pid in usual}
+    got = grid.refill(fillers, [99], [f"2:{c}" for c in range(1, open_count + 1)], usual, starts, layout)
+    assert (99 in got) is changed and len(got) == open_count
+
+
+def test_a_refill_does_not_depend_on_input_order():
+    players, history = liverpool_15r()
+    _, first = place(players, actual=BASIS_4231, history=history)
+    rng = random.Random(11)
+    for _ in range(5):
+        slots = actual_slots(SHAPE_4231)
+        rng.shuffle(slots)
+        shuffled = grid.resolve(100, "4-2-3-1", slots, {})
+        others = history[:-1] + [shuffled]
+        rng.shuffle(others)
+        _, again = place(dict(rng.sample(list(players.items()), len(players))), actual=shuffled, history=others)
+        assert json.dumps(list(again.slots), sort_keys=True) == json.dumps(list(first.slots), sort_keys=True)
+        assert (again.refill_out, again.refill_in) == ((25,), (26,))
+
+
 # 실제 라인업 자리의 짝
 
 def test_an_unmapped_slot_is_found_through_players_apifootball_id():
@@ -319,8 +460,9 @@ def test_compute_uses_the_actual_lineup_of_the_rule_basis():
     plan = compute([match(), latest], {(TEAM, 100): lineup(), (TEAM, 101): lineup(101, formation="4-4-2")})
     [(match_id, team_id, slots, formation)] = plan.rows
     assert formation == "4-3-3" and {s["player_id"]: s["grid"] for s in json.loads(slots)} == GRIDS
-    assert plan.details["grid"] == {"placed": 1, "notPlaced": {}, "viaApiId": 0, "unresolved": 0, "teams": []}
-    assert plan.details["gridMissing"] == []
+    assert plan.details["grid"] == {"placed": 1, "notPlaced": {}, "viaApiId": 0, "unresolved": 0, "refilled": 0,
+                                    "teams": []}
+    assert plan.details["gridMissing"] == [] and plan.details["refills"] == []
 
 
 def test_compute_reports_why_a_team_was_not_placed():
@@ -328,7 +470,7 @@ def test_compute_reports_why_a_team_was_not_placed():
     [(_, _, slots, formation)] = plan.rows
     assert formation is None and all(s["grid"] is None for s in json.loads(slots))
     assert plan.details["grid"] == {"placed": 0, "notPlaced": {"noActual": 1}, "viaApiId": 0, "unresolved": 0,
-                                    "teams": []}
+                                    "refilled": 0, "teams": []}
     assert plan.details["gridMissing"] == [{"matchId": 500, "teamId": TEAM, "reason": "noActual"}]
 
 
@@ -349,7 +491,7 @@ def test_compute_counts_slots_found_through_the_link_and_slots_nobody_owns():
     # 21 자리는 player_id가 비었지만 apifootball_id 짝으로 찾고, 22 자리는 짝이 없어 못 찾는다 → unmatched
     plan = compute([match()], {(TEAM, 100): lineup(unmapped={21, 22}, links={9021: 21})})
     assert plan.details["grid"] == {
-        "placed": 0, "notPlaced": {"unmatched": 1}, "viaApiId": 1, "unresolved": 1,
+        "placed": 0, "notPlaced": {"unmatched": 1}, "viaApiId": 1, "unresolved": 1, "refilled": 0,
         "teams": [{"matchId": 500, "teamId": TEAM, "viaApiId": 1, "unresolved": 1}]}
 
 
@@ -373,3 +515,18 @@ def test_compute_logs_a_rule_mismatch(monkeypatch, caplog):
     assert plan.details["grid"]["notPlaced"] == {"ruleMismatch": 1}
     assert plan.details["gridMissing"] == [{"matchId": 500, "teamId": TEAM, "reason": "ruleMismatch"}]
     assert "do not match the removed positions" in caplog.text
+
+
+def test_compute_records_a_refill(monkeypatch):
+    players, history = liverpool_15r()
+    past = [match()] + [match(lu.match_id, days_ago=30 - i) for i, lu in enumerate(history[:-1])]
+    actual = {(TEAM, lu.match_id): lu for lu in history}
+    plan = compute(past, actual, players)
+    slots = {s["player_id"]: s["grid"] for s in json.loads(plan.rows[0][2])}
+    assert slots[26] == "3:2" and slots[24] == "4:1" and 25 not in slots
+    assert plan.details["grid"]["placed"] == 1 and plan.details["grid"]["refilled"] == 1
+    assert plan.details["refills"] == [{"matchId": 500, "teamId": TEAM, "out": [25], "in": [26]}]
+    # 목록은 MAX_DETAIL_ITEMS까지, 수는 모두 센다
+    monkeypatch.setattr(predicted_lineups, "MAX_DETAIL_ITEMS", 0)
+    plan = compute(past, actual, players)
+    assert plan.details["grid"]["refilled"] == 1 and plan.details["refills"] == []
