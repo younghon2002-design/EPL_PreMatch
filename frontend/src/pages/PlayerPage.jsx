@@ -5,7 +5,7 @@ import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
 import { formatDate, formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
-import { teamBanner } from '../config/images.js'
+import { teamStadium } from '../config/images.js'
 import {
   POS_KO, STATUS_BADGE, careerTeamName, careerYears, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
 } from '../lib/players.js'
@@ -47,7 +47,7 @@ function PlayerPage() {
   const next = data.upcoming?.[0] ?? null
   const per90 = (v) => (st.minutes && v != null ? ((v / st.minutes) * 90).toFixed(2) : '—')
   const gk = p.position === 'GK'
-  const banner = teamBanner(team?.tla)
+  const banner = teamStadium(team?.tla)
 
   return (
     <div className="page">
