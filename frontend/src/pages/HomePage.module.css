@@ -415,6 +415,7 @@
     border-top: 0;
   }
   .item {
+    min-height: 44px; /* 터치 영역 (전에는 43px) */
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     background: var(--surface);

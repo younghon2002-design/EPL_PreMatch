@@ -21,6 +21,7 @@
 .logo {
   display: inline-flex;
   align-items: center;
+  min-height: 44px; /* 터치 영역 (로고 그림은 30px) */
   text-decoration: none;
   flex: none;
 }
