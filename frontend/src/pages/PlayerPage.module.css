@@ -381,10 +381,10 @@
 }
 
 /* 소속 팀 경기장 위 머리글 (12-12): 배경은 엠블럼 없는 경기장 그림, 선수 정보는 흰 글씨.
-   칸 높이는 그림 비율이 기본이고 내용이 길면 늘어난다(그림은 cover로 채움). 왼쪽(글자 쪽)을 더 어둡게 */
+   칸 높이는 그림 비율이 기본이고 내용이 길면 늘어난다(그림은 cover로 채움).
+   overflow: hidden을 칸에 두면 aspect-ratio 칸이 내용만큼 늘지 않아 잘린다(12-12 영훈) → 모서리 자르기는 .bannerBg에서 */
 .header.onBanner {
   position: relative;
-  overflow: hidden;
   aspect-ratio: 2400 / 393;
   background: #0f172a;
   border-color: rgb(15 23 42 / 0.12);
@@ -398,6 +398,8 @@
 .bannerBg {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
 }
 
 .bannerBg img {
@@ -412,7 +414,10 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgb(10 14 26 / 0.6) 0%, rgb(10 14 26 / 0.45) 45%, rgb(10 14 26 / 0.15) 75%, rgb(10 14 26 / 0.25) 100%);
+  /* 작은 글자 대비 4.5:1 (글자 뒤 가장 밝은 점 기준): 전체에 옅은 막 + 글자 쪽(왼쪽)과 오른쪽 끝(소식 날짜)을 더 어둡게 */
+  background:
+    linear-gradient(90deg, rgb(10 14 26 / 0.6) 0%, rgb(10 14 26 / 0.5) 50%, rgb(10 14 26 / 0.08) 78%, rgb(10 14 26 / 0.35) 100%),
+    rgb(10 14 26 / 0.38);
 }
 
 .onBanner .name {
@@ -422,7 +427,7 @@
 
 .onBanner .nameEn,
 .onBanner :global(.sub) {
-  color: rgb(255 255 255 / 0.82);
+  color: rgb(255 255 255 / 0.9);
 }
 
 .onBanner .who a {
@@ -430,9 +435,9 @@
 }
 
 .onBanner .facts li {
-  background: rgb(255 255 255 / 0.14);
+  background: rgb(10 14 26 / 0.7);
   border: 1px solid rgb(255 255 255 / 0.22);
-  color: rgb(255 255 255 / 0.82);
+  color: rgb(255 255 255 / 0.88);
 }
 
 .onBanner .facts strong {
@@ -440,7 +445,7 @@
 }
 
 .onBanner .news {
-  color: rgb(255 255 255 / 0.85);
+  color: rgb(255 255 255 / 0.9);
 }
 
 /* 좁은 화면: 글자가 여러 줄이라 칸이 높아진다. 그림 전체를 고르게 더 어둡게 */
@@ -450,6 +455,6 @@
   }
 
   .bannerBg::after {
-    background: rgb(10 14 26 / 0.58);
+    background: rgb(10 14 26 / 0.74);
   }
 }
