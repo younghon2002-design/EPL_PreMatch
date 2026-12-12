@@ -4,6 +4,8 @@ import { formatShortDateTime } from '../../lib/time.js'
 import Icon from '../common/Icon.jsx'
 import { readFeatures, xgText } from '../../lib/features.js'
 import { copyText, selectAll } from '../../lib/clipboard.js'
+import { BRAND_LOGO } from '../../config/images.js'
+import BrandLogo from '../common/BrandLogo.jsx'
 import styles from './ShareDialog.module.css'
 
 // 예측 공유 (시안 ShareCard 1200×630). 링크 복사 · 이미지 저장(캔버스로 직접 그림) · 기기 공유
@@ -11,9 +13,17 @@ function ShareDialog({ match: m, onClose }) {
   const [msg, setMsg] = useState(null)
   const [showUrl, setShowUrl] = useState(false) // 복사가 안 되면 링크를 보여 주고 선택해 둔다
   const urlRef = useRef(null)
+  const logoRef = useRef(null) // 공유 이미지에 그릴 로고 (Promise<Image|null>)
   const pct = predictionPercents(m.prediction)
   const f = readFeatures(m.prediction?.features) // 예상 득점이 없는 모델(elo)이면 VS
   const url = `${window.location.origin}/matches/${m.id}`
+
+  // 로고는 대화상자가 열릴 때 미리 불러 둔다. 같은 출처(/brand)라 캔버스가 오염되지 않아 toDataURL이 된다
+  useEffect(() => {
+    const img = new Image()
+    img.src = BRAND_LOGO.src
+    logoRef.current = img.decode().then(() => img, () => null)
+  }, [])
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose()
@@ -36,8 +46,9 @@ function ShareDialog({ match: m, onClose }) {
     if (showUrl) selectAll(urlRef.current)
   }, [showUrl])
 
-  const save = () => {
-    const canvas = drawCard(m, pct, f, window.location.host)
+  const save = async () => {
+    const logo = await logoRef.current // 못 불러오면 null → 글자 로고로 그린다
+    const canvas = drawCard(m, pct, f, window.location.host, logo)
     const a = document.createElement('a')
     a.href = canvas.toDataURL('image/png')
     a.download = `eplplus-${m.home.tla}-${m.away.tla}.png`.toLowerCase()
@@ -64,9 +75,7 @@ function ShareDialog({ match: m, onClose }) {
         </div>
         <div className={styles.card} aria-label="공유 이미지 미리보기">
           <div className={styles.cardTop}>
-            <span className={styles.brand}>
-              EPL<span>PLUS</span>
-            </span>
+            <BrandLogo height={26} className={styles.brand} />
             <span>프리미어리그 · {formatShortDateTime(m.kickoffAt)}</span>
           </div>
           <div className={styles.cardTeams}>
@@ -106,7 +115,7 @@ function ShareDialog({ match: m, onClose }) {
 }
 
 // 1200×630 PNG. 색은 tokens.css 변수에서 읽는다
-function drawCard(m, pct, f, host) {
+function drawCard(m, pct, f, host, logo) {
   const css = getComputedStyle(document.documentElement)
   const v = (name) => css.getPropertyValue(name).trim()
   const font = v('--font-body')
@@ -117,11 +126,17 @@ function drawCard(m, pct, f, host) {
   g.fillStyle = v('--bg')
   g.fillRect(0, 0, 1200, 630)
   g.textBaseline = 'middle'
-  g.fillStyle = v('--text')
-  g.font = `700 36px ${v('--font-logo')}`
-  g.fillText('EPL', 64, 74)
-  g.fillStyle = v('--accent')
-  g.fillText('PLUS', 64 + g.measureText('EPL').width, 74)
+  if (logo) {
+    // 로고 이미지 높이 52 (폭 216): 예전 36px 글자 로고와 같은 줄(가운데 y=74)
+    const h = 52
+    g.drawImage(logo, 64, 74 - h / 2, Math.round(h * BRAND_LOGO.ratio), h)
+  } else {
+    g.fillStyle = v('--text')
+    g.font = `700 36px ${v('--font-logo')}`
+    g.fillText('EPL', 64, 74)
+    g.fillStyle = v('--accent')
+    g.fillText('PLUS', 64 + g.measureText('EPL').width, 74)
+  }
   g.fillStyle = v('--text-2')
   g.font = `400 26px ${font}`
   g.textAlign = 'right'

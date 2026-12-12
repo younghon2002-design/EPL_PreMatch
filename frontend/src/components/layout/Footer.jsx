@@ -3,6 +3,7 @@ import { api } from '../../api/endpoints.js'
 import { IS_MOCK } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
 import { formatRelative } from '../../lib/time.js'
+import BrandLogo from '../common/BrandLogo.jsx'
 import styles from './Footer.module.css'
 
 // 하단 고지(PLAN 3절 공통 규칙 + 시안) + 최근 업데이트 시각(/api/meta/freshness)
@@ -18,6 +19,7 @@ function Footer() {
   return (
     <footer className={styles.footer}>
       <div className={styles.inner}>
+        <BrandLogo height={26} className={styles.logo} />
         <div className={styles.row}>
           <p className={styles.line}>
             xG 데이터: FiveThirtyEight (CC BY 4.0), API-Football · 경기 일정: football-data.org · 뉴스: BBC Sport · Sky Sports · The Athletic

@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router-dom'
 import ErrorBoundary from '../common/ErrorBoundary.jsx'
+import BrandLogo from '../common/BrandLogo.jsx'
 import styles from './AdminLayout.module.css'
 
 // 관리자 화면 전용 틀 (시안 Admin). 일반 메뉴·하단 탭 없이 운영 메뉴만
@@ -9,7 +10,7 @@ function AdminLayout() {
       <header className={styles.header}>
         <div className={styles.inner}>
           <Link to="/admin" className={styles.logo}>
-            EPL<span>PLUS</span> <small>관리자</small>
+            <BrandLogo height={26} /> <small>관리자</small>
           </Link>
           <nav className={styles.nav} aria-label="관리자 메뉴">
             <a href="#status">운영 현황</a>

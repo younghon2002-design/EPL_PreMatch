@@ -73,6 +73,7 @@ function LegalPage() {
             <p>
               리그와 구단의 이름·로고는 각 권리자의 상표이며, 경기와 팀을 식별하기 위한 목적으로만 표시합니다. 이 서비스는 프리미어리그 및 각 구단과 제휴하지 않았습니다. 권리자의 요청이 있으면 즉시 삭제합니다. 문의: <ContactLink />
             </p>
+            <p>로고, 홈 주요 매치 카드 배경, 팀·선수 페이지 경기장 그림은 AI로 생성한 이미지입니다.</p>
           </section>
           <section id="terms" className="panel">
             <div className={styles.head}>

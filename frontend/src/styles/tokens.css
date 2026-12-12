@@ -29,6 +29,10 @@
   --accent-text: #047857;
   --accent-border: #a7f3d0;
 
+  /* 브랜드 (B안 로고, 12-12): 초록 바탕 + 남색 글자 = 5.6:1. --accent·확률 막대와는 따로 둔다 */
+  --brand: #0ba56c;
+  --brand-ink: #0f172a;
+
   /* 확률 막대: 홈 · 무 · 원정 */
   --prob-home: #059669;
   --prob-draw: #94a3b8;

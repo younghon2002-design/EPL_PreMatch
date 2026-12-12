@@ -117,8 +117,8 @@ function Featured({ matches, matchday }) {
       </h2>
       <article className={styles.hero}>
         <div className={styles.heroTop}>
-          <span className="badge badge-accent">주요 매치</span>
-          {derby && <span className={`badge badge-warning ${styles.mobileOnly}`}>{derby}</span>}
+          <span className={`badge ${styles.heroChip}`}>주요 매치</span>
+          {derby && <span className={`badge ${styles.derby} ${styles.mobileOnly}`}>{derby}</span>}
           <span className={styles.heroWhen}>
             {matchday}라운드 · {formatKstDate(m.kickoffAt)} {formatKstTime(m.kickoffAt)}
           </span>
@@ -129,12 +129,12 @@ function Featured({ matches, matchday }) {
             <span className={styles.vs}>VS</span>
             <span className={styles.heroTime}>{formatKstTime(m.kickoffAt)}</span>
             <span className={styles.heroDate}>{formatKstDate(m.kickoffAt)}</span>
-            {derby && <span className={`badge badge-warning ${styles.desktopOnly}`}>{derby}</span>}
+            {derby && <span className={`badge ${styles.derby} ${styles.desktopOnly}`}>{derby}</span>}
           </div>
           <HeroTeam team={m.away} />
         </div>
         <div className={styles.heroActions}>
-          <Link to={`/matches/${m.id}`} className="btn btn-light btn-pill">
+          <Link to={`/matches/${m.id}`} className={`btn btn-pill ${styles.heroBtn}`}>
             승무패 예측 보기 <Icon name="chevron" size={16} />
           </Link>
         </div>
@@ -178,7 +178,10 @@ function Featured({ matches, matchday }) {
 function HeroTeam({ team }) {
   return (
     <Link to={`/teams/${team.id}`} className={styles.heroTeam}>
-      <TeamBadge team={team} size={68} />
+      {/* 흰 원 바탕: 어두운 사진 위에서 토트넘·뉴캐슬처럼 어두운 엠블럼이 묻히지 않게 */}
+      <span className={styles.crest}>
+        <TeamBadge team={team} size={68} />
+      </span>
       <span className={styles.heroName}>{team.nameKo}</span>
     </Link>
   )

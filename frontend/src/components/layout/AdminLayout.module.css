@@ -19,23 +19,23 @@
 }
 
 .logo {
-  font-family: var(--font-logo);
-  font-weight: 700;
-  font-size: 20px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--text);
   text-decoration: none;
 }
 
-.logo span {
-  color: var(--accent-text);
+.logo img {
+  display: block;
 }
 
 .logo small {
-  font-family: var(--font-body);
   font-size: 13px;
   font-weight: 500;
   color: var(--text-2);
-  margin-left: 4px;
+  margin-left: 8px;
 }
 
 .nav {
@@ -60,5 +60,10 @@
 @media (max-width: 600px) {
   .logo small {
     display: none;
+  }
+  /* 좁은 화면: 메뉴 세 개와 한 줄에 들어가게 로고를 조금 줄인다 (비율 유지) */
+  .logo img {
+    height: 22px;
+    width: auto;
   }
 }

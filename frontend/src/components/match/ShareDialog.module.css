@@ -55,18 +55,17 @@
 
 .cardTop {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+/* 로고 이미지: 미리보기 글자 크기(em)에 맞춰 줄어든다 (저장 이미지에서는 카드 높이의 약 8%) */
 .brand {
-  font-family: var(--font-logo);
-  font-weight: 700;
-  color: var(--text);
-}
-
-.brand span {
-  color: var(--accent);
+  display: block;
+  flex: none;
+  height: 2em;
+  width: auto;
 }
 
 .cardTeams {
