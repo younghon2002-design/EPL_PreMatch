@@ -379,3 +379,77 @@
 .t_poor {
   background: var(--danger-bg);
 }
+
+/* 소속 팀 경기장 위 머리글 (12-12): 배경은 엠블럼 없는 경기장 그림, 선수 정보는 흰 글씨.
+   칸 높이는 그림 비율이 기본이고 내용이 길면 늘어난다(그림은 cover로 채움). 왼쪽(글자 쪽)을 더 어둡게 */
+.header.onBanner {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 2400 / 393;
+  background: #0f172a;
+  border-color: rgb(15 23 42 / 0.12);
+  color: #fff;
+}
+
+.onBanner > :not(.bannerBg) {
+  position: relative;
+}
+
+.bannerBg {
+  position: absolute;
+  inset: 0;
+}
+
+.bannerBg img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% center;
+}
+
+.bannerBg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(10 14 26 / 0.6) 0%, rgb(10 14 26 / 0.45) 45%, rgb(10 14 26 / 0.15) 75%, rgb(10 14 26 / 0.25) 100%);
+}
+
+.onBanner .name {
+  color: #fff;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.4);
+}
+
+.onBanner .nameEn,
+.onBanner :global(.sub) {
+  color: rgb(255 255 255 / 0.82);
+}
+
+.onBanner .who a {
+  color: #6ee7b7;
+}
+
+.onBanner .facts li {
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  color: rgb(255 255 255 / 0.82);
+}
+
+.onBanner .facts strong {
+  color: #fff;
+}
+
+.onBanner .news {
+  color: rgb(255 255 255 / 0.85);
+}
+
+/* 좁은 화면: 글자가 여러 줄이라 칸이 높아진다. 그림 전체를 고르게 더 어둡게 */
+@media (max-width: 640px) {
+  .header.onBanner {
+    aspect-ratio: auto;
+  }
+
+  .bannerBg::after {
+    background: rgb(10 14 26 / 0.58);
+  }
+}

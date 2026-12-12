@@ -5,6 +5,7 @@ import { useApi } from '../hooks/useApi.js'
 import { expectedGoals, summarize } from '../lib/poisson.js'
 import { formatDate, formatShortDate } from '../lib/time.js'
 import { shortName } from '../lib/teams.js'
+import { teamStadium } from '../config/images.js'
 import {
   POS_KO, STATUS_BADGE, careerTeamName, careerYears, normalizePlayer, sharePct, statusLabel, transferFee, transferKind, transferSideName,
 } from '../lib/players.js'
@@ -46,12 +47,18 @@ function PlayerPage() {
   const next = data.upcoming?.[0] ?? null
   const per90 = (v) => (st.minutes && v != null ? ((v / st.minutes) * 90).toFixed(2) : '—')
   const gk = p.position === 'GK'
+  const banner = teamStadium(team?.tla)
 
   return (
     <div className="page">
       <Breadcrumb items={[{ label: '팀·선수', to: '/teams' }, { label: team.nameKo, to: `/teams/${team.id}` }, { label: p.name }]} />
 
-      <section className={`panel panel-hero ${styles.header}`}>
+      <section className={`panel panel-hero ${styles.header} ${banner ? styles.onBanner : ''}`}>
+        {banner && (
+          <div className={styles.bannerBg} aria-hidden="true">
+            <img src={banner} alt="" />
+          </div>
+        )}
         <PlayerAvatar player={p} size={80} />
         <div className={styles.who}>
           <h1 className={styles.name}>
