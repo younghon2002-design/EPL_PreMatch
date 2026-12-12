@@ -256,6 +256,15 @@ def test_a_spare_with_one_start_has_no_usual_place():
     assert (placed.refill_out, placed.refill_in) == ((), ())
 
 
+def test_a_start_without_a_grid_does_not_count_toward_the_usual_place():
+    # 뇨니 선발 2경기 중 1경기는 grid가 비었다(null) → 평소 자리를 낸 경기는 1경기라 모르는 선수
+    players, history = liverpool_15r(nyoni_starts=1)
+    no_grid = lineup(97, grids={**{k: v for k, v in SHAPE_4231.items() if k != 23}, 26: None}, formation="4-2-3-1")
+    assert grid.usual_starts([no_grid] + history)[26] == 1
+    p, placed = place(players, actual=BASIS_4231, history=[no_grid] + history)
+    assert grids_of(placed)[25] == "3:2" and 26 not in grids_of(placed) and placed.refill_in == ()
+
+
 def test_a_doubtful_spare_that_comes_in_gets_the_badge():
     players, history = liverpool_15r(nyoni=dict(status="d", chance=75))
     p, placed = place(players, actual=BASIS_4231, history=history)
@@ -290,6 +299,16 @@ def test_the_spare_comes_in_only_when_the_gain_reaches_the_minimum(filler_grid, 
     assert (34 in grids_of(placed)) is not swapped
 
 
+@pytest.mark.parametrize(("behind", "swapped"), [(0.2, True), (0.19, False)], ids=["exactly-0.04", "0.0361"])
+def test_a_gain_of_exactly_the_minimum_brings_the_spare_in(behind, swapped):
+    # 대체 선수 1은 빈자리(3:2)보다 y로 behind만큼 뒤(비용 behind²), 예비 99는 딱 맞음(0). 이득이 하한과 같아도 바꾼다
+    layout = tuple(SHAPE_4231.values())
+    target = grid.spot("3:2", layout)
+    usual = {1: (target[0] + behind, target[1], target[2]), 99: target}
+    got = grid.refill([1], [99], ["3:2"], usual, {1: 2, 99: 2}, layout)
+    assert got == ([99] if swapped else [1])
+
+
 def test_a_filler_without_a_usual_place_stays():
     # 34는 다른 경기 선발이 없어 판단할 수 없다 → 35가 딱 맞아도 그대로
     p, placed = right_attacker_out([], ["4:3"] * 2)
@@ -318,6 +337,15 @@ def test_without_every_place_known_the_minutes_order_stays(case):
     actual = None if case == "noActual" else lineup(grids=SHAPE_4231, formation="4-2-3-1", unmapped={23})
     p, placed = place(players, actual=actual, history=history)
     assert_unplaced(p, placed, case)
+    assert {24, 25} <= ids_of(placed) and 26 not in ids_of(placed) and placed.refill_in == ()
+
+
+def test_two_starters_on_one_grid_undo_the_refill_too():
+    # 다시 고른 뒤에야 같은 grid 둘(11·13 모두 2:3)이 드러나 자리를 못 정하면, 다시 고른 것도 없던 일(출전 시간 순)
+    players, history = liverpool_15r()
+    actual = lineup(grids={**SHAPE_4231, 13: "2:3"}, formation="4-2-3-1")
+    p, placed = place(players, actual=actual, history=history[:-1] + [actual])
+    assert_unplaced(p, placed, "noGrid")
     assert {24, 25} <= ids_of(placed) and 26 not in ids_of(placed) and placed.refill_in == ()
 
 
