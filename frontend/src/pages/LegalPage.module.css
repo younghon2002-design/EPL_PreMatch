@@ -47,6 +47,11 @@
   line-height: 1.8;
 }
 
+/* 한 칸 안에 문단이 이어지면 사이를 조금 띄운다 (로고·상표 고지의 AI 이미지 문장) */
+.body p + p {
+  margin-top: 8px;
+}
+
 .h2 {
   margin: 0 0 12px;
   font-size: 19px;
