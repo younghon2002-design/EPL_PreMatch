@@ -10,9 +10,10 @@
 // 3) 구단 표시(카드·이름 옆)는 지금처럼 API의 crestUrl (TeamBadge)
 // 4) 리그 섹션 헤더의 프리미어리그 사자 로고: .env에 VITE_LEAGUE_LOGO=off면 끄고 아이콘으로 (공개 배포 때)
 // 5) 뉴스 썸네일이 없을 때: 관련 팀 대문 이미지(1번) → 없으면 구단 엠블럼, 팀이 없는 리그 전체 기사는 기본 이미지(직접 그린 경기장 그림)
-// 6) 팀 페이지 맨 위 배너 (12-11): public/hero/banner/{TLA}.webp (2400×393, AI로 만든 경기장 + 구단 엠블럼 + 팀 이름)
-//    - 엠블럼이 들어 있어 kit 세트로 본다: VITE_HERO_SET=plain(공개 배포·대회 제출)이면 배너를 끄고 기존 머리글 그대로
-//    - 배너에 팀 이름이 그려져 있으니 머리글의 엠블럼·이름은 화면에서 숨기고 h1은 스크린리더용으로 남긴다
+// 6) 팀 페이지 배너 (12-12): public/hero/banner/{TLA}.webp (2400×393, AI로 만든 경기장 + 왼쪽에 구단 엠블럼, 글자 없음)
+//    - 엠블럼은 그림 폭의 왼쪽 17% 안에 있다. 팀 이름은 19%부터 글자로 올린다
+// 7) 선수 페이지 머리글 배경 (12-12): public/hero/stadium/{TLA}.webp (같은 장면에서 엠블럼을 뺀 경기장, 2400×393)
+//    - 경기장 안 전광판·지붕 등에 구단 표시가 조금 있어 6)·7) 모두 kit 세트로 본다: VITE_HERO_SET=plain이면 끄고 기존 머리글 그대로
 
 export const HERO_SET = import.meta.env.VITE_HERO_SET === 'plain' ? 'plain' : 'kit'
 
@@ -27,7 +28,7 @@ export function teamHeroImage(tla, set = HERO_SET) {
   return tla && READY.has(tla) ? `/hero/${set}/${tla}.webp` : null
 }
 
-/** 배너를 만들어 둔 팀 TLA (public/hero/banner/에 있음) */
+/** 배너·경기장 이미지를 만들어 둔 팀 TLA (public/hero/banner/, public/hero/stadium/에 있음) */
 const BANNER_READY = new Set([
   'ARS', 'AVL', 'BHA', 'BOU', 'BRE', 'CHE', 'COV', 'CRY', 'EVE', 'FUL',
   'HUL', 'IPS', 'LEE', 'LIV', 'MCI', 'MUN', 'NEW', 'NOT', 'SUN', 'TOT',
@@ -36,6 +37,11 @@ const BANNER_READY = new Set([
 /** 팀 페이지 배너 주소 (없거나 plain 세트면 null) */
 export function teamBanner(tla, set = HERO_SET) {
   return set === 'kit' && tla && BANNER_READY.has(tla) ? `/hero/banner/${tla}.webp` : null
+}
+
+/** 선수 페이지 머리글 배경 주소 (없거나 plain 세트면 null). 팀 목록은 배너와 같다 */
+export function teamStadium(tla, set = HERO_SET) {
+  return set === 'kit' && tla && BANNER_READY.has(tla) ? `/hero/stadium/${tla}.webp` : null
 }
 
 /** 선수 얼굴 사진을 보여줄지 (끄면 모두 이니셜) */
