@@ -399,7 +399,8 @@
   color: var(--text-2);
 }
 
-/* 팀 배너 (12-11): 엠블럼·팀 이름이 그려진 와이드 이미지. 좁은 화면은 왼쪽(엠블럼·이름)이 보이게 자른다 */
+/* 팀 배너 (12-12): 경기장 + 왼쪽 엠블럼 그림 위에 팀 이름을 글자로 올린다.
+   엠블럼은 그림 폭의 17% 안에 있어 글자는 19%부터. 좁은 화면은 높이 128px로 고정하고 왼쪽 기준으로 자른다 */
 .banner {
   position: relative;
   overflow: hidden;
@@ -419,11 +420,48 @@
   object-position: left center;
 }
 
-/* 배너가 있으면 머리글의 엠블럼·이름은 숨기고(스크린리더용) 지표가 칸 전체를 쓴다 */
-.header > :global(.sr-only) {
+.bannerText {
   position: absolute;
+  inset: 0 24px 0 19%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  color: #fff;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.45);
 }
 
+.bannerName {
+  margin: 0;
+  font-size: clamp(24px, 3.6vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.bannerSub {
+  margin: 0;
+  font-size: clamp(12px, 1.3vw, 15px);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgb(255 255 255 / 0.85);
+}
+
+/* 128px 높이에서 그림 폭은 128 × 2400/393 ≈ 782px: 그보다 좁으면 높이를 고정하고 글자 위치를 px로 */
+@media (max-width: 782px) {
+  .banner {
+    aspect-ratio: auto;
+    height: 128px;
+  }
+
+  .bannerText {
+    left: 150px;
+    right: 14px;
+  }
+}
+
+/* 배너가 있으면 머리글에는 지표만, 칸 전체 폭 */
 .withBanner .stats {
   flex: 1 1 100%;
 }
