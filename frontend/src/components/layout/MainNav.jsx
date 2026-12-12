@@ -6,6 +6,7 @@ import { api } from '../../api/endpoints.js'
 import { useApi } from '../../hooks/useApi.js'
 import { fmtP } from '../../lib/points.js'
 import Icon from '../common/Icon.jsx'
+import BrandLogo from '../common/BrandLogo.jsx'
 import styles from './MainNav.module.css'
 
 function MainNav({ activeKey, onSearch }) {
@@ -15,10 +16,8 @@ function MainNav({ activeKey, onSearch }) {
     <header className={styles.header}>
       <div className={styles.inner}>
         <Link to="/" className={styles.logo} aria-label="EPLPLUS 홈">
-          <Icon name="logo" size={28} stroke={1.8} />
-          <span className={styles.wordmark}>
-            EPL<span className={styles.plus}>PLUS</span>
-          </span>
+          {/* 높이 30: 이미지 위아래 투명 여백을 빼면 그림이 28px로 예전 아이콘 높이와 같다 */}
+          <BrandLogo height={30} className={styles.logoImg} />
         </Link>
         <nav aria-label="주 메뉴" className={styles.nav}>
           {MAIN_MENU.map((m) => (

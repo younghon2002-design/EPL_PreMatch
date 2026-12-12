@@ -14,6 +14,8 @@
 //    - 엠블럼은 그림 폭의 왼쪽 17% 안에 있다. 팀 이름은 19%부터 글자로 올린다
 // 7) 선수 페이지 머리글 배경 (12-12): public/hero/stadium/{TLA}.webp (같은 장면에서 엠블럼을 뺀 경기장, 2400×393)
 //    - 경기장 안 전광판·지붕 등에 구단 표시가 조금 있어 6)·7) 모두 kit 세트로 본다: VITE_HERO_SET=plain이면 끄고 기존 머리글 그대로
+// 8) 사이트 로고 (B안, 12-12): public/brand/epl-logo-*.webp (AI로 만든 이미지). 헤더·하단·관리자·공유 이미지는 BRAND_LOGO
+//    - 파비콘은 epl-icon으로 만든 public/favicon-32.png · apple-touch-icon.png (index.html)
 
 export const HERO_SET = import.meta.env.VITE_HERO_SET === 'plain' ? 'plain' : 'kit'
 
@@ -55,6 +57,9 @@ export function playerPhoto(player) {
 
 /** 리그 섹션 헤더 로고 주소 (끄면 null → 아이콘) */
 export const LEAGUE_LOGO = import.meta.env.VITE_LEAGUE_LOGO === 'off' ? null : '/brand/premier-league-lion.png'
+
+/** 사이트 로고 (밝은 바탕용, 1388×334 → 화면에서는 높이만 정해 쓴다). 어두운 바탕용은 epl-logo-notag-dark.webp */
+export const BRAND_LOGO = { src: '/brand/epl-logo-notag.webp', ratio: 1388 / 334, alt: 'EPLPLUS' }
 
 /** 관련 팀이 없는 리그 전체 기사의 기본 이미지 (public/img/news-default.svg, /news 주소와 겹치지 않게 img 아래) */
 export const NEWS_DEFAULT_IMAGE = '/img/news-default.svg'
