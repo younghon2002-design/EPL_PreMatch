@@ -16,6 +16,7 @@
 //    - 경기장 안 전광판·지붕 등에 구단 표시가 조금 있어 6)·7) 모두 kit 세트로 본다: VITE_HERO_SET=plain이면 끄고 기존 머리글 그대로
 // 8) 사이트 로고 (B안, 12-12): public/brand/epl-logo-*.webp (AI로 만든 이미지). 헤더·하단·관리자·공유 이미지는 BRAND_LOGO
 //    - 파비콘은 epl-icon으로 만든 public/favicon-32.png · apple-touch-icon.png (index.html)
+// 8) 홈 주요 매치 카드 배경 (B안, 12-12): public/images/matchday-bg.webp (AI로 만든 경기장 사진). CSS(HomePage.module.css .hero::before)에서 부른다
 
 export const HERO_SET = import.meta.env.VITE_HERO_SET === 'plain' ? 'plain' : 'kit'
 
