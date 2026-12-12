@@ -64,26 +64,34 @@ function TeamPage() {
       {banner && (
         <div className={styles.banner}>
           <img src={banner} alt="" />
+          <div className={styles.bannerText}>
+            <h1 className={styles.bannerName}>{team.nameKo}</h1>
+            <p className={styles.bannerSub}>{team.name ? `${team.name} · ` : ''}2026/27 시즌</p>
+          </div>
         </div>
       )}
 
-      <section className={`panel panel-hero ${styles.header} ${banner ? styles.withBanner : ''}`}>
-        {!banner && teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
-        <div className={banner ? 'sr-only' : styles.identity}>
-          <TeamBadge team={team} size={72} />
-          <div>
-            <h1 className={styles.name}>{team.nameKo}</h1>
-          </div>
-        </div>
-        {rating && (
-          <div className={styles.stats}>
-            <Stat label="공격력" rank={rating.attRank} total={teamCount} value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
-            <Stat label="수비력" rank={rating.dfnRank} total={teamCount} value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
-            <Stat label="Elo" rank={rating.eloRank} total={teamCount} value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
-            {trend.length > 1 && <p className={styles.deltaNote}>▲▼ 최근 {trend.length - 1}경기 동안의 변화</p>}
-          </div>
-        )}
-      </section>
+      {(!banner || rating) && (
+        <section className={`panel panel-hero ${styles.header} ${banner ? styles.withBanner : ''}`}>
+          {!banner && teamHeroImage(team.tla) && <img className={styles.hero} src={teamHeroImage(team.tla)} alt="" />}
+          {!banner && (
+            <div className={styles.identity}>
+              <TeamBadge team={team} size={72} />
+              <div>
+                <h1 className={styles.name}>{team.nameKo}</h1>
+              </div>
+            </div>
+          )}
+          {rating && (
+            <div className={styles.stats}>
+              <Stat label="공격력" rank={rating.attRank} total={teamCount} value={rating.att.toFixed(2)} delta={first ? rating.att - first.att : null} good="up" fmt={(d) => d.toFixed(2)} />
+              <Stat label="수비력" rank={rating.dfnRank} total={teamCount} value={rating.dfn.toFixed(2)} delta={first ? rating.dfn - first.dfn : null} good="down" fmt={(d) => d.toFixed(2)} />
+              <Stat label="Elo" rank={rating.eloRank} total={teamCount} value={rating.elo} delta={first ? rating.elo - first.elo : null} good="up" fmt={(d) => String(Math.round(d))} />
+              {trend.length > 1 && <p className={styles.deltaNote}>▲▼ 최근 {trend.length - 1}경기 동안의 변화</p>}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="split">
         <div className={styles.col}>
