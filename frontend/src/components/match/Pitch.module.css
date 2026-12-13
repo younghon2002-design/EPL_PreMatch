@@ -167,10 +167,6 @@ button.token:focus-visible .disc {
   text-align: center;
 }
 
-.changed {
-  border-color: var(--prob-away);
-  box-shadow: 0 0 0 3px rgb(232 119 46 / 0.25);
-}
 
 .unknown {
   border-style: dashed;
@@ -249,15 +245,6 @@ button.token:focus-visible .disc {
   color: var(--text);
 }
 
-.tag {
-  padding: 2px 5px;
-  border-radius: 5px;
-  background: var(--pitch-label);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--prob-away-text);
-  line-height: 1;
-}
 
 @media (max-width: 480px) {
   .disc {
