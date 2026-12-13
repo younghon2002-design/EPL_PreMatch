@@ -5,6 +5,7 @@ import styles from './Pitch.module.css'
 
 // 한 팀 선발을 세로 피치에 그린다. 아래가 골키퍼, 위가 공격 방향. 왼쪽 = 그 팀의 왼쪽(왼쪽 풀백 쪽)
 // rows: 골키퍼 줄부터 앞쪽 줄까지 [[자리, ...], ...]. 자리 = {key, id, name, fullName, photoUrl, shirtNumber, badge, changed, unknown}
+// changed(예상 선발에 없던 선수)는 표시하지 않는다: '바뀜'이 교체인지 예상과 다른 건지 헷갈려서 뺌 (12-13). 적중 수는 라인업 칸 문구로 보여 준다
 // name은 피치에 보일 짧은 이름(lib/players.js pitchNames), fullName은 전체 이름(title·aria-label)
 // 원판 안은 선수 사진(없거나 못 불러오면 이니셜), 왼쪽 아래에 등번호 (12-01 선수 정보)
 // onPick(id): 선수를 누르면 (id가 없는 자리는 누를 수 없다). 줄 나누기는 lib/lineup.js
@@ -37,12 +38,12 @@ export function Token({ slot: s, onPick }) {
   const name = s.unknown ? '미확인' : s.name
   const full = s.unknown ? name : s.fullName ?? s.name
   const marks = [s.rating != null && `평점 ${fmtRating(s.rating)}`, s.goals > 0 && `${s.goals}골`, s.best && '이 경기 최고 평점',
-    s.badge === 'doubtful' && (s.why ?? '출전 불투명'), s.changed && '예상과 다른 선수', s.unknown && '선수 정보를 찾지 못한 자리']
+    s.badge === 'doubtful' && (s.why ?? '출전 불투명'), s.unknown && '선수 정보를 찾지 못한 자리']
     .filter(Boolean)
     .join(', ')
   const body = (
     <>
-      <span className={`${styles.disc} ${s.changed ? styles.changed : ''} ${s.unknown ? styles.unknown : ''}`}>
+      <span className={`${styles.disc} ${s.unknown ? styles.unknown : ''}`}>
         {s.unknown ? '?' : <PlayerAvatar player={{ photoUrl: s.photoUrl, name: full }} size={null} className={styles.face} />}
         {s.shirtNumber != null && !s.unknown && <span className={styles.num} aria-hidden="true">{s.shirtNumber}</span>}
         {s.badge === 'doubtful' && <span className={styles.warn} aria-hidden="true">?</span>}
@@ -60,7 +61,6 @@ export function Token({ slot: s, onPick }) {
         )}
       </span>
       <span className={styles.name}>{name}</span>
-      {s.changed && <span className={styles.tag}>바뀜</span>}
     </>
   )
   const aria = marks ? `${full} (${marks})` : full
