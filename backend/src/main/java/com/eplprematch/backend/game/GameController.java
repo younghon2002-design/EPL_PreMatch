@@ -28,8 +28,9 @@ import com.eplprematch.backend.team.TeamSummary;
  * <li>GET /api/game → {participants, round{matchday, matches[경기 요약 + multiplier]}, myPicks{경기id: 예측}(대기 중만),
  * seasonPick, seasonOptions, seasonDeadline, balance, rules, leaderboard, stats}. 프로필 없이도 볼 수 있다(myPicks {},
  * seasonPick·balance null). stats는 아직 정의가 없어 null(결과 화면이 읽는 자리)</li>
- * <li>PUT /api/game/picks {picks: {경기id: {choice, stake}}} → {balance, picks{경기id: 예측}(전부)}. 403 → 401 → 429(프로필)
- * → 400 → 409</li>
+ * <li>PUT /api/game/picks {picks: {경기id: {choice, stake}}, combo?: true} → {balance, picks{경기id: 예측}(전부)}. 403 → 401
+ * → 429(프로필) → 400 → 409. combo: true면 새 경기 2개 이상을 하나의 조합으로(V21, PickService). 조합에 든 예측은
+ * combo·comboMultiplier·comboStatus가 붙는다</li>
  * <li>PUT /api/game/season-pick {teamId, stake} → {balance, seasonPick}. 403 → 401 → 429 → 400 → 409</li>
  * <li>GET /api/game/me → {user{nickname}, balance, profit, rank, participants, modelProfit, picks[{match, choice, stake,
  * multiplier, status, at, payout}](킥오프 최신순), seasonPick}. payout은 상태와 관계없이 '맞히면 받는 포인트'(C1과 같다). 401</li>
@@ -106,8 +107,9 @@ class GameController {
 	record User(String nickname) {
 	}
 
+	/** 조합에 든 예측이면 combo·comboMultiplier·comboStatus가 있고 payout은 조합이 다 맞았을 때의 지급액이다 */
 	record MyPick(MatchSummary match, String choice, int stake, BigDecimal multiplier, String status, Instant at,
-			int payout) {
+			int payout, Long combo, BigDecimal comboMultiplier, String comboStatus) {
 	}
 
 	record MyGame(User user, int balance, int profit, Integer rank, int participants, int modelProfit, List<MyPick> picks,
@@ -159,8 +161,9 @@ class GameController {
 			.filter((e) -> byId.containsKey(Integer.valueOf(e.getKey())))
 			.map((e) -> {
 				PickService.Pick p = e.getValue();
+				BigDecimal paid = (p.combo() != null) ? p.comboMultiplier() : p.multiplier();
 				return new MyPick(byId.get(Integer.valueOf(e.getKey())), p.choice(), p.stake(), p.multiplier(), p.status(),
-						p.at(), RewardMultiplier.payout(p.stake(), p.multiplier()));
+						p.at(), RewardMultiplier.payout(p.stake(), paid), p.combo(), p.comboMultiplier(), p.comboStatus());
 			})
 			.sorted(java.util.Comparator.comparing((MyPick p) -> p.match().kickoffAt()).reversed()
 				.thenComparing((MyPick p) -> p.match().id()))

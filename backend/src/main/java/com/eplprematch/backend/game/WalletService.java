@@ -52,7 +52,9 @@ class WalletService {
 		Instant now = clock.instant();
 		int[] sums = { 0, 0 };
 		jdbc.query("""
-				SELECT stake, multiplier FROM game_picks WHERE profile_id = ? AND status = 'pending'
+				SELECT stake, multiplier FROM game_picks WHERE profile_id = ? AND status = 'pending' AND combo_id IS NULL
+				UNION ALL
+				SELECT stake, multiplier FROM game_combos WHERE profile_id = ? AND status = 'pending'
 				UNION ALL
 				SELECT stake, multiplier FROM game_season_picks WHERE profile_id = ? AND status = 'pending'
 				""", (rs) -> {
@@ -60,7 +62,7 @@ class WalletService {
 			BigDecimal m = rs.getBigDecimal(2);
 			sums[0] += stake;
 			sums[1] += RewardMultiplier.payout(stake, m);
-		}, profileId, profileId);
+		}, profileId, profileId, profileId);
 		List<Entry> history = jdbc.query("""
 				SELECT created_at, type, text, delta, balance_after FROM game_ledger WHERE profile_id = ?
 				ORDER BY entry_id DESC LIMIT ?

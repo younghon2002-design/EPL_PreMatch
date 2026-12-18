@@ -87,7 +87,8 @@ function MyPage({ user }) {
   }
 
   const w = wallet.data
-  const pending = (game.data?.picks ?? []).filter((b) => b.status === 'pending')
+  // 조합에 든 경기는 조합이 아직 결과를 기다릴 때만 (하나가 틀려 끝난 조합의 남은 경기는 빼기)
+  const pending = (game.data?.picks ?? []).filter((b) => b.status === 'pending' && (!b.combo || b.comboStatus === 'pending'))
   const seasonPick = game.data?.seasonPick?.status === 'pending' ? game.data.seasonPick : null
   const owned = (shop.data?.items ?? []).filter((i) => i.owned)
   const s = user.stats
@@ -154,8 +155,8 @@ function MyPage({ user }) {
                 {pending.map((b) => (
                   <li key={b.match.id}>
                     <Link to={`/matches/${b.match.id}`} className={styles.openMatch}>{b.match.home.nameKo} vs {b.match.away.nameKo}</Link>
-                    <span>내 예측 <strong>{CHOICE(b)}</strong> · 보상 {fmtX(b.multiplier)}</span>
-                    <span>{fmtP(b.stake)} → <strong className={styles.accent}>{fmtP(b.payout)}</strong></span>
+                    <span>내 예측 <strong>{CHOICE(b)}</strong> · {b.combo ? `조합 ${fmtX(b.comboMultiplier)}` : `보상 ${fmtX(b.multiplier)}`}</span>
+                    <span>{b.combo ? '조합 ' : ''}{fmtP(b.stake)} → <strong className={styles.accent}>{fmtP(b.payout)}</strong></span>
                     <span className="small sub">{formatShortDateTime(b.match.kickoffAt)}</span>
                   </li>
                 ))}

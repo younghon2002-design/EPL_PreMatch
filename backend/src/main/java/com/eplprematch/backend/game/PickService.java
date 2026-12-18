@@ -1,6 +1,7 @@
 package com.eplprematch.backend.game;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,6 +39,10 @@ import com.eplprematch.backend.match.Outcome;
  * 보내도 통과한다</li>
  * <li>검사 순서: 400(본문) → (같은 잠금 안에서 내 정산·주간 지급) → 400(바뀐 항목 수) → 409 마감 → 409 예측 없음 → 409 포인트 부족.
  * 잔액은 '바뀐 항목의 새 참여 포인트 − 그 항목의 이전 참여 포인트'로 판단하고, 환불을 먼저 쓴 뒤 차감한다</li>
+ * <li><b>조합(12-19)</b>: 본문에 {@code combo: true}가 있고 2경기 이상이면 하나의 조합으로 저장한다. 모두 새 경기여야 하고(409 combo:
+ * only new picks) 참여 포인트가 같아야 한다(400). 참여 포인트는 한 번만 빠지고, 조합 배수는 경기 배수를 곱한 값(둘째 자리 버림,
+ * 계산 한도 ×40,000 = 50,000P × 40,000이 int 안). 조합에 든 경기는 바꿀 수 없다(409 match N: in combo). 같은 요청을 다시
+ * 보내면 바뀐 항목이 없어 그냥 통과한다. combo가 없으면 예전처럼 경기마다 따로 계산한다</li>
  * </ul>
  */
 @Service
@@ -76,6 +81,21 @@ class PickService {
 
 	static final Set<String> OPEN = Set.of("SCHEDULED", "TIMED");
 
+	/** 조합 배수 계산 한도 (DB CHECK V21과 같다). 50,000P × 40,000 = 20억P라 지급액이 int를 넘지 않는다 */
+	static final BigDecimal MAX_COMBO_MULTIPLIER = new BigDecimal("40000.00");
+
+	/** 경기 배수들을 곱한 조합 배수: 둘째 자리 버림, 한도 MAX_COMBO_MULTIPLIER */
+	static BigDecimal comboMultiplier(List<BigDecimal> legs) {
+		BigDecimal product = BigDecimal.ONE;
+		for (BigDecimal m : legs) {
+			product = product.multiply(m);
+			if (product.compareTo(MAX_COMBO_MULTIPLIER) >= 0) {
+				return MAX_COMBO_MULTIPLIER;
+			}
+		}
+		return product.setScale(2, RoundingMode.DOWN);
+	}
+
 	private static final Pattern MATCH_ID = Pattern.compile("[1-9][0-9]{0,9}");
 
 	private final JdbcTemplate jdbc;
@@ -96,8 +116,12 @@ class PickService {
 		this.season = app.season();
 	}
 
-	/** 내 경기 예측 한 건 (C1 모양: {choice, stake, multiplier, status, at}) */
-	record Pick(String choice, int stake, BigDecimal multiplier, String status, Instant at) {
+	/**
+	 * 내 경기 예측 한 건 (C1 모양: {choice, stake, multiplier, status, at}). 조합에 든 예측이면 combo(조합 id)·comboMultiplier
+	 * (조합 배수)·comboStatus가 있고 stake는 조합의 참여 포인트다. 따로 계산하는 예측은 셋 다 null
+	 */
+	record Pick(String choice, int stake, BigDecimal multiplier, String status, Instant at, Long combo,
+			BigDecimal comboMultiplier, String comboStatus) {
 	}
 
 	record SeasonPick(int teamId, String name, int stake, BigDecimal multiplier, String status, Instant at) {
@@ -112,7 +136,10 @@ class PickService {
 	private record Wanted(int matchId, String choice, int stake) {
 	}
 
-	private record Existing(long pickId, String choice, int stake, String status) {
+	private record Parsed(List<Wanted> wanted, boolean combo) {
+	}
+
+	private record Existing(long pickId, String choice, int stake, String status, Long comboId) {
 	}
 
 	static String label(MatchSummary m) {
@@ -120,7 +147,12 @@ class PickService {
 	}
 
 	Saved savePicks(long profileId, JsonNode body, FeaturedRound.Round round) {
-		List<Wanted> wanted = parse(body);
+		Parsed parsed = parse(body);
+		List<Wanted> wanted = parsed.wanted();
+		boolean combo = parsed.combo() && wanted.size() >= 2;
+		if (combo && wanted.stream().map(Wanted::stake).distinct().count() > 1) {
+			throw ProfileService.bad("combo: every pick needs the same stake");
+		}
 		Map<Integer, MatchSummary> featured = new LinkedHashMap<>();
 		round.matches().forEach((m) -> featured.put(m.id(), m));
 		return upkeep.withAccount(profileId, (account) -> existing(profileId), (account, before) -> {
@@ -138,6 +170,12 @@ class PickService {
 			if (changed.size() > MAX_CHANGES) {
 				throw ProfileService.bad("picks: at most " + MAX_CHANGES + " changes at once");
 			}
+			// 조합은 새 경기끼리만, 한 번에 다 (일부만 바뀐 재전송이나 저장된 예측을 조합에 넣는 것은 막는다).
+			// 바뀐 것이 없으면(같은 요청을 다시 보냄) 그냥 통과
+			if (combo && !changed.isEmpty() && (changed.size() != wanted.size()
+					|| changed.stream().anyMatch((w) -> existing.containsKey(w.matchId())))) {
+				throw conflict("combo: only new picks");
+			}
 			// 주요 매치인지·보상 배수는 요청 앞의 경기 요약으로, 상태·킥오프는 잠근 뒤 DB에서 다시 읽어 잠근 뒤의 시각과 비교한다(리뷰 ⑦:
 			// 잠금을 기다린 동안 킥오프가 지나거나 연기돼도 저장되던 길)
 			Map<Integer, MatchState> states = matchStates(changed);
@@ -150,12 +188,18 @@ class PickService {
 						|| (e != null && !"pending".equals(e.status()))) {
 					throw conflict("match " + w.matchId() + ": closed");
 				}
+				if (e != null && e.comboId() != null) {
+					throw conflict("match " + w.matchId() + ": in combo");
+				}
 				BigDecimal multiplier = (m.prediction() == null) ? null
 						: m.prediction().multiplier().of(Outcome.valueOf(w.choice()));
 				if (multiplier == null) {
 					throw conflict("match " + w.matchId() + ": no prediction");
 				}
 				multipliers.put(w, multiplier);
+			}
+			if (combo && !changed.isEmpty()) {
+				return saveCombo(account, profileId, changed, multipliers, featured);
 			}
 			int cost = 0;
 			int refund = 0;
@@ -196,11 +240,37 @@ class PickService {
 		});
 	}
 
-	/** 400 검사: {picks: {경기id: {choice, stake}}}. picks가 없으면 빈 묶음(C1) */
-	private static List<Wanted> parse(JsonNode body) {
+	/** 새 경기 여러 개를 하나의 조합으로: 참여 포인트 한 번, 배수는 곱 (잠금 안, 검사는 끝난 뒤) */
+	private Saved saveCombo(Account account, long profileId, List<Wanted> legs, Map<Wanted, BigDecimal> multipliers,
+			Map<Integer, MatchSummary> featured) {
+		int stake = legs.get(0).stake();
+		if (stake > account.balance) {
+			throw conflict(Account.INSUFFICIENT);
+		}
+		BigDecimal multiplier = comboMultiplier(new ArrayList<>(multipliers.values()));
+		Instant now = account.now;
+		account.add("pick", "조합 예측 · " + label(featured.get(legs.get(0).matchId())) + " 외 " + (legs.size() - 1) + "경기 (×"
+				+ multiplier.toPlainString() + ")", -stake, null);
+		Long comboId = jdbc.queryForObject("""
+				INSERT INTO game_combos (profile_id, stake, multiplier, picked_at) VALUES (?, ?, ?, ?) RETURNING combo_id
+				""", Long.class, profileId, stake, multiplier, Account.at(now));
+		for (Wanted w : legs) {
+			jdbc.update("""
+					INSERT INTO game_picks (profile_id, match_id, choice, stake, multiplier, picked_at, combo_id)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
+					""", profileId, w.matchId(), w.choice(), stake, multipliers.get(w), Account.at(now), comboId);
+		}
+		account.markFirstPick();
+		return new Saved(account.balance, picks(profileId, false));
+	}
+
+	/** 400 검사: {picks: {경기id: {choice, stake}}, combo?: true}. picks가 없으면 빈 묶음(C1) */
+	private static Parsed parse(JsonNode body) {
+		JsonNode comboNode = (body == null) ? null : body.get("combo");
+		boolean combo = comboNode != null && comboNode.isBoolean() && comboNode.booleanValue();
 		JsonNode picks = (body == null) ? null : body.get("picks");
 		if (picks == null || picks.isNull()) {
-			return List.of();
+			return new Parsed(List.of(), combo);
 		}
 		if (!picks.isObject()) {
 			throw ProfileService.bad("picks: an object of matchId: {choice, stake}");
@@ -225,7 +295,7 @@ class PickService {
 			}
 			out.add(new Wanted(Integer.parseInt(e.getKey()), choice, stake));
 		}
-		return out;
+		return new Parsed(out, combo);
 	}
 
 	/** C1 Number(b.stake): 숫자나 숫자 문자열 */
@@ -262,8 +332,9 @@ class PickService {
 
 	private Map<Integer, Existing> existing(long profileId) {
 		Map<Integer, Existing> out = new LinkedHashMap<>();
-		jdbc.query("SELECT match_id, pick_id, choice, stake, status FROM game_picks WHERE profile_id = ?", (rs) -> {
-			out.put(rs.getInt(1), new Existing(rs.getLong(2), rs.getString(3), rs.getInt(4), rs.getString(5)));
+		jdbc.query("SELECT match_id, pick_id, choice, stake, status, combo_id FROM game_picks WHERE profile_id = ?", (rs) -> {
+			out.put(rs.getInt(1), new Existing(rs.getLong(2), rs.getString(3), rs.getInt(4), rs.getString(5),
+					rs.getObject(6, Long.class)));
 		}, profileId);
 		return out;
 	}
@@ -271,10 +342,12 @@ class PickService {
 	/** 경기 id(문자열) → 내 예측. pendingOnly면 대기 중인 것만(/api/game myPicks) */
 	Map<String, Pick> picks(long profileId, boolean pendingOnly) {
 		Map<String, Pick> out = new LinkedHashMap<>();
-		jdbc.query("SELECT match_id, choice, stake, multiplier, status, picked_at FROM game_picks WHERE profile_id = ?"
-				+ (pendingOnly ? " AND status = 'pending'" : "") + " ORDER BY match_id", (rs) -> {
+		jdbc.query("SELECT p.match_id, p.choice, p.stake, p.multiplier, p.status, p.picked_at, p.combo_id, c.multiplier, "
+				+ "c.status FROM game_picks p LEFT JOIN game_combos c ON c.combo_id = p.combo_id WHERE p.profile_id = ?"
+				+ (pendingOnly ? " AND p.status = 'pending'" : "") + " ORDER BY p.match_id", (rs) -> {
 					out.put(Integer.toString(rs.getInt(1)), new Pick(rs.getString(2), rs.getInt(3), rs.getBigDecimal(4),
-							rs.getString(5), rs.getTimestamp(6).toInstant()));
+							rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getObject(7, Long.class), rs.getBigDecimal(8),
+							rs.getString(9)));
 				}, profileId);
 		return out;
 	}
