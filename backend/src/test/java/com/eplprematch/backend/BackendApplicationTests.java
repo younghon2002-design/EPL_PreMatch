@@ -47,7 +47,9 @@ class BackendApplicationTests {
 				// V15 선수 이적, V16 선수 경력 (12-1)
 				"transfers", "player_careers",
 				// V17 베스트 11·선수 평점 (12-5). 뷰 current_match_player_ratings는 BASE TABLE이 아니라 여기 없다
-				"best_xi_rounds", "best_xi_players", "match_player_ratings");
+				"best_xi_rounds", "best_xi_players", "match_player_ratings",
+				// V21 조합(폴더) 예측 (12-19)
+				"game_combos");
 	}
 
 	@Test

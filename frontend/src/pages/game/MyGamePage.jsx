@@ -89,12 +89,13 @@ function MyGame({ user }) {
                   <tr key={b.match.id}>
                     <td>
                       <Link to={`/matches/${b.match.id}`}>{shortName(b.match.home)} vs {shortName(b.match.away)}</Link>
+                      {b.combo && <span className="small sub"> · 조합 {fmtX(b.comboMultiplier)}</span>}
                     </td>
                     <td className="sub">{formatShortDateTime(b.match.kickoffAt)}</td>
                     <td className="strong">{choice(b)}</td>
                     <td className="num">{fmtP(b.stake)}</td>
                     <td className="num">{fmtX(b.multiplier)}</td>
-                    <td className="num strong">{fmtP(b.payout)}</td>
+                    <td className="num strong">{fmtP(b.payout)}{b.combo ? ' (조합)' : ''}</td>
                     <td><span className={`badge ${STATUS[b.status][1]}`}>{STATUS[b.status][0]}</span></td>
                   </tr>
                 ))}

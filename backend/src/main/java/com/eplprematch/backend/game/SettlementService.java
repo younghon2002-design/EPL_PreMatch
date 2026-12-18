@@ -32,6 +32,10 @@ import com.eplprematch.backend.match.RewardMultiplier;
  * 돌려주고 지운다(리뷰 ⑧: 영영 대기면 주간 기본 지급을 못 받고 참여 포인트가 묶인다). 14일 전에는 그대로 대기</li>
  * <li>한 예측의 정산 키(settle:·void:)가 이미 있으면 예외로 그 프로필의 트랜잭션을 되돌린다. sweep은 그 프로필만 건너뛰고 다음으로
  * 간다</li>
+ * <li><b>조합(V21)</b>: 조합에 든 예측(다리)은 경기별로 상태만 정한다(won·lost, 지급 0, 거래 내역 없음). 다리 하나가 틀리면 그 조합은
+ * 바로 빗나감(miss, combo:조합 id), 다리가 모두 맞으면 floor(참여 포인트 × 조합 배수) 지급(win). 연기·취소·14일 무효인 다리는 지우고
+ * 남은 다리 배수로 조합 배수를 다시 곱한다. 남은 다리가 없으면 참여 포인트를 돌려주고(refund, void-combo:조합 id) 조합을 지운다.
+ * 이미 끝난 조합의 남은 다리는 상태만 정한다</li>
  * </ul>
  * 누가 하나:
  * <ul>
@@ -79,7 +83,10 @@ class SettlementService {
 	}
 
 	private record Due(long pickId, String choice, int stake, BigDecimal multiplier, String status, Short homeScore,
-			Short awayScore, String label) {
+			Short awayScore, String label, Long comboId) {
+	}
+
+	private record Combo(int stake, BigDecimal multiplier) {
 	}
 
 	/** SETTLEABLE의 자리표시자: 이 시각보다 먼저 킥오프한 경기의 대기 예측은 무효 */
@@ -104,14 +111,14 @@ class SettlementService {
 		GameTx.requireTransaction();
 		List<Due> due = jdbc.query("""
 				SELECT p.pick_id, p.choice, p.stake, p.multiplier, m.status, m.home_score, m.away_score,
-				       th.name_ko || ' vs ' || ta.name_ko
+				       th.name_ko || ' vs ' || ta.name_ko, p.combo_id
 				FROM game_picks p JOIN matches m ON m.match_id = p.match_id
 				JOIN teams th ON th.team_id = m.home_team_id JOIN teams ta ON ta.team_id = m.away_team_id
 				WHERE p.profile_id = ? AND p.status = 'pending' AND (?::int[] IS NULL OR p.match_id = ANY (?::int[]))
 				  AND """ + SETTLEABLE + """
 				 ORDER BY m.kickoff_at, p.pick_id
 				""", (rs, n) -> new Due(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4), rs.getString(5),
-				score(rs, 6), score(rs, 7), rs.getString(8)), account.id, matchIds, matchIds, voidBefore(account.now));
+				score(rs, 6), score(rs, 7), rs.getString(8), rs.getObject(9, Long.class)), account.id, matchIds, matchIds, voidBefore(account.now));
 		int settled = 0;
 		for (Due d : due) {
 			settled += settleOne(account, d) ? 1 : 0;
@@ -125,6 +132,9 @@ class SettlementService {
 	}
 
 	private boolean settleOne(Account account, Due d) {
+		if (d.comboId() != null) {
+			return settleLeg(account, d);
+		}
 		Instant now = account.now;
 		boolean scored = SCORED.contains(d.status()) && d.homeScore() != null && d.awayScore() != null;
 		if (!scored) {
@@ -157,6 +167,87 @@ class SettlementService {
 		}
 		account.addProfit(payout - d.stake());
 		return true;
+	}
+
+	/** 조합에 든 예측 하나: 상태만 정하고(무효면 지움) 조합을 다시 본다. 돈은 조합 단위로만 움직인다 */
+	private boolean settleLeg(Account account, Due d) {
+		boolean scored = SCORED.contains(d.status()) && d.homeScore() != null && d.awayScore() != null;
+		if (!scored) {
+			if (jdbc.update("DELETE FROM game_picks WHERE pick_id = ? AND status = 'pending'", d.pickId()) != 1) {
+				return false;
+			}
+			reprice(account, d.comboId());
+			return true;
+		}
+		boolean won = Outcome.of(d.homeScore(), d.awayScore()).name().equals(d.choice());
+		int rows = jdbc.update("""
+				UPDATE game_picks SET status = ?, payout = 0, settled_at = ? WHERE pick_id = ? AND status = 'pending'
+				""", won ? "won" : "lost", Account.at(account.now), d.pickId());
+		if (rows != 1) {
+			return false;
+		}
+		resolveCombo(account, d.comboId());
+		return true;
+	}
+
+	/** 대기 중인 조합 (잠근 프로필의 것만). 끝났거나 없으면 null */
+	private Combo pendingCombo(Account account, long comboId) {
+		return jdbc.query("SELECT stake, multiplier FROM game_combos WHERE combo_id = ? AND profile_id = ? AND status = 'pending'",
+				(rs) -> rs.next() ? new Combo(rs.getInt(1), rs.getBigDecimal(2)) : null, comboId, account.id);
+	}
+
+	/** 다리가 무효로 빠진 뒤: 남은 다리 배수로 다시 곱하거나, 남은 다리가 없으면 참여 포인트를 돌려주고 조합을 지운다 */
+	private void reprice(Account account, long comboId) {
+		Combo combo = pendingCombo(account, comboId);
+		if (combo == null) {
+			return;
+		}
+		List<BigDecimal> left = jdbc.queryForList("SELECT multiplier FROM game_picks WHERE combo_id = ?", BigDecimal.class,
+				comboId);
+		if (left.isEmpty()) {
+			if (jdbc.update("DELETE FROM game_combos WHERE combo_id = ? AND status = 'pending'", comboId) != 1) {
+				return;
+			}
+			if (!account.add("refund", "조합 경기 모두 무효 · 참여 포인트 반환", combo.stake(), "void-combo:" + comboId)) {
+				throw new IllegalStateException("voided twice: combo " + comboId);
+			}
+			return;
+		}
+		jdbc.update("UPDATE game_combos SET multiplier = ? WHERE combo_id = ? AND status = 'pending'",
+				PickService.comboMultiplier(left), comboId);
+		resolveCombo(account, comboId);
+	}
+
+	/** 다리 하나라도 틀리면 빗나감, 모두 맞았으면 지급. 아직 대기 다리가 있으면 그대로 */
+	private void resolveCombo(Account account, long comboId) {
+		Combo combo = pendingCombo(account, comboId);
+		if (combo == null) {
+			return;
+		}
+		int[] counts = jdbc.queryForObject("""
+				SELECT count(*) FILTER (WHERE status = 'lost'), count(*) FILTER (WHERE status = 'pending'), count(*)
+				FROM game_picks WHERE combo_id = ?
+				""", (rs, n) -> new int[] { rs.getInt(1), rs.getInt(2), rs.getInt(3) }, comboId);
+		boolean lost = counts[0] > 0;
+		if (!lost && counts[1] > 0) {
+			return;
+		}
+		int payout = lost ? 0 : RewardMultiplier.payout(combo.stake(), combo.multiplier());
+		int rows = jdbc.update("""
+				UPDATE game_combos SET status = ?, payout = ?, settled_at = ? WHERE combo_id = ? AND status = 'pending'
+				""", lost ? "lost" : "won", payout, Account.at(account.now), comboId);
+		if (rows != 1) {
+			return;
+		}
+		String refKey = "combo:" + comboId;
+		boolean added = lost
+				? account.add("miss", "조합 빗나감 · " + counts[2] + "경기 (참여 " + combo.stake() + "P)", 0, refKey)
+				: account.add("win", "조합 적중 · " + counts[2] + "경기 (" + combo.stake() + "P × "
+						+ combo.multiplier().toPlainString() + ")", payout, refKey);
+		if (!added) {
+			throw new IllegalStateException("settled twice: combo " + comboId);
+		}
+		account.addProfit(payout - combo.stake());
 	}
 
 	/** 랭킹이 나오는 읽기 앞: 전체 정산을 상한 안에서. 실패해도 읽기는 그대로 */

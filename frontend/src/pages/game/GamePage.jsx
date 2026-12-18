@@ -5,7 +5,7 @@ import { errorMessage } from '../../api/client.js'
 import { useApi } from '../../hooks/useApi.js'
 import { useAuth } from '../../context/auth.js'
 import { isOpen } from '../../lib/rounds.js'
-import { DEFAULT_STAKE, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, fmtP, fmtX, payout } from '../../lib/points.js'
+import { DEFAULT_STAKE, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, comboMultiplierOf, fmtP, fmtX, payout } from '../../lib/points.js'
 import { formatKstTime, formatShortDate, formatShortDateTime, timeLeft } from '../../lib/time.js'
 import { shortName } from '../../lib/teams.js'
 import StateMessage from '../../components/common/StateMessage.jsx'
@@ -20,7 +20,9 @@ const CHOICES = [['HOME', '승'], ['DRAW', '무'], ['AWAY', '패']]
 // 예측 게임 › 예측 참여 (시안 Game, 11-30): 위는 시즌 우승팀, 아래는 이번 라운드 주요 매치 카드.
 // 경기 카드에서는 승·무·패만 고르고, 참여 포인트는 오른쪽 '내 예측' 패널에서 직접 입력한다 (12-09: 예측당 참여 포인트, 10P 단위 10~50,000P.
 // 새로 고르거나 결과를 바꾼 예측마다 같은 포인트, 예측마다 따로 정산. 이미 저장한 예측은 포인트를 바꿔도 그대로 둔다:
-// 다시 저장하면 지금 배수로 바뀌기 때문, 12-01 리뷰 M1). 시즌 우승팀도 고르면 패널에 담기고 같은 예측당 참여 포인트로 함께 저장한다
+// 다시 저장하면 지금 배수로 바뀌기 때문, 12-01 리뷰 M1). 시즌 우승팀도 고르면 패널에 담기고 같은 예측당 참여 포인트로 함께 저장한다.
+// 12-19 조합(폴더): 새로 담은 경기가 2개 이상이면 하나의 조합으로 저장한다. 참여 포인트는 한 번, 배수는 곱, 모두 맞혀야 받는다.
+// 조합으로 저장한 경기는 바꿀 수 없다(서버 409 match N: in combo). 저장된 예측의 결과를 바꾸는 것은 예전처럼 따로 저장한다
 function GamePage() {
   const { user, walletVersion, refresh } = useAuth()
   const { data, error, loading, reload } = useApi((signal) => api.game(signal), [user?.nickname, walletVersion])
@@ -86,6 +88,15 @@ function GamePage() {
     setAmountText(e.target.value.replace(/[^0-9]/g, '').slice(0, String(range.max).length))
   }
   const dirtyRows = slip.filter((r) => r.dirty)
+  // 저장된 예측의 결과만 바꾼 것(따로 저장)과 새로 담은 것(2개 이상이면 조합)
+  const changedRows = dirtyRows.filter((r) => r.saved)
+  const newRows = dirtyRows.filter((r) => !r.saved)
+  const newCombo = newRows.length >= 2
+  const newComboMult = newCombo ? comboMultiplierOf(newRows.map((r) => r.mult)) : 0
+  // 이미 저장된 조합: 조합마다 한 번씩 (참여 포인트·보상이 조합 단위). 다른 경기가 틀려 끝난 조합은 합계에서 뺀다
+  const isComboLeg = (r) => !r.dirty && r.saved?.combo
+  const savedCombos = [...new Map(slip.filter((r) => isComboLeg(r) && r.saved.comboStatus === 'pending').map((r) => [r.saved.combo, r.saved])).values()]
+  const singleRows = slip.filter((r) => !isComboLeg(r) && !(newCombo && !r.saved))
 
   // 시즌 우승팀 (패널 맨 위 한 줄). 마감 뒤에는 담지 않는다
   const seasonClosed = data.seasonDeadline ? new Date(data.seasonDeadline).getTime() <= now : false
@@ -104,9 +115,12 @@ function GamePage() {
 
   const count = slip.length + (seasonOpt ? 1 : 0)
   const changes = dirtyRows.length + (seasonDirty ? 1 : 0)
-  const total = slip.reduce((s, r) => s + r.stake, 0) + (seasonOpt ? seasonStake : 0)
-  const win = slip.reduce((s, r) => s + r.win, 0) + (seasonOpt ? payout(seasonStake, seasonMult) : 0)
-  const spend = dirtyRows.reduce((s, r) => s + r.stake - r.refund, 0) + (seasonDirty ? seasonStake - (seasonSaved?.stake ?? 0) : 0)
+  const total = singleRows.reduce((s, r) => s + r.stake, 0) + savedCombos.reduce((s, c) => s + c.stake, 0)
+    + (newCombo ? stake : 0) + (seasonOpt ? seasonStake : 0)
+  const win = singleRows.reduce((s, r) => s + r.win, 0) + savedCombos.reduce((s, c) => s + payout(c.stake, c.comboMultiplier), 0)
+    + (newCombo ? payout(stake, newComboMult) : 0) + (seasonOpt ? payout(seasonStake, seasonMult) : 0)
+  const spend = changedRows.reduce((s, r) => s + r.stake - r.refund, 0) + (newCombo ? stake : newRows.reduce((s, r) => s + r.stake, 0))
+    + (seasonDirty ? seasonStake - (seasonSaved?.stake ?? 0) : 0)
   const over = user && spend > balance
   // 새로 저장할 예측이 있는데 포인트가 규칙에 안 맞으면 저장을 막고 빨간 안내를 띄운다
   const badAmount = (dirtyRows.length > 0 || seasonDirty) && !stakeOk
@@ -117,6 +131,8 @@ function GamePage() {
     setMsg(null)
     setPicks((all) => {
       const saved = data.myPicks?.[m.id]
+      // 조합으로 저장한 경기는 바꿀 수 없다
+      if (saved?.combo) return all
       // 같은 걸 다시 누르면 빼기. 이미 저장한 예측은 뺄 수 없다 (서버에 취소가 없음) → 그대로 둔다
       if (all[m.id] === c) return saved ? all : { ...all, [m.id]: undefined }
       return { ...all, [m.id]: c }
@@ -134,19 +150,28 @@ function GamePage() {
     setBusy(true)
     setMsg(null)
     let picksSaved = false
+    const body = (rows) => Object.fromEntries(rows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }]))
     try {
-      if (dirtyRows.length) {
-        await api.savePicks(Object.fromEntries(dirtyRows.map((r) => [r.m.id, { choice: r.choice, stake: r.stake }])))
+      // 저장된 예측의 결과 변경은 따로, 새로 담은 것은 2개 이상이면 조합으로 (API를 두 번 부른다)
+      if (changedRows.length) {
+        await api.savePicks(body(changedRows))
+        picksSaved = true
+      }
+      if (newRows.length) {
+        await api.savePicks(body(newRows), newCombo)
         picksSaved = true
       }
       if (seasonDirty) await api.saveSeasonPick(seasonTeam, seasonStake)
-      setMsg({ ok: true, text: '예측을 저장했습니다. 경기는 킥오프 전까지 바꿀 수 있습니다' })
+      setMsg({ ok: true, text: newCombo ? '예측을 저장했습니다. 조합으로 저장한 경기는 바꿀 수 없습니다' : '예측을 저장했습니다. 경기는 킥오프 전까지 바꿀 수 있습니다' })
       await refresh()
     } catch (e) {
-      if (picksSaved) {
-        // 경기 예측은 저장됐고 시즌 예측만 실패 (API가 따로라서): 저장된 상태·보유 포인트를 다시 읽는다 (12-01 리뷰 M2)
+      if (e.detail === 'combo: only new picks' || /^match \S+: in combo$/.test(e.detail ?? '')) {
+        setMsg({ ok: false, text: '조합으로 저장한 경기는 바꿀 수 없습니다. 화면을 새로 불러왔으니 다시 확인해 주세요' })
+        reload()
+      } else if (picksSaved) {
+        // 앞의 저장은 됐고 뒤가 실패 (API가 따로라서): 저장된 상태·보유 포인트를 다시 읽는다 (12-01 리뷰 M2)
         const why = e.detail === 'season pick: closed' ? '시즌 특별 예측이 마감됐습니다' : e.detail?.startsWith('balance') ? '보유 포인트가 부족합니다' : errorMessage(e)
-        setMsg({ ok: false, text: `경기 예측은 저장했지만 시즌 특별 예측은 저장하지 못했습니다 (${why}). 시즌 예측을 다시 확인해 주세요` })
+        setMsg({ ok: false, text: `일부 예측만 저장했습니다 (${why}). 저장된 예측을 다시 확인해 주세요` })
         await refresh()
       } else if (e.status === 409 && /^match \S+: closed$/.test(e.detail ?? '')) {
         // 서버는 경기 상태·배수를 최대 10초 늦게 보여 줄 수 있다 → 다시 읽어서 마감된 경기를 보여 준다
@@ -233,7 +258,7 @@ function GamePage() {
                           className={styles.opt}
                           aria-pressed={choice === c}
                           aria-label={`${full} · 보상 ${mult ? mult.toFixed(2) + '배' : '없음'}`}
-                          disabled={!open || !user || !mult}
+                          disabled={!open || !user || !mult || Boolean(saved?.combo)}
                           onClick={() => choose(m, c)}
                         >
                           <strong>{label}</strong>
@@ -245,7 +270,7 @@ function GamePage() {
                   </div>
                   <div className={styles.cardFoot}>
                     <span className={styles.cardNote}>
-                      {row?.dirty ? '내 예측에 담김 · 저장해야 확정됩니다' : saved ? `저장됨 · ${fmtP(saved.stake)}` : ''}
+                      {row?.dirty ? '내 예측에 담김 · 저장해야 확정됩니다' : saved?.combo ? `조합으로 저장됨 · ${fmtX(saved.comboMultiplier)}` : saved ? `저장됨 · ${fmtP(saved.stake)}` : ''}
                     </span>
                     <Link to={`/matches/${m.id}`} className={styles.detail}>상세 ›</Link>
                   </div>
@@ -296,7 +321,8 @@ function GamePage() {
                         <span className={styles.slipMatch}>{shortName(r.m.home)} vs {shortName(r.m.away)}</span>
                         <span>
                           <strong>{pick}</strong> <b>{fmtX(r.mult)}</b>
-                          {!r.dirty && <em> · 저장됨 {fmtP(r.stake)}</em>}
+                          {!r.dirty && (r.saved?.combo ? <em> · 조합 {fmtX(r.saved.comboMultiplier)}</em> : <em> · 저장됨 {fmtP(r.stake)}</em>)}
+                          {r.dirty && !r.saved && newCombo && <em> · 조합</em>}
                         </span>
                       </span>
                       {r.dirty && (
@@ -311,7 +337,7 @@ function GamePage() {
             )}
             <div className={styles.slipBody}>
               <div className={styles.slipLine}>
-                <label htmlFor="slip-amount">예측당 참여 포인트</label>
+                <label htmlFor="slip-amount">{newCombo ? '조합 참여 포인트' : '예측당 참여 포인트'}</label>
                 <span className={styles.amountBox}>
                   <input
                     id="slip-amount"
@@ -339,15 +365,16 @@ function GamePage() {
                   시즌 예측은 {seasonList.map((n) => `${n.toLocaleString()}P`).join(' · ')} 중 하나로만 걸 수 있습니다
                 </span>
               )}
+              {newCombo && <div className={styles.slipLine}><span>조합 배수 ({newRows.length}경기)</span><strong>{fmtX(newComboMult)}</strong></div>}
               <div className={styles.slipLine}><span>총 참여 포인트</span><strong>{fmtP(total)}</strong></div>
               <div className={styles.slipLine}><span>모두 맞히면</span><strong className={styles.accent}>{fmtP(win)}</strong></div>
               {user && <div className={`${styles.slipLine} ${styles.slipBalance}`}><span>보유 포인트</span><span>{fmtP(balance)}</span></div>}
               {over && <p className={styles.errBox} role="alert">보유 포인트보다 많이 쓸 수 없습니다. 참여 포인트를 줄여 주세요</p>}
               {msg && <p className={msg.ok ? styles.ok : styles.err} role="status">{msg.text}</p>}
-              <p className={styles.slipNote}>고른 예측마다 같은 포인트를 걸고 따로 계산합니다. 하나만 맞혀도 그 예측의 보상은 받습니다. 이미 저장한 예측의 포인트는 그대로입니다</p>
+              <p className={styles.slipNote}>새로 2경기 이상 담으면 하나의 조합으로 저장됩니다. 참여 포인트는 한 번만 걸고 배수는 곱해지며, 모두 맞혀야 받습니다. 조합으로 저장한 경기는 바꿀 수 없습니다</p>
             </div>
             <button type="button" className={styles.saveBtn} disabled={!user || busy || changes === 0 || blocked} onClick={save}>
-              {changes ? `${changes}개 예측 저장하기` : '예측 저장하기'}
+              {!changes ? '예측 저장하기' : newCombo ? `조합(${newRows.length}경기)${changes > newRows.length ? ` 외 ${changes - newRows.length}개` : ''} 저장하기` : `${changes}개 예측 저장하기`}
             </button>
           </section>
         </aside>

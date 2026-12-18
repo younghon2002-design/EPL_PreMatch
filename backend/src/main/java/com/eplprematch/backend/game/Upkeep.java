@@ -104,7 +104,9 @@ class Upkeep {
 	private boolean refillDue(long profileId, Instant now) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT p.balance < ?
-				       AND NOT EXISTS (SELECT 1 FROM game_picks k WHERE k.profile_id = p.profile_id AND k.status = 'pending')
+				       AND NOT EXISTS (SELECT 1 FROM game_picks k WHERE k.profile_id = p.profile_id AND k.status = 'pending'
+				                       AND k.combo_id IS NULL)
+				       AND NOT EXISTS (SELECT 1 FROM game_combos c WHERE c.profile_id = p.profile_id AND c.status = 'pending')
 				       AND NOT EXISTS (SELECT 1 FROM game_ledger l WHERE l.profile_id = p.profile_id AND l.ref_key = ?)
 				FROM game_profiles p WHERE p.profile_id = ?
 				""", Boolean.class, REFILL_BELOW, refillKey(now), profileId));
@@ -112,8 +114,9 @@ class Upkeep {
 
 	private boolean hasPendingMatchPick(long profileId) {
 		return Boolean.TRUE.equals(jdbc.queryForObject(
-				"SELECT EXISTS (SELECT 1 FROM game_picks WHERE profile_id = ? AND status = 'pending')", Boolean.class,
-				profileId));
+				"SELECT EXISTS (SELECT 1 FROM game_picks WHERE profile_id = ? AND status = 'pending' AND combo_id IS NULL) "
+						+ "OR EXISTS (SELECT 1 FROM game_combos WHERE profile_id = ? AND status = 'pending')",
+				Boolean.class, profileId, profileId));
 	}
 
 	static String refillKey(Instant now) {

@@ -82,7 +82,8 @@ export const api = {
 
   // 예측 게임: {round{matches(+multiplier)}, myPicks, seasonOptions(+multiplier), seasonPick, balance, rules, leaderboard}
   game: (signal) => request('/api/game', { signal }),
-  savePicks: (picks) => request('/api/game/picks', { method: 'PUT', body: { picks } }),
+  // combo: 새 경기 2개 이상을 하나의 조합으로 (배수를 곱하고 모두 맞혀야 받는다, 12-19)
+  savePicks: (picks, combo = false) => request('/api/game/picks', { method: 'PUT', body: combo ? { picks, combo: true } : { picks } }),
   saveSeasonPick: (teamId, stake) => request('/api/game/season-pick', { method: 'PUT', body: { teamId, stake } }),
   /** 랭킹 = 예측 순이익 순 {scope(sample·browser·server), participants, top[{rank, name, profit}], model, me, aboveModel} */
   leaderboard: (signal) => request('/api/game/leaderboard', { signal }),
