@@ -16,6 +16,22 @@ export const SEASON_MAX_MULTIPLIER = 50 // 시즌 특별 예측 보상 배수 �
 // 서버와 같은 정수 계산 (소수 곱셈은 100 × 1.13 = 112.99… → 112가 된다. 서버는 113)
 export const payout = (stake, multiplier) => Math.floor((stake * Math.round(multiplier * 100)) / 100)
 
+/** 조합 배수 계산 한도 (서버 PickService.MAX_COMBO_MULTIPLIER와 같다) */
+export const MAX_COMBO_MULTIPLIER = 40000
+
+/** 조합(폴더) 배수 = 경기 배수를 모두 곱한 값, 소수 둘째 자리 버림 (서버와 같은 정수 계산, 12-19) */
+export const comboMultiplierOf = (multipliers) => {
+  // 곱은 정확히 (센트끼리 곱하고 100^n으로 나눔), 버림은 맨 끝에 한 번. 도중에 한도를 넘으면 한도
+  let num = 1n
+  let den = 1n
+  for (const m of multipliers) {
+    num *= BigInt(Math.round(m * 100))
+    den *= 100n
+    if (num >= BigInt(MAX_COMBO_MULTIPLIER) * den) return MAX_COMBO_MULTIPLIER
+  }
+  return Number((num * 100n) / den) / 100
+}
+
 /** 확률(0~1) → 화면에 보이는 보상 배수(소수 둘째 자리). 예측한 시점 값으로 고정해 정산한다 */
 export const multiplierOf = (p) => toMultiplier(p)
 

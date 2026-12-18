@@ -8,7 +8,7 @@ import { isFinished, isOpen, outcome } from '../../lib/rounds.js'
 import { probOf, topOutcome } from '../../lib/prob.js'
 import {
   CHECKIN_BONUS, DEFAULT_STAKE, MATCH_STAKE_STEP, MAX_MATCH_STAKE, MIN_MATCH_STAKE, REFILL_BELOW, SEASON_MAX_MULTIPLIER, SIGNUP_BONUS, WEEKLY_REFILL,
-  isMatchStake, multiplierOf, payout, seasonMultiplierOf,
+  comboMultiplierOf, isMatchStake, multiplierOf, payout, seasonMultiplierOf,
 } from '../../lib/points.js'
 import { MODEL_NAME } from '../../lib/model.js'
 
@@ -19,7 +19,7 @@ const kstDay = (iso) => new Date(new Date(iso).getTime() + 9 * 3600000).toISOStr
 
 const NICK_MIN = 2
 const NICK_MAX = 12
-const emptyData = () => ({ balance: 0, history: [], picks: {}, seasonPick: null, owned: [], equipped: {}, checkin: null, refillWeek: null })
+const emptyData = () => ({ balance: 0, history: [], picks: {}, combos: {}, seasonPick: null, owned: [], equipped: {}, checkin: null, refillWeek: null })
 
 // ── 저장 단위: 닉네임별 (이 브라우저 안에서만 유일) ──
 const profiles = () => store.get('profiles', {})
@@ -53,8 +53,23 @@ function settle(ctx, nick) {
     if (!m || !isFinished(m)) continue
     const won = outcome(m) === b.choice
     b.status = won ? 'won' : 'lost'
+    changed = true
+    // 조합에 든 경기는 상태만 (돈은 아래에서 조합 단위로)
+    if (b.combo) continue
     if (won) addHistory(d, 'win', `적중 · ${label(m)} (${b.stake}P × ${b.multiplier.toFixed(2)})`, payout(b.stake, b.multiplier))
     else addHistory(d, 'miss', `빗나감 · ${label(m)} (참여 ${b.stake}P)`, 0)
+    changed = true
+  }
+  // 조합 (12-19, 서버 SettlementService와 같은 규칙): 하나라도 틀리면 빗나감, 모두 맞으면 참여 포인트 × 조합 배수
+  for (const [cid, c] of Object.entries(d.combos ?? {})) {
+    if (c.status !== 'pending') continue
+    const legs = Object.values(d.picks).filter((b) => String(b.combo) === cid)
+    const lost = legs.some((b) => b.status === 'lost')
+    if (!lost && legs.some((b) => b.status === 'pending')) continue
+    c.status = lost ? 'lost' : 'won'
+    if (lost) addHistory(d, 'miss', `조합 빗나감 · ${legs.length}경기 (참여 ${c.stake}P)`, 0)
+    else addHistory(d, 'win', `조합 적중 · ${legs.length}경기 (${c.stake}P × ${c.multiplier.toFixed(2)})`, payout(c.stake, c.multiplier))
+    for (const b of legs) b.comboStatus = c.status
     changed = true
   }
   // 11-30 규칙 변경: 시즌 특별 예측의 '그 외 팀'(teamId 0)을 없앴다 → 남아 있는 예측은 참여 포인트를 돌려준다
@@ -63,7 +78,8 @@ function settle(ctx, nick) {
     d.seasonPick = null
     changed = true
   }
-  const pending = Object.values(d.picks).some((b) => b.status === 'pending')
+  const pending = Object.values(d.picks).some((b) => b.status === 'pending' && !b.combo)
+    || Object.values(d.combos ?? {}).some((c) => c.status === 'pending')
   const week = mondayKey(new Date())
   if (d.balance < REFILL_BELOW && !pending && d.refillWeek !== week && d.history.length) {
     addHistory(d, 'refill', '주간 기본 지급 (0P 회복)', WEEKLY_REFILL)
@@ -83,7 +99,8 @@ function mondayKey(date) {
 
 /** 예측 순이익 = 맞혀서 받은 포인트 − 참여한 포인트 (정산된 예측만). 랭킹 기준 */
 function profitOf(d) {
-  const done = [...Object.values(d.picks), ...(d.seasonPick ? [d.seasonPick] : [])].filter((b) => b.status !== 'pending')
+  const done = [...Object.values(d.picks).filter((b) => !b.combo), ...Object.values(d.combos ?? {}), ...(d.seasonPick ? [d.seasonPick] : [])]
+    .filter((b) => b.status !== 'pending')
   return done.reduce((s, b) => s - b.stake + (b.status === 'won' ? payout(b.stake, b.multiplier) : 0), 0)
 }
 
@@ -193,7 +210,8 @@ export function gameRoutes(p, q, method, body, ctx) {
   if (p === '/api/me/wallet') {
     if (!u) return need()
     const d = settle(ctx, u.nickname)
-    const pending = Object.values(d.picks).filter((b) => b.status === 'pending')
+    const pending = [...Object.values(d.picks).filter((b) => b.status === 'pending' && !b.combo),
+      ...Object.values(d.combos ?? {}).filter((c) => c.status === 'pending')]
     const seasonPending = d.seasonPick?.status === 'pending' ? d.seasonPick : null
     const all = [...pending, ...(seasonPending ? [seasonPending] : [])]
     return ok({
@@ -290,6 +308,28 @@ export function gameRoutes(p, q, method, body, ctx) {
       if (!isMatchStake(Number(b?.stake))) return fail(400, 'Bad Request', `stake must be a multiple of ${MATCH_STAKE_STEP} between ${MIN_MATCH_STAKE} and ${MAX_MATCH_STAKE}`)
       if (!open.get(id).prediction) return fail(409, 'Conflict', `match ${id}: no prediction`)
     }
+    // 조합 (12-19, 서버 PickService와 같은 규칙): 새 경기 2개 이상, 같은 참여 포인트, 참여 포인트는 한 번
+    const changedNow = wanted.filter(([id, b]) => !(d.picks[id]?.choice === b.choice && d.picks[id]?.stake === Number(b.stake)))
+    for (const [id] of changedNow) {
+      if (d.picks[id]?.combo) return fail(409, 'Conflict', `match ${id}: in combo`)
+    }
+    if (body?.combo === true && wanted.length >= 2) {
+      if (new Set(wanted.map(([, b]) => Number(b.stake))).size > 1) return fail(400, 'Bad Request', 'combo: every pick needs the same stake')
+      if (changedNow.length === 0) { saveUser(u.nickname, d); return ok({ balance: d.balance, picks: d.picks }) }
+      if (changedNow.length !== wanted.length || changedNow.some(([id]) => d.picks[id])) return fail(409, 'Conflict', 'combo: only new picks')
+      const stake = Number(wanted[0][1].stake)
+      if (stake > d.balance) return fail(409, 'Conflict', 'balance: insufficient')
+      const legs = wanted.map(([id, b]) => [id, b, multiplierOf(probOf(open.get(id).prediction, b.choice))])
+      const multiplier = comboMultiplierOf(legs.map(([, , m]) => m))
+      const cid = String(Date.now())
+      d.combos = { ...(d.combos ?? {}), [cid]: { stake, multiplier, status: 'pending', at: nowIso() } }
+      addHistory(d, 'pick', `조합 예측 · ${label(open.get(legs[0][0]))} 외 ${legs.length - 1}경기 (×${multiplier.toFixed(2)})`, -stake)
+      for (const [id, b, m] of legs) {
+        d.picks[id] = { choice: b.choice, stake, multiplier: m, status: 'pending', at: nowIso(), combo: Number(cid), comboMultiplier: multiplier, comboStatus: 'pending' }
+      }
+      saveUser(u.nickname, d)
+      return ok({ balance: d.balance, picks: d.picks })
+    }
     // 바뀐 예측만: 예전 참여 포인트를 돌려주고 새로 참여한다 (보상 배수는 이 시점 값으로 고정)
     const refund = wanted.reduce((s, [id]) => s + (d.picks[id]?.status === 'pending' ? d.picks[id].stake : 0), 0)
     const cost = wanted.reduce((s, [, b]) => s + Number(b.stake), 0)
@@ -328,7 +368,7 @@ export function gameRoutes(p, q, method, body, ctx) {
     const rows = Object.entries(d.picks)
       .map(([id, b]) => {
         const x = ctx.matches.find((mm) => mm.id === Number(id))
-        return x && { match: x, ...b, payout: payout(b.stake, b.multiplier) }
+        return x && { match: x, ...b, payout: payout(b.stake, b.combo ? b.comboMultiplier : b.multiplier) }
       })
       .filter(Boolean)
       .sort((a, b) => b.match.kickoffAt.localeCompare(a.match.kickoffAt))
