@@ -10,7 +10,7 @@ lambdas/    수집·적재·예측 Lambda 함수 (함수별 폴더)
 model/      예측 모델 학습 코드 (collect_xg.py 등)
 data/       수집 원본(raw/)·샘플·학습용 데이터 (커밋 금지)
 infra/      배포 스크립트, AWS 설정 메모
-docs/       기획 문서
+docs/api/   API 응답 규칙과 응답 예시
 ```
 
 ## 로컬 실행
@@ -54,11 +54,6 @@ npm run dev
 
 ## 문서
 
-기준 문서는 docs/PLAN.md이다(범위·우선순위는 2절).
-
-- [docs/PLAN.md](docs/PLAN.md): 서비스 구현 기획서 (기준)
-- [docs/api/conventions.md](docs/api/conventions.md): API 응답 규칙. 응답 예시는 `docs/api/*-examples.md` (단계마다 하나, 예: [2-2a](docs/api/2-2a-examples.md)·[2-2b](docs/api/2-2b-examples.md)·[best-xi-ratings](docs/api/best-xi-ratings-examples.md))
-- [lambdas/README.md](lambdas/README.md): 수집·적재 함수와 실행 순서 (12-5 베스트 11·선수 평점은 '베스트 11·선수 평점')
-- [infra/runbook.md](infra/runbook.md): AWS 운영·배포 절차 (12-5 베스트 11·선수 평점 배포는 1-j)
-- [docs/intent/](docs/intent/README.md): 단계별 intent (4단계부터 설계 선택이 많은 단계)
-- [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md): 갱신하지 않는 보관본. 예측 모델의 기준은 팀원이 올리는 모델 문서
+- [docs/api/conventions.md](docs/api/conventions.md): API 응답 규칙. 응답 예시는 `docs/api/*-examples.md` (예: [2-2a](docs/api/2-2a-examples.md)·[2-2b](docs/api/2-2b-examples.md)·[best-xi-ratings](docs/api/best-xi-ratings-examples.md))
+- [lambdas/README.md](lambdas/README.md): 수집·적재·예측 함수와 실행 순서
+- [infra/runbook.md](infra/runbook.md): AWS 운영·배포 절차
